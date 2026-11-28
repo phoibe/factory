@@ -739,6 +739,12 @@ details.advanced fieldset > legend { font-weight: 600; }
   .effort-choice { flex: 0 0 96px; flex-direction: column; align-items: stretch; gap: 0; }
   .effort-label { padding-bottom: 4px; }
 }
+/* Under 390 px the longest engine name no longer fits beside the effort: the effort list goes back under it. */
+@media (max-width: 389px) {
+  .model-choice { flex-wrap: wrap; }
+  .model-choice > select { flex-basis: 100%; }
+  .effort-choice { flex: 1 1 100%; }
+}
 .models-note { margin: 12px 0 0; color: var(--muted); font-size: .8125rem; max-width: 65ch; }
 .rules-more { margin: 0 0 16px; }
 @media (prefers-reduced-motion: reduce) { details.advanced > summary::before { transition: none; } }

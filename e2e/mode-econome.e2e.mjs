@@ -196,3 +196,31 @@ test('sur téléphone les trois listes de la page Consommation sont l une sous l
     }
   });
 });
+
+// Re-critique of #630: on a narrow phone the effort list goes back under the engine list rather than clip its name.
+// The room an engine name needs: its text, the list's side paddings and about 20 px for the arrow.
+for (const width of [390, 375, 360]) {
+  test(`à ${width} px aucune liste du moteur ne coupe le nom du moteur choisi`, async () => {
+    await withPanel({ viewport: { width, height: 900 } }, async ({ page, url }) => {
+      await page.goto(url);
+      await page.getByRole('tab', { name: 'Suivi' }).waitFor();
+      await page.getByText('Plus', { exact: true }).click();
+      await page.getByRole('button', { name: 'Réglages généraux' }).click();
+      await page.locator('#general:not([aria-busy])').waitFor();
+      const clipped = await page.evaluate((roles) => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        return roles.map((r) => {
+          const s = document.getElementById(`model-${r}`); const cs = getComputedStyle(s);
+          ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          const need = ctx.measureText(s.selectedOptions[0].text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 20;
+          return { r, need: Math.ceil(need), has: Math.floor(s.getBoundingClientRect().width) };
+        }).filter((x) => x.need > x.has);
+      }, ROLES);
+      assert.deepEqual(clipped, [], 'engine names clipped');
+      if (width === 390) for (const r of ROLES) {
+        const [a, b] = await Promise.all([page.locator(`#model-${r}`).boundingBox(), page.locator(`#effort-${r}`).boundingBox()]);
+        assert.ok(Math.abs(a.y - b.y) <= 1, `${r}: not side by side at 390 px`);
+      }
+    });
+  });
+}
