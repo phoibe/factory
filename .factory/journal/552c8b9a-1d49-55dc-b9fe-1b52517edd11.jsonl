@@ -99,3 +99,8 @@
 {"t":"2026-11-28T15:24:57.759Z","kind":"test","cmd":"sed -i \"s#^import { markPlanLimit } from '../agent/scripts/plan-limit.mjs';#import { markPlanLimit, stopForPlanLimit, readPlanLimitNote } from '../agent/scripts/plan-limit.mjs';#\" test/relay-plan-limi","ok":false,"id":"toolu_0176JznBgso3WcGn7q8oGKgg"}
 {"t":"2026-11-28T15:24:59.006Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Recritique","id":"toolu_01NP1PzyP3UaaqDNKybi6mvx"}
 {"t":"2026-11-28T15:25:01.451Z","kind":"skill","name":"impeccable","id":"toolu_013uzBoHJmVv1yZs1EoLuW3A"}
+{"t":"2026-11-28T15:25:15.195Z","kind":"test","cmd":"node --test test/relay-plan-limit.test.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)|expected:|actual:\" | head -30","ok":false,"id":"toolu_01Mp3V9fdTDsu5VRuNkZ8H2V"}
+{"t":"2026-11-28T15:25:30.569Z","kind":"test","cmd":"node --test test/relay-plan-limit.test.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)|expected:|actual:\" | head -30","ok":true,"id":"toolu_01BTxoTZ7xSmnNeUnU7M16pr"}
+{"t":"2026-11-28T15:26:39.026Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^not ok|^# (tests|pass|fail)\"; npm run lint 2>&1 | tail -3; npm run typecheck 2>&1 | tail -3; npm run build 2>&1 | tail -3; for p in cross-project-end hub-unwritable; do node ","ok":true,"id":"toolu_015HgcA6KrZFU7FSSpGQZuCc"}
+{"t":"2026-11-28T15:26:40.793Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Retouche design espaces","id":"toolu_01SZrRvMrErAN18LbEdYCarf"}
+{"t":"2026-11-28T15:26:43.195Z","kind":"skill","name":"test-driven-development","id":"toolu_01NXR9e1wxKtG9BAJbLxJvzn"}
