@@ -112,6 +112,7 @@ export function eventsPart(ctx) {
   const deferredMessage = (...a) => ctx.deferredMessage(...a);
   const notifyWaiting = (...a) => ctx.notifyWaiting(...a);
   const takeOver = (...a) => ctx.takeOver(...a);
+  const setAsideIfNoted = (...a) => ctx.setAsideIfNoted(...a);
 
   // The captures table, built from the images the agent pushed on the assets branch (latest folder of the PR) and
   // posted by the factory's own bot (issue #378): on #373 the agent's tool wrote a right table, yet its dark rows
@@ -303,6 +304,10 @@ export function eventsPart(ctx) {
       ev = { ...ev, labels: names(live?.labels), closed: live?.state === 'closed', ...(live && ev.kind === 'pr' ? { open: live.state === 'open', merged: live.pull_request?.merged_at || null } : {}) }; // webhook labels can be stale
       ctx.lockFresh = await lockFresh(ev.number, ev.labels);
       ctx.inFlight = await inFlight(null, ev.kind === 'issue' ? ev.number : null);
+    }
+    // The agent stopped itself on Claude's plan limit (issue #633): its card is set aside for the pause, nothing else.
+    if (ev.number && ev.action === 'unlabeled' && ev.removedLabel === L.running && !ev.labels.includes(L.running) && (await setAsideIfNoted(ev.number))) {
+      return { action: { type: 'plan-limit', reason: 'limite du forfait atteinte : carte mise de côté' }, outputs };
     }
     // Captures to validate: the factory posts their table itself (issue #378), whatever PR event comes first, once the
     // agent handed the PR over; then only the card enters « Captures à valider » (issue #455).

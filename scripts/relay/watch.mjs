@@ -28,6 +28,8 @@ export function watchPart(ctx) {
   const clearRelaunch = (...a) => ctx.clearRelaunch(...a);
   const waitingLaunches = (...a) => ctx.waitingLaunches(...a);
   const retryLaunches = (...a) => ctx.retryLaunches(...a);
+  const planPause = (...a) => ctx.planPause(...a);
+  const setAsideIfNoted = (...a) => ctx.setAsideIfNoted(...a);
   const dropStaleRelaunchLabels = (...a) => ctx.dropStaleRelaunchLabels(...a);
   const fireOrBlock = (...a) => ctx.fireOrBlock(...a);
   const dequeue = (...a) => ctx.dequeue(...a);
@@ -407,7 +409,9 @@ export function watchPart(ctx) {
   async function relaunchIdle(closed, ownerLogin) {
     const building = ((await gh.listIssues({ labels: L.building })) || []).filter((i) => !i.pull_request && !names(i.labels).includes(L.relaunch));
     if (!building.length) return;
-    if ((await waitingLaunches()).length) return; // the service is down: the waiting launches go first
+    if ((await planPause()).active) return; // the plan limit pause (issue #633): nothing is relaunched
+    // The service is down: the waiting launches go first. Not the cards set aside for the plan limit, once it is over.
+    if ((await waitingLaunches()).some((x) => !x.saved.planLimit)) return;
     // A fork PR names whatever card it likes: it never stands for the card's own PR (issue #339).
     const linked = new Set([...((await gh.listPulls?.().catch(() => null)) || []).filter((p) => !fromFork(p)), ...closed].flatMap((p) => [linkedIssue(p.body), branchIssue(p)]).filter(Boolean));
     for (const item of building) {
@@ -418,6 +422,7 @@ export function watchPart(ctx) {
       if (labels.includes(L.running)) {
         if (await lockFresh(n, labels)) continue;
         await gh.removeLabel(n, L.running); // the agent died without releasing its lock
+        if (await setAsideIfNoted(n)) continue; // it stopped on the plan limit and its unlabeled event was lost
         if (labels.includes(L.pending)) {
           await handle({ kind: 'replay', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: n, labels: [] }, { ownerLogin });
           continue;
@@ -426,6 +431,7 @@ export function watchPart(ctx) {
         if (labels.includes(L.pending)) continue;
         const at = await lastRunningAt(n);
         if (at === null || now() - at < IDLE_MINUTES * 60_000) continue;
+        if (await setAsideIfNoted(n)) continue; // stopped on the plan limit, its unlabeled event lost
       }
       const heals = ((await gh.listComments(n)) || []).filter((c) => (c.body || '').includes(HEAL_MARKER)).length;
       if (heals >= 1) {

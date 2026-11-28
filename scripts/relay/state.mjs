@@ -4,6 +4,7 @@ import { L, SESSION_MARKER } from '../lib/labels.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
 import { SHOTS_BRANCH, LOCK_MINUTES, ALIVE_MINUTES, LOCK_MAX_MINUTES, prIssue, names } from './shared.mjs';
 import { aliveAt } from '../../agent/scripts/alive.mjs';
+import { readRelaunch } from '../lib/relaunch.mjs';
 
 export function statePart(ctx) {
   const { gh, repo, now } = ctx;
@@ -38,8 +39,10 @@ export function statePart(ctx) {
   async function inFlight(freed = null, self = null) {
     const open = await gh.listIssues({ labels: L.building });
     const withPr = new Set(((await gh.listPulls?.().catch(() => null)) || []).filter((p) => !fromFork(p)).map(prIssue).filter(Boolean));
-    // A card woken by this run counts even when GitHub's list still shows it blocked.
-    const building = (open || []).filter((i) => !i.pull_request && i.number !== freed && !withPr.has(i.number) && (woken.has(i.number) || !names(i.labels).includes(L.blocked))).length;
+    // A card woken by this run counts even when GitHub's list still shows it blocked, and so does a build set aside for
+    // the plan limit (issue #633): it keeps its place for the end of the pause.
+    const keepsPlace = (i) => { const s = readRelaunch(i.body); return Boolean(s?.planLimit && (s.place || s.planLimit.place)); };
+    const building = (open || []).filter((i) => !i.pull_request && i.number !== freed && !withPr.has(i.number) && (woken.has(i.number) || !names(i.labels).includes(L.blocked) || keepsPlace(i))).length;
     // A « go » whose launch waits for its relaunch (issue #383) holds its place too.
     const waiting = (await waitingLaunches()).filter(({ item, saved }) => ![freed, self].includes(item.number) && takesPlace(saved) && !names(item.labels).includes(L.building)).length;
     return building + waiting;

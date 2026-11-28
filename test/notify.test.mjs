@@ -149,3 +149,12 @@ test('a card whose launch waits for its relaunch sends no alert: the owner alrea
   assert.deepEqual(waitingCards([card(3, [L.specReview, L.relaunch])]), []);
   assert.equal(waitingCards([card(4, [L.blocked, L.relaunch], { body: '<!-- factory-relaunch {"blocked":true,"next":null} -->' })]).length, 1, 'given up after 3 hours');
 });
+
+// Issue #633: one alert per plan limit, for the first card only.
+test('a card set aside for the plan limit alerts only when it is the first of the pause', async () => {
+  const { writeRelaunch } = await import('../scripts/lib/relaunch.mjs');
+  const state = (first) => writeRelaunch('', { stage: 'build', issue: 1, since: 0, next: null, planLimit: { at: '2026-11-28T14:00:00Z', scope: 'all', family: null, until: null, first, firstCard: null } });
+  assert.deepEqual(waitingCards([card(1, [L.building, L.blocked, L.relaunch], { body: state(true) })]).map((c) => [c.number, c.label]), [[1, L.blocked]]);
+  assert.deepEqual(waitingCards([card(2, [L.building, L.blocked, L.relaunch], { body: state(false) })]), []);
+  assert.deepEqual(waitingCards([card(3, [L.specReview, L.blocked, L.relaunch], { body: state(true) })]).map((c) => [c.number, c.label]), [[3, L.blocked]], 'a refused « go »: the alert says the card is blocked');
+});
