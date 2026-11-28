@@ -78,3 +78,72 @@ test('un lancement en échec passager affiche toujours « Relance prévue à …
     assert.equal(await c.locator('.plan-limit').count(), 0);
   });
 });
+
+test('sans heure de fin connue, une autre carte touchée dit « reprendra avec les autres » et ne vous demande rien', async () => {
+  const first = setAside(3, 'Exporter en PDF', { until: null, first: true, place: null });
+  const other = setAside(5, 'Ajouter un compte', { until: null, first: false, place: { repo: 'o/r', number: 3 } });
+  await withPanel({ issues: [first.card, other.card] }, async ({ page, url }) => {
+    await page.goto(url);
+    const c = page.locator('section.lane-queued .ticket[data-number="5"] .plan-limit');
+    await c.waitFor();
+    assert.equal(await c.textContent(), 'Limite du forfait atteinte · reprendra avec les autres');
+    assert.equal(await page.locator('section.lane-yours .ticket[data-number="3"] .plan-limit').textContent(), 'Limite du forfait atteinte · attend votre réponse');
+  });
+});
+
+// Each figure in mono stays whole (« 18:00 », never « 18:0 / 0 »), and the dot sits on the first line.
+const numbersWhole = (page) => page.$$eval('.doing.plan-limit .num, .doing.relaunch .num', (nums) => nums.map((n) => {
+  // The text's own boxes: an element made a flex item reports one box even when its text wraps inside it.
+  const range = document.createRange();
+  range.selectNodeContents(n);
+  return { text: n.textContent, lines: n.getClientRects().length, textLines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size };
+}));
+
+for (const [name, viewport] of [['ordinateur', { width: 1280, height: 900 }], ['téléphone', { width: 360, height: 800 }]]) {
+  test(`sur ${name}, l'heure et la date de la mention ne se coupent jamais en morceaux`, async () => {
+    const far = new Date();
+    far.setDate(far.getDate() + 9);
+    far.setHours(9, 0, 0, 0);
+    const first = setAside(3, 'Exporter en PDF', { until: Date.now() + 2 * 3600_000, first: true, place: null });
+    const other = setAside(5, 'Ajouter un compte', { until: far.getTime(), first: false, place: { repo: 'o/r', number: 3 } });
+    const passing = issue(4, 'Importer un fichier', ['factory:feature', 'factory:spec-review', 'factory:relaunch'], {
+      body: writeRelaunch('Ma demande', { stage: 'build', issue: 4, pr: null, since: Date.now(), failures: 1, next: Date.now() + 2 * 60_000 }),
+    });
+    await withPanel({ issues: [first.card, other.card, passing], viewport }, async ({ page, url }) => {
+      await page.goto(url);
+      await page.locator('.ticket[data-number="5"] .plan-limit .num').first().waitFor();
+      await page.locator('.ticket[data-number="4"] .relaunch .num').first().waitFor();
+      const nums = await numbersWhole(page);
+      assert.ok(nums.length >= 4, `mono numbers found: ${JSON.stringify(nums)}`);
+      for (const n of nums) assert.deepEqual([n.lines, n.textLines], [1, 1], `« ${n.text} » is cut across lines`);
+      for (const line of await page.locator('.doing.plan-limit, .doing.relaunch').all()) {
+        const [dot, text] = await Promise.all([line.locator('.dot').boundingBox(), line.evaluate((p) => {
+          const r = p.querySelector('.dot + span:not(.num)').getClientRects()[0];
+          return { top: r.top, bottom: r.bottom };
+        })]);
+        assert.ok(dot.y >= text.top - 1 && dot.y + dot.height <= text.bottom + 1, 'the dot sits on the first line');
+      }
+    });
+  });
+}
+
+test('sur la carte rouge, la mention est la ligne principale ; ailleurs elle reste discrète', async () => {
+  const until = Date.now() + 2 * 3600_000;
+  const first = setAside(3, 'Exporter en PDF', { until, first: true, place: null });
+  const other = setAside(5, 'Ajouter un compte', { until, first: false, place: { repo: 'o/r', number: 3 } });
+  await withPanel({ issues: [first.card, other.card] }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('.ticket[data-number="5"] .plan-limit').waitFor();
+    const look = (n) => page.locator(`.ticket[data-number="${n}"] .plan-limit`).evaluate((p) => {
+      const s = getComputedStyle(p);
+      const probe = (v) => { const d = document.createElement('span'); d.style.color = `var(${v})`; p.append(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+      return { color: s.color, weight: s.fontWeight, text: probe('--text'), muted: probe('--muted') };
+    });
+    const mine = await look(3);
+    assert.equal(mine.color, mine.text, 'ink, like the main line of the other « À vous » cards');
+    assert.equal(mine.weight, '600');
+    const theirs = await look(5);
+    assert.equal(theirs.color, theirs.muted);
+    assert.equal(theirs.weight, '400');
+  });
+});

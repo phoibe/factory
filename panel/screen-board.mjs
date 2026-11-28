@@ -416,14 +416,14 @@ function card(c, lane, minutes, now, moved) {
   const blocked = c.column === 'blocked' && !running && !c.waits?.length && !relaunch && (!planLimit || lane === 'yours');
   // Once you have answered it, the card on hold tells « En attente de GitHub » like any other.
   const status = planLimit && lane !== 'pending'
-    ? el('p', { class: 'doing plan-limit' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), planLimit)
+    ? el('p', { class: 'doing plan-limit' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, planLimit))
     : lane === 'yours'
     ? el('p', { class: 'cta' }, c.column === 'acceptance' && !live.previews.get(c.number) ? 'Relisez et validez' : actionFor(c.column),
       el('span', { 'aria-hidden': 'true', class: 'arrow' }, '→'))
     : c.column === 'release'
       ? el('p', { class: 'doing' }, el('span', { class: 'dot on', 'aria-hidden': 'true' }), releaseStep(c))
     : lane === 'working' && relaunch
-      ? el('p', { class: 'doing relaunch' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), relaunch)
+      ? el('p', { class: 'doing relaunch' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, relaunch))
     : lane === 'working'
       ? el('p', { class: 'doing' }, el('span', { class: `dot${running || c.column === 'checks' ? ' on' : ''}`, 'aria-hidden': 'true' }),
         running ? 'Un agent travaille' : c.column === 'checks' ? 'Contrôles automatiques en cours' : 'Prise en charge imminente',

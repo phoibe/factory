@@ -44,7 +44,8 @@ test('the card mention of a plan limit', () => {
   const until = Date.parse('2026-11-28T17:00:00Z');
   assert.equal(planLimitLine({ next: until }, 'Europe/Paris', now), null);
   assert.equal(planLimitLine(null), null);
-  assert.equal(planLimitLine({ planLimit: { until: null } }, 'Europe/Paris', now), 'Limite du forfait atteinte · attend votre réponse');
+  assert.equal(planLimitLine({ planLimit: { until: null, first: true } }, 'Europe/Paris', now), 'Limite du forfait atteinte · attend votre réponse');
+  assert.equal(planLimitLine({ planLimit: { until: null, first: false } }, 'Europe/Paris', now), 'Limite du forfait atteinte · reprendra avec les autres', 'another card asks nothing of you');
   assert.equal(planLimitLine({ planLimit: { until } }, 'Europe/Paris', until + 1), 'Limite du forfait atteinte · reprise imminente');
   assert.equal(planLimitLine({ planLimit: { until } }, 'Europe/Paris', now), 'Limite du forfait atteinte · reprise prévue à 18:00');
   const state = { stage: 'build', issue: 3, since: now, next: until, planLimit: { at: '2026-11-28T14:29:00Z', scope: 'model', family: 'fable', until, first: true, firstCard: null } };

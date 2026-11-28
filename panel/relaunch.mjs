@@ -54,7 +54,8 @@ export function planLimitLine(state, timeZone, now = Date.now()) {
   const limit = state?.planLimit;
   if (!limit) return null;
   const head = 'Limite du forfait atteinte · ';
-  if (limit.until == null) return `${head}attend votre réponse`;
+  // Unknown end: only the first card waits for your answer; the others start again with it.
+  if (limit.until == null) return `${head}${limit.first === false ? 'reprendra avec les autres' : 'attend votre réponse'}`;
   if (now >= limit.until) return `${head}reprise imminente`;
   return `${head}reprise prévue ${atText(limit.until, now, timeZone)}`;
 }

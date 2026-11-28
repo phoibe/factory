@@ -93,3 +93,6 @@
 {"t":"2026-11-28T15:23:29.594Z","kind":"skill","name":"receiving-code-review","id":"toolu_011GhG7bc3BSBPpvoVz7B6Rn"}
 {"t":"2026-11-28T15:23:44.926Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Relecture finale tour 1","copy":true,"id":"toolu_013foEjwVqVuWkAxQmWgHeWs"}
 {"t":"2026-11-28T15:23:47.251Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (tests|pass|fail)\"; npm run lint 2>&1 | tail -3; npm run typecheck 2>&1 | tail -3; npm run build 2>&1 | tail -3","ok":true,"id":"toolu_01PfNMMncY3rAUDPVvPhXmSA"}
+{"t":"2026-11-28T15:24:03.981Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 npm run test:a11y 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\"; CHROMIUM_PATH=… timeout 1700 node --test e2e/plan-limit.e2e.mjs e2e/relaunch.e2e.mjs 2>&1 | grep -E \"^# (te","ok":true,"id":"toolu_01RPcPBUNau9GDEDwJUfWhEN"}
+{"t":"2026-11-28T15:24:09.663Z","kind":"skill","name":"test-driven-development","id":"toolu_015yeq6TNoAiNPmeC7K64Q8i"}
+{"t":"2026-11-28T15:24:28.372Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 900 node --test e2e/yours-cards.e2e.mjs 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\"","ok":true,"id":"toolu_014LXLe8hW7Kxh44eJ7TUMMR"}
