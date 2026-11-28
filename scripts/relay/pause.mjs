@@ -18,8 +18,9 @@ const readJson = async (gh, path) => {
   const file = await gh.request('GET', path);
   return file?.content ? JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')) : null;
 };
-// Whether a moment (ISO) comes after `t` (ms; null: no bound).
-const after = (at, t) => t == null || Date.parse(at) > t;
+// Whether a moment (ISO) comes at or after `t` (ms; null: no bound): a refusal in the same instant as the owner's
+// answer belongs to the new pause.
+const after = (at, t) => t == null || Date.parse(at) >= t;
 
 export function pausePart(ctx) {
   const { gh, repo, now, log } = ctx;
@@ -89,6 +90,9 @@ export function pausePart(ctx) {
     for (const n of new Set([card, pr].filter(Boolean))) {
       const live = n === card ? labels : names((await gh.getIssue(n))?.labels);
       for (const l of [L.running, L.pending]) if (live.includes(l)) await gh.removeLabel(n, l);
+      // A first card already blocked (refused again after the owner's answer): blocked anew, so that its alert rings
+      // for this new pause (one alert per « blocked » event, see notifyWaiting).
+      if (n === card && planLimit.first && live.includes(L.blocked)) await gh.removeLabel(n, L.blocked);
       await gh.addLabels(n, n === card ? [L.relaunch, L.blocked] : [L.relaunch]);
     }
     const text = planLimit.first

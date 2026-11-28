@@ -326,6 +326,42 @@ test('a saturated service still gets « Relance prévue » retries', async () =>
   assert.ok(!(await labelsOf(gh, 3)).includes(L.blocked));
 });
 
+// ---- Fix round 1 ----
+
+test('during the pause a spec published without validation does not start its build', async () => {
+  const state = { issues: [{ number: 5, body: 'Ma demande', labels: [L.feature, L.specReview, L.autoGo] }], prs: [], comments: {}, events: {}, hub: HUB };
+  const { relay, gh, sent, clock } = make(state, { at: T0 + MIN });
+  await relay.handle({ ...unlabeled(5), fromOwner: false });
+  assert.equal(sent.length, 0);
+  const st = await stateOf(gh, 5);
+  assert.equal(st.stage, 'build');
+  assert.equal(st.planLimit.held, true);
+  assert.ok((await labelsOf(gh, 5)).includes(L.relaunch));
+  clock.t = UNTIL;
+  await relay.retryLaunches();
+  assert.deepEqual(sent.map((s) => payloadOf(s.body).stage), ['build'], 'it starts once the pause is over');
+  assert.ok((await labelsOf(gh, 5)).includes(L.building));
+});
+
+test('refused again after the owner\'s answer: the card is a new first card, with the full message and a new alert', async () => {
+  const state = { issues: [], prs: [], comments: {}, events: {}, hub: { ...HUB, until: null } };
+  stopped(state, 7, { until: null });
+  const { relay, gh, alerts, sent, clock } = make(state, { at: T0 + MIN, env: { NTFY_TOPIC: 'topic' }, answers: [{ status: 429, text: 'Claude AI usage limit reached' }] });
+  await relay.handle(unlabeled(7));
+  assert.equal(alerts.length, 1);
+  clock.t = T0 + 30 * MIN;
+  await relay.handle(said(7, 'réessaie', await labelsOf(gh, 7)));
+  assert.equal(sent.length, 1, 'the routine was asked');
+  const st = await stateOf(gh, 7);
+  assert.equal(st.planLimit.first, true, 'it keeps its first flag');
+  assert.equal(st.planLimit.at, iso(T0 + 30 * MIN));
+  const posted = comments(gh, 7, /Limite du forfait atteinte/);
+  assert.equal(posted.length, 2);
+  assert.ok(posted[1][2].includes("Claude refuse pour l'instant"), 'the full message');
+  assert.ok(!posted[1][2].includes('voir la carte #7'));
+  assert.equal(alerts.length, 2, 'the phone rings again');
+});
+
 test('the hub cannot be read: the project\'s own set-aside cards still pause it', async () => {
   const state = { issues: [{ number: 9, body: '', labels: [L.feature, L.queued], created_at: '2026-01-01' }], prs: [], comments: {}, events: {}, hubFails: true };
   stopped(state, 7, { hubSince: null });

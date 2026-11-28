@@ -405,7 +405,8 @@ export function eventsPart(ctx) {
         const issue = pr ? prIssue(pr) : n;
         // The labels move only once the agent really started (now, or at its relaunch).
         // A blocked PR is often blocked on its issue too: the owner's answer unblocks both.
-        await launch({ stage: action.stage, issue, pr: pr ? n : reopenedPr, owner: true, then: { labels: [
+        // `auto`: a step that starts by itself (a spec published without validation): held during a plan limit pause.
+        await launch({ stage: action.stage, issue, pr: pr ? n : reopenedPr, owner: true, auto: !ownerSaid, then: { labels: [
           { n, add: action.add || [], remove: action.remove || [] },
           ...(pr && issue && action.remove?.includes(L.blocked) ? [{ n: issue, remove: [L.blocked] }] : []),
         ] } });

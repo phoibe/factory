@@ -139,9 +139,10 @@ export function launchesPart(ctx) {
   // and returns false: the guard starts it again later (retryLaunches), quietly. Any other failure throws, as before.
   // The question chat gets one quick retry, then a clear message: the owner waits for an answer there.
   // `owner`: started by the owner's message; such a launch, once saved, is never replaced nor cleared by an automatic one.
-  async function launch({ stage, issue, pr = null, extra = {}, then = {}, quiet = false, owner = false }) {
+  // `auto`: started by no owner message although tagged `owner` (a spec published without validation): held all the same.
+  async function launch({ stage, issue, pr = null, extra = {}, then = {}, quiet = false, owner = false, auto = false }) {
     // The plan limit pause (issue #633): no automatic launch; the owner's own messages still start theirs.
-    if (!owner && stage !== 'question') {
+    if ((!owner || auto) && stage !== 'question') {
       const pause = await planPause();
       if (pause.active) {
         await holdForPause({ stage, issue, pr, extra, then }, pause);
@@ -400,14 +401,15 @@ export function launchesPart(ctx) {
     else if (!own && ev.kind === 'pr') target = prIssue(await gh.getPr(ev.number)) || ev.number;
     const saved = target === ev.number ? own : readRelaunch((await gh.getIssue(target))?.body);
     // A card set aside for the plan limit (issue #633): any answer starts it at once and ends the pause, the other
-    // set-aside cards start behind it.
+    // set-aside cards start behind it. The pause ends before the launch: refused again, the card starts a new pause
+    // as its first card (spec, point 6: « tout recommence comme au point 1 »).
     if (saved?.planLimit && !saved.planLimit.held) {
+      const endedBefore = ctx.pauseEndedAt;
+      ctx.pauseEndedAt = now();
       const result = await retryLaunch(target);
       log(`owner message on #${ev.number}: its card set aside for the plan limit ${result}`);
-      if (result === 'started') {
-        ctx.pauseEndedAt = now();
-        await retryLaunches();
-      }
+      if (result === 'started') await retryLaunches();
+      if (result === 'dropped') ctx.pauseEndedAt = endedBefore;
       if (result === 'dropped' && !(await liveLabels(target)).includes(L.blocked)) return false;
       return true;
     }
