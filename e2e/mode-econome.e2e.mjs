@@ -91,3 +91,48 @@ test('sur téléphone la ligne d un type de tâche ne déborde pas avec sa liste
     assert.ok(m.selects.length === 10 && m.selects.every((r) => r <= 390), JSON.stringify(m));
   });
 });
+
+// The « Consommation » page (issue #628) gets a « Mode économe » list beside « Période » and « Taille ».
+const HOUR = 3600e3;
+const hourKey = (ms) => new Date(ms).toISOString().slice(0, 13);
+function run(hoursAgo, extra, tasks) {
+  const at = Date.now() - hoursAgo * HOUR;
+  return {
+    at: new Date(at).toISOString(), issue: 1, stage: 'build', size: 'small', ...extra,
+    tasks: tasks.map(([type, kind, model, effort]) => ({ type, kind, model, effort })),
+    use: tasks.map(([, , model], i) => [hourKey(at), i, model, 0, 0, 0, 0, 100_000]),
+  };
+}
+function months(runs) {
+  const out = {};
+  runs.forEach((r, i) => { const m = r.at.slice(0, 7); (out[m] ??= { v: 1, runs: {} }).runs[`s${i}`] = r; });
+  return out;
+}
+const FABLE = 'claude-fable-5-2';
+const USAGE = { 'o/r': months([
+  run(2, { economy: true }, [['review', 'final-review', FABLE, 'medium']]),
+  run(3, {}, [['review', 'final-review', FABLE, 'high']]), // a record from before #630: no economy field
+]) };
+const reviewEngines = (page) => page.locator('#usage tbody tr').evaluateAll((trs) => trs
+  .map((tr) => [...tr.querySelectorAll('th, td')].map((c) => c.innerText.trim()))
+  .filter((c) => c[0] === 'Revue').map((c) => c[1]));
+
+test('sur la page Consommation la liste Mode économe filtre les lignes', async () => {
+  await withPanel({ usage: USAGE }, async ({ page, url }) => {
+    await openPage(page, url);
+    await page.getByRole('button', { name: 'Voir la consommation' }).click();
+    await page.getByRole('heading', { name: 'Consommation', level: 1 }).waitFor();
+    await page.locator('#usage:not([aria-busy])').waitFor();
+    const list = page.getByRole('combobox', { name: 'Mode économe' });
+    assert.deepEqual((await list.locator('option').allTextContents()).map((t) => t.trim()), ['Tous', 'Allumé', 'Éteint']);
+    const order = await page.locator('.usage-filters select').evaluateAll((s) => s.map((x) => x.id));
+    assert.equal(order.indexOf('usage-economy'), order.indexOf('usage-size') + 1, 'right after « Taille »');
+    assert.deepEqual((await reviewEngines(page)).sort(), ['Fable · moyen', 'Fable · élevé'].sort());
+    await list.selectOption({ label: 'Allumé' });
+    assert.deepEqual(await reviewEngines(page), ['Fable · moyen']);
+    await page.getByRole('combobox', { name: 'Mode économe' }).selectOption({ label: 'Éteint' });
+    assert.deepEqual(await reviewEngines(page), ['Fable · élevé']);
+    await page.getByRole('combobox', { name: 'Mode économe' }).selectOption({ label: 'Tous' });
+    assert.equal((await reviewEngines(page)).length, 2);
+  });
+});

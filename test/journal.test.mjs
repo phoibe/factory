@@ -62,3 +62,9 @@ test('a secret put before the test command never reaches the committed journal',
   assert.doesNotMatch(e.cmd, /hunter2/);
   assert.match(e.cmd, /DATABASE_URL=… CHROMIUM_PATH=… npm test/);
 });
+
+test('runFromPrompt notes economy mode only when the payload turns it on', () => {
+  assert.equal(runFromPrompt('{"stage":"build","issue":5,"economy":true}').economy, true);
+  assert.ok(!('economy' in runFromPrompt('{"stage":"build","issue":5,"economy":false}')));
+  assert.ok(!('economy' in runFromPrompt('{"stage":"build","issue":5}')));
+});

@@ -17,11 +17,13 @@ const USAGE_REF = 'claude/factory-usage';
 const runnersFile = (path) => readRunnersFile(api, path);
 const DAY = 24 * 3600e3;
 const SIZES = [['all', 'Toutes les demandes'], ['small', 'Petites'], ['medium', 'Moyennes'], ['large', 'Grandes']];
+// Issue #630: the runs made in economy mode, or not (the records from before it count as off).
+const ECONOMY = [['all', 'Tous'], ['on', 'Allumé'], ['off', 'Éteint']];
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const OUTSIDE_HELP = 'En dehors de la factory : vos discussions sur claude.ai, vos propres sessions, vos tâches planifiées et l\'onglet « Agent ».';
 const EMPTY = 'Aucune mesure pour l\'instant. Les chiffres arrivent à la fin du prochain lancement de la factory.';
 
-const fresh = () => ({ seq: 0, runs: [], missing: [], quota: emptyQuota(), unreadable: false, period: null, size: 'all', open: new Set(),
+const fresh = () => ({ seq: 0, runs: [], missing: [], quota: emptyQuota(), unreadable: false, period: null, size: 'all', economy: 'all', open: new Set(),
   reset: { all: { day: '', hour: '' }, fable: { day: '', hour: '' } }, reading: { all: '', fable: '' }, error: '', resetError: '', asking: null, message: '', saving: null, focus: null, editReset: false, confirmDelete: false });
 const emptyQuota = () => ({ reset: { all: null, fable: null }, readings: [], calibration: null });
 const usage = fresh();
@@ -259,7 +261,7 @@ function render() {
   const periods = periodOptions(now, usage.quota.reset.all);
   const period = periods.find((p) => p.id === usage.period) || periods[0];
   usage.period = period.id;
-  const { rows, total } = aggregate(usage.runs, { from: period.from, to: period.to, size: usage.size, cost });
+  const { rows, total } = aggregate(usage.runs, { from: period.from, to: period.to, size: usage.size, economy: usage.economy, cost });
   const perPoint = livePerPoint(usage.quota, quotaCost);
   const priced = new Date(`${PRICES_DATE}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   $('usage').removeAttribute('aria-busy');
@@ -270,7 +272,8 @@ function render() {
     // replaceChildren would print a null as the text « null »: absent parts are left out.
     ...[measured ? el('div', { class: 'usage-filters' },
       select('usage-period', 'Période', periods.map((p) => [p.id, p.label]), period.id, (v) => { disarm(); usage.period = v; render(); }, false),
-      select('usage-size', 'Taille', SIZES, usage.size, (v) => { disarm(); usage.size = v; render(); }, false)) : null,
+      select('usage-size', 'Taille', SIZES, usage.size, (v) => { disarm(); usage.size = v; render(); }, false),
+      select('usage-economy', 'Mode économe', ECONOMY, usage.economy, (v) => { disarm(); usage.economy = v; render(); }, false)) : null,
     rows.length ? table(rows, total, perPoint, period.id) : el('p', { class: 'usage-empty' }, EMPTY),
     measured ? el('p', { class: 'muted usage-note' }, `Équivalent au tarif public de Claude du ${priced}. Ce n'est pas une facture.`) : null,
     plan(now)].filter(Boolean));
