@@ -44,3 +44,11 @@ test('build.md step 5 applies the cap to a small feature in economy mode', () =>
   assert.match(step5, /mode économe/i);
   assert.match(step5, /`medium` au plus/);
 });
+
+// Review remark on #630: only the first full read of a general review keeps its effort; the rounds that follow the
+// review of its fixes (audit.md, through code-review.md) follow the economy rule like any other.
+test('AGENT.md: economy mode leaves only the first full read of a general review alone, not the rounds of its fixes', () => {
+  assert.doesNotMatch(economy, /la phase amont, la review générale gardent/);
+  assert.match(economy, /la première lecture de tout le code d'une review générale/);
+  assert.match(economy, /revue des corrections d'une review générale comprise/);
+});
