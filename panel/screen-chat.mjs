@@ -1,5 +1,5 @@
 import { toBase64, fromBase64 } from './lib.mjs';
-import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
+import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
 import { $, store, app, el, toast, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call } from './common.mjs';
@@ -9,7 +9,7 @@ import { API, guardRead, api } from './github.mjs';
 // while it is missing, the message box otherwise. Never on a phone: the keyboard would hide half the screen.
 function focusChat() {
   if (!matchMedia('(pointer: fine)').matches) return;
-  const field = $(needsReadToken() ? 'read-token' : 'chat-input');
+  const field = $(needsReadToken() ? 'read-token' : readOnly() ? 'chat-continue-new' : 'chat-input');
   field.focus({ preventScroll: true }); // the browser would centre it, pushing the tabs off a short screen
   // A laptop screen can leave the box just below the fold: show it whole, with its focus ring.
   (field.closest('.composer') || field).scrollIntoView({ block: 'nearest' });
@@ -124,8 +124,9 @@ const threadShown = () => !chatAway() && (!matchMedia('(max-width: 700px)').matc
 
 // A slow conversation (an issue) has a number for key; a live one a string id.
 const slowKey = (key) => typeof key === 'number';
-// A slow conversation cannot be continued while the live chat exists: it is read-only (issue #642).
-const readOnly = () => Boolean(chat.server) && slowKey(chat.open);
+// A slow conversation cannot be continued while the live chat exists: it is read-only (issue #642), from the moment a
+// message falls back to it (its issue not created yet).
+const readOnly = () => Boolean(chat.server) && (slowKey(chat.open) || Boolean(chat.pending?.fellBack));
 
 const isUnread = (c) => (slowKey(c.key) ? unread(c, chat.seen) : serverUnread(c, chat.seen));
 
@@ -527,7 +528,8 @@ function bubble(m, foot = null) {
       el('strong', {}, i.kind === 'bug' ? 'Bug créé' : 'Fonctionnalité créée'), ` · ${i.title}`, el('span', { 'aria-hidden': 'true' }, ' ↗'))),
     ...(m.proposals || []).map(proposalCard),
     ...(foot || [el('div', { class: 'msg-foot' },
-      el('span', { class: 'meta' }, m.who === 'agent' ? 'Agent · ' : '', m.at ? timeOf(m.at) : 'envoi…'),
+      // The earlier exchange a fallback carries has no time (issue #642).
+      m.earlier ? null : el('span', { class: 'meta' }, m.who === 'agent' ? 'Agent · ' : '', m.at ? timeOf(m.at) : 'envoi…'),
       m.who === 'agent' && m.text ? copyButton('Copier la réponse', 'copy-answer', () => m.text) : null)]));
 }
 
@@ -816,7 +818,7 @@ function liveBubble() {
   return el('li', { class: 'msg agent', id: 'live-bubble' },
     live.text
       ? el('div', { class: 'bubble' }, richText(live.text))
-      : el('div', { class: 'bubble typing', role: 'img', 'aria-label': 'L\'agent réfléchit' }, el('span'), el('span'), el('span')),
+      : typingDots(live.status),
     thinkingMeta(live.status, live.since, USUAL.live));
 }
 
@@ -840,12 +842,20 @@ function drawChatList() {
   const items = $('chat-items');
   if (!chat.list && chat.error) return items.replaceChildren(el('li', {}, el('div', { class: 'chat-error', role: 'alert' }, el('strong', {}, 'Impossible de charger les discussions'), el('span', { class: 'muted' }, 'Vérifiez votre connexion.'), el('button', { type: 'button', class: 'secondary', onclick: () => { chat.error = false; drawChatList(); refreshChat(); } }, 'Réessayer'))));
   if (!chat.list) return items.replaceChildren(el('li', { class: 'sk-chat' }, el('span', { class: 'visually-hidden' }, 'Chargement…'), el('span', { class: 'sk-bar', style: 'width:70%' }), el('span', { class: 'sk-bar', style: 'width:50%' })));
-  if (!chat.list.length) return items.replaceChildren(el('li', { class: 'muted chat-empty' }, 'Aucune conversation pour l\'instant.'));
+  // A conversation on its way that the list does not hold yet (its first message): shown at the top, answering.
+  const coming = (chat.pending || chat.live) && !chat.list.some((c) => c.key === chat.open)
+    ? el('li', {}, el('button', { type: 'button', class: 'conv current', 'aria-current': 'true', onclick: () => { $('chat').classList.add('viewing'); drawChat(); } },
+      el('span', { class: 'conv-title' }, chat.pending?.title || titleFrom(chat.pending?.text || 'Image envoyée')),
+      el('span', { class: 'conv-meta' }, el('span', { class: 'typing-dot', 'aria-hidden': 'true' }), 'L\'agent réfléchit')))
+    : null;
+  if (!chat.list.length) return items.replaceChildren(coming || el('li', { class: 'muted chat-empty' }, 'Aucune conversation pour l\'instant.'));
   const open = chat.list.filter((c) => c.state === 'open');
   const done = chat.list.filter((c) => c.state !== 'open');
   const row = (c) => {
     const key = c.key;
-    const thinking = !slowKey(key) ? Boolean(chat.live) && chat.open === key : c.state === 'open' && c.labels.some((l) => l.name === 'factory:running');
+    // A slow conversation whose message just fell back is answering too, before its agent starts (issue #642).
+    const thinking = !slowKey(key) ? Boolean(chat.live || chat.pending?.fellBack) && chat.open === key
+      : c.state === 'open' && (c.labels.some((l) => l.name === 'factory:running') || (chat.open === key && chat.issue?.number === key && chat.server && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking'));
     const fresh = isUnread(c) && !(chat.open === key && threadShown());
     const unsent = chat.unsent.shown(key).length > 0;
     return el('li', {},
@@ -855,7 +865,7 @@ function drawChatList() {
           thinking ? 'L\'agent réfléchit' : fresh ? 'Nouvelle réponse' : timeOf(c.updated),
           unsent ? el('span', { class: 'conv-unsent' }, 'Non envoyé') : null)));
   };
-  items.replaceChildren(...open.map(row), ...(done.length ? [el('li', { class: 'chat-sep' }, 'Terminées')] : []), ...done.map(row));
+  items.replaceChildren(...(coming ? [coming] : []), ...open.map(row), ...(done.length ? [el('li', { class: 'chat-sep' }, 'Terminées')] : []), ...done.map(row));
   const n = open.filter(isUnread).length;
   // Away from the thread, a screen reader hears that an answer came in (the badge itself is silent).
   if (chat.badge != null && n > chat.badge && !threadShown()) {
@@ -892,7 +902,7 @@ function drawThread() {
   const waiting = unsentBubbles();
   if (fell) {
     $('chat-tools').hidden = true;
-    list.replaceChildren(bubble({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: null }),
+    list.replaceChildren(...chat.pending.earlier.map((m) => bubble(m)), bubble({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: null }),
       fallbackNotice(), thinkingBubble(chat.pending.since, SLOW_STEP.sent));
   } else if (isNew && !chat.pending && !waiting.length) {
     list.replaceChildren(el('li', { class: 'chat-intro' },
@@ -911,14 +921,16 @@ function drawThread() {
     const fellAt = messages.at(-1)?.who === 'me' ? chat.fellBack.get(chat.issue.number) : null;
     const tail = status === 'thinking'
       ? [...(fellAt ? [fallbackNotice()] : []), thinkingBubble(chat.pending?.since || fellAt || waitingSince(messages) || messages.findLast((m) => m.who === 'me')?.at, chat.pending ? SLOW_STEP.sent : slowStep(chat.issue))]
-      // With the live chat, a slow conversation is continued in a new one (issue #642).
-      : readOnly() ? continueNotice()
+      // With the live chat, a slow conversation is continued in a new one, offered in the composer's place (issue #642).
+      : readOnly() ? null
         : status === 'late'
           ? el('li', { class: 'notice' }, 'Pas encore de réponse. Renvoyez votre message un peu plus tard.')
           : status === 'closed' ? el('li', { class: 'notice' }, 'Conversation terminée. Écrivez un message pour la reprendre.') : null;
-    list.replaceChildren(...messages.map((m) => bubble(m)), ...waiting, ...[tail || []].flat());
+    // The exchange a fallback carries comes first, read-only, never counted as an answer.
+    list.replaceChildren(...contextMessages(chat.issue.body).map((m) => bubble(m)), ...messages.map((m) => bubble(m)), ...waiting, ...[tail || []].flat());
     announceAnswers(chat.issue.number, messages);
-    $('chat-close').hidden = status === 'closed';
+    // Nothing to end while a fallback's answer is awaited, as on the live path.
+    $('chat-close').hidden = status === 'closed' || (readOnly() && status === 'thinking');
   } else {
     list.replaceChildren(el('li', { class: 'muted chat-empty' }, 'Chargement…'), ...waiting);
   }
@@ -932,23 +944,32 @@ function endThread() {
   replaceToast();
 }
 
-// The composer, and the buttons that send a message, are hidden in a read-only conversation (issue #642).
+// In a read-only conversation (issue #642) the composer and the buttons that send a message give way, in the same place,
+// to « Pour continuer, démarrez une nouvelle conversation. » and its button. The keyboard that was in the composer (a
+// message that just fell back) goes to that button.
+$('chat-continue-said').textContent = CONTINUE_SAID;
+$('chat-continue-new').addEventListener('click', () => selectConversation('new'));
 function drawComposer() {
   const off = readOnly();
+  const was = $('chat-form').hidden;
+  // The send button is disabled while sending: the focus it had is then on the page itself.
+  const typing = $('chat-form').contains(document.activeElement) || (!was && document.activeElement === document.body && threadShown());
+  $('chat-continue').hidden = !off;
   $('chat-form').hidden = off;
+  if (off && typing) $('chat-continue-new').focus({ preventScroll: true });
   $('chat-pending').hidden = off || !chat.files.length;
   $('chat-feature').hidden = off;
   $('chat-bug').hidden = off;
 }
 
-const fallbackNotice = () => el('li', { class: 'notice' }, FALLBACK_SAID);
-const continueNotice = () => el('li', { class: 'notice' }, CONTINUE_SAID, ' ',
-  el('button', { type: 'button', class: 'secondary small-btn', onclick: () => selectConversation('new') }, 'Nouvelle conversation'));
+const fallbackNotice = () => el('li', { class: 'notice fallback' }, FALLBACK_SAID);
 
 // The agent's « typing » bubble with the slow path's step and the time it has been waiting.
-const thinkingBubble = (since, label) => el('li', { class: 'msg agent' },
-  el('div', { class: 'bubble typing', role: 'img', 'aria-label': 'L\'agent réfléchit' }, el('span'), el('span'), el('span')),
-  thinkingMeta(label, since, USUAL.slow));
+const thinkingBubble = (since, label) => el('li', { class: 'msg agent' }, typingDots(label), thinkingMeta(label, since, USUAL.slow));
+// The dots are named by the step on screen: a new name at each step, never at each second (not a live region).
+function typingDots(step) {
+  return el('div', { class: 'bubble typing', role: 'img', 'aria-label': step || 'L\'agent réfléchit' }, el('span'), el('span'), el('span'));
+}
 
 // The list is redrawn on every poll: only a new answer of the agent is read out, not the whole conversation again.
 let announced = { id: null, count: 0 };
@@ -985,7 +1006,8 @@ function drawServerChat(isNew) {
     list.replaceChildren(...waiting);
   } else if (chat.conv || chat.live) {
     const messages = serverMessages(chat.conv);
-    if (chat.pending) messages.push({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: null });
+    // « envoi… » until the chat server takes the message, then its time like any message sent.
+    if (chat.pending) messages.push({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: chat.pending.at || null });
     const tail = chat.live ? liveBubble()
       : entry?.state === 'closed' ? el('li', { class: 'notice' }, 'Conversation terminée. Écrivez un message pour la reprendre.') : null;
     list.replaceChildren(...messages.map((m) => bubble(m)), ...waiting, ...(tail ? [tail] : []));
@@ -1008,7 +1030,9 @@ function selectConversation(n) {
   const list = $('chat-messages');
   list.scrollTop = list.scrollHeight;
   if (n !== 'new') { clearTimeout(chat.timer); refreshChat(); }
-  if (n === 'new' || matchMedia('(pointer: fine)').matches) $('chat-input').focus();
+  // A read-only conversation: the keyboard goes to « Nouvelle conversation », in the composer's place (issue #642).
+  if (readOnly()) $('chat-continue-new').focus({ preventScroll: true });
+  else if (n === 'new' || matchMedia('(pointer: fine)').matches) $('chat-input').focus();
 }
 
 // The attachments branch holds images only (never merged); it is created on the first image.
@@ -1080,7 +1104,7 @@ function drawPendingImages() {
 function placeToast() {
   const t = $('toast');
   const strip = $('chat-pending');
-  const box = strip.hidden ? $('chat-form') : strip;
+  const box = !strip.hidden ? strip : readOnly() ? $('chat-continue') : $('chat-form');
   if (!threadShown() || needsReadToken() || !box.getClientRects().length) { t.style.setProperty('--toast-bottom', '24px'); return; }
   const top = box.getBoundingClientRect().top;
   t.style.setProperty('--toast-bottom', `${toastBottom(innerHeight, top, t.offsetHeight)}px`);
@@ -1117,8 +1141,9 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
   // The composer empties at once and the message shows as being sent, in a new conversation too (issue #580).
   if (withImages && !again && !fallback) clearComposer();
   chat.pending = fallback
-    ? { text, previews: files.map((f) => f.url), since: fallback.since, fellBack: true, title: fallback.title }
+    ? { text, previews: files.map((f) => f.url), since: fallback.since, fellBack: true, title: fallback.title, earlier: contextMessages(fallback.context) }
     : { text, previews: files.map((f) => f.url), since: new Date().toISOString() };
+  const mine = chat.pending; // cleared when the owner opens another conversation meanwhile
   drawChat();
   try {
     const open = fallback ? 'new' : chat.open, wasClosed = !fallback && chat.issue?.state === 'closed';
@@ -1128,10 +1153,14 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
     if (typeof open !== 'number') {
       const issue = await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title: fallback?.title || titleFrom(text || 'Image envoyée'), labels: [CHAT_LABEL], body }) });
       if (gone()) return;
-      chat.pending = null; // the issue's description is the message
-      chat.open = issue.number;
-      chat.issue = issue;
-      chat.comments = [];
+      // The issue's description is the message. It opens unless the owner went elsewhere meanwhile (« Nouvelle
+      // conversation » is offered as soon as a message falls back).
+      if (chat.pending === mine) {
+        chat.open = issue.number;
+        chat.issue = issue;
+        chat.comments = [];
+      }
+      chat.pending = null;
       markSeen(issue);
       if (fallback) chat.fellBack.set(issue.number, fallback.since);
       if (again) chat.unsent.remove(key, again.id);
@@ -1231,6 +1260,7 @@ async function sendToServer(text, files, withImages, again = null) {
     }
     if (failed) throw down.timedOut ? saidError(agentRefusal()) : failed;
     reached = true;
+    if (res.ok && chat.pending && !gone()) { chat.pending.at = live.since; drawChat(); }
     if (!res.ok) {
       if (res.status === 401) throw Object.assign(saidError('GitHub a refusé votre jeton de lecture : il a sans doute expiré ou été supprimé. Créez-en un nouveau avec le bouton ci-dessus.'), { readToken: true });
       if (body.code === 'writable') throw Object.assign(saidError(WRITABLE_TOKEN), { readToken: true });

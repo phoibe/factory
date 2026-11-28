@@ -290,6 +290,29 @@ test('chatMessages hides the fallback context', async () => {
   assert.equal(msgs[0].text, 'Ma question');
 });
 
+test('CONTINUE_SAID only says what to do', async () => {
+  const { CONTINUE_SAID } = await import('../panel/chat.mjs');
+  assert.equal(CONTINUE_SAID, 'Pour continuer, démarrez une nouvelle conversation.');
+});
+
+test('contextMessages gives back the earlier exchange a fallback carries, for the screen', async () => {
+  const { contextBlock, contextMessages } = await import('../panel/chat.mjs');
+  const before = [{ who: 'me', text: 'Comment exporter ?' }, { who: 'agent', text: 'Depuis Paramètres.\n\nEn CSV.' }];
+  assert.deepEqual(contextMessages(`Et en PDF ?${contextBlock(before)}`), [
+    { who: 'me', text: 'Comment exporter ?', earlier: true },
+    { who: 'agent', text: 'Depuis Paramètres.\n\nEn CSV.', earlier: true },
+  ]);
+  assert.deepEqual(contextMessages(`Et en PDF ?${contextBlock(before)}`.replace(/\n/g, '\r\n')).map((m) => m.who), ['me', 'agent']);
+  assert.deepEqual(contextMessages('Sans échange avant'), []);
+  assert.deepEqual(contextMessages(null), []);
+  // A long exchange cut at its start: only whole messages are shown.
+  const long = Array.from({ length: 30 }, (_, i) => ({ who: i % 2 ? 'agent' : 'me', text: `${i} ${'x'.repeat(1000)}` }));
+  const kept = contextMessages(`Q${contextBlock(long)}`);
+  assert.ok(kept.length > 0 && kept.length < 30);
+  assert.ok(kept.every((m) => /^\d+ x+$/.test(m.text)));
+  assert.equal(kept.at(-1).text.split(' ')[0], '29');
+});
+
 test('chatList mixes live and slow conversations by date', async () => {
   const { chatList, sortChats } = await import('../panel/chat.mjs');
   const list = chatList(

@@ -116,6 +116,18 @@ export function titleFrom(text) {
   return line.length <= 70 ? line : `${line.slice(0, 68).replace(/\s+\S*$/, '')}…`;
 }
 
+// The earlier exchange a fallback carries (contextBlock), given back to the screen: shown read-only above the message
+// that fell back, so the new conversation never looks like lost history (issue #642). Only whole messages, no time.
+export function contextMessages(body) {
+  const s = String(body ?? '').replace(/\r\n/g, '\n');
+  const at = s.indexOf(CONTEXT_HEAD.trimStart());
+  if (at < 0) return [];
+  return s.slice(at + CONTEXT_HEAD.trimStart().length).split(/\n\n(?=\[(?:Vous|Agent)\] )/)
+    .map((p) => /^\[(Vous|Agent)\] ([\s\S]*)$/.exec(p))
+    .filter((m) => m && m[2].trim())
+    .map((m) => ({ who: m[1] === 'Agent' ? 'agent' : 'me', text: m[2].trim(), earlier: true }));
+}
+
 // Open conversations first, then the finished ones, most recently active first.
 export function conversations(issues = []) {
   return issues
@@ -302,7 +314,7 @@ export const SLOW_STEP = { sent: "Message envoyé, l'agent va démarrer…", sta
 export const slowStep = (issue) => (names(issue?.labels).includes('factory:running') ? SLOW_STEP.started : SLOW_STEP.sent);
 
 export const FALLBACK_SAID = 'La discussion en direct ne répond pas : réponse plus lente, environ 1 à 2 min';
-export const CONTINUE_SAID = 'Pour continuer, démarrez une nouvelle conversation : elle vous répondra en quelques secondes.';
+export const CONTINUE_SAID = 'Pour continuer, démarrez une nouvelle conversation.';
 // A cold start takes seconds: past this without any answer, the chat server is down.
 export const LIVE_WAKE_MS = 45_000;
 

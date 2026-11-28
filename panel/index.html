@@ -106,6 +106,10 @@
             <textarea id="chat-input" rows="1" placeholder="Écrivez votre message…"></textarea>
             <button id="chat-send" type="submit" aria-label="Envoyer"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
           </form>
+          <div id="chat-continue" class="composer continue" hidden>
+            <p id="chat-continue-said"></p>
+            <button id="chat-continue-new" type="button" class="secondary">Nouvelle conversation</button>
+          </div>
         </section>
       </div>
       <div id="rules-panel" role="tabpanel" aria-labelledby="tab-rules" hidden><form id="rules"></form></div>

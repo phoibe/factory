@@ -360,8 +360,11 @@ test('le premier message d\'une nouvelle conversation, une fois renvoyé, fait a
     await restore(page);
     await resendButton(page, 0).click();
     await page.locator('#chat-messages .msg.agent', { hasText: 'Bonjour.' }).waitFor();
+    // The conversation shows in the list while its answer comes (issue #642); checked once the answer is complete.
+    await page.waitForFunction(() => !document.getElementById('live-bubble'));
     await page.locator('.conv').first().waitFor();
     assert.equal(await page.locator('.conv').count(), 1);
+    assert.equal(await page.locator('.conv', { hasText: 'L\'agent réfléchit' }).count(), 0);
     assert.equal(await unsent(page).count(), 1);
     assert.match(await unsent(page).textContent(), /Second/);
     const last = await page.evaluate(() => [...document.querySelectorAll('#chat-messages > li')].at(-1).classList.contains('unsent'));
