@@ -5,3 +5,8 @@
 {"t":"2026-11-28T19:13:04.973Z","kind":"test","cmd":"node --test test/chat-server.test.mjs 2>&1 | tail -15; head -20 server/chat/test_service.py; sed -n 545,600p e2e/unsent-message.e2e.mjs","ok":true,"id":"toolu_01XEVe9i4Lg8SuXJ7Qyyf52c"}
 {"t":"2026-11-28T19:13:10.884Z","kind":"test","cmd":"timeout 170 node --test e2e/read-token.e2e.mjs 2>&1 | tail -8","ok":false,"id":"toolu_01HUCWBkG2QzwAVzpdWzHsRT"}
 {"t":"2026-11-28T19:13:15.144Z","kind":"test","cmd":"timeout 170 node --test e2e/read-token.e2e.mjs 2>&1 | grep -m3 -i \"error\\|cannot\"; ls node_modules 2>&1 | head -3; sed -n 1,40p a11y/browser.mjs","ok":true,"id":"toolu_01MMHgwBAeWCvDG6AHk79JKj"}
+{"t":"2026-11-28T19:20:12.396Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Exécuter le plan","id":"toolu_017KNNbnQkYzPG3LSf4ro2PM"}
+{"t":"2026-11-28T19:20:22.919Z","kind":"skill","name":"executing-plans","id":"toolu_0115JyAwtidowtHBGMEhb2i5"}
+{"t":"2026-11-28T19:20:23.139Z","kind":"skill","name":"test-driven-development","id":"toolu_01BiVgxgAgTNDCstHmhpYLk7"}
+{"t":"2026-11-28T19:20:44.757Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ns=… only accepts a Modal address or localhost', () => {\n  assert.equal(chatServerUrl('https://me--factory-chat-web.modal.run'), 'https://me--factory-chat-web.modal.run');\"\"\"","ok":false,"id":"toolu_01XJ1hQ9nUCbZVhyvGFcfJGy"}
+{"t":"2026-11-28T19:20:52.176Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ns=… only a Modal address (or a local one, for development) is accepted.\nexport const chatServerUrl = (url) => (/^(https:\\\\/\\\\/[a-z0-9-]+\\\\.modal\\\\.run|\"\"\",\"\"\"// only a Modal","ok":true,"id":"toolu_013BYTB3ex9cPPkXdtbpNT3A"}

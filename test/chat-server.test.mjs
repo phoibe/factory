@@ -22,3 +22,16 @@ test('the chat server probes the same writes as the panel', async () => {
   const source = await readFile(new URL('../server/chat/service.py', import.meta.url), 'utf8');
   assert.deepEqual(pythonProbes(source), WRITE_PROBES);
 });
+
+// Issue #642: Modal added its region to the address and the panel silently refused it for three weeks.
+test('the Pages deploy fails when the panel refuses the published chat server address', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const yml = await readFile(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
+  const at = yml.indexOf('chatServerUrl(');
+  assert.ok(at > 0, 'no check of the published address');
+  assert.ok(yml.includes('_site/chat-server.json'));
+  assert.ok(at > yml.indexOf('actions/deploy-pages'), 'the check runs after the deploy');
+  const step = yml.slice(yml.lastIndexOf('- name:', at), at);
+  assert.ok(!/continue-on-error/.test(yml.slice(yml.lastIndexOf('- name:', at))), 'the check may not be ignored');
+  assert.match(step, /- name:/);
+});

@@ -150,8 +150,10 @@ test('previewFrom and sessionFrom ignore links planted by a stranger on a public
   assert.equal(sessionFrom([{ user: { login: 'github-actions[bot]' }, body }]), 'https://claude.ai/code/session_1');
 });
 
-test('chatServerUrl only accepts a Modal address or localhost', () => {
+test('chatServerUrl accepts a Modal address with or without its region, or localhost', () => {
   assert.equal(chatServerUrl('https://me--factory-chat-web.modal.run'), 'https://me--factory-chat-web.modal.run');
+  assert.equal(chatServerUrl('https://phoibe--factory-chat-web.us-east.modal.run'), 'https://phoibe--factory-chat-web.us-east.modal.run');
+  for (const bad of ['https://x.us-east.modal.run.evil.example', 'https://a.b.c.modal.run', 'https://x.us_east.modal.run', 'http://x.us-east.modal.run']) assert.equal(chatServerUrl(bad), null);
   assert.equal(chatServerUrl('http://localhost:8000'), 'http://localhost:8000');
   for (const bad of ['https://evil.example', 'https://x.modal.run.evil.example', 'https://evil.example/.modal.run', 'http://x.modal.run', '', null]) assert.equal(chatServerUrl(bad), null);
 });
