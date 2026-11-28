@@ -144,3 +144,46 @@ test('sur téléphone une seule colonne, la liste Mode pleine largeur, bouton et
     assert.ok(m.help.top >= m.button.bottom, `phrase not under the button: ${JSON.stringify(m)}`);
   });
 });
+
+// The « Consommation » page: the third list is « Revues allégées » (the `economy` field of the records).
+const HOUR = 3600e3;
+const hourKey = (ms) => new Date(ms).toISOString().slice(0, 13);
+function run(hoursAgo, extra, tasks) {
+  const at = Date.now() - hoursAgo * HOUR;
+  return {
+    at: new Date(at).toISOString(), issue: 1, stage: 'build', size: 'small', ...extra,
+    tasks: tasks.map(([type, kind, model, effort]) => ({ type, kind, model, effort })),
+    use: tasks.map(([, , model], i) => [hourKey(at), i, model, 0, 0, 0, 0, 100_000]),
+  };
+}
+function months(runs) {
+  const out = {};
+  runs.forEach((r, i) => { const m = r.at.slice(0, 7); (out[m] ??= { v: 1, runs: {} }).runs[`s${i}`] = r; });
+  return out;
+}
+const USAGE = { 'o/r': months([
+  run(2, { economy: true }, [['review', 'final-review', 'claude-fable-5-2', 'medium']]),
+  run(3, {}, [['review', 'final-review', 'claude-opus-5-5', 'xhigh']]), // no economy field: off
+]) };
+const reviewEngines = (page) => page.locator('#usage tbody tr').evaluateAll((trs) => trs
+  .map((tr) => [...tr.querySelectorAll('th, td')].map((c) => c.innerText.trim()))
+  .filter((c) => c[0] === 'Revue').map((c) => c[1]));
+
+test('sur la page Consommation la troisième liste est Revues allégées et filtre comme avant', async () => {
+  await withPanel({ usage: USAGE }, async ({ page, url }) => {
+    await openPage(page, url);
+    await page.getByRole('button', { name: 'Voir la consommation' }).click();
+    await page.getByRole('heading', { name: 'Consommation', level: 1 }).waitFor();
+    await page.locator('#usage:not([aria-busy])').waitFor();
+    const lists = page.locator('.usage-filters select');
+    assert.equal(await lists.nth(2).getAttribute('id'), 'usage-economy');
+    const list = page.getByRole('combobox', { name: 'Revues allégées', exact: true });
+    assert.deepEqual((await list.locator('option').allTextContents()).map((t) => t.trim()), ['Tous', 'Allumé', 'Éteint']);
+    await list.selectOption({ label: 'Allumé' });
+    assert.deepEqual(await reviewEngines(page), ['Fable · moyen']);
+    await page.getByRole('combobox', { name: 'Revues allégées', exact: true }).selectOption({ label: 'Éteint' });
+    assert.deepEqual(await reviewEngines(page), ['Opus · très élevé']);
+    await page.getByRole('combobox', { name: 'Revues allégées', exact: true }).selectOption({ label: 'Tous' });
+    assert.deepEqual((await reviewEngines(page)).sort(), ['Fable · moyen', 'Opus · très élevé'].sort());
+  });
+});

@@ -95,7 +95,7 @@ test('sur téléphone la ligne d un type de tâche ne déborde pas avec sa liste
   });
 });
 
-// The « Consommation » page (issue #628) gets a « Mode économe » list beside « Période » and « Taille ».
+// The « Consommation » page (issue #628) gets a « Revues allégées » list beside « Période » and « Taille ».
 const HOUR = 3600e3;
 const hourKey = (ms) => new Date(ms).toISOString().slice(0, 13);
 function run(hoursAgo, extra, tasks) {
@@ -120,22 +120,22 @@ const reviewEngines = (page) => page.locator('#usage tbody tr').evaluateAll((trs
   .map((tr) => [...tr.querySelectorAll('th, td')].map((c) => c.innerText.trim()))
   .filter((c) => c[0] === 'Revue').map((c) => c[1]));
 
-test('sur la page Consommation la liste Mode économe filtre les lignes', async () => {
+test('sur la page Consommation la liste Revues allégées filtre les lignes', async () => {
   await withPanel({ usage: USAGE }, async ({ page, url }) => {
     await openPage(page, url);
     await page.getByRole('button', { name: 'Voir la consommation' }).click();
     await page.getByRole('heading', { name: 'Consommation', level: 1 }).waitFor();
     await page.locator('#usage:not([aria-busy])').waitFor();
-    const list = page.getByRole('combobox', { name: 'Mode économe' });
+    const list = page.getByRole('combobox', { name: 'Revues allégées' });
     assert.deepEqual((await list.locator('option').allTextContents()).map((t) => t.trim()), ['Tous', 'Allumé', 'Éteint']);
     const order = await page.locator('.usage-filters select').evaluateAll((s) => s.map((x) => x.id));
     assert.equal(order.indexOf('usage-economy'), order.indexOf('usage-size') + 1, 'right after « Taille »');
     assert.deepEqual((await reviewEngines(page)).sort(), ['Fable · moyen', 'Fable · élevé'].sort());
     await list.selectOption({ label: 'Allumé' });
     assert.deepEqual(await reviewEngines(page), ['Fable · moyen']);
-    await page.getByRole('combobox', { name: 'Mode économe' }).selectOption({ label: 'Éteint' });
+    await page.getByRole('combobox', { name: 'Revues allégées' }).selectOption({ label: 'Éteint' });
     assert.deepEqual(await reviewEngines(page), ['Fable · élevé']);
-    await page.getByRole('combobox', { name: 'Mode économe' }).selectOption({ label: 'Tous' });
+    await page.getByRole('combobox', { name: 'Revues allégées' }).selectOption({ label: 'Tous' });
     assert.equal((await reviewEngines(page)).length, 2);
   });
 });
