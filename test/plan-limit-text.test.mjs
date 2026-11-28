@@ -12,14 +12,14 @@ test('the spec example, verbatim', () => {
   assert.equal(text, [
     "⏸️ **Limite du forfait atteinte** : Claude refuse pour l'instant de faire travailler **Fable**, utilisé pour Plans et organisation et pour la Revue. J'ai arrêté cette tâche ; le travail déjà fait est gardé.",
     "La limite se termine vers **18:00**, d'après Claude. D'ici là, la factory ne prend plus de nouvelle demande et ne relance rien, sur tous vos projets.",
-    "Vous pouvez :\n- attendre : la carte repart toute seule à 18:00, là où elle s'était arrêtée ;\n- choisir un autre moteur pour Plans et organisation et pour la Revue dans les Réglages généraux, puis répondre ici (par exemple « réessaie ») : la carte repart tout de suite.",
+    "Vous pouvez :\n- attendre : la carte repart toute seule à\u00a018:00, là où elle s'était arrêtée ;\n- choisir un autre moteur pour Plans et organisation et pour la Revue dans les Réglages généraux, puis répondre ici (par exemple « réessaie ») : la carte repart tout de suite.",
   ].join('\n\n'));
 });
 
 test('a far end time names the day', () => {
   const text = planLimitMessage({ scope: 'model', family: 'fable', until: monday, roles: ['plan'], now });
-  assert.match(text, /La limite se termine \*\*lundi à 9:00\*\*, d'après Claude\./);
-  assert.match(text, /repart toute seule lundi à 9:00, là où/);
+  assert.match(text, /La limite se termine \*\*lundi\u00a0à\u00a09:00\*\*, d'après Claude\./);
+  assert.match(text, /repart toute seule lundi\u00a0à\u00a09:00, là où/);
 });
 
 test('an unknown end time waits for the answer', () => {
@@ -38,7 +38,7 @@ test('no roles: the family alone', () => {
 test('every model: waiting is the only way', () => {
   const text = planLimitMessage({ scope: 'all', family: null, until: at18, roles: [], now });
   assert.match(text, /de faire travailler tous les moteurs\. J'ai arrêté/);
-  assert.match(text, /Tous les moteurs sont concernés : changer de moteur n'aidera pas, il faut attendre\. La carte repart toute seule à 18:00, là où elle s'était arrêtée ; si vous répondez ici avant \(par exemple « réessaie »\), elle repart tout de suite\./);
+  assert.match(text, /Tous les moteurs sont concernés : changer de moteur n'aidera pas, il faut attendre\. La carte repart toute seule à\u00a018:00, là où elle s'était arrêtée ; si vous répondez ici avant \(par exemple « réessaie »\), elle repart tout de suite\./);
   assert.doesNotMatch(text, /Réglages généraux, puis/);
   const unknown = planLimitMessage({ scope: 'all', family: null, until: null, roles: [], now });
   assert.match(unknown, /il faut attendre\. Quand la limite sera passée, répondez ici \(par exemple « réessaie »\) : la carte repart tout de suite\.$/);
@@ -47,7 +47,7 @@ test('every model: waiting is the only way', () => {
 test("the pilot's model is set on claude.ai", () => {
   const text = planLimitMessage({ scope: 'pilot', family: 'fable', until: at18, roles: ['plan'], now });
   assert.match(text, /travailler \*\*Fable\*\*, le moteur de l'agent qui pilote\. J'ai arrêté/);
-  assert.match(text, /C'est le moteur de l'agent qui pilote, qui se règle sur claude\.ai et pas dans les Réglages généraux : changer de moteur ici n'aidera pas, il faut attendre\. La carte repart toute seule à 18:00/);
+  assert.match(text, /C'est le moteur de l'agent qui pilote, qui se règle sur claude\.ai et pas dans les Réglages généraux : changer de moteur ici n'aidera pas, il faut attendre\. La carte repart toute seule à\u00a018:00/);
   assert.doesNotMatch(text, /Réglages généraux, puis/);
   assert.match(planLimitMessage({ scope: 'pilot', family: null, until: null, roles: [], now }), /travailler le moteur de l'agent qui pilote\. J'ai arrêté/);
 });

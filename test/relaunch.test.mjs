@@ -32,11 +32,20 @@ test('clock times have no leading zero', () => {
 
 test('an end time names its day only when it is not today', () => {
   const now = Date.parse('2026-11-28T14:30:00Z');
-  assert.equal(atText(Date.parse('2026-11-28T17:00:00Z'), now, 'Europe/Paris'), 'à 18:00');
-  assert.equal(atText(Date.parse('2026-11-30T08:00:00Z'), now, 'Europe/Paris'), 'lundi à 9:00');
-  assert.equal(atText(Date.parse('2026-12-07T08:00:00Z'), now, 'Europe/Paris'), 'lundi 7 décembre à 9:00');
+  assert.equal(atText(Date.parse('2026-11-28T17:00:00Z'), now, 'Europe/Paris'), 'à\u00a018:00');
+  assert.equal(atText(Date.parse('2026-11-30T08:00:00Z'), now, 'Europe/Paris'), 'lundi\u00a0à\u00a09:00');
+  assert.equal(atText(Date.parse('2026-12-07T08:00:00Z'), now, 'Europe/Paris'), 'lundi\u00a07\u00a0décembre\u00a0à\u00a09:00');
   // 23:30 UTC on the 28th is already the 29th in Paris
-  assert.equal(atText(Date.parse('2026-11-28T23:30:00Z'), now, 'Europe/Paris'), 'dimanche à 0:30');
+  assert.equal(atText(Date.parse('2026-11-28T23:30:00Z'), now, 'Europe/Paris'), 'dimanche\u00a0à\u00a00:30');
+});
+
+test('an end time never breaks inside « à 18:00 » nor inside « lundi 7 décembre à 9:00 »', () => {
+  const now = Date.parse('2026-11-28T14:30:00Z');
+  for (const at of ['2026-11-28T17:00:00Z', '2026-11-30T08:00:00Z', '2026-12-07T08:00:00Z']) {
+    const text = atText(Date.parse(at), now, 'Europe/Paris');
+    assert.doesNotMatch(text, / /, `no breakable space in « ${text} »`);
+    assert.match(text, /^[^\s]+( [^\s]+)+$/, `words joined by U+00A0 in « ${text} »`);
+  }
 });
 
 test('the card mention of a plan limit', () => {
@@ -47,9 +56,9 @@ test('the card mention of a plan limit', () => {
   assert.equal(planLimitLine({ planLimit: { until: null, first: true } }, 'Europe/Paris', now), 'Limite du forfait atteinte · attend votre réponse');
   assert.equal(planLimitLine({ planLimit: { until: null, first: false } }, 'Europe/Paris', now), 'Limite du forfait atteinte · reprendra avec les autres', 'another card asks nothing of you');
   assert.equal(planLimitLine({ planLimit: { until } }, 'Europe/Paris', until + 1), 'Limite du forfait atteinte · reprise imminente');
-  assert.equal(planLimitLine({ planLimit: { until } }, 'Europe/Paris', now), 'Limite du forfait atteinte · reprise prévue à 18:00');
+  assert.equal(planLimitLine({ planLimit: { until } }, 'Europe/Paris', now), 'Limite du forfait atteinte · reprise prévue à\u00a018:00');
   const state = { stage: 'build', issue: 3, since: now, next: until, planLimit: { at: '2026-11-28T14:29:00Z', scope: 'model', family: 'fable', until, first: true, firstCard: null } };
-  assert.equal(planLimitLine(readRelaunch(writeRelaunch('x', state)), 'Europe/Paris', now), 'Limite du forfait atteinte · reprise prévue à 18:00');
+  assert.equal(planLimitLine(readRelaunch(writeRelaunch('x', state)), 'Europe/Paris', now), 'Limite du forfait atteinte · reprise prévue à\u00a018:00');
   assert.equal(relaunchLine(state, 'Europe/Paris', now), 'Relance prévue à 18:00', 'the #383 line is unchanged');
 });
 

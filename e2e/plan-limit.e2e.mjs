@@ -17,7 +17,7 @@ test('une carte arrêtée par la limite du forfait est dans les bloquées avec �
     const c = page.locator('section.lane-yours .ticket[data-number="3"]');
     await c.locator('.plan-limit').waitFor();
     assert.equal(await c.locator('.plan-limit').textContent(), planLimitLine(state));
-    assert.match(await c.locator('.plan-limit').textContent(), /^Limite du forfait atteinte · reprise prévue (\S+ )?à \d{1,2}:\d{2}$/);
+    assert.match(await c.locator('.plan-limit').textContent(), /^Limite du forfait atteinte · reprise prévue (\S+ )?à \d{1,2}:\d{2}$/);
     assert.equal(await c.locator('.blocked-tag').textContent(), 'Bloqué');
     assert.equal(await c.locator('.relaunch').count(), 0, 'not a passing launch failure');
     assert.doesNotMatch(await c.textContent(), /de travail des agents/, 'no estimate of its work while it is set aside');
@@ -60,7 +60,7 @@ test('une heure de fin éloignée affiche le jour : « reprise prévue lundi à 
     const c = page.locator('.ticket[data-number="3"] .plan-limit');
     await c.waitFor();
     assert.equal(await c.textContent(), planLimitLine(state));
-    assert.match(await c.textContent(), /reprise prévue lundi( \d+ \S+)? à 9:00$/);
+    assert.match(await c.textContent(), /reprise prévue lundi( \d+ \S+)? à 9:00$/);
   });
 });
 

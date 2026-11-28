@@ -40,13 +40,15 @@ function dayNumber(ms, timeZone) {
   return Date.UTC(get('year'), get('month') - 1, get('day')) / 86_400_000;
 }
 
-// « à 18:00 » the same day, « lundi à 9:00 » within the next 6 days, « lundi 7 décembre à 9:00 » further.
+// « à 18:00 » the same day, « lundi à 9:00 » within the next 6 days, « lundi 7 décembre à 9:00 » further. Every
+// space is a non-breaking one (U+00A0): the line wraps before the group, never inside it (no « à » left alone).
+const NBSP = '\u00a0';
 export function atText(until, now, timeZone) {
   const days = dayNumber(until, timeZone) - dayNumber(now, timeZone);
-  const time = `à ${clockText(until, timeZone)}`;
+  const time = `à${NBSP}${clockText(until, timeZone)}`;
   if (days <= 0) return time;
   const day = new Date(until).toLocaleDateString('fr-FR', days <= 6 ? { weekday: 'long', ...zoned(timeZone) } : { weekday: 'long', day: 'numeric', month: 'long', ...zoned(timeZone) });
-  return `${day} ${time}`;
+  return `${day.replace(/ /g, NBSP)}${NBSP}${time}`;
 }
 
 // The card mention of a card set aside for a plan limit; null for any other card.

@@ -42,7 +42,7 @@ export function planLimitMessage({ scope, family, until, roles = [], now, timeZo
 
   const known = until != null;
   const when = known ? atText(until, now, timeZone) : null;
-  const ends = known ? (when.startsWith('à ') ? `vers **${clockText(until, timeZone)}**` : `**${when}**`) : null;
+  const ends = known ? (when.startsWith('à\u00a0') ? `vers **${clockText(until, timeZone)}**` : `**${when}**`) : null;
   const second = known
     ? `La limite se termine ${ends}, d'après Claude. ${PAUSE}`
     : `Claude n'a pas dit quand la limite se termine : la carte attend votre réponse. ${PAUSE}`;
