@@ -111,7 +111,8 @@ test('sur téléphone la page tient sur une colonne', async () => {
     const m = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: innerWidth,
       selects: [...document.querySelectorAll('#general-view select')].map((s) => Math.round(s.getBoundingClientRect().right)) }));
     assert.ok(m.scroll <= m.width, `horizontal scroll: ${m.scroll} > ${m.width}`);
-    assert.ok(m.selects.length === 10 && m.selects.every((r) => r <= m.width), JSON.stringify(m));
+    // 11 lists: « Mode » (issue #643), then the engine and effort of each of the five roles.
+    assert.ok(m.selects.length === 11 && m.selects.every((r) => r <= m.width), JSON.stringify(m));
   });
 });
 

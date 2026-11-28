@@ -1,4 +1,5 @@
-// Journeys of issue #630: the « Effort » list of each role and the « Mode économe » switch of « Réglages généraux ».
+// Journeys of issue #630: the « Effort » list of each role and the « Revues allégées » switch (« Mode économe » until
+// issue #643) of « Réglages généraux ».
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withPanel } from './fixture.mjs';
@@ -22,7 +23,7 @@ test('chaque type de tâche a une liste Effort réglée comme aujourd hui', asyn
   await withPanel({}, async ({ page, url }) => {
     await openPage(page, url);
     assert.deepEqual(await efforts(page), ['high', 'medium', 'high', 'high', 'low']);
-    assert.deepEqual((await page.locator('#effort-code option').allTextContents()).map((t) => t.trim()), ['Faible', 'Moyen', 'Élevé']);
+    assert.deepEqual((await page.locator('#effort-code option').allTextContents()).map((t) => t.trim()), ['Faible', 'Moyen', 'Élevé', 'Très élevé']);
     await page.getByRole('combobox', { name: 'Effort, Revue', exact: true }).waitFor();
   });
 });
@@ -51,10 +52,10 @@ test('un effort remis à sa valeur de départ disparaît des réglages enregistr
   });
 });
 
-test('l interrupteur Mode économe est allumé ; coupé, enregistré puis rechargé il reste coupé', async () => {
+test('l interrupteur Revues allégées est allumé ; coupé, enregistré puis rechargé il reste coupé', async () => {
   await withPanel({ factoryFiles: { 'settings.json': { machine: 'dev-server' } } }, async ({ page, url, writes }) => {
     await openPage(page, url);
-    const box = page.getByRole('checkbox', { name: 'Mode économe' });
+    const box = page.getByRole('checkbox', { name: 'Revues allégées' });
     assert.equal(await box.isChecked(), true);
     await box.uncheck();
     await page.getByText('Modifications non enregistrées').waitFor();
@@ -63,17 +64,19 @@ test('l interrupteur Mode économe est allumé ; coupé, enregistré puis rechar
   });
   await withPanel({ factoryFiles: { 'settings.json': { economy: false } } }, async ({ page, url }) => {
     await openPage(page, url);
-    assert.equal(await page.getByRole('checkbox', { name: 'Mode économe' }).isChecked(), false);
+    assert.equal(await page.getByRole('checkbox', { name: 'Revues allégées' }).isChecked(), false);
   });
 });
 
-test('des réglages illisibles grisent les listes Effort et le Mode économe', async () => {
+test('des réglages illisibles grisent la liste Mode, Se passer de Fable, les listes Effort et Revues allégées', async () => {
   for (const factoryFiles of [{ 'settings.json': 'pas du json {' }, null]) {
     await withPanel(factoryFiles ? { factoryFiles } : { failing: new Set(['/repos/phoibe/factory/contents/settings.json']) }, async ({ page, url }) => {
       await openPage(page, url);
       await page.getByText('Impossible de lire les réglages actuels. Réessayez dans un instant.').waitFor();
       for (const r of ROLES) assert.equal(await page.locator(`#effort-${r}`).isDisabled(), true, `${r} disabled`);
-      assert.equal(await page.getByRole('checkbox', { name: 'Mode économe' }).isDisabled(), true);
+      assert.equal(await page.getByRole('checkbox', { name: 'Revues allégées' }).isDisabled(), true);
+      assert.equal(await page.locator('#mode').isDisabled(), true, 'Mode disabled');
+      assert.equal(await page.getByRole('button', { name: 'Se passer de Fable' }).isDisabled(), true, 'Se passer de Fable disabled');
     });
   }
 });
@@ -88,7 +91,7 @@ test('sur téléphone la ligne d un type de tâche ne déborde pas avec sa liste
     const m = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth,
       selects: [...document.querySelectorAll('#general-view select')].map((s) => Math.round(s.getBoundingClientRect().right)) }));
     assert.ok(m.scroll <= 390, `horizontal scroll: ${m.scroll} > 390`);
-    assert.ok(m.selects.length === 10 && m.selects.every((r) => r <= 390), JSON.stringify(m));
+    assert.ok(m.selects.length === 11 && m.selects.every((r) => r <= 390), JSON.stringify(m));
   });
 });
 
@@ -134,16 +137,6 @@ test('sur la page Consommation la liste Mode économe filtre les lignes', async 
     assert.deepEqual(await reviewEngines(page), ['Fable · élevé']);
     await page.getByRole('combobox', { name: 'Mode économe' }).selectOption({ label: 'Tous' });
     assert.equal((await reviewEngines(page)).length, 2);
-  });
-});
-
-// Design critique of #630: no on-screen sentence explains the switch, its label says it.
-test('le Mode économe n a pas de phrase d aide sous sa case', async () => {
-  await withPanel({}, async ({ page, url }) => {
-    await openPage(page, url);
-    const box = page.getByRole('checkbox', { name: 'Mode économe', exact: true });
-    assert.equal(await box.getAttribute('aria-describedby'), null);
-    assert.equal(await page.locator('#economy-help, .economy-row p').count(), 0);
   });
 });
 

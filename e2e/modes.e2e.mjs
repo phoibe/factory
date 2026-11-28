@@ -1,0 +1,146 @@
+// Journeys of issue #643: the « Mode » list, the « Se passer de Fable » button, the « Très élevé » effort and the
+// « Revues allégées » switch of « Réglages généraux ».
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { withPanel } from './fixture.mjs';
+
+const decode = (w) => JSON.parse(Buffer.from(w.body.content, 'base64').toString('utf8'));
+const settingsPuts = (writes) => writes.filter((w) => w.method === 'PUT' && w.path === '/repos/phoibe/factory/contents/settings.json');
+const openPage = async (page, url) => {
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Réglages généraux' }).click();
+  await page.getByRole('heading', { name: 'Réglages généraux', level: 1 }).waitFor();
+  await page.locator('#general:not([aria-busy])').waitFor(); // opened at once, filled when the settings are read
+};
+const ROLES = ['plan', 'code', 'review', 'audit', 'simple'];
+const save = async (page) => {
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByText('Réglages généraux enregistrés', { exact: false }).waitFor({ timeout: 5000 });
+};
+// [engine, effort] of each role, in the order of the page.
+const grid = (page) => Promise.all(ROLES.map(async (r) => [await page.locator(`#model-${r}`).inputValue(), await page.locator(`#effort-${r}`).inputValue()]));
+const modeShown = async (page) => (await page.locator('#mode option:checked').textContent()).trim();
+const mode = (page) => page.getByRole('combobox', { name: 'Mode', exact: true });
+const ECONOME = [['opus', 'high'], ['sonnet', 'high'], ['opus', 'medium'], ['sonnet', 'high'], ['haiku', 'low']];
+const ECONOMY_HELP = 'Petites demandes : relecture finale en effort moyen au plus. 2ᵉ et 3ᵉ relectures limitées aux corrections.';
+const spaced = (s) => s.replace(/[\u00a0\u202f]/g, ' ').replace(/’/g, "'"); // typographic spaces and apostrophes
+
+test('le bloc Modèles commence par la liste Mode ; avec des réglages hors grille elle affiche Personnalisé', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    assert.equal(await page.locator('#general fieldset select').first().getAttribute('id'), 'mode');
+    await mode(page).waitFor();
+    assert.equal(await modeShown(page), 'Personnalisé');
+    assert.deepEqual((await page.locator('#mode option:not([disabled])').allTextContents()).map((t) => t.trim()), ['Économe', 'Compromis', 'Poussé']);
+  });
+});
+
+test('choisir Économe règle les cinq rôles, enregistré puis rechargé il reste Économe', async () => {
+  const saved = { machine: 'dev-server', models: { plan: 'opus', code: 'sonnet', review: 'opus', audit: 'sonnet', simple: 'haiku' }, efforts: { code: 'high', review: 'medium' }, economy: true };
+  await withPanel({ factoryFiles: { 'settings.json': { machine: 'dev-server' } } }, async ({ page, url, writes }) => {
+    await openPage(page, url);
+    await mode(page).selectOption({ label: 'Économe' });
+    assert.deepEqual(await grid(page), ECONOME);
+    await page.getByText('Modifications non enregistrées').waitFor();
+    await save(page);
+    const puts = settingsPuts(writes);
+    assert.equal(puts.length, 1);
+    assert.deepEqual(decode(puts[0]), saved);
+  });
+  await withPanel({ factoryFiles: { 'settings.json': saved } }, async ({ page, url }) => {
+    await openPage(page, url);
+    assert.equal(await modeShown(page), 'Économe');
+  });
+});
+
+test('changer l effort d un rôle affiche Personnalisé, le remettre affiche Économe', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    await mode(page).selectOption({ label: 'Économe' });
+    await page.locator('#effort-code').selectOption({ label: 'Moyen' });
+    assert.equal(await modeShown(page), 'Personnalisé');
+    await page.locator('#effort-code').selectOption({ label: 'Élevé' });
+    assert.equal(await modeShown(page), 'Économe');
+    assert.equal(await page.locator('#mode option', { hasText: 'Personnalisé' }).count(), 0, 'Personnalisé only when nothing matches');
+  });
+});
+
+test('sur Économe le bouton Se passer de Fable est grisé', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    const button = page.getByRole('button', { name: 'Se passer de Fable' });
+    assert.equal(await button.isDisabled(), false, 'the defaults use Fable');
+    await mode(page).selectOption({ label: 'Économe' });
+    assert.equal(await page.getByRole('button', { name: 'Se passer de Fable' }).isDisabled(), true);
+  });
+});
+
+test('Poussé puis Se passer de Fable : plan et revue passent sur Opus Très élevé, le reste ne bouge pas', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    await mode(page).selectOption({ label: 'Poussé' });
+    const button = page.getByRole('button', { name: 'Se passer de Fable' });
+    assert.equal(spaced((await page.locator('#without-fable-help').textContent()).trim()), 'Remplace Fable par Opus, un cran d\'effort plus haut');
+    assert.equal(await button.getAttribute('aria-describedby'), 'without-fable-help');
+    await button.click();
+    assert.deepEqual(await grid(page), [['opus', 'xhigh'], ['opus', 'high'], ['opus', 'xhigh'], ['opus', 'high'], ['sonnet', 'low']]);
+    assert.equal(await page.locator('#effort-plan option:checked').textContent(), 'Très élevé');
+    assert.equal(await modeShown(page), 'Personnalisé');
+    assert.equal(await page.getByRole('button', { name: 'Se passer de Fable' }).isDisabled(), true);
+  });
+});
+
+test('Compromis puis Se passer de Fable : plan et revue passent sur Opus Élevé', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    await mode(page).selectOption({ label: 'Compromis' });
+    await page.getByRole('button', { name: 'Se passer de Fable' }).click();
+    assert.deepEqual(await grid(page), [['opus', 'high'], ['opus', 'medium'], ['opus', 'high'], ['opus', 'medium'], ['sonnet', 'low']]);
+  });
+});
+
+test('la liste Effort propose Faible, Moyen, Élevé, Très élevé et rien au-delà', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    for (const r of ROLES) {
+      const options = page.locator(`#effort-${r} option`);
+      assert.deepEqual((await options.allTextContents()).map((t) => t.trim()), ['Faible', 'Moyen', 'Élevé', 'Très élevé'], r);
+      assert.deepEqual(await options.evaluateAll((os) => os.map((o) => o.value)), ['low', 'medium', 'high', 'xhigh'], r);
+    }
+  });
+});
+
+test('la case Revues allégées a sa phrase et ne bouge pas quand on choisit un mode', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    const box = page.getByRole('checkbox', { name: 'Revues allégées', exact: true });
+    assert.equal(await box.getAttribute('aria-describedby'), 'economy-help');
+    assert.equal(spaced((await page.locator('#economy-help').textContent()).trim()), ECONOMY_HELP);
+    await box.uncheck();
+    await mode(page).selectOption({ label: 'Poussé' });
+    assert.equal(await page.getByRole('checkbox', { name: 'Revues allégées', exact: true }).isChecked(), false);
+    await page.getByRole('checkbox', { name: 'Revues allégées', exact: true }).check();
+    await mode(page).selectOption({ label: 'Économe' });
+    assert.equal(await page.getByRole('checkbox', { name: 'Revues allégées', exact: true }).isChecked(), true);
+  });
+});
+
+test('sur téléphone une seule colonne, la liste Mode pleine largeur, bouton et phrase dessous', async () => {
+  await withPanel({ viewport: { width: 390, height: 900 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Suivi' }).waitFor();
+    await page.getByText('Plus', { exact: true }).click();
+    await page.getByRole('button', { name: 'Réglages généraux' }).click();
+    await page.locator('#general:not([aria-busy]) #mode').waitFor();
+    const m = await page.evaluate(() => {
+      const box = (id) => document.getElementById(id).getBoundingClientRect();
+      const fs = document.querySelector('#general fieldset'); const cs = getComputedStyle(fs);
+      return { scroll: document.documentElement.scrollWidth, content: fs.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+        mode: box('mode'), button: box('without-fable'), help: box('without-fable-help') };
+    });
+    assert.ok(m.scroll <= 390, `horizontal scroll: ${m.scroll} > 390`);
+    assert.ok(m.mode.width >= m.content - 2, `Mode not full width: ${JSON.stringify(m)}`);
+    assert.ok(m.button.top >= m.mode.bottom, `button not under the list: ${JSON.stringify(m)}`);
+    assert.ok(m.help.top >= m.button.bottom, `phrase not under the button: ${JSON.stringify(m)}`);
+  });
+});

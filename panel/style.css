@@ -757,6 +757,13 @@ details.advanced fieldset > legend { font-weight: 600; }
   .model-choice > select { flex-basis: 100%; }
   .effort-choice { flex: 1 1 100%; }
 }
+/* Issue #643: the « Mode » list opens the block, the discreet « Se passer de Fable » and its grey phrase under it. */
+.mode-row > div { flex: 1 1 auto; min-width: 0; }
+.mode-row label { padding-bottom: 0; }
+#mode { display: block; width: 100%; max-width: 420px; }
+#without-fable { margin-top: 8px; }
+.mode-row p { margin: 4px 0 0; }
+@media (max-width: 600px) { #mode { max-width: none; } }
 .models-note { margin: 12px 0 0; color: var(--muted); font-size: .8125rem; max-width: 65ch; }
 .rules-more { margin: 0 0 16px; }
 @media (prefers-reduced-motion: reduce) { details.advanced > summary::before { transition: none; } }
