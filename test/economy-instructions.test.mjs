@@ -1,0 +1,46 @@
+// Issue #630: the agent instructions apply the economy mode carried by the payload.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (f) => readFileSync(new URL(`../agent/${f}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+const agent = read('AGENT.md');
+const economy = agent.slice(agent.indexOf('**Mode économe.**'), agent.indexOf('**Mode économe.**') + 1200);
+const review = read('stages/code-review.md');
+const rounds = review.slice(review.indexOf('## Les tours'), review.indexOf('## Dans la PR'));
+const build = read('stages/build.md');
+const step5 = build.slice(build.indexOf('5. **Revue de code**'), build.indexOf('6. '));
+
+test('AGENT.md: the owner sets a model and an effort per role, and the payload carries economy', () => {
+  assert.match(agent, /une famille de modèle et un effort/);
+  assert.match(agent, /"economy": true/);
+  assert.match(agent, /Sans ce champ[^.]*mode économe éteint/i);
+});
+
+test('AGENT.md: economy mode caps the final review of a small feature at medium, low stays low', () => {
+  assert.ok(agent.includes('**Mode économe.**'));
+  assert.match(economy, /petite/);
+  assert.match(economy, /\[kind:final-review\]/);
+  assert.match(economy, /`medium` au plus/);
+  assert.match(economy, /`low` reste `low`/);
+  assert.match(economy, /models\.review\.model/);
+});
+
+test('AGENT.md: economy mode never touches the first review of a medium or large feature, a bug, the upstream phase', () => {
+  assert.match(economy, /moyenne ou grande/);
+  assert.match(economy, /bug/);
+  assert.match(economy, /phase amont/);
+});
+
+test('code-review.md: in economy mode rounds 2 and 3 re-read only the fixes, at medium at most; off, every round re-reads the whole diff', () => {
+  assert.match(rounds, /\[kind:review-round\]/);
+  assert.match(rounds, /ne relit que les corrections/);
+  assert.match(rounds, /`medium` au plus/);
+  assert.match(rounds, /tout le diff/);
+  assert.match(rounds, /\{\{maxLoops\}\}/);
+});
+
+test('build.md step 5 applies the cap to a small feature in economy mode', () => {
+  assert.match(step5, /mode économe/i);
+  assert.match(step5, /`medium` au plus/);
+});

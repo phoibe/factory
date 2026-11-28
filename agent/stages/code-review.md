@@ -62,6 +62,10 @@ dans la PR, sans suite.
 
 - Un tour ne compte que si au moins un problème bloquant a été confirmé puis corrigé : une revue neuve (un nouveau
   sous-agent du rôle `review`) repart alors. Au plus {{maxLoops}} tours.
+- **Mode économe** (`"economy": true` dans le payload) : la revue neuve d'un tour (`[kind:review-round]`) ne relit que
+  les corrections du tour et le code qu'elles touchent (appelants, tests, données lues ou écrites), avec `effort` =
+  `models.review.effort`, `medium` au plus (`low` reste `low`). Mode économe éteint ou champ absent : chaque revue
+  neuve relit tout le diff, à `models.review.effort`.
 - Une revue sans problème bloquant confirmé termine l'étape, même s'il reste des remarques, y compris quand elle ne
   signale que des problèmes qui ne se reproduisent pas : aucun tour n'est compté.
 - Si la revue qui suit le tour {{maxLoops}} a encore un problème bloquant confirmé : ne le corrige pas, escalade comme
