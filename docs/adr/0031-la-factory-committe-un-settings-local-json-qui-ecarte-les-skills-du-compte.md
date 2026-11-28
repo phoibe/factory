@@ -1,0 +1,3 @@
+# La factory committe un settings.local.json qui écarte les skills du compte
+
+Décidé pour #638 : la synchro écrit et committe dans chaque projet un `.claude/settings.local.json` qui contient `"syncClaudeAiSkills": false` (en gardant le reste du fichier), car c'est le seul fichier de projet où Claude Code lit ce réglage, et c'est la seule façon d'écarter les skills personnelles du compte sans écrire leurs noms dans des dépôts qui peuvent être publics ; le prix à payer : si quelqu'un travaille en local sur le projet, des autorisations locales peuvent s'ajouter à ce fichier et partir avec la prochaine synchro.

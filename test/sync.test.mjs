@@ -340,6 +340,27 @@ test('sync switches off the generic account plugin and skills in the project set
   for (const v of Object.values(s.skillOverrides)) assert.equal(v, 'off');
 });
 
+// Issue #638: the personal skills of the account cannot be named (public repos) and `anthropic-skills:*` does nothing;
+// Claude Code reads `syncClaudeAiSkills` from `.claude/settings.local.json`, never from `.claude/settings.json`.
+test('sync switches off every claude.ai account skill, personal ones included, without naming them', () => {
+  const dir = project();
+  sync({ projectDir: dir });
+  const local = JSON.parse(readFileSync(join(dir, '.claude/settings.local.json'), 'utf8'));
+  assert.equal(local.syncClaudeAiSkills, false);
+  const shared = JSON.parse(readFileSync(join(dir, '.claude/settings.json'), 'utf8'));
+  const named = [...Object.keys(local), ...Object.keys(shared.skillOverrides)].filter((k) => k.startsWith('anthropic-skills:'));
+  assert.deepEqual(named, ACCOUNT_SKILLS_OFF.map((n) => `anthropic-skills:${n}`), 'only the generic names, never a personal one');
+
+  const kept = project();
+  mkdirSync(join(kept, '.claude'), { recursive: true });
+  writeFileSync(join(kept, '.claude/settings.local.json'), JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }));
+  sync({ projectDir: kept });
+  const first = readFileSync(join(kept, '.claude/settings.local.json'), 'utf8');
+  assert.deepEqual(JSON.parse(first), { permissions: { allow: ['Bash(ls)'] }, syncClaudeAiSkills: false });
+  sync({ projectDir: kept });
+  assert.equal(readFileSync(join(kept, '.claude/settings.local.json'), 'utf8'), first, 'a second sync gives the same file');
+});
+
 test('the owner own plugins, overrides and permissions are kept', () => {
   const dir = project();
   mkdirSync(join(dir, '.claude'), { recursive: true });

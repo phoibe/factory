@@ -48,6 +48,14 @@ export function withoutAccountSkills(settings = {}) {
   };
 }
 
+// Issue #638: the personal skills of the account cannot be named and `anthropic-skills:*` does nothing, so every
+// claude.ai skill is switched off with `syncClaudeAiSkills: false`. Claude Code ignores that key in
+// `.claude/settings.json` and reads it in `.claude/settings.local.json`: it goes there, beside whatever the file holds.
+// The project's own skills (.claude/skills) are kept. The list above stays, for older Claude Code versions.
+export function withoutClaudeAiSync(local = {}) {
+  return { ...local, syncClaudeAiSkills: false };
+}
+
 // One-off changes to a project's own config. `docs-grilling`: grill-with-docs (and the domain-modeling skill it
 // needs) become the default; a project that had them off gets them on once, and a later opt-out is respected.
 const MIGRATIONS = [
@@ -129,6 +137,8 @@ export function sync({ projectDir, factoryDir = FACTORY_DIR }) {
   for (const f of readdirSync(join(factoryDir, 'agent/scripts')).filter((x) => x.endsWith('.mjs'))) cpSync(join(factoryDir, 'agent/scripts', f), join(outDir, 'scripts', f));
   const settingsPath = join(projectDir, '.claude/settings.json');
   writeFileSync(settingsPath, JSON.stringify(withoutAccountSkills(withJournalHook(readJson(settingsPath, {}))), null, 2) + '\n');
+  const localPath = join(projectDir, '.claude/settings.local.json');
+  writeFileSync(localPath, JSON.stringify(withoutClaudeAiSync(readJson(localPath, {})), null, 2) + '\n');
   writeFileSync(donePath, JSON.stringify({ done: evaluated || done.length ? [...new Set([...done, ...MIGRATIONS.map((m) => m.id)])] : done }, null, 2) + '\n');
   writeFileSync(manifestPath, JSON.stringify({ skills: skills.map((s) => s.id) }, null, 2) + '\n');
   writeFileSync(join(outDir, 'config.resolved.json'), JSON.stringify(config, null, 2) + '\n');

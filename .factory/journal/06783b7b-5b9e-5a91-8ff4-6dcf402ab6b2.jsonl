@@ -1,0 +1,11 @@
+{"t":"2026-11-28T17:29:26.705Z","kind":"run","stage":"bugfix","issue":638,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"},"economy":true}
+{"t":"2026-11-28T17:29:56.615Z","kind":"agent","model":"opus","effort":"high","role":"plan","up":true,"label":"Analyse du bug #638","id":"toolu_01He2N7brew4bWjZFSn6rsPv"}
+{"t":"2026-11-28T17:29:58.984Z","kind":"skill","name":"systematic-debugging","id":"toolu_01WzxHz7wutxb3wDDAbaBwL2"}
+{"t":"2026-11-28T17:33:00.829Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Correction du bug #638","id":"toolu_01PPaLYSMud87pv7A5gsjHEd"}
+{"t":"2026-11-28T17:33:02.937Z","kind":"skill","name":"systematic-debugging","id":"toolu_01JxG6WVy4gZheS4B5BQ17GT"}
+{"t":"2026-11-28T17:33:03.450Z","kind":"skill","name":"test-driven-development","id":"toolu_01Ancj4x8TzPDQJeCBY4iwmt"}
+{"t":"2026-11-28T17:33:38.594Z","kind":"test","cmd":"node --test test/sync.test.mjs test/sync-workflow.test.mjs test/merge-generated.test.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)|Error|ENOENT\" | head -20","ok":false,"id":"toolu_01YHvRWTUtKJwKjzpLeXb4Ge"}
+{"t":"2026-11-28T17:33:48.669Z","kind":"test","cmd":"python3 - <<'EOF'\nimport re\np=…; s=…\ns=… One-off changes to a project's own config.\"\"\",\"\"\"// Issue #638: the personal skills of the account cannot be named and `anthropic-skills:*` does nothing, so ev","ok":true,"id":"toolu_01SKYYgLLa7kfe21i3NVKcaU"}
+{"t":"2026-11-28T17:35:02.647Z","kind":"gate","event":"Stop"}
+{"t":"2026-11-28T17:35:03.286Z","kind":"test","cmd":"cat > docs/adr/0031-la-factory-committe-un-settings-local-json-qui-ecarte-les-skills-du-compte.md <<'EOF'\n# La factory committe un settings.local.json qui écarte les skills du compte\n\nDécidé pour #638","ok":true,"id":"toolu_01KqSns3hckWeEwt3Hdk1rW5"}
+{"t":"2026-11-28T17:35:05.860Z","kind":"upstream","doc":"bug","status":"proved","by":[{"model":"opus","role":"plan"}]}
