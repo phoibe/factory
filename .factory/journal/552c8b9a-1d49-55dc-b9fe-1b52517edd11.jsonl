@@ -3,3 +3,6 @@
 {"t":"2026-11-28T14:26:39.883Z","kind":"skill","name":"writing-plans","id":"toolu_01KSFraCNufyfukwoGZbE2th"}
 {"t":"2026-11-28T14:42:59.580Z","kind":"skill","name":"subagent-driven-development","id":"toolu_01Rjp3mfoRxrbBB6r6r4uKtM"}
 {"t":"2026-11-28T14:42:59.925Z","kind":"skill","name":"dispatching-parallel-agents","id":"toolu_018SnCbMSAGztwZT8op27Z9H"}
+{"t":"2026-11-28T14:43:17.398Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Tâche 1","copy":true,"id":"toolu_01QZyPCfYf3L4hwadioEgWUv"}
+{"t":"2026-11-28T14:43:24.585Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Tâche 2","copy":true,"id":"toolu_01JsJts5c4xHCibAziLwjtSW"}
+{"t":"2026-11-28T14:43:31.899Z","kind":"gate","event":"Stop"}
