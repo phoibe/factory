@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MODEL_FAMILIES, MODEL_ROLES, resolveModels, familyLabel, roleModel, parseModelIds, EFFORT_LEVELS, roleEffort, economyOn } from '../scripts/lib/models.mjs';
+import { MODEL_FAMILIES, MODEL_ROLES, resolveModels, familyLabel, roleModel, parseModelIds, EFFORT_LEVELS, roleEffort, economyOn, MODES, modeOf, hasFable, withoutFable } from '../scripts/lib/models.mjs';
 
 const defaults = { plan: { model: 'fable', effort: 'high' }, code: { model: 'opus', effort: 'medium' }, review: { model: 'fable', effort: 'high' }, audit: { model: 'opus', effort: 'high' }, simple: { model: 'sonnet', effort: 'low' } };
 
@@ -77,4 +77,56 @@ test('four effort levels: Faible, Moyen, Élevé, Très élevé', () => {
 test('economy mode is on unless saved off', () => {
   for (const raw of [null, {}, { economy: true }, { economy: 'no' }, 'garbage']) assert.equal(economyOn(raw), true, JSON.stringify(raw));
   assert.equal(economyOn({ economy: false }), false);
+});
+
+// Issue #643: the modes, their detection and « Se passer de Fable ».
+const split = (grid) => ({
+  models: Object.fromEntries(Object.entries(grid).map(([r, v]) => [r, v.model])),
+  efforts: Object.fromEntries(Object.entries(grid).map(([r, v]) => [r, v.effort])),
+});
+const cell = (model, effort) => ({ model, effort });
+
+test('the three modes fill the five roles with the grid of the spec', () => {
+  assert.deepEqual(MODES.map((m) => m.name), ['Économe', 'Compromis', 'Poussé']);
+  assert.deepEqual(MODES.map((m) => m.id), ['econome', 'compromis', 'pousse']);
+  assert.deepEqual(MODES[0].grid, { plan: cell('opus', 'high'), code: cell('sonnet', 'high'), review: cell('opus', 'medium'), audit: cell('sonnet', 'high'), simple: cell('haiku', 'low') });
+  assert.deepEqual(MODES[1].grid, { plan: cell('fable', 'medium'), code: cell('opus', 'medium'), review: cell('fable', 'medium'), audit: cell('opus', 'medium'), simple: cell('sonnet', 'low') });
+  assert.deepEqual(MODES[2].grid, { plan: cell('fable', 'high'), code: cell('opus', 'high'), review: cell('fable', 'high'), audit: cell('opus', 'high'), simple: cell('sonnet', 'low') });
+});
+
+test('a mode is recognised only when all five roles match its grid', () => {
+  for (const m of MODES) {
+    const { models, efforts } = split(m.grid);
+    assert.equal(modeOf(models, efforts), m.id);
+  }
+  const d = split(resolveModels(null));
+  assert.equal(modeOf(d.models, d.efforts), null, 'the defaults match no mode');
+  const e = split(MODES[0].grid);
+  assert.equal(modeOf(e.models, { ...e.efforts, code: 'medium' }), null, 'an effort changed');
+  assert.equal(modeOf({ ...e.models, review: 'fable' }, e.efforts), null, 'an engine changed');
+});
+
+test('without Fable: each Fable role goes to Opus one effort step higher, never max', () => {
+  for (const [from, to] of [['low', 'medium'], ['medium', 'high'], ['high', 'xhigh'], ['xhigh', 'xhigh']]) {
+    const r = withoutFable({ plan: 'fable' }, { plan: from });
+    assert.deepEqual(r, { models: { plan: 'opus' }, efforts: { plan: to } }, from);
+  }
+  const p = split(MODES[2].grid);
+  const before = structuredClone(p);
+  const r = withoutFable(p.models, p.efforts);
+  assert.deepEqual(p, before, 'the inputs are not mutated');
+  assert.deepEqual(r.models, { plan: 'opus', code: 'opus', review: 'opus', audit: 'opus', simple: 'sonnet' });
+  assert.deepEqual(r.efforts, { plan: 'xhigh', code: 'high', review: 'xhigh', audit: 'high', simple: 'low' });
+  assert.equal(modeOf(r.models, r.efforts), null);
+  assert.equal(hasFable(r.models), false);
+  assert.equal(hasFable(p.models), true);
+  const c = split(MODES[1].grid);
+  const rc = withoutFable(c.models, c.efforts);
+  assert.deepEqual([rc.models.plan, rc.efforts.plan, rc.models.review, rc.efforts.review], ['opus', 'high', 'opus', 'high']);
+});
+
+test('without Fable changes nothing when no role is on Fable', () => {
+  const e = split(MODES[0].grid);
+  assert.deepEqual(withoutFable(e.models, e.efforts), e);
+  assert.equal(hasFable(e.models), false);
 });

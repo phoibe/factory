@@ -51,6 +51,37 @@ export function resolveModels(raw, families = MODEL_FAMILIES) {
   return Object.fromEntries(MODEL_ROLES.map((r) => [r.id, { model: roleModel(raw, r.id, families), effort: roleEffort(raw, r.id) }]));
 }
 
+// The three modes (issue #643, docs/adr/0033): each fills the engine and effort of the five roles. A mode is never
+// saved: the panel reads it back from the lists with modeOf.
+const cell = (model, effort) => ({ model, effort });
+export const MODES = [
+  { id: 'econome', name: 'Économe', grid: { plan: cell('opus', 'high'), code: cell('sonnet', 'high'), review: cell('opus', 'medium'), audit: cell('sonnet', 'high'), simple: cell('haiku', 'low') } },
+  { id: 'compromis', name: 'Compromis', grid: { plan: cell('fable', 'medium'), code: cell('opus', 'medium'), review: cell('fable', 'medium'), audit: cell('opus', 'medium'), simple: cell('sonnet', 'low') } },
+  { id: 'pousse', name: 'Poussé', grid: { plan: cell('fable', 'high'), code: cell('opus', 'high'), review: cell('fable', 'high'), audit: cell('opus', 'high'), simple: cell('sonnet', 'low') } },
+];
+
+// The id of the mode whose grid matches all five roles ({ <role>: id } each), else null (« Personnalisé »).
+export function modeOf(models, efforts) {
+  const mode = MODES.find((m) => MODEL_ROLES.every((r) => models?.[r.id] === m.grid[r.id].model && efforts?.[r.id] === m.grid[r.id].effort));
+  return mode ? mode.id : null;
+}
+
+export const hasFable = (models) => Object.values(models || {}).includes('fable');
+
+// « Se passer de Fable » (docs/adr/0034): every Fable role goes to Opus one effort step higher, xhigh stays xhigh
+// (never max); the others are copied. New objects.
+const STEP_UP = { low: 'medium', medium: 'high', high: 'xhigh', xhigh: 'xhigh' };
+export function withoutFable(models, efforts) {
+  const m = { ...models };
+  const e = { ...efforts };
+  for (const [role, model] of Object.entries(models)) {
+    if (model !== 'fable') continue;
+    m[role] = 'opus';
+    e[role] = STEP_UP[efforts[role]] || 'xhigh';
+  }
+  return { models: m, efforts: e };
+}
+
 // The monthly catalog update (scripts/models.mjs). Pure: text in, text out.
 const versionParts = (v) => String(v).split('.').map(Number);
 // > 0 when version a is newer than b ("6" > "5.5" > "5.2" > "4.8"; no minor reads as 0).
