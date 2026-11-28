@@ -34,7 +34,7 @@ const roleModels = (models) => Object.fromEntries(Object.entries(ROLE_DEFAULTS).
   return [role, m ? String(m) : def];
 }));
 
-// The run JSON ({"repo","issue","pr","stage","models"}) is somewhere in the first prompt of the run.
+// The run JSON ({"repo","issue","pr","stage","models","economy"}) is somewhere in the first prompt of the run.
 export function runFromPrompt(prompt = '') {
   const text = String(prompt);
   // Every balanced {...} block, outermost first, until one parses as a run (it may hold nested objects).
@@ -45,7 +45,7 @@ export function runFromPrompt(prompt = '') {
       else if (text[j] === '}' && --depth === 0) {
         try {
           const o = JSON.parse(text.slice(i, j + 1));
-          if (o && typeof o.stage === 'string') return { stage: o.stage, issue: o.issue ?? null, pr: o.pr ?? null, ...(o.repo ? { repo: o.repo } : {}), models: roleModels(o.models) };
+          if (o && typeof o.stage === 'string') return { stage: o.stage, issue: o.issue ?? null, pr: o.pr ?? null, ...(o.repo ? { repo: o.repo } : {}), models: roleModels(o.models), ...(o.economy === true ? { economy: true } : {}) };
         } catch { /* not JSON */ }
         break;
       }

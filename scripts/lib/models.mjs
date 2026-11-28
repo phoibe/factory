@@ -13,8 +13,8 @@ export const MODEL_FAMILIES = [
 ];
 // catalog:end
 
-// The five roles, in the order of the page. `effort` is fixed (not a setting); escalation goes simple → code → review;
-// audit → review.
+// The five roles, in the order of the page. `effort` is the default effort of the role, the owner can set another one
+// (issue #630); escalation goes simple → code → review; audit → review.
 export const MODEL_ROLES = [
   { id: 'plan', name: 'Plans et organisation', help: 'Prépare les questions et la fiche de chaque demande, écrit les plans et organise le développement.', effort: 'high', default: 'fable' },
   { id: 'code', name: 'Écriture du code', help: 'Écrit le code, fait les petites relectures de chaque tâche et la critique du design.', effort: 'medium', default: 'opus' },
@@ -22,6 +22,9 @@ export const MODEL_ROLES = [
   { id: 'audit', name: 'Relectures d’une review générale', help: 'Relit le code de chaque partie de l’appli et l’historique du projet pendant une review générale. La synthèse reste faite par « Revue ».', effort: 'high', default: 'opus' },
   { id: 'simple', name: 'Tâches simples', help: 'Recherches, lectures et petites écritures mécaniques, captures.', effort: 'low', default: 'sonnet' },
 ];
+
+// The three effort levels offered (issue #630); never xhigh nor max, the costliest.
+export const EFFORT_LEVELS = [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moyen' }, { id: 'high', name: 'Élevé' }];
 
 export const familyLabel = (family) => `${family.name} (${family.version} aujourd’hui)`;
 
@@ -32,9 +35,20 @@ export function roleModel(raw, roleId, families = MODEL_FAMILIES) {
   return families.some((f) => f.id === saved) ? saved : role.default;
 }
 
+// The effort of one role from the parsed settings.json (anything): the saved one when it is one of the three levels,
+// else the role default.
+export function roleEffort(raw, roleId) {
+  const role = MODEL_ROLES.find((r) => r.id === roleId);
+  const saved = raw && typeof raw === 'object' && raw.efforts && typeof raw.efforts === 'object' ? raw.efforts[roleId] : null;
+  return EFFORT_LEVELS.some((l) => l.id === saved) ? saved : role.effort;
+}
+
+// Economy mode (issue #630): global, on unless the owner saved it off.
+export const economyOn = (raw) => !(raw && typeof raw === 'object' && raw.economy === false);
+
 // { plan: { model, effort }, code, review, audit, simple }: what each run receives in its payload (`models`).
 export function resolveModels(raw, families = MODEL_FAMILIES) {
-  return Object.fromEntries(MODEL_ROLES.map((r) => [r.id, { model: roleModel(raw, r.id, families), effort: r.effort }]));
+  return Object.fromEntries(MODEL_ROLES.map((r) => [r.id, { model: roleModel(raw, r.id, families), effort: roleEffort(raw, r.id) }]));
 }
 
 // The monthly catalog update (scripts/models.mjs). Pure: text in, text out.
