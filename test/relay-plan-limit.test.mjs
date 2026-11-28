@@ -362,6 +362,18 @@ test('refused again after the owner\'s answer: the card is a new first card, wit
   assert.equal(alerts.length, 2, 'the phone rings again');
 });
 
+// ---- Fix round 2 ----
+
+for (const event of ['pull_request_review', 'issue_comment']) {
+  test(`an owner remark on a PR in visual review (${event}) starts its fix during the pause`, async () => {
+    const state = { issues: [{ number: 5, body: 'Ma demande', labels: [L.feature, L.building], created_at: '2026-11-01' }], prs: [{ number: 10, body: 'Closes #5', head: { sha: 'a', ref: 'claude/issue-5' }, labels: [L.visualReview] }], comments: { 10: [] }, events: {}, hub: HUB };
+    const { relay, sent } = make(state, { at: T0 + MIN });
+    await relay.handle({ kind: 'pr', event, action: event === 'pull_request_review' ? 'submitted' : 'created', number: 10, labels: [L.visualReview], text: 'le bouton est trop petit', fromOwner: true });
+    assert.equal(sent.length, 1);
+    assert.equal(payloadOf(sent[0].body).pr, 10);
+  });
+}
+
 test('the hub cannot be read: the project\'s own set-aside cards still pause it', async () => {
   const state = { issues: [{ number: 9, body: '', labels: [L.feature, L.queued], created_at: '2026-01-01' }], prs: [], comments: {}, events: {}, hubFails: true };
   stopped(state, 7, { hubSince: null });

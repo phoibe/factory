@@ -405,8 +405,10 @@ export function eventsPart(ctx) {
         const issue = pr ? prIssue(pr) : n;
         // The labels move only once the agent really started (now, or at its relaunch).
         // A blocked PR is often blocked on its issue too: the owner's answer unblocks both.
-        // `auto`: a step that starts by itself (a spec published without validation): held during a plan limit pause.
-        await launch({ stage: action.stage, issue, pr: pr ? n : reopenedPr, owner: true, auto: !ownerSaid, then: { labels: [
+        // `auto`: the build that starts by itself once a spec is published without validation (decide's autoGo, on
+        // the spec agent's end of run): held during a plan limit pause. Every owner message or gesture still launches.
+        const auto = ev.action === 'unlabeled' && (action.remove || []).includes(L.autoGo);
+        await launch({ stage: action.stage, issue, pr: pr ? n : reopenedPr, owner: true, auto, then: { labels: [
           { n, add: action.add || [], remove: action.remove || [] },
           ...(pr && issue && action.remove?.includes(L.blocked) ? [{ n: issue, remove: [L.blocked] }] : []),
         ] } });
