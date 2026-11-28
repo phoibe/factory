@@ -120,7 +120,7 @@ test('sur téléphone la page tient sur une colonne', async () => {
 test('sur ordinateur les phrases d\'aide des rôles gardent 65 caractères par ligne au plus', async () => {
   await withPanel({ viewport: { width: 1280, height: 900 } }, async ({ page, url }) => {
     await openPage(page, url);
-    const lines = await page.evaluate(() => [...document.querySelectorAll('.model-row p')].flatMap((p) => {
+    const lines = await page.evaluate(() => [...document.querySelectorAll('.model-row p, .economy-row p')].flatMap((p) => {
       const t = p.firstChild; const range = document.createRange(); const out = []; let top = null; let line = '';
       for (let i = 0; i < t.length; i++) {
         range.setStart(t, i); range.setEnd(t, i + 1);

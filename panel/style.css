@@ -731,7 +731,7 @@ details.advanced fieldset > legend { font-weight: 600; }
 .model-choice > select { flex: 1 1 240px; }
 .effort-choice { display: flex; flex-direction: column; flex: 0 1 160px; min-width: 120px; }
 .effort-label { font-size: .8125rem; color: var(--muted); padding-bottom: 4px; }
-.economy-row p { max-width: 65ch; }
+.economy-row p { max-width: 44ch; text-wrap: pretty; } /* DESIGN.md « Body »: 65 characters a line, like the role helps */
 .models-note { margin: 12px 0 0; color: var(--muted); font-size: .8125rem; max-width: 65ch; }
 .rules-more { margin: 0 0 16px; }
 @media (prefers-reduced-motion: reduce) { details.advanced > summary::before { transition: none; } }
