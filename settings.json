@@ -3,5 +3,19 @@
   "models": {
     "plan": "opus",
     "review": "opus"
+  },
+  "quota": {
+    "reset": {
+      "all": {
+        "day": 2,
+        "hour": 14
+      },
+      "fable": {
+        "day": 2,
+        "hour": 14
+      }
+    },
+    "readings": [],
+    "calibration": null
   }
 }
