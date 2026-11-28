@@ -1,0 +1,4 @@
+{"t":"2026-11-28T14:11:50.291Z","kind":"run","stage":"grilling","issue":633,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"}}
+{"t":"2026-11-28T14:12:23.681Z","kind":"agent","model":"opus","effort":"high","role":"plan","up":true,"label":"Questions issue 633","id":"toolu_01DrH1pgXevuXLHVJTCPrxFT"}
+{"t":"2026-11-28T14:12:36.681Z","kind":"skill","name":"grilling","id":"toolu_01AFo2bu1bP4KnbPQEwMkYTw"}
+{"t":"2026-11-28T14:12:36.894Z","kind":"skill","name":"domain-modeling","id":"toolu_01DwxSGwoVc5QgesLyLg8Pvi"}
