@@ -82,3 +82,11 @@
 {"t":"2026-11-28T15:17:13.403Z","kind":"skill","name":"impeccable","id":"toolu_01T7YNPaBRBNCvRY727jchiq"}
 {"t":"2026-11-28T15:17:13.514Z","kind":"skill","name":"impeccable","id":"toolu_01FJbe9dyqrUQU9Qx3z6vXtQ"}
 {"t":"2026-11-28T15:17:41.674Z","kind":"test","cmd":"git status --short | head; git rev-parse HEAD; timeout 600 npm test 2>&1 | tail -25","ok":true,"id":"toolu_011dNzjrANhEsNwJtAkuw8No"}
+{"t":"2026-11-28T15:20:54.085Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Corrections design","id":"toolu_01WvqiezhfzVYj2fVj18QLgE"}
+{"t":"2026-11-28T15:20:56.499Z","kind":"skill","name":"impeccable","id":"toolu_011n7X81AxCQPbRARhdnzhjg"}
+{"t":"2026-11-28T15:21:08.724Z","kind":"skill","name":"test-driven-development","id":"toolu_01RgGXftxZqELDJpJLq5wSaa"}
+{"t":"2026-11-28T15:21:13.816Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/plan-limit.e2e.mjs 2>&1 | grep -E \"^# (pass|fail)|^not ok|^ok\" | head -20","ok":true,"id":"toolu_01BdBw5oUq9EhYuLNkCbgpSh"}
+{"t":"2026-11-28T15:21:25.123Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\nnew=… until: null }\",\"{ until: null, first: true }\")+\"  assert.equal(planLimitLine({ planLimit: { until: null, first: false } }, 'Europe/Paris', now), 'Limite du forfai","ok":false,"id":"toolu_01KobJChnM86qvzBTsiWPFzW"}
+{"t":"2026-11-28T15:21:50.014Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 600 node --test e2e/plan-limit.e2e.mjs 2>&1 | grep -E \"^not ok|^ok|^# (pass|fail)|is cut|AssertionError|expected|actual\" | head -30","ok":false,"id":"toolu_01HkCXKuwDjd8HXfTDeMQ9NF"}
+{"t":"2026-11-28T15:22:03.301Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\nnew=…\"page.$$eval('.doing.plan-limit .num, .doing.relaunch .num', (nums) => nums.map((n) => {\n  // The text's own boxes: an element made a flex item reports one box eve","ok":false,"id":"toolu_0136WHoqkhLxfJbkGY3vHSJn"}
+{"t":"2026-11-28T15:22:22.194Z","kind":"test","cmd":"node --test test/relaunch.test.mjs 2>&1 | grep -E \"^# (pass|fail)\"; CHROMIUM_PATH=… timeout 600 node --test e2e/plan-limit.e2e.mjs 2>&1 | grep -E \"^not ok|^ok|^# (pass|fail)|is cut|Error|actual\" | hea","ok":true,"id":"toolu_01J2XUZAHk3nZBvDkf6uiJJ9"}
