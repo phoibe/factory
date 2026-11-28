@@ -1,0 +1,43 @@
+{
+  "files": [
+    "agent--desktop--sombre.png",
+    "agent--desktop.png",
+    "agent-attente--desktop--sombre.png",
+    "agent-attente--desktop.png",
+    "agent-attente--mobile--sombre.png",
+    "agent-attente--mobile.png",
+    "agent-lecture-seule--desktop--sombre.png",
+    "agent-lecture-seule--desktop.png",
+    "agent-lecture-seule--mobile--sombre.png",
+    "agent-lecture-seule--mobile.png",
+    "tableau--desktop.png"
+  ],
+  "unchanged": [
+    "agent--mobile--sombre.png",
+    "agent--mobile.png",
+    "consommation--desktop--sombre.png",
+    "consommation--desktop.png",
+    "consommation--mobile--sombre.png",
+    "consommation--mobile.png",
+    "reglages-generaux--desktop--sombre.png",
+    "reglages-generaux--desktop.png",
+    "reglages-generaux--mobile--sombre.png",
+    "reglages-generaux--mobile.png",
+    "tableau--desktop--sombre.png",
+    "tableau--mobile--sombre.png",
+    "tableau--mobile.png"
+  ],
+  "framed": [
+    "agent--desktop--sombre.png",
+    "agent--desktop.png",
+    "agent-attente--desktop--sombre.png",
+    "agent-attente--desktop.png",
+    "agent-attente--mobile--sombre.png",
+    "agent-attente--mobile.png",
+    "agent-lecture-seule--desktop--sombre.png",
+    "agent-lecture-seule--desktop.png",
+    "agent-lecture-seule--mobile--sombre.png",
+    "agent-lecture-seule--mobile.png",
+    "tableau--desktop.png"
+  ]
+}
