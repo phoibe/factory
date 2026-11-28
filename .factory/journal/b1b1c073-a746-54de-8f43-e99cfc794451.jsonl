@@ -1,3 +1,7 @@
 {"t":"2026-11-28T19:08:56.487Z","kind":"run","stage":"build","issue":642,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"}}
 {"t":"2026-11-28T19:09:48.527Z","kind":"agent","model":"opus","effort":"high","role":"plan","label":"Plan","id":"toolu_01BA3A2kqZMFci6HYo9gpSrZ"}
 {"t":"2026-11-28T19:09:52.129Z","kind":"skill","name":"writing-plans","id":"toolu_016PLU29nSmgLbWEe1UfHLBN"}
+{"t":"2026-11-28T19:12:56.610Z","kind":"test","cmd":"grep -n -i \"onglet « Agent »\\|réponse\\b.*direct\\|quelques secondes\\|minute\" PRODUCT.md | head; cat test/chat-server.test.mjs; head -30 server/chat/test_core.py; grep -n \"python\\|pytest\\|server/chat\" .","ok":true,"id":"toolu_016WgyWGR5wcn5hNczMuNDcy"}
+{"t":"2026-11-28T19:13:04.973Z","kind":"test","cmd":"node --test test/chat-server.test.mjs 2>&1 | tail -15; head -20 server/chat/test_service.py; sed -n 545,600p e2e/unsent-message.e2e.mjs","ok":true,"id":"toolu_01XEVe9i4Lg8SuXJ7Qyyf52c"}
+{"t":"2026-11-28T19:13:10.884Z","kind":"test","cmd":"timeout 170 node --test e2e/read-token.e2e.mjs 2>&1 | tail -8","ok":false,"id":"toolu_01HUCWBkG2QzwAVzpdWzHsRT"}
+{"t":"2026-11-28T19:13:15.144Z","kind":"test","cmd":"timeout 170 node --test e2e/read-token.e2e.mjs 2>&1 | grep -m3 -i \"error\\|cannot\"; ls node_modules 2>&1 | head -3; sed -n 1,40p a11y/browser.mjs","ok":true,"id":"toolu_01MMHgwBAeWCvDG6AHk79JKj"}
