@@ -17,5 +17,7 @@
     },
     "readings": [],
     "calibration": null
-  }
+  },
+  "efforts": {},
+  "economy": false
 }
