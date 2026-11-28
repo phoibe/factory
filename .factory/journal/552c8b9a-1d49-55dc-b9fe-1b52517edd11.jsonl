@@ -112,3 +112,6 @@
 {"t":"2026-11-28T15:29:57.272Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\nreps=… du forfait atteinte · reprise prévue (\\S+ )?à \\d{1,2}:\\d{2}$/\", r\"/^Limite du forfait atteinte · reprise prévue (\\S+ )?à \\d{1,2}:\\d{2}$/\"),\n(r\"/reprise prévue lundi( ","ok":true,"id":"toolu_0129NX5GBw8tfZ1HoAxKPRp2"}
 {"t":"2026-11-28T15:30:16.570Z","kind":"test","cmd":"S=… cd $S/r2/head && (npm test 2>&1 | grep -E \"^# (tests|pass|fail)\") ; ls /opt/pw-browsers 2>/dev/null; CHROMIUM_PATH=… timeout 300 node --test e2e/plan-limit.e2e.mjs 2>&1 | grep -E \"^# (tests|pass|f","ok":false,"id":"toolu_01Vex1ENzNhMtZxF28mAw8dB"}
 {"t":"2026-11-28T15:30:36.678Z","kind":"agent","model":"sonnet","effort":"low","role":"simple","label":"Captures avant/après","id":"toolu_012KoZkoQ2wN521u6y3KMBkt"}
+{"t":"2026-11-28T15:31:15.872Z","kind":"test","cmd":"S=… cd $S/r2/head && npm test 2>&1 | grep -B2 -A25 \"^not ok\" | head -90","ok":false,"id":"toolu_019xZakSgGAeY79fbNj1RW6u"}
+{"t":"2026-11-28T15:32:04.108Z","kind":"test","cmd":"node --test test/outils.test.mjs 2>&1 | grep -E \"^# (tests|pass|fail)\"","ok":true,"id":"toolu_01A8hnbMuNi79132CuXnQrQr"}
+{"t":"2026-11-28T15:33:42.244Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"opus","role":"plan"}]}
