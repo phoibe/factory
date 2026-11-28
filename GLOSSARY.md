@@ -285,5 +285,13 @@ Un jeton GitHub de la génération précédente (« classic »), dont les droits
 _À éviter_ : jeton classique, vieux jeton
 
 **Message non envoyé** :
-Un message du propriétaire qui n'est pas arrivé jusqu'à l'agent, ou auquel l'agent n'a pas pu répondre : il reste dans la conversation avec la raison de l'échec, et le propriétaire peut le renvoyer tel quel ou le reprendre pour le modifier. Une réponse arrivée mais qui n'a pas pu être enregistrée n'en est pas un : elle ne se renvoie pas, l'agent travaillerait deux fois.
+Un message du propriétaire qui n'est pas arrivé jusqu'à l'agent, ou auquel l'agent n'a pas pu répondre : il reste dans la conversation avec la raison de l'échec, et le propriétaire peut le renvoyer tel quel ou le reprendre pour le modifier. Une réponse arrivée mais qui n'a pas pu être enregistrée n'en est pas un : elle ne se renvoie pas, l'agent travaillerait deux fois. Un message que seule la discussion en direct n'a pas pris n'en est pas un non plus : il repart tout seul par le chemin lent.
 _À éviter_ : message raté, message en erreur, envoi échoué
+
+**Discussion en direct** :
+La façon normale de discuter avec l'agent dans l'onglet « Agent » : la réponse s'écrit sous les yeux du propriétaire en quelques secondes, après un court réveil si le serveur de discussion dormait, avec une ligne qui dit l'étape en cours. Elle demande le jeton de lecture, une fois par appareil.
+_À éviter_ : mode serveur, réponse instantanée, chat rapide
+
+**Chemin lent** :
+Le secours de la discussion quand la discussion en direct ne répond pas : chaque message lance un agent à neuf, qui répond en une à deux minutes environ. Une conversation passée par là reste lisible, mais se poursuit dans une nouvelle conversation.
+_À éviter_ : mode de secours, réponse par l'agent, mode routine
