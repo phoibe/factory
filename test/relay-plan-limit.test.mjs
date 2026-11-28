@@ -447,3 +447,81 @@ test('the agent cannot write the hub: two cards of a project refused by the same
   assert.equal(st.planLimit.first, false);
   assert.deepEqual(st.planLimit.firstCard, { repo: 'phoibe/app', issue: 7 });
 });
+
+// ---- Review round 2 ----
+
+test('the agent\'s hub write lands but gh reports a timeout: the card stays the first card, rings once, gets the full message', async () => {
+  const posted = {};
+  let stored = null;
+  // GitHub as the agent sees it: the hub PUT is applied, but gh gets no answer in time (spawnSync ETIMEDOUT).
+  const agentGh = (args) => {
+    const path = args.find((a, i) => i > 0 && !a.startsWith('-') && !String(args[i - 1]).startsWith('-'));
+    const method = args.includes('-X') ? args[args.indexOf('-X') + 1] : 'GET';
+    if (path.includes('pause.json') && method === 'GET') {
+      if (!stored) throw Object.assign(new Error('HTTP 404'), { stderr: 'gh: Not Found (HTTP 404)' });
+      return JSON.stringify({ content: Buffer.from(stored).toString('base64'), sha: 'abc' });
+    }
+    if (path.includes('pause.json') && method === 'PUT') {
+      stored = Buffer.from(args.find((a) => a.startsWith('content=')).slice(8), 'base64').toString('utf8');
+      throw Object.assign(new Error('spawnSync gh ETIMEDOUT'), { code: 'ETIMEDOUT' });
+    }
+    if (path.includes('git/ref')) return JSON.stringify({ object: { sha: 'm' } });
+    if (/comments\?per_page/.test(path)) return '[]';
+    if (method === 'POST' && /issues\/(\d+)\/comments$/.test(path)) posted[/issues\/(\d+)/.exec(path)[1]] = args.find((a) => a.startsWith('body=')).slice(5);
+    return '{}';
+  };
+  const r7 = stopForPlanLimit({ limit: { scope: 'model', family: 'fable', until: null }, run: { repo: 'phoibe/app', issue: 7, pr: null, stage: 'build' }, gh: agentGh, git: () => 'main', now: T0 });
+  assert.equal(r7.hubSince ?? null, null, 'the agent believes the hub unwritten');
+  assert.deepEqual(JSON.parse(stored).first, { repo: 'phoibe/app', issue: 7 }, 'but the hub names this card');
+  const state = { issues: [], prs: [], comments: {}, events: {}, hub: JSON.parse(stored) };
+  stopped(state, 7, readPlanLimitNote(posted[7]));
+  const { relay, gh, alerts } = make(state, { at: T0 + MIN, env: { NTFY_TOPIC: 'topic' } });
+  await relay.handle(unlabeled(7));
+  assert.equal(alerts.length, 1);
+  assert.equal(comments(gh, 7, /Claude refuse pour l'instant/).length, 1);
+  assert.equal(comments(gh, 7, /voir la carte #7\)/).length, 0);
+  assert.equal((await stateOf(gh, 7)).planLimit.first, true);
+});
+
+test('the owner answers on a card that is not the first, end time unknown: the first card starts behind it', async () => {
+  const state = { issues: [], prs: [], comments: {}, events: {}, hub: { ...HUB, until: null } };
+  stopped(state, 7, { until: null });
+  stopped(state, 8, { at: iso(T0 + 5 * MIN), until: null, first: false });
+  const { relay } = make(state, { at: T0 + 6 * MIN, conf: { maxParallel: 3 } });
+  await relay.handle(unlabeled(7));
+  await relay.handle(unlabeled(8));
+  const { relay: later, gh, sent } = make(state, { at: T0 + 20 * MIN, conf: { maxParallel: 3 } });
+  await later.handle(said(8, 'réessaie', await labelsOf(gh, 8)));
+  assert.deepEqual(sent.map((s) => payloadOf(s.body).issue), [8, 7]);
+});
+
+test('the owner answered in another project (hub ended), end time unknown: this project\'s first card starts again', async () => {
+  const state = { issues: [], prs: [], comments: {}, events: {}, hub: { ...HUB, until: null } };
+  stopped(state, 7, { until: null });
+  const { relay } = make(state, { at: T0 + MIN });
+  await relay.handle(unlabeled(7));
+  state.hub = { ...state.hub, endedAt: iso(T0 + 30 * MIN) };
+  const { relay: later, sent } = make(state, { at: T0 + 40 * MIN });
+  await later.retryLaunches();
+  assert.deepEqual(sent.map((s) => payloadOf(s.body).issue), [7]);
+});
+
+test('the hub\'s pause ends at its 24 h cap or its end time: a card of this project set aside before then starts again', async () => {
+  for (const [hub, joined, at] of [
+    [{ ...HUB, until: null, first: { repo: 'phoibe/other', issue: 12 } }, { at: iso(T0 + 600 * MIN), until: null }, T0 + 1441 * MIN],
+    [{ ...HUB, first: { repo: 'phoibe/other', issue: 12 } }, { at: iso(T0 + 60 * MIN), until: UNTIL }, UNTIL + MIN],
+  ]) {
+    const state = { issues: [{ number: 9, body: '', labels: [L.feature, L.queued], created_at: '2026-01-01' }], prs: [], comments: {}, events: {}, hub };
+    stopped(state, 8, { ...joined, first: false, firstCard: hub.first });
+    const { relay } = make(state, { at: Date.parse(joined.at) + MIN, conf: { maxParallel: 3 } });
+    await relay.handle(unlabeled(8));
+    const { relay: before, sent: none } = make(state, { at: at - 2 * MIN, conf: { maxParallel: 3 } });
+    await before.retryLaunches();
+    await before.dequeue();
+    assert.equal(none.length, 0, 'still paused just before the end');
+    const { relay: later, sent } = make(state, { at, conf: { maxParallel: 3 } });
+    await later.retryLaunches();
+    await later.dequeue();
+    assert.deepEqual(sent.map((s) => payloadOf(s.body).issue), [8, 9]);
+  }
+});

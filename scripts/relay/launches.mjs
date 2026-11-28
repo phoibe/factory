@@ -341,11 +341,15 @@ export function launchesPart(ctx) {
   // is tried first; if it fails again, the others are not tried during the outage: the failure counts for them too
   // (told at their third, blocked after 3 hours) and they move to its next time.
   // A card set aside for the plan limit (issue #633) is due once the pause is over, oldest first; the first card of a
-  // pause with no end time waits for the owner's answer.
+  // pause with no end time waits for the owner's answer, given on any set-aside card (in this run, or in any project:
+  // the hub's `endedAt`), which ends the pause for the whole factory (spec point 6).
   async function retryLaunches() {
-    if ((await planPause()).active) return;
+    const pause = await planPause();
+    if (pause.active) return;
+    const answered = Math.max(ctx.pauseEndedAt ?? -Infinity, pause.hub?.endedAt ? Date.parse(pause.hub.endedAt) : -Infinity);
+    const waitsForOwner = ({ first, until, held, at }) => first && until == null && !held && !(Date.parse(at) < answered);
+    const due = (saved) => (saved.planLimit ? !waitsForOwner(saved.planLimit) : saved.next <= now());
     const waiting = await waitingLaunches();
-    const due = (saved) => (saved.planLimit ? !(saved.planLimit.first && saved.planLimit.until == null && !saved.planLimit.held) : saved.next <= now());
     if (!waiting.some((x) => due(x.saved))) return;
     for (let k = 0; k < waiting.length; k++) {
       if (!due(waiting[k].saved)) continue;

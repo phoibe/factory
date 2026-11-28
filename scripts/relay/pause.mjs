@@ -121,8 +121,10 @@ export function pausePart(ctx) {
     const card = note.issue || note.pr || n;
     // The agent could not record the pause in the hub (no `hubSince`): it believed itself first because it found no
     // pause. This project's own pause decides instead, so that it alerts once (the rule setAsideRefused follows).
+    // A pause whose first card is this one (the write landed although gh reported a failure) keeps it first.
     const pause = note.first && !note.hubSince ? await planPause({ except: card }) : null;
-    await setAside(card, pause?.active ? { ...note, first: false, firstCard: pause.first } : note);
+    const itself = pause?.first && pause.first.repo === repo && pause.first.issue === card;
+    await setAside(card, pause?.active && !itself ? { ...note, first: false, firstCard: pause.first } : note);
     return true;
   }
 
