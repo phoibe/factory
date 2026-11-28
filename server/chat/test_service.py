@@ -156,6 +156,7 @@ class ServiceTest(unittest.TestCase):
         kinds = [e["type"] for e in events]
         self.assertIn("reset", kinds)
         self.assertEqual(kinds[-1], "done", events)
+        self.assertEqual([e["text"] for e in events if e["type"] == "status"][:2], ["Je récupère le projet…", "Je lis la conversation…"])
         streamed = "".join(e["text"] for e in events[kinds.index("reset"):] if e["type"] == "delta")
         self.assertEqual(streamed.strip(), "Non, pas encore.")  # never the block
         answer = next(e for e in events if e["type"] == "answer")

@@ -214,24 +214,98 @@ test('the wait starts at the owner\'s last message, only while it is the last on
   assert.equal(waitingSince([]), null);
 });
 
-test('defaultConversation: the most recent open conversation, else a new one (issue #477)', async () => {
-  const { defaultConversation, serverList } = await import('../panel/chat.mjs');
-  // Instant chat: ids, the list sorted by serverList.
-  assert.equal(defaultConversation(serverList([
-    { id: 'a', state: 'closed', updated: '2026-11-04T12:00:00Z' },
-    { id: 'b', state: 'open', updated: '2026-11-04T09:00:00Z' },
-    { id: 'c', state: 'open', updated: '2026-11-04T11:00:00Z' },
-  ]), true), 'c');
-  assert.equal(defaultConversation(serverList([{ id: 'a', state: 'closed', updated: '2026-11-04T12:00:00Z' }]), true), 'new');
+test('defaultConversation: the most recent live open conversation, else a new one (issues #477, #642)', async () => {
+  const { defaultConversation, chatList } = await import('../panel/chat.mjs');
+  const list = chatList(
+    [{ id: 'a', title: 'Live', state: 'open', updated: '2026-11-04T12:00:00Z' }],
+    [{ number: 5, state: 'open', updated_at: '2026-11-20T09:00:00Z' }, { number: 3, state: 'closed', updated_at: '2026-11-25T09:00:00Z' }],
+  );
+  // A slow conversation cannot be continued while the live chat exists: never the default.
+  assert.equal(defaultConversation(list, true), 'a');
+  assert.equal(defaultConversation(list, false), 5);
+  assert.equal(defaultConversation(chatList(null, [{ number: 5, state: 'open', updated_at: '2026-11-20T09:00:00Z' }]), true), 'new');
+  assert.equal(defaultConversation(chatList([{ id: 'a', state: 'closed', updated: '2026-11-04T12:00:00Z' }], []), true), 'new');
   assert.equal(defaultConversation([], true), 'new');
-  // Issue chat: numbers, the list sorted by conversations.
-  assert.equal(defaultConversation(conversations([
-    { number: 3, state: 'closed', updated_at: '2026-11-04T12:00:00Z' },
-    { number: 5, state: 'open', updated_at: '2026-11-04T09:00:00Z' },
-    { number: 8, state: 'open', updated_at: '2026-11-04T11:00:00Z' },
-  ]), false), 8);
-  assert.equal(defaultConversation([{ number: 3, state: 'closed' }], false), 'new');
   assert.equal(defaultConversation(null, false), 'new');
+});
+
+// ---- Issue #642: the live chat is the normal path, the slow path (issues) its fallback ----------------------
+
+test('liveStep keeps the last step for words it does not know', async () => {
+  const { liveStep, STEP } = await import('../panel/chat.mjs');
+  assert.deepEqual(Object.values(STEP), ["J'envoie vos images…", 'Je démarre…', 'Je récupère le projet…', 'Je lis la conversation…',
+    'Je cherche dans le projet…', 'Je lis le code…', 'Je regarde votre image…', "J'écris la réponse…", "J'enregistre…"]);
+  assert.equal(liveStep('Réfléchit…', STEP.search), STEP.search);
+  assert.equal(liveStep('Ouvre le projet…', STEP.start), STEP.start);
+  assert.equal(liveStep('Lit le code…', STEP.start), STEP.start);
+  assert.equal(liveStep(STEP.code, STEP.search), STEP.code);
+});
+
+test('slowStep says the agent started once it runs', async () => {
+  const { slowStep, SLOW_STEP, USUAL } = await import('../panel/chat.mjs');
+  assert.equal(SLOW_STEP.sent, "Message envoyé, l'agent va démarrer…");
+  assert.equal(SLOW_STEP.started, "L'agent a démarré, il lit le projet…");
+  assert.deepEqual(USUAL, { live: "d'habitude, quelques secondes", slow: "d'habitude, environ 1 à 2 min" });
+  assert.equal(slowStep(null), SLOW_STEP.sent);
+  assert.equal(slowStep({ labels: [{ name: 'factory:question' }] }), SLOW_STEP.sent);
+  assert.equal(slowStep({ labels: [{ name: 'factory:question' }, { name: 'factory:running' }] }), SLOW_STEP.started);
+});
+
+test('liveDown only blames the chat server', async () => {
+  const { liveDown, LIVE_WAKE_MS, FALLBACK_SAID } = await import('../panel/chat.mjs');
+  assert.equal(LIVE_WAKE_MS, 45_000);
+  assert.equal(FALLBACK_SAID, 'La discussion en direct ne répond pas : réponse plus lente, environ 1 à 2 min');
+  assert.equal(liveDown({ network: true }), true);
+  assert.equal(liveDown({ timedOut: true }), true);
+  for (const status of [402, 404, 429, 500, 502, 503, 504]) assert.equal(liveDown({ status }), true, status);
+  for (const status of [503, 401, 403, 413]) assert.equal(liveDown({ status, ours: true }), false, status);
+  assert.equal(liveDown({ status: 400 }), false);
+  assert.equal(liveDown({ status: 200 }), false);
+  assert.equal(liveDown({ network: true, online: false }), false);
+  assert.equal(liveDown({}), false);
+});
+
+test('contextBlock keeps the latest exchange without any hidden note', async () => {
+  const { contextBlock, CONTEXT_MARK } = await import('../panel/chat.mjs');
+  assert.equal(contextBlock([]), '');
+  assert.equal(contextBlock(null), '');
+  const block = contextBlock([{ who: 'me', text: 'Exporter ?' }, { who: 'agent', text: 'Voir <!-- factory-spec --> et <!--<!-- x -->--> puis <!-- fin' }]);
+  assert.ok(block.startsWith(`\n\n${CONTEXT_MARK}\nÉchange précédent, dans la discussion en direct :\n\n`));
+  const after = block.slice(block.indexOf(CONTEXT_MARK) + CONTEXT_MARK.length);
+  assert.ok(!after.includes('<!--'), after);
+  assert.match(after, /\[Vous\] Exporter \?/);
+  assert.match(after, /\[Agent\] Voir/);
+  const long = Array.from({ length: 30 }, (_, i) => ({ who: i % 2 ? 'agent' : 'me', text: `${i} ${'x'.repeat(1000)}` }));
+  const cut = contextBlock(long);
+  const head = `\n\n${CONTEXT_MARK}\nÉchange précédent, dans la discussion en direct :\n\n`;
+  assert.ok(cut.length <= 20000 + head.length, cut.length);
+  assert.ok(cut.slice(head.length).startsWith("(début de l'échange omis)"));
+  assert.ok(cut.includes(`[Agent] 29 `));
+});
+
+test('chatMessages hides the fallback context', async () => {
+  const { contextBlock } = await import('../panel/chat.mjs');
+  const body = `Ma question${contextBlock([{ who: 'me', text: 'Avant' }, { who: 'agent', text: 'Réponse' }])}`;
+  const msgs = chatMessages({ body, created_at: 't' }, []);
+  assert.equal(msgs[0].text, 'Ma question');
+});
+
+test('chatList mixes live and slow conversations by date', async () => {
+  const { chatList, sortChats } = await import('../panel/chat.mjs');
+  const list = chatList(
+    [{ id: 'a', title: 'Live', state: 'open', updated: '2026-11-04T10:00:00Z' }],
+    [
+      { number: 5, state: 'open', updated_at: '2026-11-20T10:00:00Z' },
+      { number: 9, state: 'open', updated_at: '2026-11-01T10:00:00Z' },
+      { number: 3, state: 'closed', updated_at: '2026-11-25T10:00:00Z' },
+      { number: 7, state: 'open', updated_at: '2026-11-26T10:00:00Z', pull_request: {} },
+      { number: 8, state: 'open', updated_at: '2026-11-26T10:00:00Z', author_association: 'NONE', user: { login: 'x' } },
+    ],
+  );
+  assert.deepEqual(list.map((c) => c.key), [5, 'a', 9, 3]);
+  assert.equal(list[0].updated, '2026-11-20T10:00:00Z');
+  assert.deepEqual(chatList(null, null), []);
+  assert.deepEqual(sortChats([{ key: 'x', state: 'closed', updated: '2026-11-30T00:00:00Z' }, { key: 'y', state: 'open', updated: '2026-11-01T00:00:00Z' }]).map((c) => c.key), ['y', 'x']);
 });
 
 test('quoteParts marks the spaces between « or » and their word, and nothing else', async () => {

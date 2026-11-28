@@ -35,3 +35,21 @@ test('the Pages deploy fails when the panel refuses the published chat server ad
   assert.ok(!/continue-on-error/.test(yml.slice(yml.lastIndexOf('- name:', at))), 'the check may not be ignored');
   assert.match(step, /- name:/);
 });
+
+// Issue #642: every step the server sends is one the panel shows; any other word would leave the line on its last step.
+test('the chat server only sends steps the panel knows', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { STEP } = await import('../panel/chat.mjs');
+  const service = await readFile(new URL('../server/chat/service.py', import.meta.url), 'utf8');
+  const core = await readFile(new URL('../server/chat/core.py', import.meta.url), 'utf8');
+  const sent = [...service.matchAll(/"type": "status", "text": "([^"]+)"/g)].map((m) => m[1]);
+  const status = core.match(/^STATUS = \{([^}]*)\}/m);
+  assert.ok(status, 'STATUS not found in server/chat/core.py');
+  sent.push(...[...status[1].matchAll(/: "([^"]+)"/g)].map((m) => m[1]));
+  sent.push(...[...core.matchAll(/"(Je regarde [^"]+)"/g)].map((m) => m[1]));
+  assert.ok(sent.length >= 5, sent.join(', '));
+  for (const text of sent) {
+    assert.ok(Object.values(STEP).includes(text), text);
+    assert.notEqual(text, 'Réfléchit…');
+  }
+});
