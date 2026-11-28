@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stepsFor, progress, laneFor, actionFor, moves, agoText, statusText, pollDelay, timeLine, isIdle, cardChanges, yoursList, offersYesToAll, yesToAllRound } from '../panel/live.mjs';
+import { stepsFor, progress, laneFor, actionFor, moves, agoText, statusText, pollDelay, timeLine, isIdle, cardChanges, yoursList, offersYesToAll, yesToAllRound, relaunchWaits, planLimitWaits } from '../panel/live.mjs';
+import { writeRelaunch } from '../panel/relaunch.mjs';
 import { all } from './panel-source.mjs';
 
 test('a feature goes through six steps, a bug skips the questions and the spec', () => {
@@ -204,6 +205,23 @@ test('a card whose launch waits for its relaunch sits with the work in progress,
   const givenUp = '\n\n<!-- factory-relaunch {"stage":"build","blocked":true,"next":null} -->';
   assert.equal(laneFor({ column: 'blocked', body: givenUp, labels: ['factory:feature', 'factory:blocked', 'factory:relaunch'] }), 'yours', 'blocked after 3 hours: the owner answers');
   assert.equal(yoursList([{ column: 'grilling', labels: ['factory:grilling', 'factory:relaunch'], updated_at: '2026-11-13' }]).length, 0);
+});
+
+test('a card set aside by the plan limit: only the first one waits for you, the others wait in the queue (#633)', () => {
+  const blockedLabels = ['factory:feature', 'factory:building', 'factory:blocked', 'factory:relaunch'];
+  const first = { column: 'blocked', labels: blockedLabels, body: writeRelaunch('Ma demande', { stage: 'build', issue: 1, planLimit: { until: null, first: true, place: null } }) };
+  const other = { column: 'blocked', labels: blockedLabels, body: writeRelaunch('Ma demande', { stage: 'build', issue: 2, planLimit: { until: null, first: false, place: { repo: 'o/r', number: 1 } } }) };
+  const heldFix = { column: 'checks', pull_request: {}, labels: ['factory:checks', 'factory:relaunch'], body: writeRelaunch('Closes #3', { of: 3, held: true, planLimit: { until: null, first: false } }) };
+  assert.equal(laneFor(first), 'yours', 'the first card rings and waits for your answer');
+  assert.equal(laneFor(other), 'queued', 'nothing asked of you: it starts again with the others');
+  assert.equal(laneFor(heldFix), 'working', 'a held fix stays with the work in progress');
+  for (const c of [first, other, heldFix]) {
+    assert.equal(relaunchWaits(c), false, 'no « Relance prévue à … »');
+    assert.ok(planLimitWaits(c)?.planLimit);
+  }
+  assert.equal(planLimitWaits({ column: 'blocked', labels: ['factory:blocked'], body: first.body }), null, 'without factory:relaunch');
+  assert.equal(planLimitWaits({ column: 'blocked', labels: blockedLabels, body: writeRelaunch('x', { stage: 'build', next: 1 }) }), null, 'a plain #383 relaunch');
+  assert.equal(yoursList([{ ...other, updated_at: '2026-11-28' }]).length, 0);
 });
 
 test('an « Amélioration UI » card has no questions and no spec, like a general review (issue #462)', async () => {
