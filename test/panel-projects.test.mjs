@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { sortProjects, projectDot, blockedNumbers, othersDot, nextDots, DOT_LABELS, slimRepo, configCheck, readProjectsCache, writeProjectsCache, tokenTag } from '../panel/projects.mjs';
 
 const issue = (number, labels, extra = {}) => ({ number, labels, ...extra });
+import { writeRelaunch } from '../panel/relaunch.mjs';
+const setAside = (number, first) => issue(number, ['factory:feature', 'factory:building', 'factory:blocked', 'factory:relaunch'], { body: writeRelaunch('Ma demande', { stage: 'build', issue: number, planLimit: { until: null, first, place: null } }) });
 const p = (name) => ({ repo: { name, full_name: `o/${name}` } });
 
 test('les projets sont rangés par ordre alphabétique, sans tenir compte des majuscules ni des accents', () => {
@@ -40,6 +42,11 @@ test('une demande bloquée sur laquelle un agent travaille compte en gris', () =
 
 test('une demande qui attend seulement la fusion d\'une autre (« Attend #… ») compte en gris', () => {
   assert.equal(projectDot([issue(2, ['factory:feature', 'factory:blocked'])], new Map([[2, [12]]])), 'working');
+});
+
+test('une carte mise de côté par la limite du forfait ne rend le point rouge que si c\'est la première (#633)', () => {
+  assert.equal(projectDot([setAside(2, false)]), 'working', 'elle n\'attend rien de vous');
+  assert.equal(projectDot([setAside(1, true)]), 'blocked');
 });
 
 test('les idées à trier ne donnent aucun point', () => {
