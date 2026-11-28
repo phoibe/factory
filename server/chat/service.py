@@ -277,7 +277,7 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
         reading = False
         folder = None
         try:
-            yield ev({"type": "status", "text": "Ouvre le projet…"})
+            yield ev({"type": "status", "text": "Je récupère le projet…"})
             conv = None
             if cid and not CID_RE.match(str(cid)):
                 raise ValueError("Conversation inconnue.")
@@ -299,7 +299,7 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
                     with open(f, "wb") as out:
                         out.write(data)
                     files.append(f)
-            yield ev({"type": "status", "text": "Réfléchit…"})
+            yield ev({"type": "status", "text": "Je lis la conversation…"})
             # The prompt goes through stdin: a long conversation does not fit in a command-line argument.
             proc = await asyncio.create_subprocess_exec(
                 claude_bin, "-p",

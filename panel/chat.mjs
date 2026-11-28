@@ -70,7 +70,9 @@ export function chatMessages(issue, comments = []) {
     const { text, images } = splitImages(body);
     if (text || images.length || extra) out.push({ who, text, ...(images.length ? { images } : {}), at: item.created_at, url: item.html_url, ...extra });
   };
-  push((issue.body || '').includes(AGENT_MARKER) ? 'agent' : 'me', issue.body, issue);
+  // A fallback from the live chat carries the previous exchange after a hidden marker: for the agent, not the screen.
+  const first = String(issue.body || '').split(CONTEXT_MARK)[0];
+  push(first.includes(AGENT_MARKER) ? 'agent' : 'me', first, issue);
   const kept = comments.filter((c) => !fromStranger(c));
   const decisions = decisionsFrom(kept);
   for (const c of kept) {
@@ -112,6 +114,18 @@ export function titleFrom(text) {
   const line = String(text || '').trim().split('\n')[0].trim().replace(/\s+/g, ' ');
   if (!line) return 'Discussion';
   return line.length <= 70 ? line : `${line.slice(0, 68).replace(/\s+\S*$/, '')}…`;
+}
+
+// The earlier exchange a fallback carries (contextBlock), given back to the screen: shown read-only above the message
+// that fell back, so the new conversation never looks like lost history (issue #642). Only whole messages, no time.
+export function contextMessages(body) {
+  const s = String(body ?? '').replace(/\r\n/g, '\n');
+  const at = s.indexOf(CONTEXT_HEAD.trimStart());
+  if (at < 0) return [];
+  return s.slice(at + CONTEXT_HEAD.trimStart().length).split(/\n\n(?=\[(?:Vous|Agent)\] )/)
+    .map((p) => /^\[(Vous|Agent)\] ([\s\S]*)$/.exec(p))
+    .filter((m) => m && m[2].trim())
+    .map((m) => ({ who: m[1] === 'Agent' ? 'agent' : 'me', text: unescapeSpeakers(m[2].trim()), earlier: true }));
 }
 
 // Open conversations first, then the finished ones, most recently active first.
@@ -274,14 +288,90 @@ export function serverMessages(conv) {
     }));
 }
 
-export const serverList = (index) => [...(index || [])]
-  .sort((a, b) => (b.state === 'open') - (a.state === 'open') || Date.parse(b.updated) - Date.parse(a.updated));
+// ---- Live chat and slow path in one tab (issue #642) ---------------------------------------------
+// The live chat (chat server) is the normal path; a `factory:question` issue is the slow path, its automatic
+// fallback. A live conversation has a string id, a slow one an issue number.
 
-// The conversation the Agent tab opens on (issue #477): the most recent one still open, else a new one.
-// `list` is already sorted open first, most recent first (serverList / conversations).
-export function defaultConversation(list, server) {
-  const c = (list || []).find((x) => x.state === 'open');
-  return c ? (server ? c.id : c.number) : 'new';
+// The live steps, in the owner's words and in their order. The server sends `project`, `conversation` and the tool
+// steps; the panel says the others itself.
+export const STEP = {
+  images: "J'envoie vos images…",
+  start: 'Je démarre…',
+  project: 'Je récupère le projet…',
+  conversation: 'Je lis la conversation…',
+  search: 'Je cherche dans le projet…',
+  code: 'Je lis le code…',
+  image: 'Je regarde votre image…',
+  writing: "J'écris la réponse…",
+  saving: "J'enregistre…",
+};
+const STEPS = new Set(Object.values(STEP));
+// A word the panel does not know (an older server during a deploy) leaves the line on its last step.
+export const liveStep = (text, current) => (STEPS.has(text) ? text : current);
+
+export const USUAL = { live: "d'habitude, quelques secondes", slow: "d'habitude, environ 1 à 2 min" };
+export const SLOW_STEP = { sent: "Message envoyé, l'agent va démarrer…", started: "L'agent a démarré, il lit le projet…" };
+export const slowStep = (issue) => (names(issue?.labels).includes('factory:running') ? SLOW_STEP.started : SLOW_STEP.sent);
+
+export const FALLBACK_SAID = 'La discussion en direct ne répond pas : réponse plus lente, environ 1 à 2 min';
+export const CONTINUE_SAID = 'Pour continuer, démarrez une nouvelle conversation.';
+// A cold start takes seconds: past this without any answer, the chat server is down.
+export const LIVE_WAKE_MS = 45_000;
+
+// The chat server does not answer: unreachable, silent past its wake-up, or the host's own error page (no JSON
+// `{ error }` of our server). Never when the browser itself is offline (the owner's connection, not the server).
+const HOST_DOWN = new Set([402, 404, 429, 500, 502, 503, 504]);
+export const liveDown = ({ online = true, network = false, timedOut = false, status = 0, ours = false } = {}) =>
+  Boolean(online) && (network || timedOut || (HOST_DOWN.has(status) && !ours));
+
+// The previous exchange of a live conversation, given to the slow agent at the end of the new issue's body. The panel
+// shows only what is before the marker. No hidden note may follow it: written with the owner's full token, a factory
+// note quoted by an answer would count as his.
+export const CONTEXT_MARK = '<!-- factory-context -->';
+const CONTEXT_HEAD = `\n\n${CONTEXT_MARK}\nÉchange précédent, dans la discussion en direct :\n\n`;
+const OMITTED = "(début de l'échange omis)";
+// A line of a message that starts like a speaker (`[Agent] `, `[Vous] `) gets one more backslash in the block, so
+// contextMessages never splits that message in two; it takes the backslash off again.
+const escapeSpeakers = (text) => text.replace(/^(\\*)\[(Vous|Agent)\] /gm, '\\$1[$2] ');
+const unescapeSpeakers = (text) => text.replace(/^\\(\\*)\[(Vous|Agent)\] /gm, '$1[$2] ');
+const noComments = (text) => {
+  let s = String(text ?? '');
+  for (let prev = null; prev !== s;) { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); }
+  return s.replace(/<!--/g, '');
+};
+export function contextBlock(messages, max = 20000) {
+  const paras = (messages || []).map((m) => `[${m.who === 'agent' ? 'Agent' : 'Vous'}] ${escapeSpeakers(noComments(m.text).trim())}`);
+  if (!paras.length) return '';
+  const kept = [];
+  let size = 0;
+  for (let i = paras.length - 1; i >= 0; i--) {
+    const room = max - size - (i > 0 ? OMITTED.length + 2 : 0);
+    if (paras[i].length + (kept.length ? 2 : 0) > room) {
+      if (!kept.length) kept.unshift(paras[i].slice(-Math.max(0, max - OMITTED.length - 2)));
+      kept.unshift(OMITTED);
+      break;
+    }
+    kept.unshift(paras[i]);
+    size += paras[i].length + (kept.length > 1 ? 2 : 0);
+  }
+  return CONTEXT_HEAD + kept.join('\n\n');
+}
+
+// Open conversations first, then the finished ones, most recently active first.
+export const sortChats = (list) => [...(list || [])]
+  .sort((a, b) => (b.state === 'open') - (a.state === 'open') || (Date.parse(b.updated) || 0) - (Date.parse(a.updated) || 0));
+export const serverList = sortChats;
+// Both paths in one list (live entries from the `factory-chat` index, slow ones from the issues), mixed by date.
+export const chatList = (index, issues) => sortChats([
+  ...(Array.isArray(index) ? index : []).map((e) => ({ ...e, key: e.id })),
+  ...conversations(Array.isArray(issues) ? issues : []).map((i) => ({ ...i, key: i.number, updated: i.updated_at })),
+]);
+
+// The conversation the Agent tab opens on (issue #477): the most recent one still open, else a new one. With the
+// live chat, never a slow one: it cannot be continued.
+export function defaultConversation(list, live) {
+  const c = (list || []).find((x) => x.state === 'open' && !(live && typeof x.key === 'number'));
+  return c ? c.key : 'new';
 }
 
 // ---- Read-only token (issue #395) -----------------------------------------------------------------

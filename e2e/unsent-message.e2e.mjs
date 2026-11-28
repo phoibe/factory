@@ -30,13 +30,21 @@ async function openFallback(page, url, title = 'Comment publier ?') {
   await page.locator('#chat-messages .msg.agent').first().waitFor();
 }
 // Instant mode: the chat server's network is cut, or it breaks down (after `wait` ms).
-const cut = (page) => page.route('http://localhost:7777/chat', (r) => (r.request().method() === 'OPTIONS' ? r.fallback() : r.abort('internetdisconnected')));
+// The owner's whole connection is lost (GitHub does not answer either): never the slow path (issue #642).
+const RATE = 'https://api.github.com/rate_limit';
+const cut = async (page) => {
+  await page.route(RATE, (r) => r.abort('internetdisconnected'));
+  await page.route('http://localhost:7777/chat', (r) => (r.request().method() === 'OPTIONS' ? r.fallback() : r.abort('internetdisconnected')));
+};
 const breakdown = (page, wait = 0) => page.route('http://localhost:7777/chat', async (r) => {
   if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
   if (wait) await new Promise((ok) => setTimeout(ok, wait));
   return r.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ error: 'Panne.' }) });
 });
-const restore = (page) => page.unroute('http://localhost:7777/chat');
+const restore = async (page) => {
+  await page.unroute('http://localhost:7777/chat');
+  await page.unroute(RATE);
+};
 
 // The height under the finger: the rows of pixels around the button where a touch lands on it.
 const hitHeight = (button) => button.evaluate((b) => {
@@ -210,6 +218,20 @@ test('une réponse reçue mais non enregistrée garde sa note, sans bouton « Re
   });
 });
 
+// Issue #642: the agent would work twice.
+test('une réponse arrivée mais pas enregistrée ne repart jamais par le chemin lent', async () => {
+  const failing = new Set(['/repos/o/r/contents/chats/c1.json']);
+  await withPanel({ chatServer: { answer: 'Voici la réponse.' }, failing, viewport: DESK }, async ({ page, url, writes }) => {
+    await page.goto(url);
+    await agentTab(page);
+    await send(page, 'Une question');
+    await page.getByText('Réponse reçue, mais conversation non enregistrée. Ne renvoyez pas votre message.').waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(writes.filter((w) => w.method === 'POST' && w.path === '/repos/o/r/issues' && (w.body?.labels || []).includes('factory:question')).length, 0);
+    assert.equal(await unsent(page).count(), 0);
+  });
+});
+
 test('un message non envoyé avant l\'arrivée de mes conversations reste à l\'écran quand elles arrivent', async () => {
   const offline = new Set(['/repos/o/r/issues']);
   await withPanel({ issues: [question()], comments: answered(), offline, slowReads: [[/labels=factory/, 2500]], viewport: DESK }, async ({ page, url }) => {
@@ -338,8 +360,11 @@ test('le premier message d\'une nouvelle conversation, une fois renvoyé, fait a
     await restore(page);
     await resendButton(page, 0).click();
     await page.locator('#chat-messages .msg.agent', { hasText: 'Bonjour.' }).waitFor();
+    // The conversation shows in the list while its answer comes (issue #642); checked once the answer is complete.
+    await page.waitForFunction(() => !document.getElementById('live-bubble'));
     await page.locator('.conv').first().waitFor();
     assert.equal(await page.locator('.conv').count(), 1);
+    assert.equal(await page.locator('.conv', { hasText: 'L\'agent réfléchit' }).count(), 0);
     assert.equal(await unsent(page).count(), 1);
     assert.match(await unsent(page).textContent(), /Second/);
     const last = await page.evaluate(() => [...document.querySelectorAll('#chat-messages > li')].at(-1).classList.contains('unsent'));

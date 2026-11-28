@@ -51,7 +51,8 @@ tableau de suivi et attend ta réponse en direct : sois rapide (quelques recherc
 
 """ + ASK_BLOCK
 
-STATUS = {"Read": "Lit le code…", "Grep": "Cherche dans le code…", "Glob": "Parcourt le projet…"}
+# The steps in the owner's words (issue #642): the panel shows only these, and keeps its last step for any other.
+STATUS = {"Read": "Je lis le code…", "Grep": "Je cherche dans le projet…", "Glob": "Je cherche dans le projet…"}
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp")
 
 
@@ -82,9 +83,10 @@ def events_from_line(raw):
             return []
         tool = tools[-1]
         path = str((tool.get("input") or {}).get("file_path", ""))
-        text = "Je regarde votre image…" if tool.get("name") == "Read" and path.lower().endswith(IMAGE_EXT) else STATUS.get(tool.get("name"), "Réfléchit…")
+        text = "Je regarde votre image…" if tool.get("name") == "Read" and path.lower().endswith(IMAGE_EXT) else STATUS.get(tool.get("name"))
         # Text written before a tool call was thinking aloud: the answer starts again after it.
-        return [{"type": "reset"}, {"type": "status", "text": text}]
+        # An unknown tool sends no step: the panel's line keeps the last one.
+        return [{"type": "reset"}] + ([{"type": "status", "text": text}] if text else [])
     if kind == "result":
         return [{"type": "result", "text": msg.get("result") or "", "error": bool(msg.get("is_error"))}]
     return []

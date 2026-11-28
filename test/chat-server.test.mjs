@@ -22,3 +22,34 @@ test('the chat server probes the same writes as the panel', async () => {
   const source = await readFile(new URL('../server/chat/service.py', import.meta.url), 'utf8');
   assert.deepEqual(pythonProbes(source), WRITE_PROBES);
 });
+
+// Issue #642: Modal added its region to the address and the panel silently refused it for three weeks.
+test('the Pages deploy fails when the panel refuses the published chat server address', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const yml = await readFile(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
+  const at = yml.indexOf('chatServerUrl(');
+  assert.ok(at > 0, 'no check of the published address');
+  assert.ok(yml.includes('_site/chat-server.json'));
+  assert.ok(at > yml.indexOf('actions/deploy-pages'), 'the check runs after the deploy');
+  const step = yml.slice(yml.lastIndexOf('- name:', at), at);
+  assert.ok(!/continue-on-error/.test(yml.slice(yml.lastIndexOf('- name:', at))), 'the check may not be ignored');
+  assert.match(step, /- name:/);
+});
+
+// Issue #642: every step the server sends is one the panel shows; any other word would leave the line on its last step.
+test('the chat server only sends steps the panel knows', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { STEP } = await import('../panel/chat.mjs');
+  const service = await readFile(new URL('../server/chat/service.py', import.meta.url), 'utf8');
+  const core = await readFile(new URL('../server/chat/core.py', import.meta.url), 'utf8');
+  const sent = [...service.matchAll(/"type": "status", "text": "([^"]+)"/g)].map((m) => m[1]);
+  const status = core.match(/^STATUS = \{([^}]*)\}/m);
+  assert.ok(status, 'STATUS not found in server/chat/core.py');
+  sent.push(...[...status[1].matchAll(/: "([^"]+)"/g)].map((m) => m[1]));
+  sent.push(...[...core.matchAll(/"(Je regarde [^"]+)"/g)].map((m) => m[1]));
+  assert.ok(sent.length >= 5, sent.join(', '));
+  for (const text of sent) {
+    assert.ok(Object.values(STEP).includes(text), text);
+    assert.notEqual(text, 'Réfléchit…');
+  }
+});

@@ -18,9 +18,17 @@ class StreamTest(unittest.TestCase):
 
     def test_a_tool_call_shows_what_the_agent_does_and_resets_the_draft(self):
         ev = line({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Grep", "input": {"pattern": "minuit"}}]}})
-        self.assertEqual(events_from_line(ev), [{"type": "reset"}, {"type": "status", "text": "Cherche dans le code…"}])
+        self.assertEqual(events_from_line(ev), [{"type": "reset"}, {"type": "status", "text": "Je cherche dans le projet…"}])
+        ev = line({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Glob", "input": {"pattern": "**/*.py"}}]}})
+        self.assertEqual(events_from_line(ev), [{"type": "reset"}, {"type": "status", "text": "Je cherche dans le projet…"}])
+        ev = line({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "/tmp/p/app.py"}}]}})
+        self.assertEqual(events_from_line(ev)[1], {"type": "status", "text": "Je lis le code…"})
         ev = line({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "/tmp/chat/a.jpg"}}]}})
         self.assertEqual(events_from_line(ev)[1], {"type": "status", "text": "Je regarde votre image…"})
+
+    def test_an_unknown_tool_keeps_the_last_step(self):
+        ev = line({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]}})
+        self.assertEqual(events_from_line(ev), [{"type": "reset"}])
 
     def test_the_result_line_carries_the_final_answer(self):
         ev = line({"type": "result", "subtype": "success", "result": "Oui.", "is_error": False})

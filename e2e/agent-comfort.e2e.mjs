@@ -96,7 +96,7 @@ test('si la copie est refusée, le bouton dit « Copie impossible »', async () 
   });
 });
 
-test('pendant l\'attente, le temps écoulé défile à côté de « Réfléchit… » avec le délai habituel', async () => {
+test('pendant l\'attente, le temps écoulé défile à côté de l\'étape en cours avec le délai habituel', async () => {
   const waiting = issue(8, 'Une question', ['factory:question', 'factory:running'], { body: 'Une question', created_at: new Date(Date.now() - 42000).toISOString() });
   await withPanel({ issues: [waiting] }, async ({ page, url }) => {
     await page.goto(url);
@@ -104,7 +104,7 @@ test('pendant l\'attente, le temps écoulé défile à côté de « Réfléchit�
     await page.locator('.conv', { hasText: 'Une question' }).click();
     const meta = page.locator('.thinking-meta');
     await meta.waitFor();
-    assert.match(await meta.innerText(), /^Réfléchit… 0:4\d · d'habitude, environ 1 à 2 min$/);
+    assert.match(await meta.innerText(), /^L'agent a démarré, il lit le projet… 0:4\d · d'habitude, environ 1 à 2 min$/);
     const before = await meta.locator('[data-since]').innerText();
     await page.waitForFunction((was) => document.querySelector('.thinking-meta [data-since]')?.textContent !== was, before, { timeout: 5000 });
   });

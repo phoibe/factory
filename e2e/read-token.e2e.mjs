@@ -210,7 +210,7 @@ test('après « Se déconnecter », l\'onglet « Agent » redemande les deux jet
 
 test('si GitHub refuse le jeton de lecture (expiré), l\'écran du jeton s\'affiche, puis je retrouve mon message « Non envoyé » avec « Renvoyer »', async () => {
   const chatServer = { answer: 'Bonjour.', refuse: 401 };
-  await withPanel({ chatServer, viewport: { width: 390, height: 844 } }, async ({ page, url }) => {
+  await withPanel({ chatServer, viewport: { width: 390, height: 844 } }, async ({ page, url, writes }) => {
     await page.goto(url);
     await agent(page);
     await page.locator('#chat-new').click();
@@ -230,6 +230,8 @@ test('si GitHub refuse le jeton de lecture (expiré), l\'écran du jeton s\'affi
     await unsent.getByRole('button', { name: /^Renvoyer / }).click();
     await page.locator('#chat-messages .msg.agent', { hasText: 'Bonjour.' }).waitFor();
     assert.equal(await page.locator('#chat-messages .msg.unsent').count(), 0);
+    // A refused read token never sends the message by the slow path (issue #642).
+    assert.equal(writes.filter((w) => w.method === 'POST' && w.path === '/repos/o/r/issues' && (w.body?.labels || []).includes('factory:question')).length, 0);
   });
 });
 

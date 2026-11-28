@@ -55,3 +55,17 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
       - id: deployment
         uses: actions/deploy-pages@v4
+      # Issue #642: the panel must recognise the address it was just given, or the chat silently takes the slow path.
+      # After the deploy, so the panel is still published, but the run turns red.
+      - name: Chat server address
+        run: |
+          [ -f _site/chat-server.json ] || exit 0
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs';
+            import { chatServerUrl } from './panel/lib.mjs';
+            const { url } = JSON.parse(readFileSync('_site/chat-server.json', 'utf8'));
+            if (!chatServerUrl(url)) {
+              console.log('::error::Le tableau de bord ne reconnaît pas l\'adresse du serveur de discussion : ' + url);
+              process.exit(1);
+            }
+          "

@@ -189,8 +189,9 @@ export function sessionFrom(comments) {
 }
 
 // The chat server's address comes from a file published with the panel, and the GitHub token is sent to it:
-// only a Modal address (or a local one, for development) is accepted.
-export const chatServerUrl = (url) => (/^(https:\/\/[a-z0-9-]+\.modal\.run|http:\/\/localhost:\d+)$/.test(String(url || '')) ? url : null);
+// only a Modal address (or a local one, for development) is accepted. Modal may add its region to the address
+// (« …-web.us-east.modal.run », issue #642).
+export const chatServerUrl = (url) => (/^(https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)?\.modal\.run|http:\/\/localhost:\d+)$/.test(String(url || '')) ? url : null);
 
 // All pages of a GitHub list (100 per page), up to `max` pages. `get(page)` returns one page's array.
 export async function allPages(get, max = 10) {
