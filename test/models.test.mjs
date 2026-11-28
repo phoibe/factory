@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MODEL_FAMILIES, MODEL_ROLES, resolveModels, familyLabel, roleModel, parseModelIds } from '../scripts/lib/models.mjs';
+import { MODEL_FAMILIES, MODEL_ROLES, resolveModels, familyLabel, roleModel, parseModelIds, EFFORT_LEVELS, roleEffort, economyOn } from '../scripts/lib/models.mjs';
 
 const defaults = { plan: { model: 'fable', effort: 'high' }, code: { model: 'opus', effort: 'medium' }, review: { model: 'fable', effort: 'high' }, audit: { model: 'opus', effort: 'high' }, simple: { model: 'sonnet', effort: 'low' } };
 
@@ -55,4 +55,22 @@ test('the help of the plan role names the questions and the sheet of each reques
 
 test('the help of the review role names the scope check (issue #606)', () => {
   assert.equal(MODEL_ROLES.find((r) => r.id === 'review').help, 'Relecture finale du code avant chaque PR, vérification de portée, revue de sécurité, synthèse d’une review générale.');
+});
+
+test('a saved effort is used for its role, the others keep theirs', () => {
+  assert.deepEqual(resolveModels({ efforts: { review: 'medium', simple: 'high' } }), { ...defaults, review: { model: 'fable', effort: 'medium' }, simple: { model: 'sonnet', effort: 'high' } });
+});
+
+test('an effort that is not low, medium or high falls back to the role default', () => {
+  for (const v of ['xhigh', 'max', 3, null, 'Moyen']) assert.equal(roleEffort({ efforts: { plan: v } }, 'plan'), 'high', String(v));
+  assert.equal(roleEffort({ efforts: 'x' }, 'code'), 'medium');
+});
+
+test('three effort levels: Faible, Moyen, Élevé', () => {
+  assert.deepEqual(EFFORT_LEVELS, [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moyen' }, { id: 'high', name: 'Élevé' }]);
+});
+
+test('economy mode is on unless saved off', () => {
+  for (const raw of [null, {}, { economy: true }, { economy: 'no' }, 'garbage']) assert.equal(economyOn(raw), true, JSON.stringify(raw));
+  assert.equal(economyOn({ economy: false }), false);
 });
