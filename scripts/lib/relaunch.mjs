@@ -1,6 +1,6 @@
 // Relaunching the agent when its start failed for a passing reason (issue #383). Pure helpers: the relay does the I/O.
 // The same rhythm as the checks after an outage (lib/outage.mjs): 2 min, 10 min, then every 30 min, blocked after 3 h.
-export { RELAUNCH_MARKER, readRelaunch, writeRelaunch, relaunchLine } from '../../panel/relaunch.mjs';
+export { RELAUNCH_MARKER, readRelaunch, writeRelaunch, relaunchLine, clockText, atText, planLimitLine } from '../../panel/relaunch.mjs';
 
 const MIN = 60_000;
 export const RELAUNCH_RETRIES_MS = [2 * MIN, 10 * MIN];
