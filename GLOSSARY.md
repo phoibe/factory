@@ -198,6 +198,14 @@ _À éviter_ : niveau, palier, léger / intermédiaire / puissant
 Le nom d'une lignée de modèles (Fable, Opus, Sonnet, Haiku) que le propriétaire choisit pour un rôle, et qu'il appelle aussi « moteur » ; c'est toujours sa version la plus récente qui sert.
 _À éviter_ : version, modèle précis
 
+**Mode** :
+L'une des trois grilles toutes faites de moteur et d'effort pour les cinq rôles de modèle, du moins coûteux au plus poussé : Économe, Compromis et Poussé ; en choisir une change d'un coup les réglages des cinq rôles. Le mode affiché se déduit des réglages : « Personnalisé » quand ils ne correspondent exactement à aucune des trois grilles.
+_À éviter_ : profil, préréglage, preset, mode économe (l'ancien nom des revues allégées)
+
+**Se passer de Fable** :
+Le bouton des réglages généraux qui remplace, une fois, chaque rôle réglé sur Fable par Opus avec le niveau d'effort juste au-dessus, sans dépasser « très élevé ». Ce n'est pas un interrupteur : on revient à Fable en choisissant un mode ou en retouchant un rôle à la main.
+_À éviter_ : mode sans Fable, interrupteur Fable, bascule
+
 ## Consommation
 
 **Consommation** :
@@ -221,8 +229,8 @@ L'agent principal d'un lancement : il organise le travail et le confie aux autre
 _À éviter_ : agent principal, orchestrateur, chef d'orchestre
 
 **Niveau d'effort** :
-Le réglage qui dit à un moteur jusqu'où pousser sa réflexion sur une tâche : faible, moyen ou élevé. Plus il est haut, plus la tâche consomme.
-_À éviter_ : intensité, puissance, budget de réflexion
+Le réglage qui dit à un moteur jusqu'où pousser sa réflexion sur une tâche : faible, moyen, élevé ou très élevé. Plus il est haut, plus la tâche consomme ; le niveau encore au-dessus, le maximum, n'est pas proposé.
+_À éviter_ : intensité, puissance, budget de réflexion, xhigh
 
 **Jauge du forfait** :
 L'un des deux pourcentages que Claude affiche au propriétaire pour la semaine en cours de son forfait : l'un pour tous les moteurs, l'autre pour Fable seul. Elles comptent tout ce qu'il fait avec Claude, pas seulement la factory, et la factory ne peut pas les lire.
@@ -240,9 +248,9 @@ _À éviter_ : calibrage, conversion, réglage du forfait
 Tout ce que le propriétaire fait avec Claude en dehors des lancements de la factory : ses discussions sur claude.ai, ses propres sessions, ses tâches planifiées et, tant qu'elle n'est pas mesurée, la discussion de l'onglet « Agent ».
 _À éviter_ : usage personnel, usage externe, autres usages
 
-**Mode économe** :
-L'interrupteur unique des réglages généraux qui fait travailler la factory en consommant moins, au prix de relectures plus légères : la relecture finale d'une petite demande à l'effort moyen au plus, et les relectures 2 et 3 limitées aux corrections. Éteint, rien ne change.
-_À éviter_ : mode éco, mode léger, économie de tokens
+**Revues allégées** :
+La case unique des réglages généraux qui fait travailler la factory en consommant moins, au prix de relectures plus légères : la relecture finale d'une petite demande à l'effort moyen au plus, et les relectures 2 et 3 limitées aux corrections. Éteinte, rien ne change. Les modes n'y touchent pas.
+_À éviter_ : mode économe (son ancien nom, qui se confondrait avec le mode Économe), mode éco, mode léger, économie de tokens
 
 **Limite du forfait atteinte** :
 Le refus de Claude de faire travailler un moteur, ou tous les moteurs, parce que le forfait du propriétaire est plein pour le moment ; Claude annonce en général l'heure où la limite se termine. Un service saturé ou une coupure n'en est pas une : ce sont des échecs passagers, réessayés seuls.
