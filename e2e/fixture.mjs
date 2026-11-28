@@ -49,6 +49,13 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // `usage`: the « Consommation » records (issue #628), full name → month ('YYYY-MM') → the month file's object, 'invalid'
 // (served as text that is not JSON) or an HTTP status; served at contents/usage/<month>.json?ref=claude/factory-usage
 // of any project, the factory included. A month not given is a 404.
+// Issue #642: the open `issues` list is filtered by label when the panel asks for `labels=factory:question` (as GitHub
+// does), so a board card never shows as a conversation. A `factory:question` issue the panel creates is recorded in
+// `writes` and created like the features: added to `issues` (number 100 + its length) and answered in full.
+// `chatServer.steps`: [[ms, event], …] the chat server writes, each `ms` after the previous one, before its usual
+// `delta` / `answer` / `done`; the chat is then a real local server (a page route sends a whole body at once).
+// `chatServer.down` (read at each request): the chat server is unreachable, each `/chat` call is recorded in
+// `chatCalls` then refused. `chatServer.saveDelay`: ms GitHub takes to answer a write of the `factory-chat` branch.
 export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {} }, journey) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
@@ -62,6 +69,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
   const writes = [];
   const reads = [];
   const probes = [];
+  let chatHttp = null;
   try {
     const context = await browser.newContext(device); // e.g. { hasTouch: true, isMobile: true } for a phone
     if (token) await context.addInitScript(() => localStorage.setItem('factory.token', 'test'));
@@ -71,7 +79,33 @@ export async function withPanel({ root = null, issues = [], token = true, files 
     if (viewport) await page.setViewportSize(viewport);
     const chatBranch = { index: [], chats: {} };
     const chatCalls = [];
-    if (chatServer) {
+    const answerEvents = (conversation, message) => {
+      const id = conversation || `c${Object.keys(chatBranch.chats).length + chatCalls.length}`;
+      const title = chatBranch.chats[id]?.title || message.slice(0, 40);
+      return [{ type: 'delta', text: chatServer.answer }, { type: 'answer', text: chatServer.answer, issues: chatServer.issues || [], conversation: { id, title } }, { type: 'done' }];
+    };
+    if (chatServer?.steps) {
+      // A real server: each step reaches the panel at its time.
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' };
+      chatHttp = createServer(async (req, res) => {
+        if (req.method === 'OPTIONS' || !req.url.endsWith('/chat')) return res.writeHead(req.url.endsWith('/health') ? 200 : 204, cors).end();
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        const { conversation, message, openRequests } = JSON.parse(raw);
+        chatCalls.push({ token: req.headers.authorization, message, openRequests });
+        if (chatServer.down) return req.socket.destroy();
+        res.writeHead(200, { ...cors, 'content-type': 'application/x-ndjson' });
+        for (const [ms, event] of chatServer.steps) {
+          await new Promise((r) => setTimeout(r, ms));
+          res.write(JSON.stringify(event) + '\n');
+        }
+        for (const e of answerEvents(conversation, message)) res.write(JSON.stringify(e) + '\n');
+        res.end();
+      }).listen(0);
+      await new Promise((r) => chatHttp.once('listening', r));
+      const CHAT = `http://localhost:${chatHttp.address().port}`;
+      await page.route('**/chat-server.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ url: CHAT }) }));
+    } else if (chatServer) {
       const CHAT = 'http://localhost:7777';
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' };
       await page.route('**/chat-server.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ url: CHAT }) }));
@@ -80,11 +114,10 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         if (req.method() === 'OPTIONS' || !req.url().endsWith('/chat')) return route.fulfill({ status: 204, headers: cors });
         const { conversation, message, openRequests } = req.postDataJSON();
         chatCalls.push({ token: req.headers().authorization, message, openRequests });
+        if (chatServer.down) return route.abort('connectionrefused');
         if (chatServer.refuse) return route.fulfill({ status: chatServer.refuse, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({ error: 'Jeton refusé par GitHub.', ...(chatServer.code ? { code: chatServer.code } : {}) }) });
         if (chatServer.delay) await new Promise((r) => setTimeout(r, chatServer.delay));
-        const id = conversation || `c${Object.keys(chatBranch.chats).length + chatCalls.length}`;
-        const title = chatBranch.chats[id]?.title || message.slice(0, 40);
-        const events = [{ type: 'delta', text: chatServer.answer }, { type: 'answer', text: chatServer.answer, issues: chatServer.issues || [], conversation: { id, title } }, { type: 'done' }];
+        const events = answerEvents(conversation, message);
         return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/x-ndjson' }, body: events.map((e) => JSON.stringify(e)).join('\n') + '\n' });
       });
     }
@@ -135,6 +168,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       }
       if (chatServer && req.method() === 'PUT' && req.postDataJSON()?.branch === 'factory-chat') {
         writes.push({ method: 'PUT', path, body: req.postDataJSON() });
+        if (chatServer.saveDelay) await new Promise((r) => setTimeout(r, chatServer.saveDelay));
         if (failing && failing.has(path)) return json({ message: 'Server Error' }, 500);
         const name = /^\/repos\/o\/r\/contents\/(?:chats\/(.+)\.json|index\.json)$/.exec(path);
         // As GitHub: a write with a stale sha (or none on an existing file) is refused.
@@ -158,6 +192,16 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         // The factory then queues a new feature (the board shows it in « File d'attente »).
         issues.push(issue(number, made.title, made.labels.includes('factory:feature') ? [...made.labels, 'factory:queued'] : made.labels, { body: made.body }));
         return json({ number, html_url: `https://github.com/o/r/issues/${number}` }, 201);
+      }
+      // A conversation by the slow path: created as GitHub does, so the panel opens it and reads it again.
+      if (req.method() === 'POST' && path === '/repos/o/r/issues' && (req.postDataJSON()?.labels || []).includes('factory:question') && ![failing, forbidden, missing, offline].some((set) => set?.has(path))) {
+        const made = req.postDataJSON();
+        writes.push({ method: 'POST', path, body: made });
+        if (writeDelay) await new Promise((r) => setTimeout(r, writeDelay));
+        const number = 100 + issues.length;
+        const conv = issue(number, made.title, made.labels, { body: made.body, created_at: new Date().toISOString() });
+        issues.push(conv);
+        return json(conv, 201);
       }
       const usageFile = /^\/repos\/([^/]+\/[^/]+)\/contents\/usage\/(\d{4}-\d{2})\.json$/.exec(path);
       if (usageFile && req.method() === 'GET' && new URL(req.url()).searchParams.get('ref') === 'claude/factory-usage') {
@@ -230,7 +274,8 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (deploy && path === '/repos/o/r/pulls') return q.get('base') === (deploy.branch || 'main') ? json(deploy.pulls || []) : json([]);
       // Merged PRs waiting for « Mise en production » (issue #294).
       if (path === '/repos/o/r/issues' && q.get('labels') === 'factory:awaiting-production') return json(awaiting);
-      if (path === '/repos/o/r/issues') return json(q.get('state') === 'closed' ? closed : issues);
+      const labelled = (list) => (q.get('labels') === 'factory:question' ? list.filter((i) => (i.labels || []).some((l) => (l?.name ?? l) === 'factory:question')) : list);
+      if (path === '/repos/o/r/issues') return json(labelled(q.get('state') === 'closed' ? closed : issues));
       // The other projects' open requests (project list dots, issue #314).
       const otherThread = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/.exec(path);
       if (otherThread && repoComments[otherThread[1]]?.[otherThread[2]]) return json(repoComments[otherThread[1]][otherThread[2]]);
@@ -244,5 +289,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
   } finally {
     await browser.close();
     server.close();
+    chatHttp?.closeAllConnections();
+    chatHttp?.close();
   }
 }

@@ -1,5 +1,5 @@
 import { toBase64, fromBase64 } from './lib.mjs';
-import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, conversations, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, serverList, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
+import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
 import { $, store, app, el, toast, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call } from './common.mjs';
@@ -45,12 +45,15 @@ if ('ResizeObserver' in window) {
 }
 
 // ---- Agent (chat) -------------------------------------------------------------------------------
-// A chat with the agent. Two ways to reach it:
-// - the chat server (server/chat on Modal, address in chat-server.json): the answer streams back within
-//   seconds; conversations are JSON files on the project's `factory-chat` branch, read again every 30 s with
-//   ETags (issue #563: an unchanged one is a free « 304 »);
-// - otherwise, each conversation is a `factory:question` issue that wakes the agent's routine (a minute or
-//   more). While an answer is awaited it is checked every 4 s, otherwise every 15 s, with ETags.
+// A chat with the agent. Two paths (issue #642):
+// - the live chat (discussion en direct), the normal path: the chat server (server/chat on Modal, address in
+//   chat-server.json) streams the answer back within seconds, saying each step; its conversations are JSON files on
+//   the project's `factory-chat` branch (string ids), read again every 30 s with ETags (issue #563: an unchanged one
+//   is a free « 304 »);
+// - the slow path (chemin lent): a `factory:question` issue (its number) that wakes the agent's routine (a minute or
+//   more). It is the live chat's automatic fallback when the chat server does not answer, and the whole tab without
+//   a chat server. While an answer is awaited it is checked every 4 s, otherwise every 15 s, with ETags.
+// The list mixes both by date. While the live chat exists a slow conversation is read-only: a new one continues it.
 // Either way the owner only ever sees the chat.
 const SEEN_KEY = 'factory.chat.seen';
 const EXAMPLES = [
@@ -119,7 +122,12 @@ function markServerSeen(id, updated) {
 const chatAway = () => shown().tab !== 'chat' || shown().general;
 const threadShown = () => !chatAway() && (!matchMedia('(max-width: 700px)').matches || $('chat').classList.contains('viewing'));
 
-const isUnread = (c) => (chat.server ? serverUnread(c, chat.seen) : unread(c, chat.seen));
+// A slow conversation (an issue) has a number for key; a live one a string id.
+const slowKey = (key) => typeof key === 'number';
+// A slow conversation cannot be continued while the live chat exists: it is read-only (issue #642).
+const readOnly = () => Boolean(chat.server) && slowKey(chat.open);
+
+const isUnread = (c) => (slowKey(c.key) ? unread(c, chat.seen) : serverUnread(c, chat.seen));
 
 async function chatGet(path) {
   const hit = chat.etags.get(path);
@@ -260,18 +268,15 @@ async function branchJson(path) {
   return data;
 }
 
-async function refreshServerChat() {
+// The open live conversation, read again from the `factory-chat` branch.
+async function loadLiveConversation() {
   const repo = chat.repo;
-  const index = await branchJson('index.json');
-  if (chat.repo !== repo) return;
-  chat.list = serverList(index);
-  pickDefaultConversation();
   const id = chat.open;
-  if (id && id !== 'new' && !chat.live) {
+  if (id && id !== 'new' && !slowKey(id) && !chat.live) {
     const conv = await branchJson(`chats/${id}.json`);
     // An answer that could not be saved stays on screen (issue #395): the stored version does not have it.
     if (chat.repo === repo && chat.open === id && !chat.live && !(chat.conv?.unsaved && chat.conv.id === id)) chat.conv = conv;
-    const entry = chat.list.find((c) => c.id === id);
+    const entry = chat.list.find((c) => c.key === id);
     if (chat.repo === repo && chat.open === id && conv && entry && threadShown()) markServerSeen(id, entry.updated);
   }
 }
@@ -296,13 +301,15 @@ async function refreshChat() {
   const repo = chat.repo;
   const clicks = chat.clicks;
   try {
-    if (chat.server) { await refreshServerChat(); chat.error = false; drawChat(); return; }
-    const list = await chatGet(`/repos/${repo}/issues?labels=${encodeURIComponent(CHAT_LABEL)}&state=all&sort=updated&direction=desc&per_page=50`);
+    // Both paths in one list (issue #642): the live chat's index, and the slow conversations (about a hundred in three weeks).
+    const [index, issues] = await Promise.all([chat.server ? branchJson('index.json') : null,
+      chatGet(`/repos/${repo}/issues?labels=${encodeURIComponent(CHAT_LABEL)}&state=all&sort=updated&direction=desc&per_page=100`)]);
     if (chat.repo !== repo) return;
-    chat.list = conversations(list);
+    chat.list = chatList(index, issues);
     chat.error = false;
     pickDefaultConversation();
-    if (typeof chat.open === 'number') {
+    if (!slowKey(chat.open)) await loadLiveConversation();
+    else {
       const n = chat.open;
       const issue = await chatGet(`/repos/${repo}/issues/${n}`);
       const pages = Math.max(1, Math.ceil((issue.comments || 0) / 100));
@@ -335,7 +342,7 @@ async function refreshChat() {
 // Review #556: a request created here whose choice could not be written in its conversation is written at a later
 // refresh. A card decided meanwhile (another device), or gone, only drops the mark: the request exists either way.
 async function recordCreated() {
-  const marks = chat.created, repo = chat.repo, server = chat.server, later = chat.later;
+  const marks = chat.created, repo = chat.repo, later = chat.later;
   const todo = marks.pending().filter(([key]) => !chat.deciding.has(key) && !decidingAnywhere.has(flightKey(repo, key)));
   if (!todo.length || chat.recording) return;
   chat.recording = true;
@@ -344,9 +351,10 @@ async function recordCreated() {
     for (const [key, { url }] of todo) {
       const cut = key.lastIndexOf(':');
       const open = key.slice(0, cut), id = key.slice(cut + 1);
+      const slow = /^\d+$/.test(open); // an issue's number; a live conversation's id is never digits only
       try {
-        let wrote = !server;
-        if (server) {
+        let wrote = slow;
+        if (!slow) {
           const path = `chats/${open}.json`;
           const { data } = await chatFile(repo, path);
           const card = (data?.messages || []).flatMap((m) => m.proposals || []).find((x) => x.id === id);
@@ -367,7 +375,7 @@ async function recordCreated() {
         }
         marks.delete(key);
         // Recorded now: the conversation is put away once its agent is done, as after a click (finishWhenDone).
-        if (wrote) { later.set(server ? open : Number(open), FINISHED_SAID); recorded = true; }
+        if (wrote) { later.set(slow ? Number(open) : open, FINISHED_SAID); recorded = true; }
       } catch (e) {
         // Gone, or locked: it will never pass. The request exists either way, so the mark is kept: the card stays
         // « Créée » and is never offered again, it is only no longer retried (review #556, round 3).
@@ -381,16 +389,16 @@ async function recordCreated() {
   if (recorded && chat.repo === repo) await finishWhenDone();
 }
 
-// Every 4 s while an answer is awaited; otherwise every 15 s on « Agent », 30 s from the other tabs.
+// Every 4 s while a slow answer is awaited; otherwise every 30 s with a chat server (only picks up other devices'
+// messages), else every 15 s on « Agent », 30 s from the other tabs.
 function scheduleChat(delay) {
   clearTimeout(chat.timer);
   if (!app.current || !chat.repo) return;
   const away = chatAway();
-  if (delay == null && chat.server) delay = 30_000; // only picks up other devices' messages
   if (delay == null) {
-    const waiting = chat.pending || (chat.issue && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking')
+    const waiting = (chat.pending && !chat.live) || (slowKey(chat.open) && chat.issue && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking')
       || (chat.list || []).some((c) => c.state === 'open' && c.labels?.some((l) => l.name === 'factory:running'));
-    delay = waiting ? 4000 : away ? 30_000 : 15_000;
+    delay = waiting ? 4000 : chat.server || away ? 30_000 : 15_000;
   }
   chat.timer = setTimeout(refreshChat, delay);
 }
@@ -587,13 +595,21 @@ function editUnsent(key, id) {
   input.setSelectionRange(text.length, text.length);
 }
 
-// « Réfléchit… 0:42 · d'habitude, environ 1 à 2 min », the time ticking every second (issue #460).
-const USUAL_WAIT = 'd\'habitude, environ 1 à 2 min';
-function thinkingMeta(label, since) {
+// « Je démarre… 0:03 · d'habitude, quelques secondes », the time ticking every second (issues #460, #642). The step is
+// said once to screen readers (announceStep); the ticking time never is.
+function thinkingMeta(label, since, usual) {
   const at = Date.parse(since || '') || Date.now();
+  announceStep(label);
   return el('span', { class: 'meta thinking-meta' }, label, ' ',
     el('span', { class: 'num', 'data-since': String(at) }, elapsed(Date.now() - at)),
-    el('span', { class: 'usual' }, ` · ${USUAL_WAIT}`));
+    el('span', { class: 'usual' }, ` · ${usual}`));
+}
+// The last step said: a redraw with the same step says nothing; the end of the wait forgets it.
+let stepSaid = null;
+function announceStep(text) {
+  if (!text || text === stepSaid) return;
+  stepSaid = text;
+  sayInChat(text);
 }
 setInterval(() => {
   for (const n of document.querySelectorAll('[data-since]')) n.textContent = elapsed(Date.now() - Number(n.dataset.since));
@@ -635,7 +651,7 @@ async function decide(p, state) {
   if (chat.deciding.has(key) || chat.decided.has(key) || decidingAnywhere.has(flightKey(chat.repo, key))) return;
   // Made from another tab of this browser and not recorded yet.
   if (chat.created.entries().some(([k]) => k === key)) return;
-  const repo = chat.repo, open = chat.open, server = chat.server;
+  const repo = chat.repo, open = chat.open, server = !slowKey(open); // a live conversation's cards live on its branch
   // Only leaving the project ends what this click may show (resetChat makes new maps); sending a message does not.
   // The marks too: a request made here is remembered for this project, whatever is on screen when it is made.
   const decided = chat.decided, deciding = chat.deciding, refused = chat.refused, later = chat.later, marks = chat.created;
@@ -733,7 +749,7 @@ async function finishWhenDone() {
       // Still on its turn, not loaded yet, no answer after a long wait, or GitHub did not answer: the next refresh checks again.
       if (!seen || chat.later !== later || !later.has(id)) continue;
       // Away from it, the message names the conversation: the one on screen is not the one put away.
-      const title = id === chat.open ? null : chat.list?.find((c) => (chat.server ? c.id : c.number) === id)?.title;
+      const title = id === chat.open ? null : chat.list?.find((c) => c.key === id)?.title;
       const said = title && later.get(id) ? `Demande créée, « ${title} » rangée dans « Terminées »` : later.get(id);
       later.delete(id);
       if (!seen.closed && finishesConversation(seen.cards)) await closeConversation({ id, stay: true, said: said || undefined });
@@ -748,9 +764,10 @@ const streaming = new Set();
 
 // The open conversation as the screen has it, or null while its agent is on it.
 function openThread(id) {
-  if (answering() || streaming.has(`${chat.repo}:${id}`) || (chat.server ? chat.conv?.id !== id : chat.issue?.number !== id)) return null;
-  if (!chat.server && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'late') return null;
-  const closed = chat.server ? chat.list?.find((c) => c.id === id)?.state === 'closed' : chat.issue.state === 'closed';
+  const slow = slowKey(id);
+  if (answering() || streaming.has(`${chat.repo}:${id}`) || (slow ? chat.issue?.number !== id : chat.conv?.id !== id)) return null;
+  if (slow && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'late') return null;
+  const closed = slow ? chat.issue.state === 'closed' : chat.list?.find((c) => c.key === id)?.state === 'closed';
   return { closed, cards: conversationCards(id, chat.decided) };
 }
 
@@ -759,14 +776,13 @@ async function otherThread(id) {
   const repo = chat.repo;
   const gone = { closed: true, cards: [] };
   try {
-    if (chat.server) {
+    if (!slowKey(id)) {
       if (chat.live || chat.sending || !chat.list || streaming.has(`${repo}:${id}`)) return null;
-      const entry = chat.list.find((c) => c.id === id);
+      const entry = chat.list.find((c) => c.key === id);
       if (!entry || entry.state === 'closed') return gone;
       const conv = await branchJson(`chats/${id}.json`);
       return chat.repo === repo && conv ? { closed: false, cards: threadCards(id, serverMessages(conv), chat.decided) } : null;
     }
-    if (typeof id !== 'number') return gone;
     const issue = await chatGet(`/repos/${repo}/issues/${id}`);
     if (issue.state === 'closed') return gone;
     const comments = [];
@@ -782,11 +798,11 @@ async function otherThread(id) {
 
 // The owner is waiting for an answer in the open conversation.
 const answering = () => Boolean(chat.live || chat.sending || chat.pending)
-  || (!chat.server && Boolean(chat.issue) && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking');
+  || (slowKey(chat.open) && Boolean(chat.issue) && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking');
 
 // Every card of the open conversation, with the choices made on this screen (issue #516).
 function conversationCards(open, decided) {
-  const messages = chat.server ? serverMessages(chat.conv?.id === open ? chat.conv : null)
+  const messages = !slowKey(open) ? serverMessages(chat.conv?.id === open ? chat.conv : null)
     : chat.issue?.number === open ? chatMessages(chat.issue, chat.comments) : [];
   return threadCards(open, messages, decided);
 }
@@ -801,7 +817,7 @@ function liveBubble() {
     live.text
       ? el('div', { class: 'bubble' }, richText(live.text))
       : el('div', { class: 'bubble typing', role: 'img', 'aria-label': 'L\'agent réfléchit' }, el('span'), el('span'), el('span')),
-    thinkingMeta(live.status || 'Réfléchit…', live.since));
+    thinkingMeta(live.status, live.since, USUAL.live));
 }
 
 function drawLive() {
@@ -828,15 +844,15 @@ function drawChatList() {
   const open = chat.list.filter((c) => c.state === 'open');
   const done = chat.list.filter((c) => c.state !== 'open');
   const row = (c) => {
-    const key = chat.server ? c.id : c.number;
-    const thinking = chat.server ? Boolean(chat.live) && chat.open === key : c.state === 'open' && c.labels.some((l) => l.name === 'factory:running');
+    const key = c.key;
+    const thinking = !slowKey(key) ? Boolean(chat.live) && chat.open === key : c.state === 'open' && c.labels.some((l) => l.name === 'factory:running');
     const fresh = isUnread(c) && !(chat.open === key && threadShown());
     const unsent = chat.unsent.shown(key).length > 0;
     return el('li', {},
       el('button', { type: 'button', class: `conv${chat.open === key ? ' current' : ''}${fresh ? ' fresh' : ''}`, 'aria-current': chat.open === key ? 'true' : false, onclick: () => selectConversation(key) },
         el('span', { class: 'conv-title' }, c.title),
         el('span', { class: 'conv-meta' }, thinking ? el('span', { class: 'typing-dot', 'aria-hidden': 'true' }) : null,
-          thinking ? 'L\'agent réfléchit' : fresh ? 'Nouvelle réponse' : timeOf(c.updated || c.updated_at),
+          thinking ? 'L\'agent réfléchit' : fresh ? 'Nouvelle réponse' : timeOf(c.updated),
           unsent ? el('span', { class: 'conv-unsent' }, 'Non envoyé') : null)));
   };
   items.replaceChildren(...open.map(row), ...(done.length ? [el('li', { class: 'chat-sep' }, 'Terminées')] : []), ...done.map(row));
@@ -866,8 +882,9 @@ function drawThread() {
   fitChat();
   drawChatList();
   const isNew = (chat.open === 'new' || chat.open == null) && !chat.live;
-  if (chat.server) { drawServerChat(isNew); return replaceToast(); }
-  $('chat-title').textContent = isNew ? 'Nouvelle conversation' : chat.issue?.title || chat.list?.find((c) => c.number === chat.open)?.title || '';
+  drawComposer();
+  if (chat.server && !slowKey(chat.open)) { drawServerChat(isNew); return endThread(); }
+  $('chat-title').textContent = isNew ? 'Nouvelle conversation' : chat.issue?.title || chat.list?.find((c) => c.key === chat.open)?.title || '';
   $('chat-tools').hidden = isNew || !chat.issue;
   const list = $('chat-messages');
   const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
@@ -878,18 +895,20 @@ function drawThread() {
       examples()));
   } else if (isNew) {
     // A new conversation's first message, on its way or unsent: no intro over it.
-    // Unsent messages stay above « Réfléchit… »: never read as the message being answered.
+    // Unsent messages stay above the waiting line: never read as the message being answered.
     const mine = chat.pending ? [bubble({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: null })] : [];
-    list.replaceChildren(...mine, ...waiting, ...(chat.pending ? [thinkingBubble(chat.pending.since)] : []));
+    list.replaceChildren(...mine, ...waiting, ...(chat.pending ? [thinkingBubble(chat.pending.since, SLOW_STEP.sent)] : []));
   } else if (chat.issue && chat.issue.number === chat.open) {
     const messages = chatMessages(chat.issue, chat.comments);
     if (chat.pending) messages.push({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: null });
     const status = chat.pending ? 'thinking' : chatStatus(chat.issue, messages);
     const tail = status === 'thinking'
-      ? thinkingBubble(chat.pending?.since || waitingSince(messages) || messages.findLast((m) => m.who === 'me')?.at)
-      : status === 'late'
-        ? el('li', { class: 'notice' }, 'Pas encore de réponse. Renvoyez votre message un peu plus tard.')
-        : status === 'closed' ? el('li', { class: 'notice' }, 'Conversation terminée. Écrivez un message pour la reprendre.') : null;
+      ? thinkingBubble(chat.pending?.since || waitingSince(messages) || messages.findLast((m) => m.who === 'me')?.at, chat.pending ? SLOW_STEP.sent : slowStep(chat.issue))
+      // With the live chat, a slow conversation is continued in a new one (issue #642).
+      : readOnly() ? continueNotice()
+        : status === 'late'
+          ? el('li', { class: 'notice' }, 'Pas encore de réponse. Renvoyez votre message un peu plus tard.')
+          : status === 'closed' ? el('li', { class: 'notice' }, 'Conversation terminée. Écrivez un message pour la reprendre.') : null;
     list.replaceChildren(...messages.map((m) => bubble(m)), ...waiting, ...(tail ? [tail] : []));
     announceAnswers(chat.issue.number, messages);
     $('chat-close').hidden = status === 'closed';
@@ -897,13 +916,31 @@ function drawThread() {
     list.replaceChildren(el('li', { class: 'muted chat-empty' }, 'Chargement…'), ...waiting);
   }
   if (stick || chat.pending) list.scrollTop = list.scrollHeight;
+  endThread();
+}
+
+function endThread() {
+  // The wait is over: the next one says its first step again.
+  if (!$('chat-messages').querySelector('.thinking-meta')) stepSaid = null;
   replaceToast();
 }
 
-// The agent's « typing » bubble with the time it has been thinking.
-const thinkingBubble = (since) => el('li', { class: 'msg agent' },
+// The composer, and the buttons that send a message, are hidden in a read-only conversation (issue #642).
+function drawComposer() {
+  const off = readOnly();
+  $('chat-form').hidden = off;
+  $('chat-pending').hidden = off || !chat.files.length;
+  $('chat-feature').hidden = off;
+  $('chat-bug').hidden = off;
+}
+
+const continueNotice = () => el('li', { class: 'notice' }, CONTINUE_SAID, ' ',
+  el('button', { type: 'button', class: 'secondary small-btn', onclick: () => selectConversation('new') }, 'Nouvelle conversation'));
+
+// The agent's « typing » bubble with the slow path's step and the time it has been waiting.
+const thinkingBubble = (since, label) => el('li', { class: 'msg agent' },
   el('div', { class: 'bubble typing', role: 'img', 'aria-label': 'L\'agent réfléchit' }, el('span'), el('span'), el('span')),
-  thinkingMeta('Réfléchit…', since));
+  thinkingMeta(label, since, USUAL.slow));
 
 // The list is redrawn on every poll: only a new answer of the agent is read out, not the whole conversation again.
 let announced = { id: null, count: 0 };
@@ -927,7 +964,7 @@ const examples = () => el('div', { class: 'examples' }, EXAMPLES.map((x) => el('
 function drawServerChat(isNew) {
   const list = $('chat-messages');
   const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
-  const entry = chat.list?.find((c) => c.id === chat.open);
+  const entry = chat.list?.find((c) => c.key === chat.open);
   $('chat-title').textContent = isNew ? 'Nouvelle conversation' : chat.conv?.title || entry?.title || (chat.live ? titleFrom(chat.pending?.text || 'Nouvelle conversation') : '');
   $('chat-tools').hidden = isNew || !chat.conv;
   $('chat-close').hidden = entry?.state === 'closed';
@@ -1022,7 +1059,7 @@ function addImages(files) {
 
 function drawPendingImages() {
   const box = $('chat-pending');
-  box.hidden = !chat.files.length;
+  box.hidden = !chat.files.length || readOnly();
   box.replaceChildren(...chat.files.map((f, i) => el('div', { class: 'pending-image' },
     el('img', { src: f.url, alt: `Image ${i + 1} à envoyer` }),
     el('button', { type: 'button', class: 'remove', 'aria-label': `Retirer l'image ${i + 1}`, onclick: () => { chat.files.splice(i, 1); drawPendingImages(); } }, '×'))));
@@ -1049,6 +1086,7 @@ async function sendChat(text, withImages = true, again = null) {
   const files = again ? again.files : withImages ? [...chat.files] : [];
   if ((!text && !files.length) || !app.current) return;
   if (chat.sending) return;
+  if (readOnly()) return; // continued in a new conversation (issue #642)
   if (chat.server) return sendToServer(text, files, withImages, again);
   const repo = chat.repo;
   const btn = $('chat-send');
@@ -1126,13 +1164,14 @@ async function sendToServer(text, files, withImages, again = null) {
   // Kept here: a click on the open conversation clears chat.pending while the answer is on its way.
   const previews = files.map((f) => f.url);
   chat.pending = { text, previews };
-  const live = chat.live = { text: '', status: files.length ? 'Envoi des images…' : 'Envoi…', since: new Date().toISOString() };
+  const live = chat.live = { text: '', status: files.length ? STEP.images : STEP.start, since: new Date().toISOString() };
   if (withImages && !again) clearComposer();
   drawChat();
   let answer = null;
   let reached = false; // the chat server took the request: a failure from here on is « L'agent n'a pas pu répondre »
   try {
     const paths = await uploadImages(repo, files);
+    if (live.status !== STEP.start) { live.status = STEP.start; if (!gone()) drawLive(); }
     // Never the full token: without the read-only one there is no chat (issue #395).
     if (!app.readToken) throw Object.assign(new Error('Créez d\'abord le jeton de lecture avec le bouton ci-dessus.'), { readToken: true });
     const res = await fetch(`${chat.server}/chat`, {
@@ -1158,9 +1197,9 @@ async function sendToServer(text, files, withImages, again = null) {
       const { events, rest } = ndjson(buffer + decoder.decode(value, { stream: true }));
       buffer = rest;
       for (const e of events) {
-        if (e.type === 'status') live.status = e.text;
-        else if (e.type === 'delta') { live.text += e.text; live.status = 'Écrit…'; }
-        else if (e.type === 'draft') live.text = e.text;
+        if (e.type === 'status') live.status = liveStep(e.text, live.status);
+        else if (e.type === 'delta') { live.text += e.text; live.status = STEP.writing; }
+        else if (e.type === 'draft') { live.text = e.text; live.status = STEP.writing; }
         else if (e.type === 'reset') live.text = '';
         else if (e.type === 'answer') answer = e;
         else if (e.type === 'error') throw saidError(agentRefusal());
@@ -1169,7 +1208,7 @@ async function sendToServer(text, files, withImages, again = null) {
     }
     if (!answer) throw saidError(ANSWER_CUT);
     // The answer is complete: from here on nothing may make the owner resend it (the issues would be made twice).
-    live.status = 'Enregistre…';
+    live.status = STEP.saving;
     if (!gone()) drawLive();
     const id = conversationId(answer.conversation?.id, isNew ? null : chat.open);
     const { conv, saved } = await finishExchange(repo, id, { text, images: paths }, answer);
@@ -1185,8 +1224,8 @@ async function sendToServer(text, files, withImages, again = null) {
         toast('Réponse reçue, mais conversation non enregistrée. Ne renvoyez pas votre message.');
       }
       else {
-        const c = { id: conv.id, title: conv.title, updated: conv.updated, state: 'open' };
-        chat.list = serverList([c, ...(chat.list || []).filter((x) => x.id !== c.id)]);
+        const c = { id: conv.id, key: conv.id, title: conv.title, updated: conv.updated, state: 'open' };
+        chat.list = sortChats([c, ...(chat.list || []).filter((x) => x.key !== c.id)]);
         // Watched as it was written: seen. Finished while the owner was on another tab: the badge lights up.
         if (threadShown()) markServerSeen(c.id, c.updated);
         else if (!serverUnread(c, chat.seen)) markServerSeen(c.id, new Date(0).toISOString());
@@ -1299,13 +1338,13 @@ const closeServerConversation = (id) => writeChatFile(chat.repo, 'index.json', (
 // screen (`stay`) and says how it ended (`said`).
 async function closeConversation({ id = chat.open, stay = false, said } = {}) {
   const open = id;
-  const server = chat.server;
-  if (server ? !open || open === 'new' : typeof open !== 'number') return;
+  const server = !slowKey(open); // a live conversation is closed in the branch's index
+  if (open == null || open === 'new' || (server && !chat.server)) return;
   try {
     if (server) {
       await closeServerConversation(open);
       // Shown at once, even when a refresh is already running (it would skip this one).
-      if (chat.list) chat.list = chat.list.map((c) => (c.id === open ? { ...c, state: 'closed' } : c));
+      if (chat.list) chat.list = chat.list.map((c) => (c.key === open ? { ...c, state: 'closed' } : c));
       drawChat();
     }
     else {
