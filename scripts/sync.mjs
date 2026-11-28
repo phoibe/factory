@@ -53,7 +53,8 @@ export function withoutAccountSkills(settings = {}) {
 // `.claude/settings.json` and reads it in `.claude/settings.local.json`: it goes there, beside whatever the file holds.
 // The project's own skills (.claude/skills) are kept. The list above stays, for older Claude Code versions.
 export function withoutClaudeAiSync(local = {}) {
-  return { ...local, syncClaudeAiSkills: false };
+  const base = local && typeof local === 'object' && !Array.isArray(local) ? local : {};
+  return { ...base, syncClaudeAiSkills: false };
 }
 
 // One-off changes to a project's own config. `docs-grilling`: grill-with-docs (and the domain-modeling skill it

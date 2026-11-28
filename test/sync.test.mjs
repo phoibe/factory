@@ -359,6 +359,12 @@ test('sync switches off every claude.ai account skill, personal ones included, w
   assert.deepEqual(JSON.parse(first), { permissions: { allow: ['Bash(ls)'] }, syncClaudeAiSkills: false });
   sync({ projectDir: kept });
   assert.equal(readFileSync(join(kept, '.claude/settings.local.json'), 'utf8'), first, 'a second sync gives the same file');
+
+  const odd = project();
+  mkdirSync(join(odd, '.claude'), { recursive: true });
+  writeFileSync(join(odd, '.claude/settings.local.json'), '[1,2]');
+  sync({ projectDir: odd });
+  assert.deepEqual(JSON.parse(readFileSync(join(odd, '.claude/settings.local.json'), 'utf8')), { syncClaudeAiSkills: false }, 'a non-object file is replaced');
 });
 
 test('the owner own plugins, overrides and permissions are kept', () => {
