@@ -26,10 +26,15 @@ export function waitingCards(items) {
   for (const item of items) {
     const labels = labelsOf(item);
     if (labels.includes(L.running) || seen.has(item.number)) continue;
-    const label = WAIT_LABELS.find((l) => labels.includes(l));
+    let label = WAIT_LABELS.find((l) => labels.includes(l));
     if (!label) continue;
     if (label === L.specReview && labels.includes(L.autoGo)) continue;
-    if (labels.includes(L.relaunch) && !readRelaunch(item.body)?.blocked) continue; // answered: its launch is being retried
+    const saved = labels.includes(L.relaunch) ? readRelaunch(item.body) : null;
+    if (saved?.planLimit) {
+      // Set aside for the plan limit (issue #633): one alert for the whole pause, on its first card only.
+      if (!saved.planLimit.first || !labels.includes(L.blocked)) continue;
+      label = L.blocked;
+    } else if (labels.includes(L.relaunch) && !saved?.blocked) continue; // answered: its launch is being retried
     seen.add(item.number);
     out.push({ number: item.number, label, url: item.html_url, title: item.title, updated_at: item.updated_at });
   }

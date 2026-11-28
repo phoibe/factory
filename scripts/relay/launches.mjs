@@ -9,6 +9,7 @@ import { readRelaunch, writeRelaunch, relaunchStep, isTransientStatus, RELAUNCH_
 import { waitedFor, mergedWaits, mergedMarker, requestState, WAITS_DONE_MARKER, RESUMED_MARKER } from '../lib/waits.mjs';
 import { resolveModels } from '../lib/models.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
+import { planLimitOf } from '../../agent/scripts/plan-limit.mjs';
 import { PROJECT_WORKFLOW, prIssue, say, names, linkedIssue } from './shared.mjs';
 
 // The factory's own repository: its instructions for the agent, and the owner's settings on its factory-runners branch.
@@ -20,6 +21,9 @@ export function launchesPart(ctx) {
   const liveLabels = (...a) => ctx.liveLabels(...a);
   const cardComments = (...a) => ctx.cardComments(...a);
   const inFlight = (...a) => ctx.inFlight(...a);
+  const planPause = (...a) => ctx.planPause(...a);
+  const setAside = (...a) => ctx.setAside(...a);
+  const holdForPause = (...a) => ctx.holdForPause(...a);
 
   // Starts an agent run. Labels the targets `factory:running` first (re-added, so the lock's start time is
   // fresh); on failure, removes it, explains (unless quiet), and throws.
@@ -103,6 +107,12 @@ export function launchesPart(ctx) {
     } catch (e) { await passing(`routine unreachable: ${e}`); }
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
+      // Claude's plan is full (issue #633): no retries for 3 hours, the caller sets the card aside for the pause.
+      const limit = stage !== 'question' ? planLimitOf(detail, now()) : null;
+      if (limit) {
+        for (const n of targets) await gh.removeLabel(n, L.running);
+        throw Object.assign(new Error(`routine refused, plan limit: ${res.status} ${detail}`), { planLimit: limit, models: payload.models });
+      }
       // Saturated service, daily limit, server error: retried by the factory alone.
       if (isTransientStatus(res.status)) await passing(`routine fire failed: ${res.status} ${detail}`);
       await fail(`Je n'ai pas pu lancer l'agent : la routine Claude refuse le lancement (réponse ${res.status}). C'est un problème de réglage, qui ne passera pas tout seul. `
@@ -129,10 +139,23 @@ export function launchesPart(ctx) {
   // and returns false: the guard starts it again later (retryLaunches), quietly. Any other failure throws, as before.
   // The question chat gets one quick retry, then a clear message: the owner waits for an answer there.
   // `owner`: started by the owner's message; such a launch, once saved, is never replaced nor cleared by an automatic one.
-  async function launch({ stage, issue, pr = null, extra = {}, then = {}, quiet = false, owner = false }) {
+  // `auto`: started by no owner message although tagged `owner` (a spec published without validation): held all the same.
+  async function launch({ stage, issue, pr = null, extra = {}, then = {}, quiet = false, owner = false, auto = false }) {
+    // The plan limit pause (issue #633): no automatic launch; the owner's own messages still start theirs.
+    if ((!owner || auto) && stage !== 'question') {
+      const pause = await planPause();
+      if (pause.active) {
+        await holdForPause({ stage, issue, pr, extra, then }, pause);
+        return false;
+      }
+    }
     try {
       await fireAgent({ stage, issue, pr, extra, quiet });
     } catch (e) {
+      if (e.planLimit) {
+        await setAsideRefused(issue || pr, e.planLimit, launchOf({ stage, issue, pr, extra, then, owner }));
+        return false;
+      }
       if (!e.transient) throw e;
       log(`launch failed for a passing reason: ${e.message}`);
       if (stage === 'question') {
@@ -157,6 +180,18 @@ export function launchesPart(ctx) {
     } catch (e) { if (isRateLimited(e)) throw e; log(`relaunch not cleared: ${e.message}`); }
     await afterLaunch(then);
     return true;
+  }
+
+  // A launch the routine refused because the plan is full: set aside like a run the agent stopped. The relay does not
+  // write the hub: the first card of the pause is the one that finds no pause yet (its own card left out).
+  async function setAsideRefused(card, limit, saved) {
+    const pause = await planPause({ except: card });
+    const first = !pause.active;
+    const at = new Date(now()).toISOString();
+    await setAside(card, {
+      at, stage: saved.stage, issue: saved.issue || null, pr: saved.pr || null, ...limit,
+      first, firstCard: first ? { repo, issue: card } : pause.first, hubSince: pause.hub && pause.active ? pause.hub.since : null,
+    }, saved);
   }
 
   const sameLaunch = (a, b) => a?.stage === b?.stage && (a?.pr || null) === (b?.pr || null);
@@ -207,7 +242,8 @@ export function launchesPart(ctx) {
 
   async function copyOnPr(prNumber, card, state) {
     const pr = await gh.getPr(prNumber);
-    if (pr) await gh.updateIssue(prNumber, { body: writeRelaunch(pr.body, { next: state.next, of: card, ...(state.blocked ? { blocked: true } : {}) }) });
+    const limit = state.planLimit ? { planLimit: { until: state.planLimit.until ?? null, first: Boolean(state.planLimit.first), ...(state.planLimit.held ? { held: true } : {}) } } : {};
+    if (pr) await gh.updateIssue(prNumber, { body: writeRelaunch(pr.body, { next: state.next, of: card, ...(state.blocked ? { blocked: true } : {}), ...limit }) });
   }
 
   // Forgets the launch saved on card `n` (and the copy on its PR). Reads the card unless given.
@@ -261,6 +297,10 @@ export function launchesPart(ctx) {
       await fireAgent({ stage, issue, pr, extra: saved.extra });
     } catch (e) {
       if (isRateLimited(e)) throw e; // not a setting problem: the launch stays saved, retried after the limit
+      if (e.planLimit) {
+        await setAsideRefused(n, e.planLimit, launchOf(saved));
+        return 'failed';
+      }
       if (!e.transient) {
         // A setting broke meanwhile: fireAgent explained it. The launch stays saved for the owner's « réessaie »; its PR
         // leaves its step like any blocked card's (fireOrBlock).
@@ -275,13 +315,15 @@ export function launchesPart(ctx) {
         return 'dropped';
       }
       // After the owner's « réessaie » on a blocked card, its schedule starts afresh and « Bloqué » goes at the start.
-      await waitRelaunch(saved.blocked ? { ...launchOf(saved), unblock: true } : launchOf(saved), saved.blocked ? null : saved);
+      // A card set aside for the plan limit that meets a saturated service: a fresh #383 schedule, « Bloqué » goes at its start.
+      const afresh = saved.blocked || (saved.planLimit && !saved.planLimit.held);
+      await waitRelaunch(afresh ? { ...launchOf(saved), unblock: true } : launchOf(saved), afresh ? null : saved);
       return 'failed';
     }
     // Cleared first: a GitHub hiccup in what follows must never start the same launch a second time.
     await clearRelaunch(n, item, { followUp: true });
     log(`relaunch of #${n} (${stage}) started`);
-    if (saved.blocked || saved.unblock) await gh.removeLabel(n, L.blocked);
+    if (saved.blocked || saved.unblock || (saved.planLimit && labels.includes(L.blocked))) await gh.removeLabel(n, L.blocked);
     await afterLaunch(then);
     return 'started';
   }
@@ -298,14 +340,22 @@ export function launchesPart(ctx) {
   // Run by the guard at every tick, and 2 minutes after a first failure (relaunch-soon). When one is due, the oldest
   // is tried first; if it fails again, the others are not tried during the outage: the failure counts for them too
   // (told at their third, blocked after 3 hours) and they move to its next time.
+  // A card set aside for the plan limit (issue #633) is due once the pause is over, oldest first; the first card of a
+  // pause with no end time waits for the owner's answer.
   async function retryLaunches() {
+    if ((await planPause()).active) return;
     const waiting = await waitingLaunches();
-    if (!waiting.some((x) => x.saved.next <= now())) return;
+    const due = (saved) => (saved.planLimit ? !(saved.planLimit.first && saved.planLimit.until == null && !saved.planLimit.held) : saved.next <= now());
+    if (!waiting.some((x) => due(x.saved))) return;
     for (let k = 0; k < waiting.length; k++) {
+      if (!due(waiting[k].saved)) continue;
       const result = await retryLaunch(waiting[k].item.number);
       if (result !== 'failed') continue;
-      const next = readRelaunch((await gh.getIssue(waiting[k].item.number))?.body)?.next;
+      const fresh = readRelaunch((await gh.getIssue(waiting[k].item.number))?.body);
+      if (fresh?.planLimit) break; // refused by the plan limit again: a new pause, everything else stays as it is
+      const next = fresh?.next;
       for (const { item, saved } of waiting.slice(k + 1)) {
+        if (saved.planLimit) continue; // left as it is: never turned into a #383 schedule
         const step = await waitRelaunch(launchOf(saved), saved);
         if (step.action === 'wait' && next && step.state.next < next) {
           const fresh = await gh.getIssue(item.number);
@@ -350,6 +400,19 @@ export function launchesPart(ctx) {
     if (own?.of) target = own.of;
     else if (!own && ev.kind === 'pr') target = prIssue(await gh.getPr(ev.number)) || ev.number;
     const saved = target === ev.number ? own : readRelaunch((await gh.getIssue(target))?.body);
+    // A card set aside for the plan limit (issue #633): any answer starts it at once and ends the pause, the other
+    // set-aside cards start behind it. The pause ends before the launch: refused again, the card starts a new pause
+    // as its first card (spec, point 6: « tout recommence comme au point 1 »).
+    if (saved?.planLimit && !saved.planLimit.held) {
+      const endedBefore = ctx.pauseEndedAt;
+      ctx.pauseEndedAt = now();
+      const result = await retryLaunch(target);
+      log(`owner message on #${ev.number}: its card set aside for the plan limit ${result}`);
+      if (result === 'started') await retryLaunches();
+      if (result === 'dropped') ctx.pauseEndedAt = endedBefore;
+      if (result === 'dropped' && !(await liveLabels(target)).includes(L.blocked)) return false;
+      return true;
+    }
     // A message that moves the card, or starts another step while an automatic launch waits (a remark while a fix
     // waits), is the owner's latest word. A remark after his own waiting launch goes with it (spec: « avec votre message »).
     const moves = ['merge', 'queue', 'checks', 'visual-ok', 'docs-merge'].includes(action.type)
@@ -468,8 +531,10 @@ export function launchesPart(ctx) {
 
   async function dequeue({ freed = null } = {}) {
     ctx.dequeues += 1;
+    if ((await planPause()).active) return log('plan limit pause: nothing new is started');
     // While a launch waits for its relaunch, the service is down: no other card is started on top of it (issue #383).
-    if ((await waitingLaunches()).length) return log('a launch waits for its relaunch: nothing new is started');
+    // Not a card set aside for the plan limit: once the pause is over, one still waiting for the owner holds nothing.
+    if ((await waitingLaunches()).some((x) => !x.saved.planLimit)) return log('a launch waits for its relaunch: nothing new is started');
     await wakeWaiters(freed).catch((e) => log(`waits: ${e.message}`));
     let free = config.maxParallel - (await inFlight(freed));
     if (free <= 0) return;
@@ -553,5 +618,5 @@ export function launchesPart(ctx) {
   }
 
 
-  return { fireAgent, noteSession, launch, sameLaunch, launchOf, afterLaunch, takesPlace, waitRelaunch, copyOnPr, clearRelaunch, retryLaunch, waitingLaunches, retryLaunches, dropStaleRelaunchLabels, relaunchOnMessage, fireOrBlock, wakeWaiters, dequeue, autoPick };
+  return { fireAgent, noteSession, launch, setAsideRefused, sameLaunch, launchOf, afterLaunch, takesPlace, waitRelaunch, copyOnPr, clearRelaunch, retryLaunch, waitingLaunches, retryLaunches, dropStaleRelaunchLabels, relaunchOnMessage, fireOrBlock, wakeWaiters, dequeue, autoPick };
 }
