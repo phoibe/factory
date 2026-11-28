@@ -115,3 +115,6 @@
 {"t":"2026-11-28T15:31:15.872Z","kind":"test","cmd":"S=… cd $S/r2/head && npm test 2>&1 | grep -B2 -A25 \"^not ok\" | head -90","ok":false,"id":"toolu_019xZakSgGAeY79fbNj1RW6u"}
 {"t":"2026-11-28T15:32:04.108Z","kind":"test","cmd":"node --test test/outils.test.mjs 2>&1 | grep -E \"^# (tests|pass|fail)\"","ok":true,"id":"toolu_01A8hnbMuNi79132CuXnQrQr"}
 {"t":"2026-11-28T15:33:42.244Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"opus","role":"plan"}]}
+{"t":"2026-11-28T15:34:27.594Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Relecture tour 2","id":"toolu_01BmauemqBx7vAPj2zKo7DU2"}
+{"t":"2026-11-28T15:34:34.485Z","kind":"skill","name":"receiving-code-review","id":"toolu_01RH1qw69i4iDpNqh57H1vLu"}
+{"t":"2026-11-28T15:34:34.630Z","kind":"skill","name":"test-driven-development","id":"toolu_01HzJxbypU1Q1abTCukEHPeQ"}
