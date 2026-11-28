@@ -104,3 +104,5 @@
 {"t":"2026-11-28T15:26:39.026Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^not ok|^# (tests|pass|fail)\"; npm run lint 2>&1 | tail -3; npm run typecheck 2>&1 | tail -3; npm run build 2>&1 | tail -3; for p in cross-project-end hub-unwritable; do node ","ok":true,"id":"toolu_015HgcA6KrZFU7FSSpGQZuCc"}
 {"t":"2026-11-28T15:26:40.793Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Retouche design espaces","id":"toolu_01SZrRvMrErAN18LbEdYCarf"}
 {"t":"2026-11-28T15:26:43.195Z","kind":"skill","name":"test-driven-development","id":"toolu_01NXR9e1wxKtG9BAJbLxJvzn"}
+{"t":"2026-11-28T15:27:03.237Z","kind":"test","cmd":"node --test test/relaunch.test.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)|actual|expected\" | head","ok":false,"id":"toolu_01CQMhAUgrjLRc5iHTqvG6qb"}
+{"t":"2026-11-28T15:27:26.991Z","kind":"agent","model":"opus","effort":"high","role":"review","label":"Tour 2","id":"toolu_01ErMuW2z28W1t7c2j88cTw7"}
