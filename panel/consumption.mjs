@@ -74,8 +74,10 @@ function add(b, key, u, dollars) {
 
 const typeOrder = (id) => { const i = TASK_TYPES.findIndex((t) => t.id === id); return i < 0 ? TASK_TYPES.length : i; };
 
-export function aggregate(runs, { from, to, size = 'all', cost }) {
-  const kept = (runs || []).filter((r) => size === 'all' || r?.size === size);
+// `economy` (issue #630): 'on' keeps the runs made in economy mode, 'off' the others (old records without the field too).
+export function aggregate(runs, { from, to, size = 'all', economy = 'all', cost }) {
+  const kept = (runs || []).filter((r) => (size === 'all' || r?.size === size)
+    && (economy === 'all' || (economy === 'on') === (r?.economy === true)));
   const rows = new Map();
   const total = bucket();
   const taskIds = new Map(); // a task is the pair (run, index)

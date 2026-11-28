@@ -52,8 +52,16 @@ for (const runner of ['github-actions', 'claude-cloud']) {
       await t.fire();
       assert.deepEqual(t.payload().models.simple, { model: 'sonnet', effort: 'low' });
       assert.deepEqual(t.payload().models.code, { model: 'opus', effort: 'medium' });
+      assert.equal(t.payload().economy, true);
     });
   }
+
+  test(`${runner}: the payload carries the saved efforts and economy mode`, async () => {
+    const t = setup(runner, b64({ efforts: { review: 'low' }, economy: false }));
+    await t.fire();
+    assert.deepEqual(t.payload().models.review, { model: 'fable', effort: 'low' });
+    assert.equal(t.payload().economy, false);
+  });
 
   test(`${runner}: no settings file yet is not a problem: nothing logged, the default models`, async () => {
     const logs = [];

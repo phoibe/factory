@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sync, render, withJournalHook } from '../scripts/sync.mjs';
+import { sync, render, withJournalHook, ACCOUNT_SKILLS_OFF } from '../scripts/sync.mjs';
 
 const project = (config) => {
   const dir = mkdtempSync(join(tmpdir(), 'proj-'));
@@ -326,4 +326,31 @@ test('the plan-limit hook runs when Claude refuses the pilot, once however often
 test('AGENT.md tells the pilot to stop on the plan limit and to end a resumed pause', () => {
   const agent = readFileSync(new URL('../agent/AGENT.md', import.meta.url), 'utf8');
   for (const s of ['plan-limit.mjs --model', 'plan-limit.mjs --end', 'Limite du forfait atteinte']) assert.ok(agent.includes(s), s);
+});
+
+// Issue #630: the generic account plugin and skills are kept out of the factory's runs.
+test('sync switches off the generic account plugin and skills in the project settings', () => {
+  const dir = project();
+  sync({ projectDir: dir });
+  const s = JSON.parse(readFileSync(join(dir, '.claude/settings.json'), 'utf8'));
+  assert.equal(s.enabledPlugins['superpowers@synced'], false);
+  assert.equal(s.skillOverrides['anthropic-skills:docx'], 'off');
+  assert.equal(ACCOUNT_SKILLS_OFF.length, 15);
+  assert.deepEqual(Object.keys(s.skillOverrides), ACCOUNT_SKILLS_OFF.map((n) => `anthropic-skills:${n}`));
+  for (const v of Object.values(s.skillOverrides)) assert.equal(v, 'off');
+});
+
+test('the owner own plugins, overrides and permissions are kept', () => {
+  const dir = project();
+  mkdirSync(join(dir, '.claude'), { recursive: true });
+  writeFileSync(join(dir, '.claude/settings.json'), JSON.stringify({ permissions: { allow: ['Bash(ls)'] }, enabledPlugins: { 'x@y': true }, skillOverrides: { mine: 'name-only' } }));
+  sync({ projectDir: dir });
+  const first = readFileSync(join(dir, '.claude/settings.json'), 'utf8');
+  const s = JSON.parse(first);
+  assert.deepEqual(s.permissions, { allow: ['Bash(ls)'] });
+  assert.deepEqual(s.enabledPlugins, { 'x@y': true, 'superpowers@synced': false });
+  assert.equal(s.skillOverrides.mine, 'name-only');
+  assert.equal(s.skillOverrides['anthropic-skills:pdf'], 'off');
+  sync({ projectDir: dir });
+  assert.equal(readFileSync(join(dir, '.claude/settings.json'), 'utf8'), first, 'a second sync gives the same file');
 });

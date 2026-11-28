@@ -34,6 +34,20 @@ export function withJournalHook(settings = {}) {
   return { ...settings, hooks };
 }
 
+// Issue #630: the generic skills of the owner's Claude account are kept out of the factory's runs (the superpowers
+// module tells to load a skill before any answer, against the factory's rules; office files, browsers and documents
+// are of no use here). Generic names only: a personal skill is never named, the projects can be public.
+export const ACCOUNT_SKILLS_OFF = ['artifact-emulator', 'built-in-browser', 'chrome-browser', 'computer-use', 'deep-research', 'docs', 'docx',
+  'google-workspace', 'grilling', 'import-memory', 'morning', 'pdf', 'pptx', 'skill-creator', 'xlsx'];
+// Switches them off in the project's Claude Code settings, keeping the owner's own entries and everything else.
+export function withoutAccountSkills(settings = {}) {
+  return {
+    ...settings,
+    enabledPlugins: { ...settings.enabledPlugins, 'superpowers@synced': false },
+    skillOverrides: { ...settings.skillOverrides, ...Object.fromEntries(ACCOUNT_SKILLS_OFF.map((n) => [`anthropic-skills:${n}`, 'off'])) },
+  };
+}
+
 // One-off changes to a project's own config. `docs-grilling`: grill-with-docs (and the domain-modeling skill it
 // needs) become the default; a project that had them off gets them on once, and a later opt-out is respected.
 const MIGRATIONS = [
@@ -114,7 +128,7 @@ export function sync({ projectDir, factoryDir = FACTORY_DIR }) {
   // Every agent script: the hooks import each other statically, so a missing one would switch the lock off.
   for (const f of readdirSync(join(factoryDir, 'agent/scripts')).filter((x) => x.endsWith('.mjs'))) cpSync(join(factoryDir, 'agent/scripts', f), join(outDir, 'scripts', f));
   const settingsPath = join(projectDir, '.claude/settings.json');
-  writeFileSync(settingsPath, JSON.stringify(withJournalHook(readJson(settingsPath, {})), null, 2) + '\n');
+  writeFileSync(settingsPath, JSON.stringify(withoutAccountSkills(withJournalHook(readJson(settingsPath, {}))), null, 2) + '\n');
   writeFileSync(donePath, JSON.stringify({ done: evaluated || done.length ? [...new Set([...done, ...MIGRATIONS.map((m) => m.id)])] : done }, null, 2) + '\n');
   writeFileSync(manifestPath, JSON.stringify({ skills: skills.map((s) => s.id) }, null, 2) + '\n');
   writeFileSync(join(outDir, 'config.resolved.json'), JSON.stringify(config, null, 2) + '\n');

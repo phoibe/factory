@@ -1,7 +1,7 @@
 import { toBase64 } from './lib.mjs';
 import { errorText } from './errors.mjs';
 import { readRunnersFile, ensureRunnersBranch } from './machine.mjs';
-import { MODEL_ROLES, MODEL_FAMILIES, familyLabel, roleModel } from './models.mjs';
+import { MODEL_ROLES, MODEL_FAMILIES, EFFORT_LEVELS, familyLabel, roleModel, roleEffort, economyOn } from './models.mjs';
 import { frenchSpaces } from './stack.mjs';
 import { FACTORY_REPO, MACHINE_CHOICES, $, app, el, toast, machineRadios, onReset, onUnsaved, onView, shown, setGeneralOpen, provide, call } from './common.mjs';
 import { api } from './github.mjs';
@@ -13,13 +13,13 @@ provide('closeGeneral', closeGeneral);
 const RUNNERS_BRANCH = 'factory-runners';
 const runnersFile = (path) => readRunnersFile(api, path);
 
-// Writes the general settings (machine and models) on the factory's branch (created if it does not exist yet).
-async function writeGeneral({ machine: choice, models }) {
+// Writes the general settings (machine, models, efforts and economy mode) on the factory's branch (created if it does not exist yet).
+async function writeGeneral({ machine: choice, models, efforts, economy }) {
   await ensureRunnersBranch(api);
   const fresh = await runnersFile('settings.json');
   // Keeps what changed there since the page loaded (runner labels, the « Consommation » page's `quota`): only the machine
-  // and the models are written from here.
-  const body = JSON.stringify({ ...(fresh.json || call('machineSettings') || {}), machine: choice, models }, null, 2) + '\n';
+  // and the models, efforts and economy mode are written from here (always, so a reset effort leaves the file).
+  const body = JSON.stringify({ ...(fresh.json || call('machineSettings') || {}), machine: choice, models, efforts, economy }, null, 2) + '\n';
   const res = await api(`/repos/${FACTORY_REPO}/contents/settings.json`, {
     method: 'PUT',
     body: JSON.stringify({ message: 'chore(factory): general settings from the panel', content: toBase64(body), branch: RUNNERS_BRANCH, ...(fresh.sha ? { sha: fresh.sha } : {}) }),
@@ -30,10 +30,16 @@ async function writeGeneral({ machine: choice, models }) {
 // ---- « Réglages généraux » (issue #544): a page of its own, for every project ----------------------------------------
 // `saved` is what the factory's branch holds, as text, to know when something changed.
 // `read`: the read on its way, with the session and the project it was started for.
-const general = { machine: 'dev-server', models: {}, saved: '', unreadable: false, from: null, read: null, shown: null };
-const generalValue = () => JSON.stringify({ machine: general.machine, models: general.models });
+const GENERAL_START = { machine: 'dev-server', models: {}, efforts: {}, economy: true, saved: '', unreadable: false, from: null, read: null, shown: null };
+const general = { ...GENERAL_START };
+const generalValue = () => JSON.stringify({ machine: general.machine, models: general.models, efforts: general.efforts, economy: general.economy });
 const generalDirty = () => !general.unreadable && general.saved !== '' && generalValue() !== general.saved;
-const generalFrom = (raw) => ({ machine: raw?.machine === 'github' ? 'github' : 'dev-server', models: Object.fromEntries(MODEL_ROLES.map((r) => [r.id, roleModel(raw, r.id)])) });
+const generalFrom = (raw) => ({
+  machine: raw?.machine === 'github' ? 'github' : 'dev-server',
+  models: Object.fromEntries(MODEL_ROLES.map((r) => [r.id, roleModel(raw, r.id)])),
+  efforts: Object.fromEntries(MODEL_ROLES.map((r) => [r.id, roleEffort(raw, r.id)])), // issue #630
+  economy: economyOn(raw),
+});
 
 // `from` is the element to give the focus back to on closing (the top button, or the Paramètres link). The page opens
 // at once, with « Chargement… » inside it while the settings are read (review #556): on a phone the top button lives in
@@ -94,9 +100,18 @@ function renderGeneral() {
   const modelRows = MODEL_ROLES.map((r) => el('div', { class: 'row model-row' }, el('div', {},
     el('label', { for: `model-${r.id}` }, r.name),
     el('p', { id: `model-${r.id}-help` }, frenchSpaces(r.help)), // « Revue » never splits from its guillemets on a phone
-    el('select', { id: `model-${r.id}`, disabled: general.unreadable, 'aria-describedby': `model-${r.id}-help`, onchange: (e) => { general.models[r.id] = e.target.value; renderGeneral(); } },
-      ...MODEL_FAMILIES.map((f) => el('option', { value: f.id, selected: general.models[r.id] === f.id }, familyLabel(f)))))));
-  const models = el('fieldset', {}, el('legend', {}, 'Modèles'), ...modelRows,
+    // Issue #630: the effort of the role beside its engine, with a small visible label « Effort » (before it on a computer, above it on a phone).
+    el('div', { class: 'model-choice' },
+      el('select', { id: `model-${r.id}`, disabled: general.unreadable, 'aria-describedby': `model-${r.id}-help`, onchange: (e) => { general.models[r.id] = e.target.value; renderGeneral(); } },
+        ...MODEL_FAMILIES.map((f) => el('option', { value: f.id, selected: general.models[r.id] === f.id }, familyLabel(f)))),
+      el('div', { class: 'effort-choice' },
+        el('span', { class: 'effort-label', 'aria-hidden': 'true' }, 'Effort'),
+        el('select', { id: `effort-${r.id}`, disabled: general.unreadable, 'aria-label': `Effort, ${r.name}`, onchange: (e) => { general.efforts[r.id] = e.target.value; renderGeneral(); } },
+          ...EFFORT_LEVELS.map((l) => el('option', { value: l.id, selected: general.efforts[r.id] === l.id }, l.name))))))));
+  const economy = el('div', { class: 'row economy-row' },
+    el('input', { type: 'checkbox', id: 'economy', checked: general.economy, disabled: general.unreadable, onchange: (e) => { general.economy = e.target.checked; renderGeneral(); } }),
+    el('label', { for: 'economy' }, 'Mode économe'));
+  const models = el('fieldset', {}, el('legend', {}, 'Modèles'), ...modelRows, economy,
     el('p', { class: 'models-note' }, frenchSpaces('L’agent qui pilote chaque lancement garde le modèle de la routine du projet sur claude.ai : la factory ne peut pas le changer, choisissez-le dans la routine. Il confie toujours le plan et l’écriture du code aux rôles ci-dessus, même pour une petite retouche.')));
   // The « Consommation » page (issue #628): it replaces this page and leaves its unsaved choices as they are.
   const usageLink = el('p', { class: 'usage-link' }, el('button', { type: 'button', id: 'usage-open', class: 'link-button', onclick: () => call('openUsage').catch((err) => toast(errorText(err))) }, 'Voir la consommation'));
@@ -116,7 +131,12 @@ async function saveGeneral(e) {
   savingGeneral = true;
   try {
     const machineChanged = general.machine !== JSON.parse(general.saved).machine;
-    await writeGeneral({ machine: general.machine, models: Object.fromEntries(MODEL_ROLES.filter((r) => general.models[r.id] !== r.default).map((r) => [r.id, general.models[r.id]])) });
+    await writeGeneral({
+      machine: general.machine,
+      models: Object.fromEntries(MODEL_ROLES.filter((r) => general.models[r.id] !== r.default).map((r) => [r.id, general.models[r.id]])),
+      efforts: Object.fromEntries(MODEL_ROLES.filter((r) => general.efforts[r.id] !== r.effort).map((r) => [r.id, general.efforts[r.id]])),
+      economy: general.economy,
+    });
     general.saved = generalValue();
     // The dev server check applies the change now instead of at its next run (15 minutes at most).
     if (machineChanged) api(`/repos/${FACTORY_REPO}/actions/workflows/runners.yml/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main' }) }).catch(() => {});
@@ -127,7 +147,7 @@ async function saveGeneral(e) {
 }
 
 onReset(() => {
-  Object.assign(general, { machine: 'dev-server', models: {}, saved: '', unreadable: false, from: null, read: null, shown: null }); closeGeneral();
+  Object.assign(general, GENERAL_START, { models: {}, efforts: {} }); closeGeneral();
 });
 onView((e) => {
   if (e.what !== 'screen') return;

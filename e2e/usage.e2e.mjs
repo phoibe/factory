@@ -65,14 +65,14 @@ const quotaWith = (readings, calibration = null) => ({ machine: 'dev-server', qu
 test('le lien Voir la consommation ouvre la page et Retour aux réglages généraux y ramène', async () => {
   await withPanel({ usage: USAGE }, async ({ page, url }) => {
     await openGeneral(page, url);
-    await page.getByRole('combobox', { name: 'Revue' }).selectOption('haiku');
+    await page.getByRole('combobox', { name: 'Revue', exact: true }).selectOption('haiku');
     await page.getByRole('button', { name: 'Voir la consommation' }).click();
     await page.getByRole('heading', { name: 'Consommation', level: 1 }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Réglages généraux', level: 1 }).isVisible(), false);
     await page.getByRole('button', { name: '← Retour aux réglages généraux' }).click();
     await page.getByRole('heading', { name: 'Réglages généraux', level: 1 }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Consommation' }).isVisible(), false);
-    assert.equal(await page.getByRole('combobox', { name: 'Revue' }).inputValue(), 'haiku', 'the unsaved choice is still there');
+    assert.equal(await page.getByRole('combobox', { name: 'Revue', exact: true }).inputValue(), 'haiku', 'the unsaved choice is still there');
     await page.getByText('Modifications non enregistrées').waitFor();
   });
 });

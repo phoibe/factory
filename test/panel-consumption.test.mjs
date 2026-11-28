@@ -165,3 +165,18 @@ test('every kind id the runs record (agent/scripts/usage.mjs) has a name on the 
     for (const id of ids) assert.ok(named.some((k) => k.id === id && k.name), `${type}/${id}`);
   }
 });
+
+test('the economy filter: on keeps the economy runs, off keeps the others and the old records', () => {
+  const at = '2026-11-10T12:00:00Z', hour = '2026-11-10T12';
+  const runs = [
+    { at, size: 'small', economy: true, tasks: [task('review', 'claude-opus-5-5', 'medium')], use: [use(hour, 0, 'claude-opus-5-5', 1e6)] },
+    { at, size: 'small', economy: false, tasks: [task('review', 'claude-opus-5-5')], use: [use(hour, 0, 'claude-opus-5-5', 2e6)] },
+    { at, size: 'large', tasks: [task('review', 'claude-opus-5-5')], use: [use(hour, 0, 'claude-opus-5-5', 4e6)] },
+  ];
+  assert.equal(aggregate(runs, { ...all, economy: 'on' }).total.tokens, 1e6);
+  assert.equal(aggregate(runs, { ...all, economy: 'off' }).total.tokens, 6e6);
+  assert.equal(aggregate(runs, { ...all, economy: 'all' }).total.tokens, 7e6);
+  assert.equal(aggregate(runs, all).total.tokens, 7e6);
+  assert.equal(aggregate(runs, { ...all, size: 'small', economy: 'off' }).total.tokens, 2e6);
+  assert.equal(aggregate(runs, { ...all, size: 'large', economy: 'on' }).total.tokens, 0);
+});
