@@ -49,6 +49,9 @@ Chaque run reçoit un bloc `routine-fire-payload` (ou un prompt) contenant un JS
 4. Si le JSON contient `"relaunch": true`, ton run précédent sur cette issue s'est arrêté avant la fin, sans PR
    ni question. Repars de sa branche `claude/issue-<n>-…` si elle existe (et de son plan dans `docs/plans/`),
    au lieu de tout recommencer. Termine comme prévu : une PR, ou une question avec `factory:blocked`.
+4 bis. Si le JSON contient `"planLimit"`, ton run précédent a été arrêté par la limite du forfait : lance d'abord
+   `node .factory/scripts/plan-limit.mjs --end <valeur de planLimit>` depuis le dossier du projet, puis fais comme
+   pour `relaunch: true`.
 5. Un run n'attend jamais un humain : quand tu as besoin de lui, tu poses ta question en commentaire,
    tu mets le bon label et tu termines. Sa réponse relancera un nouveau run.
 
@@ -151,6 +154,13 @@ et son modèle.
   relance la tâche sur le rôle au-dessus (tâches simples → code → revue ; `audit` → revue), sans déranger le
   propriétaire. Sur le rôle `review`, les règles habituelles s'appliquent (au plus {{maxLoops}} tours de revue, puis
   escalade).
+- **Limite du forfait atteinte : jamais de montée d'un cran.** Si un sous-agent (ou un outil) échoue avec un message de
+  Claude qui parle d'une limite d'usage (« You've hit your … limit », « usage limit reached », « resets … »), ne relance
+  rien, ni sur un autre moteur ni sur le rôle au-dessus. Écris le message d'erreur exact dans un fichier, puis lance
+  `node .factory/scripts/plan-limit.mjs --model <models.<rôle>.model de ce sous-agent> --text-file <fichier>` depuis le
+  dossier du projet. S'il répond « Limite du forfait atteinte : run arrêté. », termine le run tout de suite, sans rien
+  publier ni retirer d'autre : il a gardé ton travail et prévenu la factory. S'il répond que ce n'est pas la limite du
+  forfait, continue comme d'habitude.
 
 **Captures du propriétaire.** Les images qu'il colle dans GitHub ne s'ouvrent pas depuis ta machine. La factory
 les copie pour toi : le payload liste leurs chemins dans `attachments` (sur la branche `factory-attachments`).

@@ -279,3 +279,8 @@ test('a corrupt configuration does not let a thread read through', () => {
     input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
   assert.equal(JSON.parse(res.stdout || '{}').hookSpecificOutput?.permissionDecision, 'deny', res.stdout + res.stderr);
 });
+
+test('a run stopped by the plan limit may end with steps missing', () => {
+  const text = j(run('build'), skill('writing-plans'), { t: '3', kind: 'plan-limit' });
+  assert.equal(decide({ hook_event_name: 'Stop' }, env(text)), null);
+});
