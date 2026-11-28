@@ -116,7 +116,8 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
 5. **Revue de code** (si active) : charge d'abord toi-même le skill `requesting-code-review` (outil Skill),
    puis lance comme il l'explique un **sous-agent** (rôle `review` : c'est la relecture finale, description `[role:review] [kind:final-review] Relecture finale`) qui n'a pas écrit le code, avec un contexte neuf : il
    relit le diff contre la spec et les standards du dépôt, en suivant `.factory/stages/code-review.md` (mets-le dans
-   sa consigne) : un problème ne bloque que s'il est prouvé, le reste est une simple remarque. Fais vérifier puis
+   sa consigne) : un problème ne bloque que s'il est prouvé, le reste est une simple remarque. Mode économe allumé
+   et petite feature : cette relecture finale reçoit l'effort `medium` au plus, comme le dit `.factory/AGENT.md`. Fais vérifier puis
    corriger les problèmes bloquants confirmés (skill `receiving-code-review`, même guide dans la consigne ; sous-agent
    `[role:code] [kind:review-fix] …`), puis relance une revue neuve (`[role:review] [kind:review-round] Tour <n>`). Au plus 3 tours, comptés comme le dit le guide.
    S'il reste un problème bloquant confirmé après le dernier tour : ouvre quand même la PR en brouillon, explique le
