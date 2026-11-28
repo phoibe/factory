@@ -5,6 +5,21 @@
 // This module holds the pure rules: recognising the refusal (Claude's wording is not a contract, so several known
 // shapes are matched), reading its end time, the factory-wide pause kept in the hub file (`pause.json` on branch
 // `claude/factory-pause` of phoibe/factory), and the hidden note written on the card's « Dernier lancement » comment.
+// Below them, the agent side: stopForPlanLimit and the command line, run with `node` like every factory script.
+//
+//   node .factory/scripts/plan-limit.mjs --model <famille> --text-file <fichier>   (the pilot, a sub-agent refused)
+//   node .factory/scripts/plan-limit.mjs [--hook]      (StopFailure hook, matcher rate_limit: the pilot refused)
+//   node .factory/scripts/plan-limit.mjs --end <since> (a run resumed from that pause ends it)
+//
+// Every failure is silent: the hook and --end always exit 0, --model exits 1 only to say it is not the plan limit.
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SESSION_MARKER } from './alive.mjs';
+import { sessionRoot } from './run-root.mjs';
+import { repoFromRemote, trusted } from './specs.mjs';
+import { findTranscript, fromTranscript } from './transcript.mjs';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -162,3 +177,173 @@ export function readPlanLimitNote(body) {
     return note && typeof note === 'object' ? note : null;
   } catch { return null; }
 }
+
+// ——— The agent side: stopping the run (I/O) ———
+
+export const HUB_BRANCH = 'claude/factory-pause';
+const HUB_FILE = 'pause.json';
+const TRIES = 3;
+export const NOT_PLAN_LIMIT = "Ce n'est pas la limite du forfait : continue comme d'habitude.";
+export const STOPPED = "Limite du forfait atteinte : run arrêté. Termine le run maintenant, sans rien publier d'autre.";
+export const ENDED = 'Pause terminée.';
+
+// The agent's own GitHub access (REST only, see AGENT.md). stderr is kept: it holds the HTTP status.
+const defaultGh = (args) => execFileSync('gh', args, { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
+const defaultGit = (cwd) => (args) => execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const statusOf = (e) => Number(/HTTP (\d{3})/.exec(`${e?.message ?? ''} ${e?.stderr ?? ''}`)?.[1]) || null;
+
+// The hub as it is now: { hub, sha } (both null when the file does not exist yet), or null when it cannot be read.
+function readHub(gh, factoryRepo) {
+  try {
+    const file = JSON.parse(gh(['api', `repos/${factoryRepo}/contents/${HUB_FILE}?ref=${HUB_BRANCH}`]));
+    return { hub: JSON.parse(Buffer.from(String(file.content || ''), 'base64').toString('utf8')), sha: file.sha };
+  } catch (e) {
+    return statusOf(e) === 404 ? { hub: null, sha: null } : null;
+  }
+}
+
+// The hub branch, created from main's head on its first use.
+function ensureBranch(gh, factoryRepo) {
+  try { gh(['api', `repos/${factoryRepo}/git/ref/heads/${HUB_BRANCH}`]); return; } catch (e) { if (statusOf(e) !== 404) throw e; }
+  const main = JSON.parse(gh(['api', `repos/${factoryRepo}/git/ref/heads/main`]));
+  gh(['api', '-X', 'POST', `repos/${factoryRepo}/git/refs`, '-f', `ref=refs/heads/${HUB_BRANCH}`, '-f', `sha=${main.object.sha}`]);
+}
+
+// Reads the hub, applies `change` and writes it when it changed; a write that lost a race (409/422) reads again.
+// Returns { written, read, result }: `read` is the last hub read (null when unreadable), `result` what change returned.
+function updateHub(gh, factoryRepo, change, message) {
+  let read = null;
+  let result = null;
+  for (let attempt = 1; attempt <= TRIES; attempt++) {
+    const current = readHub(gh, factoryRepo);
+    if (!current) return { written: false, read, result };
+    read = current.hub;
+    result = change(current.hub);
+    if (!result.changed) return { written: true, read, result };
+    try {
+      if (!current.sha) ensureBranch(gh, factoryRepo);
+      const content = Buffer.from(`${JSON.stringify(result.hub, null, 2)}\n`).toString('base64');
+      gh(['api', '-X', 'PUT', `repos/${factoryRepo}/contents/${HUB_FILE}`, '-f', `message=${message}`, '-f', `content=${content}`,
+        '-f', `branch=${HUB_BRANCH}`, ...(current.sha ? ['-f', `sha=${current.sha}`] : [])]);
+      return { written: true, read, result };
+    } catch (e) {
+      if (![409, 422].includes(statusOf(e))) return { written: false, read, result };
+    }
+  }
+  return { written: false, read, result };
+}
+
+export function endHubPause({ since, gh = defaultGh, now = Date.now(), factoryRepo = 'phoibe/factory' }) {
+  return updateHub(gh, factoryRepo, (hub) => endPause(hub, since, now), 'chore: plan-limit pause ended').written;
+}
+
+// The work of the run, kept on its branch: committed when dirty, pushed when ahead (or never pushed).
+export function saveWork(git) {
+  try {
+    if (!git(['rev-parse', '--abbrev-ref', 'HEAD']).startsWith('claude/')) return false;
+    git(['add', '-A']);
+    if (git(['status', '--porcelain'])) git(['commit', '--quiet', '--no-verify', '-m', 'wip: limite du forfait atteinte']);
+    let ahead = true;
+    try { ahead = Number(git(['rev-list', '--count', '@{u}..HEAD'])) > 0; } catch { /* no upstream yet */ }
+    if (ahead) git(['push', '--quiet', '--no-verify', '-u', 'origin', 'HEAD']);
+    return true;
+  } catch { return false; }
+}
+
+// Writes the note on the trusted « Dernier lancement » comment of `n`, or posts one carrying it.
+function noteCard(gh, repo, n, note) {
+  const owner = String(repo).split('/')[0];
+  try {
+    const comments = JSON.parse(gh(['api', `repos/${repo}/issues/${n}/comments?per_page=100`]) || '[]');
+    const mine = comments.find((c) => String(c.body || '').includes(SESSION_MARKER) && trusted(c, owner));
+    if (mine) gh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${mine.id}`, '-f', `body=${markPlanLimit(mine.body, note)}`]);
+    else gh(['api', '-X', 'POST', `repos/${repo}/issues/${n}/comments`, '-f', `body=${markPlanLimit(`${SESSION_MARKER}\n<!-- factory-agent -->`, note)}`]);
+  } catch { /* silent: the relay still sees the lock go and the stale-lock path remains */ }
+}
+
+// Stops the run on a plan limit, each step best-effort (see the issue #633 plan, task 3).
+export function stopForPlanLimit({ limit, run, root = process.cwd(), gh = defaultGh, git = defaultGit(root), now = Date.now(),
+  factoryRepo = 'phoibe/factory', journalFile = null }) {
+  if (!run || run.stage === 'question') return null;
+  const card = { repo: run.repo, issue: run.issue ?? run.pr };
+  // (1) This run resumed that pause: a new refusal is a new limit.
+  if (run.planLimit) endHubPause({ since: run.planLimit, gh, now, factoryRepo });
+  // (2) The factory-wide pause.
+  const claim = updateHub(gh, factoryRepo, (hub) => claimPause(hub, limit, card, now), 'chore: plan-limit pause');
+  let res;
+  if (claim.written && claim.result) res = { first: claim.result.first, firstCard: claim.result.firstCard, hubSince: claim.result.hub.since };
+  else {
+    const active = pauseActive(claim.read, now);
+    res = { first: !active, firstCard: active ? claim.read.first : { repo: card.repo, issue: card.issue }, hubSince: null };
+  }
+  // (3) The work done so far.
+  saveWork(git);
+  // (4) The note the relay turns into a set-aside card, (5) the lock removed.
+  const note = { at: new Date(now).toISOString(), stage: run.stage, issue: run.issue ?? null, pr: run.pr ?? null, scope: limit?.scope ?? 'all',
+    family: limit?.family ?? null, until: limit?.until ?? null, first: res.first, firstCard: res.firstCard, hubSince: res.hubSince };
+  const cards = [run.issue, run.pr].filter(Boolean);
+  for (const n of cards) noteCard(gh, run.repo, n, note);
+  for (const n of cards) {
+    try { gh(['api', '-X', 'DELETE', `repos/${run.repo}/issues/${n}/labels/factory:running`]); } catch { /* 404: already gone */ }
+  }
+  // (6) The journal: the Stop gate lets this run end.
+  if (journalFile) {
+    try {
+      mkdirSync(dirname(journalFile), { recursive: true });
+      appendFileSync(journalFile, `${JSON.stringify({ t: new Date(now).toISOString(), kind: 'plan-limit' })}\n`);
+    } catch { /* silent */ }
+  }
+  return res;
+}
+
+const firstRun = (lines) => {
+  for (const line of lines) {
+    try { const e = JSON.parse(line); if (e?.kind === 'run' && e.repo && (e.issue || e.pr)) return e; } catch { /* not a line */ }
+  }
+  return null;
+};
+const familyOf = (model) => String(model || '').toLowerCase().match(/fable|opus|sonnet|haiku/)?.[0] ?? null;
+const sessionId = (s) => String(s || 'session').replace(/[^\w-]/g, '').slice(0, 36);
+const option = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+
+// The command line. Returns the exit code; prints with `log`; never throws.
+export function main(argv, { stdin, gh = defaultGh, git, cwd = process.cwd(), env = process.env, now = Date.now(), projectsDir,
+  log = (l) => console.log(l) } = {}) {
+  // The installed hook runs the script with no argument (run-root.mjs hookCommand): that is the hook too.
+  if (argv.includes('--hook') || !argv.length) {
+    try {
+      const input = JSON.parse(stdin ?? readFileSync(0, 'utf8'));
+      const limit = fromHook(input, now);
+      if (!limit) return 0;
+      const session = sessionId(input.session_id);
+      const root = sessionRoot(session, env.CLAUDE_PROJECT_DIR || input.cwd || cwd);
+      const journalFile = join(root, '.factory/journal', `${session}.jsonl`);
+      const run = firstRun(readFileSync(journalFile, 'utf8').split('\n'));
+      stopForPlanLimit({ limit, run, root, gh, git: git ?? defaultGit(root), now, journalFile });
+    } catch { /* silent: the hook never fails */ }
+    return 0;
+  }
+  if (argv.includes('--end')) {
+    try { endHubPause({ since: option(argv, '--end'), gh, now }); } catch { /* silent */ }
+    log(ENDED);
+    return 0;
+  }
+  let limit = null;
+  try { limit = planLimitOf(readFileSync(option(argv, '--text-file'), 'utf8'), now); } catch { /* unreadable: not recognised */ }
+  if (!limit) { log(NOT_PLAN_LIMIT); return 1; }
+  if (limit.scope === 'model' && !limit.family) limit = { ...limit, family: familyOf(option(argv, '--model')) };
+  try {
+    const gitRun = git ?? defaultGit(cwd);
+    const repo = repoFromRemote(gitRun(['config', '--get', 'remote.origin.url']));
+    const transcript = findTranscript(repo, projectsDir ? { projectsDir } : {});
+    const run = transcript ? fromTranscript(readFileSync(transcript, 'utf8').split('\n')).find((e) => e.kind === 'run') : null;
+    if (run && !run.repo) run.repo = repo;
+    if (run?.stage === 'question') return 0;
+    const journalFile = transcript ? join(cwd, '.factory/journal', `${sessionId(basename(transcript, '.jsonl'))}.jsonl`) : null;
+    stopForPlanLimit({ limit, run, root: cwd, gh, git: gitRun, now, journalFile });
+  } catch { /* silent: the pilot still ends its run */ }
+  log(STOPPED);
+  return 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));

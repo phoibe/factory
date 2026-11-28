@@ -188,6 +188,8 @@ export function decide(input, { files: givenFiles, read, stages: givenStages, se
   }
   if (ev === 'Stop') {
     if (input.stop_hook_active) return null;
+    // Issue #633: a run stopped by the plan limit ends at once; the steps it could not do are its next run's.
+    if (entries(sessionText).some((e) => e.kind === 'plan-limit')) return null;
     if (!files().some((f) => !f.startsWith('.factory/journal/'))) return null; // nothing built yet (a question, a block)
     const list = missing();
     if (!list.length) return null;

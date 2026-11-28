@@ -15,12 +15,14 @@ const STAGE_LABELS = {
   screenshots: 'captures avant/après', checks: 'contrôles automatiques', acceptance: 'recette',
 };
 
-// The journal records what the agent does; the gate refuses to let a PR move on while a step is missing.
+// The journal records what the agent does; the gate refuses to let a PR move on while a step is missing; plan-limit
+// stops the run when Claude refuses the pilot's own model because the plan is full (issue #633).
 const FACTORY_HOOKS = [
   ['UserPromptSubmit', null, 'journal.mjs'], ['PostToolUse', 'Skill|Bash|Agent|Task', 'journal.mjs'], ['PostToolUseFailure', 'Bash', 'journal.mjs'],
   ['PreToolUse', 'Bash|mcp__github__.*', 'gate.mjs'], ['PreToolUse', 'Agent|Task', 'journal.mjs'], ['Stop', null, 'gate.mjs'],
+  ['StopFailure', 'rate_limit', 'plan-limit.mjs'],
 ];
-const isFactoryHook = (g) => (g.hooks || []).some((h) => /\.factory\/scripts\/(journal|gate)\.mjs/.test(String(h.command || '')));
+const isFactoryHook = (g) => (g.hooks || []).some((h) => /\.factory\/scripts\/(journal|gate|plan-limit)\.mjs/.test(String(h.command || '')));
 
 // Adds the factory hooks to the project's Claude Code settings, keeping everything else in the file.
 export function withJournalHook(settings = {}) {
