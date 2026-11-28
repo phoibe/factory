@@ -288,3 +288,43 @@ test('après le secours, la zone de saisie laisse place à « Nouvelle conversat
     await page.locator('.typing[aria-label="L\'agent a démarré, il lit le projet…"]').waitFor({ timeout: 10000 });
   });
 });
+
+test('pendant la réponse en direct à mon premier message, un clic sur « Nouvelle conversation » garde le titre de mon message dans la liste', async () => {
+  await withPanel({ chatServer: { answer: 'Trois onglets.', delay: 3000 }, viewport: { width: 1280, height: 800 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await agent(page);
+    await page.locator('#chat-new').click();
+    await send(page, 'Quels onglets a le tableau de bord ?');
+    await page.locator('#live-bubble').waitFor();
+    await page.locator('#chat-new').click();
+    assert.match(await page.locator('#chat-items .conv.current').textContent(), /^Quels onglets a le tableau de bord \?L'agent réfléchit$/);
+    assert.equal(await page.locator('#chat-title').textContent(), 'Quels onglets a le tableau de bord ?');
+    await answer(page, 'Trois onglets.');
+  });
+});
+
+test('sur téléphone, une conversation passée par le chemin lent garde « Terminer » sur la ligne du titre', async () => {
+  const slow = issue(41, 'Une ancienne question', ['factory:question'], { body: 'Une ancienne question', comments: 1, updated_at: ago(DAY) });
+  const comments = { 41: [{ id: 410, body: `${AGENT}\nUne ancienne réponse.`, user: { login: 'o' }, author_association: 'OWNER', created_at: ago(DAY), html_url: 'https://github.com/o/r/issues/41#c1' }] };
+  await withPanel({ chatServer: { answer: 'Une réponse en direct.' }, issues: [slow], comments, viewport: { width: 390, height: 844 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await agent(page);
+    await page.locator('.conv', { hasText: 'Une ancienne question' }).click();
+    await answer(page, 'Une ancienne réponse.');
+    await page.locator('#chat-close').waitFor();
+    const [title, close] = [await page.locator('#chat-title').boundingBox(), await page.locator('#chat-close').boundingBox()];
+    assert.ok(close.y < title.y + title.height && title.y < close.y + close.height, `${JSON.stringify(title)} / ${JSON.stringify(close)}`);
+  });
+});
+
+test('sur ordinateur, après un clic sur la flèche d\'envoi, le clavier reste dans la zone de saisie pendant la réponse en direct', async () => {
+  await withPanel({ chatServer: { answer: 'Trois onglets.', delay: 1500 }, viewport: { width: 1280, height: 800 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await agent(page);
+    await send(page, 'Quels onglets a le tableau de bord ?');
+    await page.locator('#live-bubble').waitFor();
+    assert.equal(await focused(page), 'chat-input');
+    await answer(page, 'Trois onglets.');
+    assert.equal(await focused(page), 'chat-input');
+  });
+});

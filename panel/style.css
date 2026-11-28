@@ -381,6 +381,8 @@ html { touch-action: manipulation; }
   .chat-tools { flex-basis: 100%; flex-wrap: nowrap; overflow-wrap: normal; }
   .chat-tools .small-btn { flex: none; padding: 4px 8px; line-height: 1.2; }
   .chat-tools #chat-feature { flex: 0 1 auto; min-width: 0; }
+  /* « Terminer » alone (a read-only conversation): it stays on the title line. */
+  .chat-tools:has(#chat-feature[hidden]):has(#chat-bug[hidden]) { flex-basis: auto; }
   .messages { padding: 16px 12px; }
   .composer { padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
   /* The new-version strip (issue #572) stays above an open conversation: it leaves the bar for the top of the screen,

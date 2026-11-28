@@ -125,7 +125,7 @@ export function contextMessages(body) {
   return s.slice(at + CONTEXT_HEAD.trimStart().length).split(/\n\n(?=\[(?:Vous|Agent)\] )/)
     .map((p) => /^\[(Vous|Agent)\] ([\s\S]*)$/.exec(p))
     .filter((m) => m && m[2].trim())
-    .map((m) => ({ who: m[1] === 'Agent' ? 'agent' : 'me', text: m[2].trim(), earlier: true }));
+    .map((m) => ({ who: m[1] === 'Agent' ? 'agent' : 'me', text: unescapeSpeakers(m[2].trim()), earlier: true }));
 }
 
 // Open conversations first, then the finished ones, most recently active first.
@@ -330,13 +330,17 @@ export const liveDown = ({ online = true, network = false, timedOut = false, sta
 export const CONTEXT_MARK = '<!-- factory-context -->';
 const CONTEXT_HEAD = `\n\n${CONTEXT_MARK}\nÉchange précédent, dans la discussion en direct :\n\n`;
 const OMITTED = "(début de l'échange omis)";
+// A line of a message that starts like a speaker (`[Agent] `, `[Vous] `) gets one more backslash in the block, so
+// contextMessages never splits that message in two; it takes the backslash off again.
+const escapeSpeakers = (text) => text.replace(/^(\\*)\[(Vous|Agent)\] /gm, '\\$1[$2] ');
+const unescapeSpeakers = (text) => text.replace(/^\\(\\*)\[(Vous|Agent)\] /gm, '$1[$2] ');
 const noComments = (text) => {
   let s = String(text ?? '');
   for (let prev = null; prev !== s;) { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); }
   return s.replace(/<!--/g, '');
 };
 export function contextBlock(messages, max = 20000) {
-  const paras = (messages || []).map((m) => `[${m.who === 'agent' ? 'Agent' : 'Vous'}] ${noComments(m.text).trim()}`);
+  const paras = (messages || []).map((m) => `[${m.who === 'agent' ? 'Agent' : 'Vous'}] ${escapeSpeakers(noComments(m.text).trim())}`);
   if (!paras.length) return '';
   const kept = [];
   let size = 0;

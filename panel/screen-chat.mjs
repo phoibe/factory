@@ -845,7 +845,7 @@ function drawChatList() {
   // A conversation on its way that the list does not hold yet (its first message): shown at the top, answering.
   const coming = (chat.pending || chat.live) && !chat.list.some((c) => c.key === chat.open)
     ? el('li', {}, el('button', { type: 'button', class: 'conv current', 'aria-current': 'true', onclick: () => { $('chat').classList.add('viewing'); drawChat(); } },
-      el('span', { class: 'conv-title' }, chat.pending?.title || titleFrom(chat.pending?.text || 'Image envoyée')),
+      el('span', { class: 'conv-title' }, chat.pending?.title || chat.live?.title || titleFrom(chat.pending?.text || 'Image envoyée')),
       el('span', { class: 'conv-meta' }, el('span', { class: 'typing-dot', 'aria-hidden': 'true' }), 'L\'agent réfléchit')))
     : null;
   if (!chat.list.length) return items.replaceChildren(coming || el('li', { class: 'muted chat-empty' }, 'Aucune conversation pour l\'instant.'));
@@ -994,7 +994,7 @@ function drawServerChat(isNew) {
   const list = $('chat-messages');
   const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
   const entry = chat.list?.find((c) => c.key === chat.open);
-  $('chat-title').textContent = isNew ? 'Nouvelle conversation' : chat.conv?.title || entry?.title || (chat.live ? titleFrom(chat.pending?.text || 'Nouvelle conversation') : '');
+  $('chat-title').textContent = isNew ? 'Nouvelle conversation' : chat.conv?.title || entry?.title || (chat.live ? chat.live.title || 'Nouvelle conversation' : '');
   $('chat-tools').hidden = isNew || !chat.conv;
   $('chat-close').hidden = entry?.state === 'closed';
   const waiting = unsentBubbles();
@@ -1204,6 +1204,8 @@ async function sendToServer(text, files, withImages, again = null) {
   // The owner switched project: the answer is still read to the end (the server stops the agent when the panel hangs
   // up), then saved on the project it belongs to, but nothing is shown or restored on the other project.
   const gone = () => chat.run !== run;
+  // A click on the arrow (with a mouse): the keyboard stays in the box, never on the arrow it disables (lost to the page).
+  if (document.activeElement === btn && matchMedia('(pointer: fine)').matches) $('chat-input').focus({ preventScroll: true });
   btn.disabled = true;
   const isNew = !chat.open || chat.open === 'new';
   const key = unsentKey(chat.open);
@@ -1217,7 +1219,8 @@ async function sendToServer(text, files, withImages, again = null) {
   // Kept here: a click on the open conversation clears chat.pending while the answer is on its way.
   const previews = files.map((f) => f.url);
   chat.pending = { text, previews };
-  const live = chat.live = { text: '', status: files.length ? STEP.images : STEP.start, since: new Date().toISOString() };
+  // Its title too: a click on « Nouvelle conversation » meanwhile clears chat.pending, not the row on its way.
+  const live = chat.live = { text: '', status: files.length ? STEP.images : STEP.start, since: new Date().toISOString(), title: text ? titleFrom(text) : null };
   if (withImages && !again) clearComposer();
   drawChat();
   let answer = null;

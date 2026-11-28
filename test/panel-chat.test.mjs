@@ -313,6 +313,15 @@ test('contextMessages gives back the earlier exchange a fallback carries, for th
   assert.equal(kept.at(-1).text.split(' ')[0], '29');
 });
 
+test('contextMessages gives back a message that itself holds a line starting with [Agent] or [Vous]', async () => {
+  const { contextBlock, contextMessages } = await import('../panel/chat.mjs');
+  const before = [
+    { who: 'me', text: 'Collé de la discussion :\n\n[Agent] Depuis Paramètres.\n[Vous] Et ensuite ?' },
+    { who: 'agent', text: 'Voici :\n\n\\[Vous] déjà échappé\n\n[Agent] fin' },
+  ];
+  assert.deepEqual(contextMessages(`Q${contextBlock(before)}`), before.map((m) => ({ ...m, earlier: true })));
+});
+
 test('chatList mixes live and slow conversations by date', async () => {
   const { chatList, sortChats } = await import('../panel/chat.mjs');
   const list = chatList(
