@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sync, render, ACCOUNT_SKILLS_OFF } from '../scripts/sync.mjs';
+import { sync, render, withJournalHook, ACCOUNT_SKILLS_OFF } from '../scripts/sync.mjs';
 
 const project = (config) => {
   const dir = mkdtempSync(join(tmpdir(), 'proj-'));
@@ -314,6 +314,18 @@ test('a sync keeps the project CLAUDE.md and its « Pièges connus », and the i
   assert.match(startup, /respecte chaque règle et rappelle aux sous-agents celles qui touchent leur tâche/);
   assert.equal(agent.split('rappelle aux sous-agents celles qui touchent leur tâche').length, 2, 'the rule is written once');
   assert.ok(flat('.factory/stages/audit.md').includes('partie `## Pièges connus` à la fin du `CLAUDE.md` du projet'));
+});
+
+test('the plan-limit hook runs when Claude refuses the pilot, once however often it is applied', () => {
+  const groups = withJournalHook(withJournalHook({})).hooks.StopFailure;
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].matcher, 'rate_limit');
+  assert.match(groups[0].hooks[0].command, /\.factory\/scripts\/plan-limit\.mjs/);
+});
+
+test('AGENT.md tells the pilot to stop on the plan limit and to end a resumed pause', () => {
+  const agent = readFileSync(new URL('../agent/AGENT.md', import.meta.url), 'utf8');
+  for (const s of ['plan-limit.mjs --model', 'plan-limit.mjs --end', 'Limite du forfait atteinte']) assert.ok(agent.includes(s), s);
 });
 
 // Issue #630: the generic account plugin and skills are kept out of the factory's runs.

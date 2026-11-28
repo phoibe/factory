@@ -63,6 +63,11 @@ test('a secret put before the test command never reaches the committed journal',
   assert.match(e.cmd, /DATABASE_URL=… CHROMIUM_PATH=… npm test/);
 });
 
+test('runFromPrompt keeps the start of the plan-limit pause the run resumes', () => {
+  assert.equal(runFromPrompt('{"repo":"o/r","issue":3,"stage":"build","planLimit":"2026-11-28T14:30:00.000Z"}').planLimit, '2026-11-28T14:30:00.000Z');
+  assert.ok(!('planLimit' in runFromPrompt('{"repo":"o/r","issue":3,"stage":"build"}')));
+});
+
 test('runFromPrompt notes economy mode only when the payload turns it on', () => {
   assert.equal(runFromPrompt('{"stage":"build","issue":5,"economy":true}').economy, true);
   assert.ok(!('economy' in runFromPrompt('{"stage":"build","issue":5,"economy":false}')));

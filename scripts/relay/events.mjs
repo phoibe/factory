@@ -112,6 +112,7 @@ export function eventsPart(ctx) {
   const deferredMessage = (...a) => ctx.deferredMessage(...a);
   const notifyWaiting = (...a) => ctx.notifyWaiting(...a);
   const takeOver = (...a) => ctx.takeOver(...a);
+  const setAsideIfNoted = (...a) => ctx.setAsideIfNoted(...a);
 
   // The captures table, built from the images the agent pushed on the assets branch (latest folder of the PR) and
   // posted by the factory's own bot (issue #378): on #373 the agent's tool wrote a right table, yet its dark rows
@@ -304,6 +305,10 @@ export function eventsPart(ctx) {
       ctx.lockFresh = await lockFresh(ev.number, ev.labels);
       ctx.inFlight = await inFlight(null, ev.kind === 'issue' ? ev.number : null);
     }
+    // The agent stopped itself on Claude's plan limit (issue #633): its card is set aside for the pause, nothing else.
+    if (ev.number && ev.action === 'unlabeled' && ev.removedLabel === L.running && !ev.labels.includes(L.running) && (await setAsideIfNoted(ev.number))) {
+      return { action: { type: 'plan-limit', reason: 'limite du forfait atteinte : carte mise de côté' }, outputs };
+    }
     // Captures to validate: the factory posts their table itself (issue #378), whatever PR event comes first, once the
     // agent handed the PR over; then only the card enters « Captures à valider » (issue #455).
     if (ev.kind === 'pr' && ev.event === 'pull_request' && ev.fromOwner && ev.open !== false && [L.visualReview, L.checks].some((l) => ev.labels.includes(l))) {
@@ -400,7 +405,10 @@ export function eventsPart(ctx) {
         const issue = pr ? prIssue(pr) : n;
         // The labels move only once the agent really started (now, or at its relaunch).
         // A blocked PR is often blocked on its issue too: the owner's answer unblocks both.
-        await launch({ stage: action.stage, issue, pr: pr ? n : reopenedPr, owner: true, then: { labels: [
+        // `auto`: the build that starts by itself once a spec is published without validation (decide's autoGo, on
+        // the spec agent's end of run): held during a plan limit pause. Every owner message or gesture still launches.
+        const auto = ev.action === 'unlabeled' && (action.remove || []).includes(L.autoGo);
+        await launch({ stage: action.stage, issue, pr: pr ? n : reopenedPr, owner: true, auto, then: { labels: [
           { n, add: action.add || [], remove: action.remove || [] },
           ...(pr && issue && action.remove?.includes(L.blocked) ? [{ n: issue, remove: [L.blocked] }] : []),
         ] } });

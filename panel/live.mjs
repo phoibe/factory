@@ -4,8 +4,21 @@ import { humanMinutes, rangeText } from './eta.mjs';
 import { readRelaunch } from './relaunch.mjs';
 
 // Issue #383: the card's launch failed for a moment and the factory starts it again by itself. An answered blocked card
-// counts too; only a launch given up after 3 hours (or refused by a setting) waits for the owner.
-export const relaunchWaits = (item) => (item.labels || []).includes('factory:relaunch') && !readRelaunch(item.body)?.blocked;
+// counts too; only a launch given up after 3 hours (or refused by a setting) waits for the owner. A card set aside by
+// the plan limit (issue #633) is not relaunched at a time of its own: see planLimitWaits.
+export const relaunchWaits = (item) => {
+  if (!(item.labels || []).includes('factory:relaunch')) return false;
+  const state = readRelaunch(item.body);
+  return !state?.blocked && !state?.planLimit;
+};
+
+// Issue #633: the card (or the PR copy of its state) set aside because Claude refused a model for the plan limit;
+// its saved state, or null.
+export function planLimitWaits(item) {
+  if (!(item.labels || []).includes('factory:relaunch')) return null;
+  const state = readRelaunch(item.body);
+  return state?.planLimit ? state : null;
+}
 
 const STEPS = [
   { id: 'grilling', name: 'Questions' },
@@ -47,6 +60,10 @@ export function laneFor(item) {
   if (item.labels.includes('factory:running')) return 'working';
   // Issue #383: its launch failed for a moment, the factory relaunches it alone (until blocked after 3 hours).
   if (relaunchWaits(item)) return 'working';
+  // Issue #633: only the first card of a plan limit waits for your answer (it rang); the others start again with it,
+  // nothing is asked of you: in the queue when blocked, with the work in progress otherwise (a held fix).
+  const limit = planLimitWaits(item)?.planLimit;
+  if (limit && !limit.first) return item.column === 'blocked' ? 'queued' : 'working';
   if (item.column === 'blocked' && item.waits?.length) return 'queued';
   return COLUMNS.find((c) => c.id === item.column)?.yours ? 'yours' : 'working';
 }

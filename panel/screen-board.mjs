@@ -2,9 +2,9 @@ import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFr
 import { answerForPr } from './answer.mjs';
 import { stageMinutes, estimate, humanMinutes, parseEstimate, buildingMinutes, kindParts } from './eta.mjs';
 import { noteClick, noteReturn, pendingNow, untakenAnswer, heldCards, holdLine, goLabel, sentLine } from './pending.mjs';
-import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsText, waitsEta, stillWaited, relaunchWaits, yesToAllRound } from './live.mjs';
+import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsText, waitsEta, stillWaited, relaunchWaits, planLimitWaits, yesToAllRound } from './live.mjs';
 import { waitedFor } from './waits.mjs';
-import { readRelaunch, relaunchLine } from './relaunch.mjs';
+import { readRelaunch, relaunchLine, planLimitLine } from './relaunch.mjs';
 import { trustNotes } from './trust.mjs';
 import { errorText } from './errors.mjs';
 import { projectDot, blockedNumbers } from './projects.mjs';
@@ -409,15 +409,21 @@ function card(c, lane, minutes, now, moved) {
   const running = c.labels.includes('factory:running');
   // Issue #383: its launch failed for a moment, the factory starts it again by itself at that time.
   const relaunch = !running && relaunchWaits(c) ? relaunchLine(readRelaunch(c.body), undefined, now) : null;
+  // Issue #633: set aside because Claude refused a model for the plan limit; only the first card waits for you.
+  const limitState = running ? null : planLimitWaits(c);
+  const planLimit = limitState ? planLimitLine(limitState, undefined, now) : null;
   // Red means « waiting for you to unblock it »: not while an agent is working on it after your answer.
-  const blocked = c.column === 'blocked' && !running && !c.waits?.length && !relaunch;
-  const status = lane === 'yours'
+  const blocked = c.column === 'blocked' && !running && !c.waits?.length && !relaunch && (!planLimit || lane === 'yours');
+  // Once you have answered it, the card on hold tells « En attente de GitHub » like any other.
+  const status = planLimit && lane !== 'pending'
+    ? el('p', { class: 'doing plan-limit' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, planLimit))
+    : lane === 'yours'
     ? el('p', { class: 'cta' }, c.column === 'acceptance' && !live.previews.get(c.number) ? 'Relisez et validez' : actionFor(c.column),
       el('span', { 'aria-hidden': 'true', class: 'arrow' }, '→'))
     : c.column === 'release'
       ? el('p', { class: 'doing' }, el('span', { class: 'dot on', 'aria-hidden': 'true' }), releaseStep(c))
     : lane === 'working' && relaunch
-      ? el('p', { class: 'doing relaunch' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), relaunch)
+      ? el('p', { class: 'doing relaunch' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, relaunch))
     : lane === 'working'
       ? el('p', { class: 'doing' }, el('span', { class: `dot${running || c.column === 'checks' ? ' on' : ''}`, 'aria-hidden': 'true' }),
         running ? 'Un agent travaille' : c.column === 'checks' ? 'Contrôles automatiques en cours' : 'Prise en charge imminente',
@@ -452,7 +458,7 @@ function card(c, lane, minutes, now, moved) {
       : asks ? el('div', { class: 'card-actions' }, answerButtons(c, previewLink, waiting)) : previewLink,
     c.column === 'release' ? null : stepTrack(c),
     // No agent works on a card whose launch waits: no estimate of its work until it starts.
-    c.column === 'release' || relaunch ? null : el('p', { class: 'eta', 'data-time': '' }, c.waits?.length ? waitsEta(c) : timeLine(e)),
+    c.column === 'release' || relaunch || planLimit ? null : el('p', { class: 'eta', 'data-time': '' }, c.waits?.length ? waitsEta(c) : timeLine(e)),
     c.labels.includes('factory:auto-picked') ? el('p', { class: 'eta' }, 'Piochée automatiquement') : null,
     // Only on a card that waits for you (as the « À vous » list always showed it): while an agent catches the step up,
     // there is nothing for you to see.

@@ -546,8 +546,12 @@ details summary { color: var(--text); }
 .ticket.pending:hover { transform: none; border-color: var(--line); }
 .ticket.pending.blocked, .ticket.pending.blocked:hover { border-color: var(--danger); }
 .ticket.pending .doing { color: var(--muted); }
-/* Issue #383: a launch that waits for its relaunch is quieter than an agent at work. */
-.doing.relaunch { color: var(--muted); font-weight: 400; }
+/* Issue #383: a launch that waits for its relaunch is quieter than an agent at work. On the red card of « À vous de jouer »
+   the plan-limit mention is the card's main line (ink, 600, like .doing); elsewhere it waits quietly too (issue #633). */
+.doing.relaunch, .ticket:not(.yours) .doing.plan-limit { color: var(--muted); font-weight: 400; }
+/* One text span after the dot: the figures wrap with the words, never cut (« 18:0 / 0 »), and the dot stays on line one. */
+.doing.relaunch, .doing.plan-limit { display: flex; align-items: baseline; }
+.doing .num { white-space: nowrap; }
 /* Issue 176: a waiting card keeps its buttons: small, quiet and side by side (blue stays for what waits for an answer). */
 .ticket.pending .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 10px; margin: 2px 0 4px; }
 .ticket.pending .card-actions .button, .ticket.pending .card-actions button {
