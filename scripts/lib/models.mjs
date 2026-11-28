@@ -23,8 +23,8 @@ export const MODEL_ROLES = [
   { id: 'simple', name: 'Tâches simples', help: 'Recherches, lectures et petites écritures mécaniques, captures.', effort: 'low', default: 'sonnet' },
 ];
 
-// The three effort levels offered (issue #630); never xhigh nor max, the costliest.
-export const EFFORT_LEVELS = [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moyen' }, { id: 'high', name: 'Élevé' }];
+// The four levels (issues #630, #643); max, the costliest, is never offered (docs/adr/0035).
+export const EFFORT_LEVELS = [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moyen' }, { id: 'high', name: 'Élevé' }, { id: 'xhigh', name: 'Très élevé' }];
 
 export const familyLabel = (family) => `${family.name} (${family.version} aujourd’hui)`;
 
@@ -35,7 +35,7 @@ export function roleModel(raw, roleId, families = MODEL_FAMILIES) {
   return families.some((f) => f.id === saved) ? saved : role.default;
 }
 
-// The effort of one role from the parsed settings.json (anything): the saved one when it is one of the three levels,
+// The effort of one role from the parsed settings.json (anything): the saved one when it is one of the four levels,
 // else the role default.
 export function roleEffort(raw, roleId) {
   const role = MODEL_ROLES.find((r) => r.id === roleId);

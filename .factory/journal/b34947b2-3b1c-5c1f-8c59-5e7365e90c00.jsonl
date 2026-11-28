@@ -1,3 +1,10 @@
 {"t":"2026-11-28T23:35:21.188Z","kind":"run","stage":"build","issue":643,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"}}
 {"t":"2026-11-28T23:36:10.344Z","kind":"agent","model":"opus","effort":"high","role":"plan","label":"Plan","id":"toolu_01KsTqunBzTWGgStzHDm9dwn"}
 {"t":"2026-11-28T23:36:12.543Z","kind":"skill","name":"writing-plans","id":"toolu_01U1BtjyheFpdqEuR8MRRSnH"}
+{"t":"2026-11-28T23:39:24.688Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Exécution du plan","id":"toolu_01WXH9SubYPNKNaArdSmz2tj"}
+{"t":"2026-11-28T23:39:26.563Z","kind":"skill","name":"executing-plans","id":"toolu_01A9Dyvo2fK3FXhsrD6g1ML6"}
+{"t":"2026-11-28T23:39:27.332Z","kind":"skill","name":"test-driven-development","id":"toolu_01JhBS9bVWVHchTZejxj9WVx"}
+{"t":"2026-11-28T23:41:05.245Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ns=… The three effort levels offered (issue #630); never xhigh nor max, the costliest.\nexport const EFFORT_LEVELS = [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moy","ok":false,"id":"toolu_01Emf9U9udeGB66s5EVzDnn8"}
+{"t":"2026-11-28T23:41:08.651Z","kind":"test","cmd":"node --test test/usage.test.mjs 2>&1 | grep -A30 \"^not ok\" | head -40","ok":false,"id":"toolu_01NbcL976mRTEqesnLWXg982"}
+{"t":"2026-11-28T23:41:26.671Z","kind":"gate","event":"Stop"}
+{"t":"2026-11-28T23:42:10.735Z","kind":"test","cmd":"sed -i \"s/test('a sub-agent run at xhigh keeps its effort in the record, max reads as none'/test('a sub-agent run at xhigh keeps its effort in the record, a max meta is ignored'/; s/for (const \\[effor","ok":true,"id":"toolu_01EiL6L3MmueykSsCnHJEday"}

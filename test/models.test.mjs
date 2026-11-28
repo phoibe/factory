@@ -61,13 +61,17 @@ test('a saved effort is used for its role, the others keep theirs', () => {
   assert.deepEqual(resolveModels({ efforts: { review: 'medium', simple: 'high' } }), { ...defaults, review: { model: 'fable', effort: 'medium' }, simple: { model: 'sonnet', effort: 'high' } });
 });
 
-test('an effort that is not low, medium or high falls back to the role default', () => {
-  for (const v of ['xhigh', 'max', 3, null, 'Moyen']) assert.equal(roleEffort({ efforts: { plan: v } }, 'plan'), 'high', String(v));
+test('an effort that is not one of the four levels falls back to the role default', () => {
+  for (const v of ['max', 3, null, 'Moyen', 'Très élevé']) assert.equal(roleEffort({ efforts: { plan: v } }, 'plan'), 'high', String(v));
   assert.equal(roleEffort({ efforts: 'x' }, 'code'), 'medium');
 });
 
-test('three effort levels: Faible, Moyen, Élevé', () => {
-  assert.deepEqual(EFFORT_LEVELS, [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moyen' }, { id: 'high', name: 'Élevé' }]);
+test('xhigh is a saved effort like the others', () => {
+  assert.equal(roleEffort({ efforts: { code: 'xhigh' } }, 'code'), 'xhigh');
+});
+
+test('four effort levels: Faible, Moyen, Élevé, Très élevé', () => {
+  assert.deepEqual(EFFORT_LEVELS, [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moyen' }, { id: 'high', name: 'Élevé' }, { id: 'xhigh', name: 'Très élevé' }]);
 });
 
 test('economy mode is on unless saved off', () => {

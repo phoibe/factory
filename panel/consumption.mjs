@@ -24,7 +24,7 @@ export const TASK_TYPES = [
     { id: 'audit', name: 'review générale et amélioration UI' }, other] },
 ];
 
-export const EFFORT_NAMES = { low: 'faible', medium: 'moyen', high: 'élevé' };
+export const EFFORT_NAMES = { low: 'faible', medium: 'moyen', high: 'élevé', xhigh: 'très élevé' };
 
 const HOUR = 3600e3;
 const isFable = (model) => String(model).startsWith('claude-fable-');

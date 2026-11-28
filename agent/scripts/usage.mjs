@@ -30,7 +30,7 @@ export const KINDS = {
 
 const ROLE_TAG = /^\s*\[\s*role\s*:\s*(plan|code|review|audit|simple)\s*(?::\s*(amont)\s*)?\]/i;
 const KIND_TAG = /^\s*\[\s*kind\s*:\s*([\w-]+)\s*\]/i;
-const EFFORTS = ['low', 'medium', 'high'];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 
 // The announced kind when it belongs to the role, else the one its stage implies.
 export function kindOf({ role, up = false, label = '', stage = '' }) {

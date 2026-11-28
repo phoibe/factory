@@ -34,7 +34,7 @@ test('every kind id recorded by the runs has a French name, and the types keep t
   assert.deepEqual(TASK_TYPES[1].kinds.map((k) => k.name), ['construction', 'relectures de tâche', 'critique du design',
     'corrections après relecture', 'corrections après vos retours (captures, recette)', 'corrections après les contrôles automatiques', 'autres']);
   assert.deepEqual(TASK_TYPES[5].kinds.map((k) => k.name), ['questions et fiche', 'construction', 'corrections', 'review générale et amélioration UI', 'autres']);
-  assert.deepEqual(EFFORT_NAMES, { low: 'faible', medium: 'moyen', high: 'élevé' });
+  assert.deepEqual(EFFORT_NAMES, { low: 'faible', medium: 'moyen', high: 'élevé', xhigh: 'très élevé' });
 });
 
 test('rows follow the order of the task types', () => {
@@ -179,4 +179,8 @@ test('the economy filter: on keeps the economy runs, off keeps the others and th
   assert.equal(aggregate(runs, all).total.tokens, 7e6);
   assert.equal(aggregate(runs, { ...all, size: 'small', economy: 'off' }).total.tokens, 2e6);
   assert.equal(aggregate(runs, { ...all, size: 'large', economy: 'on' }).total.tokens, 0);
+});
+
+test('a very high effort reads « très élevé »', () => {
+  assert.equal(engineLabel({ family: 'Opus', effort: 'xhigh' }), 'Opus · très élevé');
 });
