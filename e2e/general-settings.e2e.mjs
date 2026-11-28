@@ -13,7 +13,7 @@ const openPage = async (page, url) => {
 };
 const labelOf = (id) => familyLabel(MODEL_FAMILIES.find((f) => f.id === id));
 const roles = ['Plans et organisation', 'Écriture du code', 'Revue', 'Relectures d’une review générale', 'Tâches simples'];
-const chosen = (page) => Promise.all(roles.map((r) => page.getByRole('combobox', { name: r }).evaluate((s) => s.selectedOptions[0].textContent)));
+const chosen = (page) => Promise.all(roles.map((r) => page.getByRole('combobox', { name: r, exact: true }).evaluate((s) => s.selectedOptions[0].textContent)));
 
 test('la barre du haut montre Réglages généraux avant Se déconnecter et le retour ramène au projet', async () => {
   await withPanel({}, async ({ page, url }) => {
@@ -38,7 +38,7 @@ test('la page montre Fable, Opus, Fable, Opus, Sonnet par défaut avec leur vers
   await withPanel({}, async ({ page, url }) => {
     await openPage(page, url);
     assert.deepEqual(await chosen(page), ['fable', 'opus', 'fable', 'opus', 'sonnet'].map(labelOf));
-    assert.equal(await page.getByRole('combobox', { name: 'Écriture du code' }).locator('option').count(), MODEL_FAMILIES.length);
+    assert.equal(await page.getByRole('combobox', { name: 'Écriture du code', exact: true }).locator('option').count(), MODEL_FAMILIES.length);
     await page.getByText('Prépare les questions et la fiche de chaque demande, écrit les plans et organise le développement.').waitFor();
     await page.getByText(/L’agent qui pilote chaque lancement garde le modèle de la routine du projet sur claude\.ai/).waitFor();
     await page.getByRole('group', { name: 'Modèles' }).waitFor();
@@ -52,14 +52,14 @@ test('la page montre Fable, Opus, Fable, Opus, Sonnet par défaut avec leur vers
 test('un modèle changé est enregistré avec la machine et les autres réglages gardés', async () => {
   await withPanel({ factoryFiles: { 'settings.json': { machine: 'dev-server', labels: ['self-hosted'] } } }, async ({ page, url, writes }) => {
     await openPage(page, url);
-    await page.getByRole('combobox', { name: 'Écriture du code' }).selectOption('sonnet');
+    await page.getByRole('combobox', { name: 'Écriture du code', exact: true }).selectOption('sonnet');
     await page.getByRole('radio', { name: 'Machines GitHub' }).check();
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Réglages généraux enregistrés : ils servent dès le prochain lancement.', { exact: false }).waitFor({ timeout: 5000 });
     const puts = writes.filter((w) => w.method === 'PUT' && w.path === '/repos/phoibe/factory/contents/settings.json');
     assert.equal(puts.length, 1);
     assert.equal(puts[0].body.branch, 'factory-runners');
-    assert.deepEqual(decode(puts[0]), { machine: 'github', labels: ['self-hosted'], models: { code: 'sonnet' } });
+    assert.deepEqual(decode(puts[0]), { machine: 'github', labels: ['self-hosted'], models: { code: 'sonnet' }, efforts: {}, economy: true });
     assert.ok(writes.some((w) => w.method === 'POST' && w.path === '/repos/phoibe/factory/actions/workflows/runners.yml/dispatches'));
     assert.ok(!writes.some((w) => w.path === '/repos/o/r/contents/factory.config.json'), 'the project rules did not change');
   });
@@ -68,7 +68,7 @@ test('un modèle changé est enregistré avec la machine et les autres réglages
 test('un modèle seul changé n\'attend pas le contrôle des machines', async () => {
   await withPanel({ factoryFiles: { 'settings.json': { machine: 'dev-server' } } }, async ({ page, url, writes }) => {
     await openPage(page, url);
-    await page.getByRole('combobox', { name: 'Revue' }).selectOption('opus');
+    await page.getByRole('combobox', { name: 'Revue', exact: true }).selectOption('opus');
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Réglages généraux enregistrés', { exact: false }).waitFor({ timeout: 5000 });
     assert.ok(!writes.some((w) => w.path.endsWith('/runners.yml/dispatches')));
@@ -107,11 +107,11 @@ test('sur téléphone la page tient sur une colonne', async () => {
     await page.getByRole('tab', { name: 'Suivi' }).waitFor();
     await page.getByText('Plus', { exact: true }).click();
     await page.getByRole('button', { name: 'Réglages généraux' }).click();
-    await page.getByRole('combobox', { name: 'Revue' }).waitFor(); // the page opens at once, filled when read
+    await page.getByRole('combobox', { name: 'Revue', exact: true }).waitFor(); // the page opens at once, filled when read
     const m = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: innerWidth,
       selects: [...document.querySelectorAll('#general-view select')].map((s) => Math.round(s.getBoundingClientRect().right)) }));
     assert.ok(m.scroll <= m.width, `horizontal scroll: ${m.scroll} > ${m.width}`);
-    assert.ok(m.selects.length === 5 && m.selects.every((r) => r <= m.width), JSON.stringify(m));
+    assert.ok(m.selects.length === 10 && m.selects.every((r) => r <= m.width), JSON.stringify(m));
   });
 });
 
@@ -139,15 +139,15 @@ test('sur ordinateur les phrases d\'aide des rôles gardent 65 caractères par l
 test('un choix non enregistré reste là quand je reviens sur la page', async () => {
   await withPanel({}, async ({ page, url }) => {
     await openPage(page, url);
-    await page.getByRole('combobox', { name: 'Revue' }).selectOption('haiku');
+    await page.getByRole('combobox', { name: 'Revue', exact: true }).selectOption('haiku');
     await page.getByRole('button', { name: '← Retour au projet' }).click();
     await page.getByRole('button', { name: 'Réglages généraux' }).click();
     await page.getByRole('heading', { name: 'Réglages généraux', level: 1 }).waitFor();
-    assert.equal(await page.getByRole('combobox', { name: 'Revue' }).inputValue(), 'haiku');
+    assert.equal(await page.getByRole('combobox', { name: 'Revue', exact: true }).inputValue(), 'haiku');
     await page.getByText('Modifications non enregistrées').waitFor();
     // Clicking the top button while on the page keeps it too.
     await page.getByRole('button', { name: 'Réglages généraux', exact: true }).click();
-    assert.equal(await page.getByRole('combobox', { name: 'Revue' }).inputValue(), 'haiku');
+    assert.equal(await page.getByRole('combobox', { name: 'Revue', exact: true }).inputValue(), 'haiku');
   });
 });
 
@@ -157,7 +157,7 @@ test('un réglage qui ne se lit pas n\'est pas remplacé par les valeurs par dé
       await openPage(page, url);
       await page.getByText('Impossible de lire les réglages actuels. Réessayez dans un instant.').waitFor();
       assert.equal(await page.getByRole('button', { name: 'Enregistrer' }).isDisabled(), true);
-      for (const r of roles) assert.equal(await page.getByRole('combobox', { name: r }).isDisabled(), true, `${r} disabled`);
+      for (const r of roles) assert.equal(await page.getByRole('combobox', { name: r, exact: true }).isDisabled(), true, `${r} disabled`);
       for (const radio of await page.locator('#general input[type=radio]').all()) assert.equal(await radio.isDisabled(), true);
       assert.equal(await page.locator('#general').getByText('Tout est enregistré').count(), 0, 'nothing claims to be saved');
     });
@@ -235,8 +235,8 @@ async function statefulSettings(page, initial) {
 test('la ligne Relectures d\'une review générale est juste sous Revue, sur Opus, avec les mêmes moteurs', async () => {
   await withPanel({}, async ({ page, url }) => {
     await openPage(page, url);
-    assert.deepEqual((await page.getByRole('group', { name: 'Modèles' }).locator('label').allTextContents()).map((t) => t.trim()), roles);
-    const row = page.getByRole('combobox', { name: 'Relectures d’une review générale' });
+    assert.deepEqual((await page.getByRole('group', { name: 'Modèles' }).locator('.model-row label').allTextContents()).map((t) => t.trim()), roles);
+    const row = page.getByRole('combobox', { name: 'Relectures d’une review générale', exact: true });
     assert.equal(await row.inputValue(), 'opus');
     const options = (s) => s.locator('option').allTextContents();
     assert.deepEqual(await options(row), MODEL_FAMILIES.map(familyLabel));
@@ -250,14 +250,14 @@ test('Fable choisi pour les relectures est enregistré seul, gardé après recha
   await withPanel({}, async ({ page, url, writes }) => {
     const { file } = await statefulSettings(page, { machine: 'dev-server', models: { code: 'sonnet' } });
     await openPage(page, url);
-    await page.getByRole('combobox', { name: 'Relectures d’une review générale' }).selectOption('fable');
+    await page.getByRole('combobox', { name: 'Relectures d’une review générale', exact: true }).selectOption('fable');
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Réglages généraux enregistrés', { exact: false }).waitFor({ timeout: 5000 });
-    assert.deepEqual(JSON.parse(file.text), { machine: 'dev-server', models: { code: 'sonnet', audit: 'fable' } });
+    assert.deepEqual(JSON.parse(file.text), { machine: 'dev-server', models: { code: 'sonnet', audit: 'fable' }, efforts: {}, economy: true });
     assert.ok(!writes.some((w) => w.path.endsWith('/runners.yml/dispatches')));
     await openPage(page, url);
     assert.deepEqual(await chosen(page), ['fable', 'sonnet', 'fable', 'fable', 'sonnet'].map(labelOf));
-    await page.getByRole('combobox', { name: 'Relectures d’une review générale' }).selectOption('opus');
+    await page.getByRole('combobox', { name: 'Relectures d’une review générale', exact: true }).selectOption('opus');
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await page.waitForFunction(() => document.querySelector('#general')?.textContent.includes('Tout est enregistré'), null, { timeout: 5000 });
     assert.deepEqual(JSON.parse(file.text).models, { code: 'sonnet' });
@@ -271,17 +271,17 @@ test('deux enregistrements de suite passent et la page rouverte montre le dernie
   await withPanel({}, async ({ page, url }) => {
     const { puts } = await statefulSettings(page, { machine: 'dev-server' });
     await openPage(page, url);
-    await page.getByRole('combobox', { name: 'Revue' }).selectOption('opus');
+    await page.getByRole('combobox', { name: 'Revue', exact: true }).selectOption('opus');
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Réglages généraux enregistrés', { exact: false }).waitFor({ timeout: 5000 });
-    await page.getByRole('combobox', { name: 'Revue' }).selectOption('haiku');
+    await page.getByRole('combobox', { name: 'Revue', exact: true }).selectOption('haiku');
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await page.waitForFunction(() => document.querySelector('#general')?.textContent.includes('Tout est enregistré'), null, { timeout: 5000 });
     assert.deepEqual(puts, ['v1', 'v2']);
     await page.getByRole('button', { name: '← Retour au projet' }).click();
     await page.getByRole('button', { name: 'Réglages généraux' }).click();
     await page.getByRole('heading', { name: 'Réglages généraux', level: 1 }).waitFor();
-    assert.equal(await page.getByRole('combobox', { name: 'Revue' }).inputValue(), 'haiku');
+    assert.equal(await page.getByRole('combobox', { name: 'Revue', exact: true }).inputValue(), 'haiku');
   });
 });
 
@@ -320,7 +320,7 @@ const opensAtOnce = async (page, open) => {
   assert.equal(await button.isDisabled(), false);
   // On a phone « Plus » closed on the tap: the button is out of sight there.
   if (await button.isVisible()) assert.equal(await button.evaluate((b) => b.getBoundingClientRect().width), width);
-  await page.getByRole('combobox', { name: 'Revue' }).waitFor({ timeout: 5000 });
+  await page.getByRole('combobox', { name: 'Revue', exact: true }).waitFor({ timeout: 5000 });
   assert.equal(await form.getAttribute('aria-busy'), null);
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'general-title');
 };

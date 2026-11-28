@@ -726,6 +726,12 @@ details.advanced fieldset > legend { font-weight: 600; }
 .model-row label { padding-bottom: 0; }
 .model-row p { margin: 0 0 8px; max-width: 44ch; text-wrap: pretty; } /* DESIGN.md « Body »: 65 characters a line */
 .model-row select { width: 100%; max-width: 420px; }
+/* Issue #630: the engine and the effort side by side, one under the other when they do not fit (a phone). */
+.model-choice { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.model-choice > select { flex: 1 1 240px; }
+.effort-choice { display: flex; flex-direction: column; flex: 0 1 160px; min-width: 120px; }
+.effort-label { font-size: .8125rem; color: var(--muted); padding-bottom: 4px; }
+.economy-row p { max-width: 65ch; }
 .models-note { margin: 12px 0 0; color: var(--muted); font-size: .8125rem; max-width: 65ch; }
 .rules-more { margin: 0 0 16px; }
 @media (prefers-reduced-motion: reduce) { details.advanced > summary::before { transition: none; } }
