@@ -1,5 +1,5 @@
 import { toBase64, fromBase64 } from './lib.mjs';
-import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
+import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
 import { $, store, app, el, toast, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call } from './common.mjs';
@@ -83,14 +83,14 @@ function laterMarks(repo) {
   };
 }
 
-const chat = { error: false, repo: null, list: null, open: null, issue: null, comments: [], etags: new Map(), timer: null, busy: false, pending: null, seen: {}, files: [], images: new Map(), server: null, conv: null, live: null, warmed: 0, badge: null, run: null, decided: new Map(), deciding: new Set(), refused: new Map(), later: laterMarks(null), created: createdMarks(store, null), recording: false, unsent: unsentBox() };
+const chat = { error: false, repo: null, list: null, open: null, issue: null, comments: [], etags: new Map(), timer: null, busy: false, pending: null, seen: {}, files: [], images: new Map(), server: null, conv: null, live: null, warmed: 0, badge: null, run: null, decided: new Map(), deciding: new Set(), refused: new Map(), later: laterMarks(null), created: createdMarks(store, null), recording: false, unsent: unsentBox(), fellBack: new Map() };
 
 export function setChatServer(url) { chat.server = url; }
 
 export function resetChat() {
   clearTimeout(chat.timer);
   // A send still running belongs to the project the owner just left: it finishes without touching the screen.
-  Object.assign(chat, { error: false, repo: app.current.repo.full_name, list: null, open: null, issue: null, comments: [], etags: new Map(), pending: null, conv: null, live: null, badge: null, run: null, sending: false, files: [], deciding: new Set(), refused: new Map(), later: laterMarks(app.current.repo.full_name), created: createdMarks(store, app.current.repo.full_name), unsent: unsentBox() });
+  Object.assign(chat, { error: false, repo: app.current.repo.full_name, list: null, open: null, issue: null, comments: [], etags: new Map(), pending: null, conv: null, live: null, badge: null, run: null, sending: false, files: [], deciding: new Set(), refused: new Map(), later: laterMarks(app.current.repo.full_name), created: createdMarks(store, app.current.repo.full_name), unsent: unsentBox(), fellBack: new Map() });
   // A request made here whose choice is not recorded yet shows « Créée » with its link (review #556).
   chat.decided = new Map(chat.created.entries());
   $('chat-send').disabled = false;
@@ -883,13 +883,18 @@ function drawThread() {
   drawChatList();
   const isNew = (chat.open === 'new' || chat.open == null) && !chat.live;
   drawComposer();
-  if (chat.server && !slowKey(chat.open)) { drawServerChat(isNew); return endThread(); }
-  $('chat-title').textContent = isNew ? 'Nouvelle conversation' : chat.issue?.title || chat.list?.find((c) => c.key === chat.open)?.title || '';
+  const fell = chat.pending?.fellBack; // a message on its way by the slow path, its issue not created yet (issue #642)
+  if (chat.server && !slowKey(chat.open) && !fell) { drawServerChat(isNew); return endThread(); }
+  $('chat-title').textContent = fell ? chat.pending.title : isNew ? 'Nouvelle conversation' : chat.issue?.title || chat.list?.find((c) => c.key === chat.open)?.title || '';
   $('chat-tools').hidden = isNew || !chat.issue;
   const list = $('chat-messages');
   const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   const waiting = unsentBubbles();
-  if (isNew && !chat.pending && !waiting.length) {
+  if (fell) {
+    $('chat-tools').hidden = true;
+    list.replaceChildren(bubble({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: null }),
+      fallbackNotice(), thinkingBubble(chat.pending.since, SLOW_STEP.sent));
+  } else if (isNew && !chat.pending && !waiting.length) {
     list.replaceChildren(el('li', { class: 'chat-intro' },
       el('p', { class: 'intro-title' }, 'Parlez à l\'agent de votre appli'),
       examples()));
@@ -902,14 +907,16 @@ function drawThread() {
     const messages = chatMessages(chat.issue, chat.comments);
     if (chat.pending) messages.push({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: null });
     const status = chat.pending ? 'thinking' : chatStatus(chat.issue, messages);
+    // A message gone by the slow path keeps its own start, and the line saying why, while its answer is awaited.
+    const fellAt = messages.at(-1)?.who === 'me' ? chat.fellBack.get(chat.issue.number) : null;
     const tail = status === 'thinking'
-      ? thinkingBubble(chat.pending?.since || waitingSince(messages) || messages.findLast((m) => m.who === 'me')?.at, chat.pending ? SLOW_STEP.sent : slowStep(chat.issue))
+      ? [...(fellAt ? [fallbackNotice()] : []), thinkingBubble(chat.pending?.since || fellAt || waitingSince(messages) || messages.findLast((m) => m.who === 'me')?.at, chat.pending ? SLOW_STEP.sent : slowStep(chat.issue))]
       // With the live chat, a slow conversation is continued in a new one (issue #642).
       : readOnly() ? continueNotice()
         : status === 'late'
           ? el('li', { class: 'notice' }, 'Pas encore de réponse. Renvoyez votre message un peu plus tard.')
           : status === 'closed' ? el('li', { class: 'notice' }, 'Conversation terminée. Écrivez un message pour la reprendre.') : null;
-    list.replaceChildren(...messages.map((m) => bubble(m)), ...waiting, ...(tail ? [tail] : []));
+    list.replaceChildren(...messages.map((m) => bubble(m)), ...waiting, ...[tail || []].flat());
     announceAnswers(chat.issue.number, messages);
     $('chat-close').hidden = status === 'closed';
   } else {
@@ -934,6 +941,7 @@ function drawComposer() {
   $('chat-bug').hidden = off;
 }
 
+const fallbackNotice = () => el('li', { class: 'notice' }, FALLBACK_SAID);
 const continueNotice = () => el('li', { class: 'notice' }, CONTINUE_SAID, ' ',
   el('button', { type: 'button', class: 'secondary small-btn', onclick: () => selectConversation('new') }, 'Nouvelle conversation'));
 
@@ -1088,37 +1096,50 @@ async function sendChat(text, withImages = true, again = null) {
   if (chat.sending) return;
   if (readOnly()) return; // continued in a new conversation (issue #642)
   if (chat.server) return sendToServer(text, files, withImages, again);
+  return sendSlow(text, files, { again, withImages });
+}
+
+// A message by the slow path: a new `factory:question` issue, or a comment on the open one.
+// `fallback` (issue #642): the live chat did not answer this message, already on screen: { key, paths, title, context,
+// since }. It always leaves in a new issue titled as its live conversation, carrying the previous exchange (`context`);
+// `run` is the live send's, so leaving the project still stops what it shows. A failure keeps it on its live conversation.
+async function sendSlow(text, files, { again = null, withImages = true, run = null, fallback = null } = {}) {
   const repo = chat.repo;
   const btn = $('chat-send');
-  const run = chat.run = {};
+  if (!run) run = chat.run = {};
   const gone = () => chat.run !== run; // the owner switched project: nothing below may touch the new one
   btn.disabled = true;
   chat.sending = true;
-  const sentTo = chat.open;
-  let key = unsentKey(chat.open);
-  if (again) chat.unsent.retry(key, again.id);
+  const sentTo = fallback ? fallback.key : chat.open;
+  let key = fallback ? fallback.key : unsentKey(chat.open);
+  if (again && !fallback) chat.unsent.retry(key, again.id); // a fallback's was already marked by the live send
   chat.later.delete(sentTo); // writing again carries the conversation on: no end on the agent's previous turn (#521)
   // The composer empties at once and the message shows as being sent, in a new conversation too (issue #580).
-  if (withImages && !again) clearComposer();
-  chat.pending = { text, previews: files.map((f) => f.url), since: new Date().toISOString() };
+  if (withImages && !again && !fallback) clearComposer();
+  chat.pending = fallback
+    ? { text, previews: files.map((f) => f.url), since: fallback.since, fellBack: true, title: fallback.title }
+    : { text, previews: files.map((f) => f.url), since: new Date().toISOString() };
   drawChat();
   try {
-    const open = chat.open, wasClosed = chat.issue?.state === 'closed';
-    const paths = await uploadImages(repo, files);
-    const body = [text, ...paths.map((p) => imageBlock(repo, p))].filter(Boolean).join('\n\n');
+    const open = fallback ? 'new' : chat.open, wasClosed = !fallback && chat.issue?.state === 'closed';
+    const paths = fallback ? fallback.paths : await uploadImages(repo, files);
+    const body = [text, ...paths.map((p) => imageBlock(repo, p))].filter(Boolean).join('\n\n') + (fallback?.context || '');
     // Sent to the end even if the owner switched project meanwhile; only the screen updates below are skipped.
     if (typeof open !== 'number') {
-      const issue = await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title: titleFrom(text || 'Image envoyée'), labels: [CHAT_LABEL], body }) });
+      const issue = await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title: fallback?.title || titleFrom(text || 'Image envoyée'), labels: [CHAT_LABEL], body }) });
       if (gone()) return;
       chat.pending = null; // the issue's description is the message
       chat.open = issue.number;
       chat.issue = issue;
       chat.comments = [];
       markSeen(issue);
-      // Messages left unsent in the new conversation follow it.
+      if (fallback) chat.fellBack.set(issue.number, fallback.since);
       if (again) chat.unsent.remove(key, again.id);
-      chat.unsent.rekey(key, issue.number);
-      key = issue.number;
+      // Messages left unsent in the new conversation follow it; a fallback's stay in their live conversation.
+      if (!fallback) {
+        chat.unsent.rekey(key, issue.number);
+        key = issue.number;
+      }
     } else {
       if (wasClosed) await api(`/repos/${repo}/issues/${open}`, { method: 'PATCH', body: JSON.stringify({ state: 'open' }) });
       await api(`/repos/${repo}/issues/${open}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
@@ -1138,6 +1159,9 @@ async function sendChat(text, withImages = true, again = null) {
     if (!gone()) { chat.sending = false; btn.disabled = false; }
   }
 }
+
+// GitHub answers (any status): the owner's own connection works, so a silent chat server is the chat server's fault.
+const githubAnswers = () => fetch(`${API}/rate_limit`, { cache: 'no-store', headers: { authorization: `Bearer ${app.token}` } }).then(() => true, () => false);
 
 // The open requests of the board shown, for the chat agent's duplicate check (issue #506); null when not loaded.
 const boardRequests = (repo) => { const b = call('board'); return openRequests(b.repo === repo ? b.issues : null); };
@@ -1174,15 +1198,40 @@ async function sendToServer(text, files, withImages, again = null) {
     if (live.status !== STEP.start) { live.status = STEP.start; if (!gone()) drawLive(); }
     // Never the full token: without the read-only one there is no chat (issue #395).
     if (!app.readToken) throw Object.assign(new Error('Créez d\'abord le jeton de lecture avec le bouton ci-dessus.'), { readToken: true });
-    const res = await fetch(`${chat.server}/chat`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${app.readToken}`, 'content-type': 'application/json' },
-      // The open requests of this project, so the agent never proposes a duplicate (issue #506).
-      body: JSON.stringify({ repo, conversation: isNew ? null : chat.open, message: text, images: paths, openRequests: boardRequests(repo) }),
-    });
+    // Issue #642: the chat server gets LIVE_WAKE_MS to answer (a cold start takes seconds), then it is down.
+    const wake = new AbortController();
+    const timer = setTimeout(() => wake.abort(), LIVE_WAKE_MS);
+    let res = null, failed = null;
+    try {
+      res = await fetch(`${chat.server}/chat`, {
+        method: 'POST',
+        signal: wake.signal,
+        headers: { authorization: `Bearer ${app.readToken}`, 'content-type': 'application/json' },
+        // The open requests of this project, so the agent never proposes a duplicate (issue #506).
+        body: JSON.stringify({ repo, conversation: isNew ? null : chat.open, message: text, images: paths, openRequests: boardRequests(repo) }),
+      });
+    } catch (e) {
+      failed = e;
+    } finally {
+      clearTimeout(timer);
+    }
+    const body = res && !res.ok ? await res.json().catch(() => ({})) : null;
+    const down = { network: Boolean(failed) && !wake.signal.aborted, timedOut: Boolean(failed) && wake.signal.aborted, status: res?.status || 0, ours: typeof body?.error === 'string' };
+    // Only the chat server is down (GitHub answers): the message leaves alone by the slow path, no longer awaited here.
+    if (liveDown({ online: navigator.onLine, ...down }) && await githubAnswers()) {
+      if (gone()) return;
+      chat.live = null;
+      if (streamed) streaming.delete(streamed);
+      stepSaid = SLOW_STEP.sent; // said with the fallback, in one sentence
+      sayInChat(`${FALLBACK_SAID}. ${SLOW_STEP.sent}`);
+      const title = (!isNew && (chat.conv?.id === sentTo ? chat.conv.title : chat.list?.find((c) => c.key === sentTo)?.title)) || titleFrom(text || 'Image envoyée');
+      const context = !isNew && chat.conv?.id === sentTo ? contextBlock(serverMessages(chat.conv)) : '';
+      await sendSlow(text, files, { again, run, fallback: { key, paths, title, context, since: live.since } });
+      return;
+    }
+    if (failed) throw down.timedOut ? saidError(agentRefusal()) : failed;
     reached = true;
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
       if (res.status === 401) throw Object.assign(saidError('GitHub a refusé votre jeton de lecture : il a sans doute expiré ou été supprimé. Créez-en un nouveau avec le bouton ci-dessus.'), { readToken: true });
       if (body.code === 'writable') throw Object.assign(saidError(WRITABLE_TOKEN), { readToken: true });
       if (body.code === 'classic') throw Object.assign(saidError(CLASSIC_TOKEN), { readToken: true });

@@ -149,3 +149,73 @@ test('dans une conversation passée par le chemin lent, l\'écran me propose de 
     assert.equal(chatCalls.length, 1);
   });
 });
+
+// ---- The slow path as the live chat's fallback ---------------------------------------------------------------
+const FALLBACK = 'La discussion en direct ne répond pas : réponse plus lente, environ 1 à 2 min';
+const reply = (n, text) => ({ id: n * 10, body: `${AGENT}\n${text}`, user: { login: 'o' }, author_association: 'OWNER', created_at: new Date().toISOString(), html_url: `https://github.com/o/r/issues/${n}#c1` });
+
+test('quand le serveur de discussion est coupé, un message envoyé affiche « La discussion en direct ne répond pas : réponse plus lente, environ 1 à 2 min », puis l\'attente du chemin lent, et la réponse finit par arriver sans toucher « Renvoyer »', async () => {
+  const comments = {};
+  const issues = [];
+  await withPanel({ chatServer: { answer: 'Bonjour.', down: true }, issues, comments }, async ({ page, url, writes, chatCalls }) => {
+    await page.goto(url);
+    await agent(page);
+    await send(page, 'Quels onglets a le tableau de bord ?');
+    await page.locator('#chat-messages .notice', { hasText: FALLBACK }).waitFor();
+    await page.locator('.thinking-meta', { hasText: /^Message envoyé, l'agent va démarrer… \d:\d\d · d'habitude, environ 1 à 2 min$/ }).waitFor();
+    assert.equal(slowIssues(writes).length, 1);
+    const made = slowIssues(writes)[0].body;
+    assert.ok(made.body.startsWith('Quels onglets a le tableau de bord ?'), made.body);
+    const slow = issues.find((i) => i.title === made.title);
+    slow.labels.push({ name: 'factory:running' });
+    await page.locator('.thinking-meta', { hasText: /^L'agent a démarré, il lit le projet… \d:\d\d · d'habitude, environ 1 à 2 min$/ }).waitFor({ timeout: 10000 });
+    comments[slow.number] = [reply(slow.number, 'Trois onglets.')];
+    slow.comments = 1;
+    slow.labels = slow.labels.filter((l) => l.name !== 'factory:running');
+    slow.updated_at = new Date().toISOString();
+    await answer(page, 'Trois onglets.');
+    assert.equal(await page.locator('#chat-messages .msg.unsent').count(), 0);
+    assert.equal(chatCalls.length, 1);
+  });
+});
+
+test('le serveur rallumé, le message suivant repart en direct', async () => {
+  const chatServer = { answer: 'Réponse en direct.', down: true };
+  await withPanel({ chatServer }, async ({ page, url, writes, chatCalls }) => {
+    await page.goto(url);
+    await agent(page);
+    await send(page, 'Quels onglets a le tableau de bord ?');
+    await page.locator('#chat-messages .notice', { hasText: FALLBACK }).waitFor();
+    await page.locator('.thinking-meta', { hasText: 'Message envoyé, l\'agent va démarrer…' }).waitFor();
+    chatServer.down = false;
+    await page.locator('#chat-new').click();
+    await send(page, 'Et les réglages ?');
+    await answer(page, 'Réponse en direct.');
+    assert.equal(chatCalls.length, 2);
+    assert.equal(slowIssues(writes).length, 1);
+  });
+});
+
+test('secours au milieu d\'une conversation en direct : mon message part dans une nouvelle conversation au même titre, qui donne à l\'agent l\'échange qui précède', async () => {
+  const chatServer = { answer: 'Première réponse en direct.' };
+  await withPanel({ chatServer }, async ({ page, url, writes }) => {
+    await page.goto(url);
+    await agent(page);
+    await send(page, 'Comment exporter mes données ?');
+    await answer(page, 'Première réponse en direct.');
+    const title = await page.locator('#chat-title').textContent();
+    chatServer.down = true;
+    await send(page, 'Et en PDF ?');
+    await page.locator('#chat-messages .notice', { hasText: FALLBACK }).waitFor();
+    await page.locator('.thinking-meta', { hasText: 'Message envoyé, l\'agent va démarrer…' }).waitFor();
+    const made = slowIssues(writes)[0]?.body;
+    assert.ok(made);
+    assert.equal(made.title, title);
+    assert.ok(made.body.startsWith('Et en PDF ?'));
+    assert.ok(made.body.includes('<!-- factory-context -->'));
+    assert.ok(made.body.includes('Première réponse en direct.'));
+    await page.locator('#chat-messages .msg.me', { hasText: 'Et en PDF ?' }).waitFor();
+    assert.deepEqual(await page.locator('#chat-messages .msg.me .bubble').allTextContents(), ['Et en PDF ?']);
+    assert.equal(await page.locator('#chat-title').textContent(), title);
+  });
+});
