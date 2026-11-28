@@ -226,7 +226,7 @@ _À éviter_ : intensité, puissance, budget de réflexion
 
 **Jauge du forfait** :
 L'un des deux pourcentages que Claude affiche au propriétaire pour la semaine en cours de son forfait : l'un pour tous les moteurs, l'autre pour Fable seul. Elles comptent tout ce qu'il fait avec Claude, pas seulement la factory, et la factory ne peut pas les lire.
-_À éviter_ : quota, limite, compteur
+_À éviter_ : quota, compteur, limite (le moment où une jauge est pleine est la limite du forfait atteinte)
 
 **Relevé** :
 Les pourcentages des deux jauges du forfait, que le propriétaire recopie lui-même sur la page « Consommation » à un moment donné.
@@ -243,6 +243,14 @@ _À éviter_ : usage personnel, usage externe, autres usages
 **Mode économe** :
 L'interrupteur unique des réglages généraux qui fait travailler la factory en consommant moins, au prix de relectures plus légères : la relecture finale d'une petite demande à l'effort moyen au plus, et les relectures 2 et 3 limitées aux corrections. Éteint, rien ne change.
 _À éviter_ : mode éco, mode léger, économie de tokens
+
+**Limite du forfait atteinte** :
+Le refus de Claude de faire travailler un moteur, ou tous les moteurs, parce que le forfait du propriétaire est plein pour le moment ; Claude annonce en général l'heure où la limite se termine. Un service saturé ou une coupure n'en est pas une : ce sont des échecs passagers, réessayés seuls.
+_À éviter_ : quota épuisé, quota dépassé, forfait épuisé
+
+**Pause pour limite du forfait** :
+Le temps, entre la limite du forfait atteinte et l'heure annoncée de sa fin (ou la réponse du propriétaire), pendant lequel la factory ne prend plus de nouvelle demande d'elle-même et ne relance aucune tâche, sur tous les projets à la fois.
+_À éviter_ : gel, suspension, mise en veille
 
 ## Design
 
