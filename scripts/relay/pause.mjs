@@ -7,7 +7,7 @@ import { readRelaunch, writeRelaunch } from '../lib/relaunch.mjs';
 import { resolveModels } from '../lib/models.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
 import { rolesUsing, planLimitMessage, otherCardMessage } from '../lib/plan-limit-text.mjs';
-import { pauseActive, readPlanLimitNote } from '../../agent/scripts/plan-limit.mjs';
+import { pauseActive, readPlanLimitNote, UNKNOWN_PAUSE_MS } from '../../agent/scripts/plan-limit.mjs';
 import { say, names } from './shared.mjs';
 
 // The hub every project's relay reads (only the agent writes it): phoibe/factory, branch claude/factory-pause.
@@ -21,6 +21,8 @@ const readJson = async (gh, path) => {
 // Whether a moment (ISO) comes at or after `t` (ms; null: no bound): a refusal in the same instant as the owner's
 // answer belongs to the new pause.
 const after = (at, t) => t == null || Date.parse(at) >= t;
+// When a hub's pause that no longer holds ended (ms): its `endedAt`, else its end time, else the 24 h cap.
+const hubEnd = (hub) => (hub.endedAt ? Date.parse(hub.endedAt) : hub.until ?? Date.parse(hub.since) + UNKNOWN_PAUSE_MS);
 
 export function pausePart(ctx) {
   const { gh, repo, now, log } = ctx;
@@ -51,10 +53,14 @@ export function pausePart(ctx) {
 
   // The pause: the hub's when it is active and began after the owner last ended a pause in this run, else this
   // project's own set-aside cards (the hub may be unreadable). `except`: a card left out (its own new refusal).
+  // A hub read and over (ended by the owner's answer in any project, its end time or the 24 h cap) ends the pause for
+  // the whole factory: only the cards set aside since its end (a new limit the agent could not record) still count.
   async function planPause({ except = null } = {}) {
     const hub = await readHub();
-    if (hub && pauseActive(hub, now()) && after(hub.since, ctx.pauseEndedAt)) return { active: true, until: hub.until ?? null, hub, first: hub.first || null };
-    const local = await setAsideCards(except);
+    const hubActive = hub && pauseActive(hub, now());
+    if (hubActive && after(hub.since, ctx.pauseEndedAt)) return { active: true, until: hub.until ?? null, hub, first: hub.first || null };
+    const over = hub && !hubActive ? hubEnd(hub) : null;
+    const local = (await setAsideCards(except)).filter(({ saved }) => after(saved.planLimit.at, over));
     if (!local.length) return { active: false, until: null, hub, first: null };
     const untils = local.map(({ saved }) => saved.planLimit.until ?? null);
     const until = untils.includes(null) ? null : Math.max(...untils);
@@ -113,7 +119,10 @@ export function pausePart(ctx) {
     const start = await lockStart(n);
     if (start !== null && Date.parse(note.at) < start) return false;
     const card = note.issue || note.pr || n;
-    await setAside(card, note);
+    // The agent could not record the pause in the hub (no `hubSince`): it believed itself first because it found no
+    // pause. This project's own pause decides instead, so that it alerts once (the rule setAsideRefused follows).
+    const pause = note.first && !note.hubSince ? await planPause({ except: card }) : null;
+    await setAside(card, pause?.active ? { ...note, first: false, firstCard: pause.first } : note);
     return true;
   }
 

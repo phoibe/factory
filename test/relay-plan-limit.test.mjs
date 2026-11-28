@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRelay } from '../scripts/relay.mjs';
 import { L, SESSION_MARKER, AGENT_MARKER } from '../scripts/lib/labels.mjs';
 import { readRelaunch, relaunchLine } from '../scripts/lib/relaunch.mjs';
-import { markPlanLimit } from '../agent/scripts/plan-limit.mjs';
+import { markPlanLimit, stopForPlanLimit, readPlanLimitNote } from '../agent/scripts/plan-limit.mjs';
 
 const MIN = 60_000;
 const T0 = Date.parse('2026-11-28T14:30:00Z');
@@ -386,4 +386,64 @@ test('the hub cannot be read: the project\'s own set-aside cards still pause it'
   await relay.retryLaunches();
   await relay.dequeue();
   assert.deepEqual(sent.map((s) => payloadOf(s.body).issue), [7, 9]);
+});
+
+// ---- Final review ----
+
+test('the pause ended in the hub by another project: this project\'s set-aside cards start again, then its queue', async () => {
+  // Card #8 of this project and card #12 of phoibe/other were stopped by the same limit. The owner answered on #12:
+  // its resumed agent wrote `endedAt` in the hub (spec point 6: « la pause se termine pour toute la factory »).
+  const hub = { ...HUB, first: { repo: 'phoibe/other', issue: 12 } };
+  const state = { issues: [{ number: 9, body: '', labels: [L.feature, L.queued], created_at: '2026-01-01' }], prs: [], comments: {}, events: {}, hub };
+  stopped(state, 8, { at: iso(T0 + 5 * MIN), first: false, firstCard: { repo: 'phoibe/other', issue: 12 } });
+  const { relay } = make(state, { at: T0 + 6 * MIN, conf: { maxParallel: 3 } });
+  await relay.handle(unlabeled(8));
+  state.hub = { ...hub, endedAt: iso(T0 + 31 * MIN) };
+  const { relay: later, gh, sent } = make(state, { at: T0 + 40 * MIN, conf: { maxParallel: 3 } });
+  await later.retryLaunches();
+  await later.dequeue();
+  assert.deepEqual(sent.map((s) => payloadOf(s.body).issue), [8, 9]);
+  assert.ok(!(await labelsOf(gh, 8)).includes(L.blocked));
+});
+
+test('a card set aside after the hub\'s pause ended still pauses its project (a new limit the agent could not record)', async () => {
+  const state = { issues: [{ number: 9, body: '', labels: [L.feature, L.queued], created_at: '2026-01-01' }], prs: [], comments: {}, events: {}, hub: { ...HUB, endedAt: iso(T0 + 31 * MIN) } };
+  stopped(state, 8, { at: iso(T0 + 35 * MIN), hubSince: null, firstCard: { repo: 'phoibe/app', issue: 8 } });
+  const { relay, sent } = make(state, { at: T0 + 36 * MIN, conf: { maxParallel: 3 } });
+  await relay.handle(unlabeled(8));
+  await relay.retryLaunches();
+  await relay.dequeue();
+  assert.equal(sent.length, 0);
+});
+
+test('the agent cannot write the hub: two cards of a project refused by the same limit ring once, the second gets the short message', async () => {
+  const http = (c) => Object.assign(new Error(`HTTP ${c}`), { stderr: `gh: error (HTTP ${c})` });
+  const posted = {};
+  // GitHub as the agent sees it: the hub is absent and its writes are refused (phoibe/factory not among its repositories).
+  const agentGh = (args) => {
+    const path = args.find((a, i) => i > 0 && !a.startsWith('-') && !String(args[i - 1]).startsWith('-'));
+    const method = args.includes('-X') ? args[args.indexOf('-X') + 1] : 'GET';
+    if (path.includes('pause.json') && method === 'GET') throw http(404);
+    if (path.includes('pause.json') || path.includes('git/ref')) throw http(403);
+    if (/comments\?per_page/.test(path)) return '[]';
+    if (method === 'POST' && /issues\/(\d+)\/comments$/.test(path)) posted[/issues\/(\d+)/.exec(path)[1]] = args.find((a) => a.startsWith('body=')).slice(5);
+    return '{}';
+  };
+  const limit = { scope: 'model', family: 'fable', until: UNTIL };
+  for (const [issue, t] of [[7, T0], [8, T0 + 5 * MIN]]) {
+    stopForPlanLimit({ limit, run: { repo: 'phoibe/app', issue, pr: null, stage: 'build' }, gh: agentGh, git: () => 'main', now: t });
+  }
+  const state = { issues: [], prs: [], comments: {}, events: {}, hub: null };
+  stopped(state, 7, readPlanLimitNote(posted[7]));
+  stopped(state, 8, readPlanLimitNote(posted[8]));
+  const { relay, gh, alerts, clock } = make(state, { at: T0 + MIN, env: { NTFY_TOPIC: 'topic' } });
+  await relay.handle(unlabeled(7));
+  clock.t = T0 + 6 * MIN;
+  await relay.handle(unlabeled(8));
+  assert.equal(alerts.length, 1, 'one alert for the project');
+  assert.equal(comments(gh, 8, /Claude refuse pour l'instant/).length, 0);
+  assert.equal(comments(gh, 8, /voir la carte #7\)/).length, 1);
+  const st = await stateOf(gh, 8);
+  assert.equal(st.planLimit.first, false);
+  assert.deepEqual(st.planLimit.firstCard, { repo: 'phoibe/app', issue: 7 });
 });
