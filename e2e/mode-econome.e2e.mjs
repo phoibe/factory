@@ -136,3 +136,63 @@ test('sur la page Consommation la liste Mode économe filtre les lignes', async 
     assert.equal((await reviewEngines(page)).length, 2);
   });
 });
+
+// Design critique of #630: no on-screen sentence explains the switch, its label says it.
+test('le Mode économe n a pas de phrase d aide sous sa case', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    const box = page.getByRole('checkbox', { name: 'Mode économe', exact: true });
+    assert.equal(await box.getAttribute('aria-describedby'), null);
+    assert.equal(await page.locator('#economy-help, .economy-row p').count(), 0);
+  });
+});
+
+// Design critique of #630: the engine and its effort sit side by side on one line, on a computer and on a phone. On a
+// computer the small « Effort » label stands on that line too, before its list: no empty band above the engine.
+for (const width of [1280, 390]) {
+  test(`à ${width} px la liste du moteur et la liste Effort sont côte à côte sur une ligne`, async () => {
+    await withPanel({ viewport: { width, height: 900 } }, async ({ page, url }) => {
+      await page.goto(url);
+      await page.getByRole('tab', { name: 'Suivi' }).waitFor();
+      if (width < 600) await page.getByText('Plus', { exact: true }).click();
+      await page.getByRole('button', { name: 'Réglages généraux' }).click();
+      await page.locator('#general:not([aria-busy])').waitFor();
+      const rows = await page.evaluate((roles) => roles.map((r) => {
+        const a = document.getElementById(`model-${r}`).getBoundingClientRect();
+        const b = document.getElementById(`effort-${r}`).getBoundingClientRect();
+        const l = document.getElementById(`effort-${r}`).parentElement.querySelector('.effort-label').getBoundingClientRect();
+        return { r, top: [Math.round(a.top), Math.round(b.top)], bottom: [Math.round(a.bottom), Math.round(b.bottom)], h: [a.height, b.height], right: Math.round(b.right),
+          label: Math.round((l.top + l.bottom) / 2), labelHeight: Math.round(l.height) };
+      }), ROLES);
+      for (const row of rows) {
+        assert.ok(Math.abs(row.top[0] - row.top[1]) <= 1 && Math.abs(row.bottom[0] - row.bottom[1]) <= 1, `not on one line: ${JSON.stringify(row)}`);
+        if (width > 600) assert.ok(row.label > row.top[0] && row.label < row.bottom[0], `label above the line: ${JSON.stringify(row)}`);
+        assert.ok(row.labelHeight < 30, `« Effort » split on two lines: ${JSON.stringify(row)}`);
+        assert.ok(row.h.every((h) => h >= 44), `under 44 px: ${JSON.stringify(row)}`);
+        assert.ok(row.right <= width, `overflow: ${JSON.stringify(row)}`);
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width);
+    });
+  });
+}
+
+// Design critique of #630: on a phone the three lists of « Consommation » stand one under the other, same width.
+test('sur téléphone les trois listes de la page Consommation sont l une sous l autre, de même largeur', async () => {
+  await withPanel({ usage: USAGE, viewport: { width: 390, height: 844 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Suivi' }).waitFor();
+    await page.getByText('Plus', { exact: true }).click();
+    await page.getByRole('button', { name: 'Réglages généraux' }).click();
+    await page.getByRole('button', { name: 'Voir la consommation' }).click();
+    await page.locator('#usage:not([aria-busy]) .usage-filters select').first().waitFor();
+    const boxes = await page.locator('.usage-filters select').evaluateAll((s) => s.map((x) => {
+      const b = x.getBoundingClientRect(); return { left: Math.round(b.left), width: Math.round(b.width), top: Math.round(b.top), bottom: Math.round(b.bottom) };
+    }));
+    assert.equal(boxes.length, 3);
+    for (let i = 1; i < 3; i++) {
+      assert.ok(boxes[i].top >= boxes[i - 1].bottom, `not one under the other: ${JSON.stringify(boxes)}`);
+      assert.equal(boxes[i].left, boxes[0].left, `not lined up: ${JSON.stringify(boxes)}`);
+      assert.equal(boxes[i].width, boxes[0].width, `not the same width: ${JSON.stringify(boxes)}`);
+    }
+  });
+});

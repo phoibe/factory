@@ -100,7 +100,7 @@ function renderGeneral() {
   const modelRows = MODEL_ROLES.map((r) => el('div', { class: 'row model-row' }, el('div', {},
     el('label', { for: `model-${r.id}` }, r.name),
     el('p', { id: `model-${r.id}-help` }, frenchSpaces(r.help)), // « Revue » never splits from its guillemets on a phone
-    // Issue #630: the effort of the role beside its engine, under a small visible label « Effort ».
+    // Issue #630: the effort of the role beside its engine, with a small visible label « Effort » (before it on a computer, above it on a phone).
     el('div', { class: 'model-choice' },
       el('select', { id: `model-${r.id}`, disabled: general.unreadable, 'aria-describedby': `model-${r.id}-help`, onchange: (e) => { general.models[r.id] = e.target.value; renderGeneral(); } },
         ...MODEL_FAMILIES.map((f) => el('option', { value: f.id, selected: general.models[r.id] === f.id }, familyLabel(f)))),
@@ -109,9 +109,8 @@ function renderGeneral() {
         el('select', { id: `effort-${r.id}`, disabled: general.unreadable, 'aria-label': `Effort, ${r.name}`, onchange: (e) => { general.efforts[r.id] = e.target.value; renderGeneral(); } },
           ...EFFORT_LEVELS.map((l) => el('option', { value: l.id, selected: general.efforts[r.id] === l.id }, l.name))))))));
   const economy = el('div', { class: 'row economy-row' },
-    el('input', { type: 'checkbox', id: 'economy', checked: general.economy, disabled: general.unreadable, 'aria-describedby': 'economy-help', onchange: (e) => { general.economy = e.target.checked; renderGeneral(); } }),
-    el('div', {}, el('label', { for: 'economy' }, 'Mode économe'),
-      el('p', { id: 'economy-help' }, frenchSpaces('Pour une petite demande, la relecture finale se fait à l’effort Moyen au plus, et les relectures 2 et 3 ne relisent que les corrections. Coupez-le si la qualité baisse.'))));
+    el('input', { type: 'checkbox', id: 'economy', checked: general.economy, disabled: general.unreadable, onchange: (e) => { general.economy = e.target.checked; renderGeneral(); } }),
+    el('label', { for: 'economy' }, 'Mode économe'));
   const models = el('fieldset', {}, el('legend', {}, 'Modèles'), ...modelRows, economy,
     el('p', { class: 'models-note' }, frenchSpaces('L’agent qui pilote chaque lancement garde le modèle de la routine du projet sur claude.ai : la factory ne peut pas le changer, choisissez-le dans la routine. Il confie toujours le plan et l’écriture du code aux rôles ci-dessus, même pour une petite retouche.')));
   // The « Consommation » page (issue #628): it replaces this page and leaves its unsaved choices as they are.
