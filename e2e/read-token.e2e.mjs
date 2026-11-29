@@ -114,7 +114,7 @@ test('un jeton créé avec le bouton est accepté', async () => {
     const tried = probes.filter((p) => p.token === 'Bearer github_pat_lecture').map((p) => `${p.method} ${p.path}`).sort();
     assert.deepEqual(tried, [
       'POST /repos/o/r/actions/variables', 'POST /repos/o/r/deployments', 'POST /repos/o/r/environments/github-pages/variables',
-      'POST /repos/o/r/hooks', 'POST /repos/o/r/issues', 'POST /repos/o/r/keys', 'POST /repos/o/r/pages/deployments', 'POST /repos/o/r/pulls',
+      'POST /repos/o/r/hooks', 'POST /repos/o/r/keys', 'POST /repos/o/r/labels', 'POST /repos/o/r/pages/deployments', 'POST /repos/o/r/pulls',
       `POST /repos/o/r/statuses/${'c0ffee'.repeat(6)}c0ff`, 'POST /user/keys', 'PUT /repos/o/r/actions/oidc/customization/sub',
       'PUT /repos/o/r/actions/secrets/FACTORY_WRITE_PROBE', 'PUT /repos/o/r/contents/.factory-write-probe',
     ]);
