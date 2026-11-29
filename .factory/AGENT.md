@@ -81,10 +81,10 @@ committe `.factory/journal/`. Un verrou refuse d'ouvrir la PR (ou de mettre `fac
 manque : si on te le refuse, fais les étapes listées, ne cherche pas à le contourner.
 
 **Modèles par rôle.** Le propriétaire choisit, dans les « Réglages généraux » du panneau, une famille de modèle et un
-effort (`low`, `medium`, `high`) pour chacun de 5 rôles (la même pour tous les projets). Chaque run reçoit ce choix dans le champ `models` du payload :
+effort (`low`, `medium`, `high`, `xhigh`) pour chacun de 5 rôles (la même pour tous les projets). Chaque run reçoit ce choix dans le champ `models` du payload :
 `{"plan": {"model": "fable", "effort": "high"}, "code": …, "review": …, "audit": …, "simple": …}`. Sans ce champ, ou si
 un rôle y manque, prends les valeurs par défaut du tableau. Chaque sous-agent que tu lances (outil Agent) reçoit
-**toujours** un `model` égal à `models.<rôle>.model` et un `effort` égal à `models.<rôle>.effort`, jamais rien d'autre (sauf le plafond du mode économe, ci-dessous).
+**toujours** un `model` égal à `models.<rôle>.model` et un `effort` égal à `models.<rôle>.effort`, jamais rien d'autre (sauf le plafond des revues allégées, ci-dessous).
 Sa `description` commence **toujours** par son rôle entre crochets : `[role:<rôle>]` (par exemple
 `[role:code] Tâche 2`), et `[role:plan:amont]` pour la phase amont (`[role:review:amont]` quand le rôle `review` prend
 le relais). Sans `model` ni `effort`, il hérite du modèle de la session, le plus cher. Ce tableau remplace les conseils
@@ -101,11 +101,13 @@ La colonne `effort` donne l'effort par défaut de chaque rôle, quand le propri�
 | `audit` (Relectures d'une review générale) | `opus` | `high` | relectures partie par partie d'une review générale (étape 3 de `stages/audit.md`), même quand une petite appli est relue d'un seul bloc, et lecture de l'historique tranche par tranche pendant sa chasse aux erreurs répétées ; rien d'autre |
 | `simple` (Tâches simples) | `sonnet` | `low` | recherches dans le code, tâches mécaniques, captures d'écran |
 
-- Tout ce qui n'est pas listé : rôle `code`. Jamais `xhigh` ni `max`.
-- **Mode économe.** Le payload a aussi `"economy": true` ou `false` (sans ce champ : mode économe éteint). Quand il
-  vaut `true`, et seulement alors : pour une **petite** feature (`size=small`), la relecture finale
-  (`[kind:final-review]`) reçoit `effort` = `medium` au plus (`low` reste `low`), toujours sur `models.review.model` ;
-  chaque revue neuve après un tour (`[kind:review-round]`) suit la règle du mode économe de `stages/code-review.md`,
+- Tout ce qui n'est pas listé : rôle `code`. `xhigh` seulement quand le propriétaire l'a choisi pour ce rôle (il arrive
+  alors dans `models.<rôle>.effort`), jamais `max`.
+- **Revues allégées.** La case « Revues allégées » des réglages généraux arrive dans le payload en `"economy": true`
+  ou `false` (sans ce champ : revues allégées éteintes). Quand il vaut `true`, et seulement alors : pour une **petite**
+  feature (`size=small`), la relecture finale (`[kind:final-review]`) reçoit `effort` = `medium` au plus (`high` ou
+  `xhigh` devient `medium`, `low` reste `low`), toujours sur `models.review.model` ;
+  chaque revue neuve après un tour (`[kind:review-round]`) suit la règle des revues allégées de `stages/code-review.md`,
   dans toutes les revues qui suivent ce guide (revue des corrections d'une review générale comprise). La première
   relecture finale d'une feature moyenne ou grande et celle d'un bug, la phase amont et la première lecture de tout le
   code d'une review générale gardent `models.<rôle>.effort`. Toujours 3 tours au plus.
