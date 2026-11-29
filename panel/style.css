@@ -745,18 +745,32 @@ details.advanced fieldset > legend { font-weight: 600; }
 .effort-choice { display: flex; align-items: center; gap: 8px; flex: 0 1 200px; min-width: 0; }
 .effort-choice select { flex: 1 1 auto; min-width: 0; }
 .effort-label { flex: none; white-space: nowrap; font-size: .8125rem; color: var(--muted); }
+/* On a phone every row has the same layout, whatever the efforts chosen (re-critique of #643): the effort list has a
+   fixed 120 px, room for « Très élevé » whole (117 px with the arrow), and the engine list takes the rest. Under 420 px
+   the widest engine name (« Sonnet (5.5 aujourd’hui) », 217 px) and that list no longer fit side by side (345 px of
+   content): all the rows stack at once, both lists full width, the small « Effort » label above its list. */
 @media (max-width: 600px) {
   .model-choice { flex-wrap: nowrap; align-items: flex-end; column-gap: 8px; }
-  .model-choice > select { flex: 1 1 170px; }
-  .effort-choice { flex: 0 0 96px; flex-direction: column; align-items: stretch; gap: 0; }
+  .model-choice > select { flex: 1 1 auto; width: auto; }
+  .effort-choice { flex: none; width: 120px; flex-direction: column; align-items: stretch; gap: 0; }
+  .effort-choice select { width: 100%; }
   .effort-label { padding-bottom: 4px; }
 }
-/* Under 390 px the longest engine name no longer fits beside the effort: the effort list goes back under it. */
-@media (max-width: 389px) {
-  .model-choice { flex-wrap: wrap; }
-  .model-choice > select { flex-basis: 100%; }
-  .effort-choice { flex: 1 1 100%; }
+@media (max-width: 419px) {
+  .model-choice { flex-direction: column; align-items: stretch; }
+  .model-choice > select { width: 100%; }
+  .effort-choice { width: auto; }
 }
+/* Issue #643: the « Mode » list opens the block, the discreet « Se passer de Fable » and its grey phrase under it. */
+.mode-row > div { flex: 1 1 auto; min-width: 0; }
+.mode-row label { padding-bottom: 0; }
+#mode { display: block; width: 100%; max-width: 420px; }
+#without-fable { margin-top: 8px; }
+.mode-row p { margin: 4px 0 8px; } /* with the row's 8 px and the next row's 8 px: 24 px before the first role */
+#without-fable-help, .economy-row p { max-width: 44ch; text-wrap: pretty; } /* the measure of the roles' help */
+#general :is(button, select, input):disabled { opacity: .55; cursor: default; } /* DESIGN.md: inactive buttons and fields at 55 % */
+#general button:disabled:hover { border-color: var(--line); }
+@media (max-width: 600px) { #mode { max-width: none; } }
 .models-note { margin: 12px 0 0; color: var(--muted); font-size: .8125rem; max-width: 65ch; }
 .rules-more { margin: 0 0 16px; }
 @media (prefers-reduced-motion: reduce) { details.advanced > summary::before { transition: none; } }

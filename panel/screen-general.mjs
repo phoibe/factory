@@ -1,7 +1,7 @@
 import { toBase64 } from './lib.mjs';
 import { errorText } from './errors.mjs';
 import { readRunnersFile, ensureRunnersBranch } from './machine.mjs';
-import { MODEL_ROLES, MODEL_FAMILIES, EFFORT_LEVELS, familyLabel, roleModel, roleEffort, economyOn } from './models.mjs';
+import { MODEL_ROLES, MODEL_FAMILIES, EFFORT_LEVELS, MODES, familyLabel, roleModel, roleEffort, economyOn, modeOf, hasFable, withoutFable } from './models.mjs';
 import { frenchSpaces } from './stack.mjs';
 import { FACTORY_REPO, MACHINE_CHOICES, $, app, el, toast, machineRadios, onReset, onUnsaved, onView, shown, setGeneralOpen, provide, call } from './common.mjs';
 import { api } from './github.mjs';
@@ -13,7 +13,7 @@ provide('closeGeneral', closeGeneral);
 const RUNNERS_BRANCH = 'factory-runners';
 const runnersFile = (path) => readRunnersFile(api, path);
 
-// Writes the general settings (machine, models, efforts and economy mode) on the factory's branch (created if it does not exist yet).
+// Writes the general settings (machine, models, efforts and « Revues allégées », the `economy` field) on the factory's branch (created if it does not exist yet).
 async function writeGeneral({ machine: choice, models, efforts, economy }) {
   await ensureRunnersBranch(api);
   const fresh = await runnersFile('settings.json');
@@ -96,6 +96,9 @@ function closeGeneral(giveFocusBack = false) {
 }
 
 function renderGeneral() {
+  // The page is rebuilt on every change: the control that had the focus gets it back, or « Mode » when it is now
+  // greyed (« Se passer de Fable » after its click).
+  const focused = $('general').contains(document.activeElement) ? document.activeElement.id : '';
   $('general').removeAttribute('aria-busy');
   const modelRows = MODEL_ROLES.map((r) => el('div', { class: 'row model-row' }, el('div', {},
     el('label', { for: `model-${r.id}` }, r.name),
@@ -108,10 +111,30 @@ function renderGeneral() {
         el('span', { class: 'effort-label', 'aria-hidden': 'true' }, 'Effort'),
         el('select', { id: `effort-${r.id}`, disabled: general.unreadable, 'aria-label': `Effort, ${r.name}`, onchange: (e) => { general.efforts[r.id] = e.target.value; renderGeneral(); } },
           ...EFFORT_LEVELS.map((l) => el('option', { value: l.id, selected: general.efforts[r.id] === l.id }, l.name))))))));
+  // Issue #643: the « Mode » list fills the five roles; it is never saved, it is read back from the lists (« Personnalisé »
+  // when they match no mode). « Se passer de Fable » swaps Fable for Opus once. Neither touches « Revues allégées » nor
+  // « Machine des tâches » (docs/adr/0033, 0034).
+  const current = modeOf(general.models, general.efforts);
+  const modeRow = el('div', { class: 'row mode-row' }, el('div', {},
+    el('label', { for: 'mode' }, 'Mode'),
+    el('select', { id: 'mode', disabled: general.unreadable, onchange: (e) => {
+      const chosen = MODES.find((m) => m.id === e.target.value);
+      if (!chosen) return;
+      for (const r of MODEL_ROLES) { general.models[r.id] = chosen.grid[r.id].model; general.efforts[r.id] = chosen.grid[r.id].effort; }
+      renderGeneral();
+    } },
+    ...(current ? [] : [el('option', { value: 'custom', disabled: true, selected: true }, 'Personnalisé')]),
+    ...MODES.map((m) => el('option', { value: m.id, selected: current === m.id }, m.name))),
+    el('button', { type: 'button', id: 'without-fable', class: 'secondary small-btn', 'aria-describedby': 'without-fable-help',
+      disabled: general.unreadable || !hasFable(general.models),
+      onclick: () => { Object.assign(general, withoutFable(general.models, general.efforts)); renderGeneral(); } }, 'Se passer de Fable'),
+    el('p', { id: 'without-fable-help' }, frenchSpaces('Remplace Fable par Opus, un cran d’effort plus haut'))));
   const economy = el('div', { class: 'row economy-row' },
-    el('input', { type: 'checkbox', id: 'economy', checked: general.economy, disabled: general.unreadable, onchange: (e) => { general.economy = e.target.checked; renderGeneral(); } }),
-    el('label', { for: 'economy' }, 'Mode économe'));
-  const models = el('fieldset', {}, el('legend', {}, 'Modèles'), ...modelRows, economy,
+    el('input', { type: 'checkbox', id: 'economy', checked: general.economy, disabled: general.unreadable, 'aria-describedby': 'economy-help', onchange: (e) => { general.economy = e.target.checked; renderGeneral(); } }),
+    el('div', {},
+      el('label', { for: 'economy' }, 'Revues allégées'),
+      el('p', { id: 'economy-help' }, frenchSpaces('Petites demandes : relecture finale en effort moyen au plus. 2ᵉ\u00a0et\u00a03ᵉ\u00a0relectures limitées aux corrections.'))));
+  const models = el('fieldset', {}, el('legend', {}, 'Modèles'), modeRow, ...modelRows, economy,
     el('p', { class: 'models-note' }, frenchSpaces('L’agent qui pilote chaque lancement garde le modèle de la routine du projet sur claude.ai : la factory ne peut pas le changer, choisissez-le dans la routine. Il confie toujours le plan et l’écriture du code aux rôles ci-dessus, même pour une petite retouche.')));
   // The « Consommation » page (issue #628): it replaces this page and leaves its unsaved choices as they are.
   const usageLink = el('p', { class: 'usage-link' }, el('button', { type: 'button', id: 'usage-open', class: 'link-button', onclick: () => call('openUsage').catch((err) => toast(errorText(err))) }, 'Voir la consommation'));
@@ -122,6 +145,7 @@ function renderGeneral() {
   $('general').replaceChildren(...failed, models, usageLink, tasks, el('div', { class: 'savebar' },
     el('button', { type: 'submit', class: 'secondary', disabled: !dirty || general.unreadable }, 'Enregistrer'),
     el('span', { class: 'muted' }, general.unreadable ? '' : dirty ? 'Modifications non enregistrées' : 'Tout est enregistré')));
+  if (focused) { const back = $(focused); (back && !back.disabled ? back : $('mode'))?.focus(); }
 }
 
 let savingGeneral = false;

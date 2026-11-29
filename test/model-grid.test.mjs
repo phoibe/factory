@@ -15,7 +15,9 @@ test('AGENT.md holds one table: the model and effort of each of the 5 roles', ()
   assert.match(line('code'), /`opus`[^\n]*`medium`/);
   assert.match(line('review'), /`fable`[^\n]*`high`/);
   assert.match(line('simple'), /`sonnet`[^\n]*`low`/);
-  assert.match(grid, /jamais `xhigh` ni `max`/i);
+  assert.match(grid, /`xhigh` seulement quand le propriétaire l'a choisi/);
+  assert.match(grid, /jamais `max`/);
+  assert.doesNotMatch(grid, /jamais `xhigh`/i);
   assert.match(grid, /tâches simples → code → revue/);
   assert.match(grid, /même pour une petite/);
   assert.match(grid, /chacun de 5 rôles/);

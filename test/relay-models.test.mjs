@@ -38,6 +38,14 @@ for (const runner of ['github-actions', 'claude-cloud']) {
     assert.deepEqual(models.audit, { model: 'opus', effort: 'high' });
   });
 
+  test(`${runner}: the payload carries a very high effort and never max`, async () => {
+    const t = setup(runner, b64({ efforts: { plan: 'xhigh', review: 'max' } }));
+    await t.fire();
+    const { models } = t.payload();
+    assert.deepEqual(models.plan, { model: 'fable', effort: 'xhigh' });
+    assert.deepEqual(models.review, { model: 'fable', effort: 'high' });
+  });
+
   test(`${runner}: the payload carries the engine saved for the general-review reviews`, async () => {
     const t = setup(runner, b64({ models: { audit: 'fable' } }));
     await t.fire();

@@ -1,4 +1,5 @@
-// Journeys of issue #630: the « Effort » list of each role and the « Mode économe » switch of « Réglages généraux ».
+// Journeys of issue #630: the « Effort » list of each role and the « Revues allégées » switch (« Mode économe » until
+// issue #643) of « Réglages généraux ».
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withPanel } from './fixture.mjs';
@@ -22,7 +23,7 @@ test('chaque type de tâche a une liste Effort réglée comme aujourd hui', asyn
   await withPanel({}, async ({ page, url }) => {
     await openPage(page, url);
     assert.deepEqual(await efforts(page), ['high', 'medium', 'high', 'high', 'low']);
-    assert.deepEqual((await page.locator('#effort-code option').allTextContents()).map((t) => t.trim()), ['Faible', 'Moyen', 'Élevé']);
+    assert.deepEqual((await page.locator('#effort-code option').allTextContents()).map((t) => t.trim()), ['Faible', 'Moyen', 'Élevé', 'Très élevé']);
     await page.getByRole('combobox', { name: 'Effort, Revue', exact: true }).waitFor();
   });
 });
@@ -51,10 +52,10 @@ test('un effort remis à sa valeur de départ disparaît des réglages enregistr
   });
 });
 
-test('l interrupteur Mode économe est allumé ; coupé, enregistré puis rechargé il reste coupé', async () => {
+test('l interrupteur Revues allégées est allumé ; coupé, enregistré puis rechargé il reste coupé', async () => {
   await withPanel({ factoryFiles: { 'settings.json': { machine: 'dev-server' } } }, async ({ page, url, writes }) => {
     await openPage(page, url);
-    const box = page.getByRole('checkbox', { name: 'Mode économe' });
+    const box = page.getByRole('checkbox', { name: 'Revues allégées' });
     assert.equal(await box.isChecked(), true);
     await box.uncheck();
     await page.getByText('Modifications non enregistrées').waitFor();
@@ -63,19 +64,34 @@ test('l interrupteur Mode économe est allumé ; coupé, enregistré puis rechar
   });
   await withPanel({ factoryFiles: { 'settings.json': { economy: false } } }, async ({ page, url }) => {
     await openPage(page, url);
-    assert.equal(await page.getByRole('checkbox', { name: 'Mode économe' }).isChecked(), false);
+    assert.equal(await page.getByRole('checkbox', { name: 'Revues allégées' }).isChecked(), false);
   });
 });
 
-test('des réglages illisibles grisent les listes Effort et le Mode économe', async () => {
+test('des réglages illisibles grisent la liste Mode, Se passer de Fable, les listes Effort et Revues allégées', async () => {
   for (const factoryFiles of [{ 'settings.json': 'pas du json {' }, null]) {
     await withPanel(factoryFiles ? { factoryFiles } : { failing: new Set(['/repos/phoibe/factory/contents/settings.json']) }, async ({ page, url }) => {
       await openPage(page, url);
       await page.getByText('Impossible de lire les réglages actuels. Réessayez dans un instant.').waitFor();
       for (const r of ROLES) assert.equal(await page.locator(`#effort-${r}`).isDisabled(), true, `${r} disabled`);
-      assert.equal(await page.getByRole('checkbox', { name: 'Mode économe' }).isDisabled(), true);
+      assert.equal(await page.getByRole('checkbox', { name: 'Revues allégées' }).isDisabled(), true);
+      assert.equal(await page.locator('#mode').isDisabled(), true, 'Mode disabled');
+      assert.equal(await page.getByRole('button', { name: 'Se passer de Fable' }).isDisabled(), true, 'Se passer de Fable disabled');
+      // Review of #643: DESIGN.md « Boutons et champs inactifs : opacité 55 % » holds for the lists, the box and the radios too.
+      const looks = await page.evaluate(() => [...document.querySelectorAll('#general :is(button, select, input):disabled')]
+        .map((e) => ({ id: e.id || e.value, opacity: getComputedStyle(e).opacity, cursor: getComputedStyle(e).cursor })));
+      assert.ok(looks.length >= 14, JSON.stringify(looks)); // Mode, the button, 10 lists, the box, 2 radios
+      assert.deepEqual(looks.filter((l) => l.opacity !== '0.55' || l.cursor !== 'default'), [], 'not at 55 %');
     });
   }
+});
+
+// Re-critique of #643: « 2ᵉ » was left alone at the end of a line; « 2ᵉ et 3ᵉ relectures » never splits.
+test('la phrase de Revues allégées ne coupe jamais « 2ᵉ et 3ᵉ relectures »', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    assert.match(await page.locator('#economy-help').textContent(), /2ᵉ\u00a0et\u00a03ᵉ\u00a0relectures/);
+  });
 });
 
 test('sur téléphone la ligne d un type de tâche ne déborde pas avec sa liste Effort', async () => {
@@ -88,11 +104,11 @@ test('sur téléphone la ligne d un type de tâche ne déborde pas avec sa liste
     const m = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth,
       selects: [...document.querySelectorAll('#general-view select')].map((s) => Math.round(s.getBoundingClientRect().right)) }));
     assert.ok(m.scroll <= 390, `horizontal scroll: ${m.scroll} > 390`);
-    assert.ok(m.selects.length === 10 && m.selects.every((r) => r <= 390), JSON.stringify(m));
+    assert.ok(m.selects.length === 11 && m.selects.every((r) => r <= 390), JSON.stringify(m));
   });
 });
 
-// The « Consommation » page (issue #628) gets a « Mode économe » list beside « Période » and « Taille ».
+// The « Consommation » page (issue #628) gets a « Revues allégées » list beside « Période » and « Taille ».
 const HOUR = 3600e3;
 const hourKey = (ms) => new Date(ms).toISOString().slice(0, 13);
 function run(hoursAgo, extra, tasks) {
@@ -117,39 +133,31 @@ const reviewEngines = (page) => page.locator('#usage tbody tr').evaluateAll((trs
   .map((tr) => [...tr.querySelectorAll('th, td')].map((c) => c.innerText.trim()))
   .filter((c) => c[0] === 'Revue').map((c) => c[1]));
 
-test('sur la page Consommation la liste Mode économe filtre les lignes', async () => {
+test('sur la page Consommation la liste Revues allégées filtre les lignes', async () => {
   await withPanel({ usage: USAGE }, async ({ page, url }) => {
     await openPage(page, url);
     await page.getByRole('button', { name: 'Voir la consommation' }).click();
     await page.getByRole('heading', { name: 'Consommation', level: 1 }).waitFor();
     await page.locator('#usage:not([aria-busy])').waitFor();
-    const list = page.getByRole('combobox', { name: 'Mode économe' });
+    const list = page.getByRole('combobox', { name: 'Revues allégées' });
     assert.deepEqual((await list.locator('option').allTextContents()).map((t) => t.trim()), ['Tous', 'Allumé', 'Éteint']);
     const order = await page.locator('.usage-filters select').evaluateAll((s) => s.map((x) => x.id));
     assert.equal(order.indexOf('usage-economy'), order.indexOf('usage-size') + 1, 'right after « Taille »');
     assert.deepEqual((await reviewEngines(page)).sort(), ['Fable · moyen', 'Fable · élevé'].sort());
     await list.selectOption({ label: 'Allumé' });
     assert.deepEqual(await reviewEngines(page), ['Fable · moyen']);
-    await page.getByRole('combobox', { name: 'Mode économe' }).selectOption({ label: 'Éteint' });
+    await page.getByRole('combobox', { name: 'Revues allégées' }).selectOption({ label: 'Éteint' });
     assert.deepEqual(await reviewEngines(page), ['Fable · élevé']);
-    await page.getByRole('combobox', { name: 'Mode économe' }).selectOption({ label: 'Tous' });
+    await page.getByRole('combobox', { name: 'Revues allégées' }).selectOption({ label: 'Tous' });
     assert.equal((await reviewEngines(page)).length, 2);
-  });
-});
-
-// Design critique of #630: no on-screen sentence explains the switch, its label says it.
-test('le Mode économe n a pas de phrase d aide sous sa case', async () => {
-  await withPanel({}, async ({ page, url }) => {
-    await openPage(page, url);
-    const box = page.getByRole('checkbox', { name: 'Mode économe', exact: true });
-    assert.equal(await box.getAttribute('aria-describedby'), null);
-    assert.equal(await page.locator('#economy-help, .economy-row p').count(), 0);
   });
 });
 
 // Design critique of #630: the engine and its effort sit side by side on one line, on a computer and on a phone. On a
 // computer the small « Effort » label stands on that line too, before its list: no empty band above the engine.
-for (const width of [1280, 390]) {
+// Re-critique of #643: on a phone they are side by side from 420 px only (the widest engine name and a 120 px effort
+// list), so the phone case is checked at 450 px instead of 390 px; 390 px stacks every row (see modes.e2e.mjs).
+for (const width of [1280, 450]) {
   test(`à ${width} px la liste du moteur et la liste Effort sont côte à côte sur une ligne`, async () => {
     await withPanel({ viewport: { width, height: 900 } }, async ({ page, url }) => {
       await page.goto(url);
@@ -217,9 +225,10 @@ for (const width of [390, 375, 360]) {
         }).filter((x) => x.need > x.has);
       }, ROLES);
       assert.deepEqual(clipped, [], 'engine names clipped');
-      if (width === 390) for (const r of ROLES) {
+      // Re-critique of #643: under 420 px every row stacks (it was side by side at 390 px with the default efforts).
+      for (const r of ROLES) {
         const [a, b] = await Promise.all([page.locator(`#model-${r}`).boundingBox(), page.locator(`#effort-${r}`).boundingBox()]);
-        assert.ok(Math.abs(a.y - b.y) <= 1, `${r}: not side by side at 390 px`);
+        assert.ok(b.y >= a.y + a.height, `${r}: not stacked at ${width} px`);
       }
     });
   });

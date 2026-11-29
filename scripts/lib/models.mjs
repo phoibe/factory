@@ -23,8 +23,8 @@ export const MODEL_ROLES = [
   { id: 'simple', name: 'Tâches simples', help: 'Recherches, lectures et petites écritures mécaniques, captures.', effort: 'low', default: 'sonnet' },
 ];
 
-// The three effort levels offered (issue #630); never xhigh nor max, the costliest.
-export const EFFORT_LEVELS = [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moyen' }, { id: 'high', name: 'Élevé' }];
+// The four levels (issues #630, #643); max, the costliest, is never offered (docs/adr/0035).
+export const EFFORT_LEVELS = [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moyen' }, { id: 'high', name: 'Élevé' }, { id: 'xhigh', name: 'Très élevé' }];
 
 export const familyLabel = (family) => `${family.name} (${family.version} aujourd’hui)`;
 
@@ -35,7 +35,7 @@ export function roleModel(raw, roleId, families = MODEL_FAMILIES) {
   return families.some((f) => f.id === saved) ? saved : role.default;
 }
 
-// The effort of one role from the parsed settings.json (anything): the saved one when it is one of the three levels,
+// The effort of one role from the parsed settings.json (anything): the saved one when it is one of the four levels,
 // else the role default.
 export function roleEffort(raw, roleId) {
   const role = MODEL_ROLES.find((r) => r.id === roleId);
@@ -49,6 +49,38 @@ export const economyOn = (raw) => !(raw && typeof raw === 'object' && raw.econom
 // { plan: { model, effort }, code, review, audit, simple }: what each run receives in its payload (`models`).
 export function resolveModels(raw, families = MODEL_FAMILIES) {
   return Object.fromEntries(MODEL_ROLES.map((r) => [r.id, { model: roleModel(raw, r.id, families), effort: roleEffort(raw, r.id) }]));
+}
+
+// The three modes (issue #643, docs/adr/0033): each fills the engine and effort of the five roles. A mode is never
+// saved: the panel reads it back from the lists with modeOf.
+const cell = (model, effort) => ({ model, effort });
+export const MODES = [
+  { id: 'econome', name: 'Économe', grid: { plan: cell('opus', 'high'), code: cell('sonnet', 'high'), review: cell('opus', 'medium'), audit: cell('sonnet', 'high'), simple: cell('haiku', 'low') } },
+  { id: 'compromis', name: 'Compromis', grid: { plan: cell('fable', 'medium'), code: cell('opus', 'medium'), review: cell('fable', 'medium'), audit: cell('opus', 'medium'), simple: cell('sonnet', 'low') } },
+  { id: 'pousse', name: 'Poussé', grid: { plan: cell('fable', 'high'), code: cell('opus', 'high'), review: cell('fable', 'high'), audit: cell('opus', 'high'), simple: cell('sonnet', 'low') } },
+];
+
+// The id of the mode whose grid matches all five roles ({ <role>: id } each), else null (« Personnalisé »).
+export function modeOf(models, efforts) {
+  const mode = MODES.find((m) => MODEL_ROLES.every((r) => models?.[r.id] === m.grid[r.id].model && efforts?.[r.id] === m.grid[r.id].effort));
+  return mode ? mode.id : null;
+}
+
+export const hasFable = (models) => Object.values(models || {}).includes('fable');
+
+// « Se passer de Fable » (docs/adr/0034): every Fable role goes to Opus one effort step higher, xhigh stays xhigh
+// (never max); the others are copied. New objects.
+const STEP_UP = { low: 'medium', medium: 'high', high: 'xhigh', xhigh: 'xhigh' };
+export function withoutFable(models, efforts) {
+  const m = { ...models };
+  const e = { ...efforts };
+  for (const [role, model] of Object.entries(models)) {
+    if (model !== 'fable') continue;
+    m[role] = 'opus';
+    // An effort that is not one of the four levels: one step up from the role default, 'medium' for an unknown role.
+    e[role] = STEP_UP[efforts[role]] || STEP_UP[MODEL_ROLES.find((r) => r.id === role)?.effort] || 'medium';
+  }
+  return { models: m, efforts: e };
 }
 
 // The monthly catalog update (scripts/models.mjs). Pure: text in, text out.

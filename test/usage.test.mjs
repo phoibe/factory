@@ -279,3 +279,16 @@ test('a run launched in economy mode records it', () => {
   writeFileSync(file, text.replace('\\"stage\\":\\"build\\"', '\\"stage\\":\\"build\\",\\"economy\\":true'));
   assert.equal(recordUsage({ ...opts, dryRun: true }).run.economy, true);
 });
+
+test('a sub-agent run at xhigh keeps its effort in the record, a max meta is ignored', () => {
+  for (const [effort, expected] of [['xhigh', 'xhigh'], ['max', 'high']]) { // max is ignored: the effort of its lines
+    const { opts } = project();
+    const meta = join(opts.projectsDir, '-repo', 'session-1', 'subagents', 'agent-a1.meta.json');
+    const text = readFileSync(meta, 'utf8');
+    assert.ok(text.includes('"effort":"high"'));
+    writeFileSync(meta, text.replace('"effort":"high"', `"effort":"${effort}"`));
+    const { tasks } = recordUsage({ ...opts, dryRun: true }).run;
+    assert.equal(tasks.find((t) => t.kind === 'review-round').effort, expected, effort);
+    assert.ok(tasks.every((t) => t.effort !== 'max'), effort);
+  }
+});

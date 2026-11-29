@@ -17,7 +17,8 @@ const USAGE_REF = 'claude/factory-usage';
 const runnersFile = (path) => readRunnersFile(api, path);
 const DAY = 24 * 3600e3;
 const SIZES = [['all', 'Toutes les demandes'], ['small', 'Petites'], ['medium', 'Moyennes'], ['large', 'Grandes']];
-// Issue #630: the runs made in economy mode, or not (the records from before it count as off).
+// Issue #630: the runs made with « Revues allégées » (the `economy` field, renamed in #643), or not (the
+// records from before it count as off).
 const ECONOMY = [['all', 'Tous'], ['on', 'Allumé'], ['off', 'Éteint']];
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const OUTSIDE_HELP = 'En dehors de la factory : vos discussions sur claude.ai, vos propres sessions, vos tâches planifiées et l\'onglet « Agent ».';
@@ -273,7 +274,7 @@ function render() {
     ...[measured ? el('div', { class: 'usage-filters' },
       select('usage-period', 'Période', periods.map((p) => [p.id, p.label]), period.id, (v) => { disarm(); usage.period = v; render(); }, false),
       select('usage-size', 'Taille', SIZES, usage.size, (v) => { disarm(); usage.size = v; render(); }, false),
-      select('usage-economy', 'Mode économe', ECONOMY, usage.economy, (v) => { disarm(); usage.economy = v; render(); }, false)) : null,
+      select('usage-economy', 'Revues allégées', ECONOMY, usage.economy, (v) => { disarm(); usage.economy = v; render(); }, false)) : null,
     rows.length ? table(rows, total, perPoint, period.id) : el('p', { class: 'usage-empty' }, EMPTY),
     measured ? el('p', { class: 'muted usage-note' }, `Équivalent au tarif public de Claude du ${priced}. Ce n'est pas une facture.`) : null,
     plan(now)].filter(Boolean));
