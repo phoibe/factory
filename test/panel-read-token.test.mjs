@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tokenFromHash, readTokenFromHash, phoneLink } from '../panel/lib.mjs';
-import { newConversation, addExchange, upsertIndex, issueRequest, readTokenProblem, probeSaysWritable, WRITE_PROBES, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, fineGrained, probeUrl, hasScopes } from '../panel/chat.mjs';
+import { newConversation, addExchange, upsertIndex, issueRequest, readTokenProblem, probeSaysWritable, PROBE_RIGHTS, WRITE_PROBES, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, fineGrained, probeUrl, hasScopes } from '../panel/chat.mjs';
 
 test('le lien du téléphone emporte les deux jetons', () => {
   const link = phoneLink('https://phoibe.github.io/factory/#old', 'github_pat_FULL_1', 'github_pat_READ_2');
@@ -27,13 +27,17 @@ test('the create link asks GitHub for a one-year, read-only (contents) token', (
   for (const p of ['issues', 'pull_requests', 'administration', 'workflows']) assert.equal(u.searchParams.get(p), null);
 });
 
-test('a write probe means « can write » unless GitHub refused it', () => {
-  assert.equal(probeSaysWritable(403), false);
-  assert.equal(probeSaysWritable(404), false);
-  assert.equal(probeSaysWritable(401), false);
-  assert.equal(probeSaysWritable(422), true);
-  assert.equal(probeSaysWritable(409), true);
-  assert.equal(probeSaysWritable(200), true);
+test('a write probe means « can write » only when GitHub let it past its permission check', () => {
+  for (const s of [401, 403, 404, 409, 410, 415, 301, 307]) assert.equal(probeSaysWritable(s), false, s);
+  for (const s of [200, 201, 204, 400, 422]) assert.equal(probeSaysWritable(s), true, s);
+});
+
+test('the refusal names the rights GitHub let through, as its token page names them', () => {
+  for (const [, path] of WRITE_PROBES) assert.ok(PROBE_RIGHTS[path], path);
+  const ok = { same: false, status: 200, login: 'phoibe', owner: 'phoibe', readable: true };
+  assert.equal(readTokenProblem({ ...ok, writable: ['Webhooks', 'Pages'] }),
+    'Ce jeton peut modifier vos projets (Webhooks, Pages) : créez-en un en lecture seule avec le bouton ci-dessus.');
+  assert.equal(readTokenProblem({ ...ok, writable: false }), null);
 });
 
 test('coller mon jeton complet est refusé avec un message clair', () => {

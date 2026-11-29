@@ -409,7 +409,29 @@ export const WRITE_PROBES = [
 // does, GitHub refuses the token or the empty body first.
 export const NO_SHA = '0'.repeat(40);
 export const probeUrl = (repo, path, sha) => (path.startsWith('/') ? path : `/repos/${repo}/${path.replace('{sha}', sha)}`);
-export const probeSaysWritable = (status) => ![401, 403, 404, 410].includes(status);
+// Only an answer that went past GitHub's permission check says « may write »: done (2xx), or the empty body refused
+// (422, or 400 on a few routes). Anything else (409, 415, a redirect...) proves nothing: a read-only token made with
+// the panel's own button was refused on such an answer.
+export const probeSaysWritable = (status) => (status >= 200 && status < 300) || status === 400 || status === 422;
+// Each probe's right, as GitHub's token page names it: the refusal says which one to remove.
+export const PROBE_RIGHTS = {
+  'contents/.factory-write-probe': 'Contents',
+  'issues': 'Issues',
+  'pulls': 'Pull requests',
+  'actions/oidc/customization/sub': 'Actions',
+  'keys': 'Administration',
+  'actions/secrets/FACTORY_WRITE_PROBE': 'Secrets',
+  'actions/variables': 'Variables',
+  'environments/github-pages/variables': 'Environments',
+  'hooks': 'Webhooks',
+  'pages/deployments': 'Pages',
+  'deployments': 'Deployments',
+  'statuses/{sha}': 'Commit statuses',
+  '/user/keys': 'Git SSH keys',
+};
+export const writableToken = (rights = []) => (rights.length
+  ? `Ce jeton peut modifier vos projets (${rights.join(', ')}) : créez-en un en lecture seule avec le bouton ci-dessus.`
+  : WRITABLE_TOKEN);
 // GitHub is unavailable or limiting us: its rate limit is a 403 too, which must never read as « cannot write ».
 // `message`: GitHub's own message, the only sign of a secondary rate limit sent without any header (issue #558).
 export const githubBusy = (status, headers, message = '') => status >= 500 || status === 429
@@ -490,10 +512,11 @@ export const finishesConversation = (cards = []) => cards.length > 0
   && cards.every((c) => c.state === 'created' || c.state === 'ignored') && cards.some((c) => c.state === 'created');
 
 // Why a pasted read token is refused, or null when it is fine.
+// `writable`: the rights GitHub let through (or true).
 export function readTokenProblem({ same, classic, status, login, owner, readable, writable }) {
   if (same) return WRITABLE_TOKEN;
   if (classic) return CLASSIC_TOKEN;
-  if (writable) return WRITABLE_TOKEN;
+  if (writable) return writableToken(Array.isArray(writable) ? writable : []);
   if (status === 401) return 'GitHub ne reconnaît pas ce jeton : vérifiez que vous l\'avez collé en entier.';
   if (String(login || '').toLowerCase() !== String(owner || '').toLowerCase()) return 'Ce jeton appartient à un autre compte GitHub que celui du panneau.';
   if (!readable) return 'Ce jeton ne peut pas lire ce projet : sur GitHub, choisissez « All repositories » avant de le créer.';

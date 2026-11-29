@@ -134,7 +134,9 @@ class GitHub:
         answers = await asyncio.gather(*(self.probe(m, p) for m, p in WRITE_PROBES))
         if any(busy(r) for r in answers):  # a rate limit is a 403 too: never read it as « cannot write »
             raise httpx.TransportError("github")
-        return any(r.status_code not in (401, 403, 404, 410) for r in answers)
+        # Only an answer past GitHub's permission check proves a right: done (2xx), or the empty body refused (422, or
+        # 400 on a few routes). Same rule as the panel's probeSaysWritable.
+        return any(200 <= r.status_code < 300 or r.status_code in (400, 422) for r in answers)
 
     async def read_json(self, path, default):
         meta = await self.get(f"/repos/{{repo}}/contents/{path}", ref=BRANCH)

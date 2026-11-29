@@ -80,7 +80,7 @@ test('un jeton qui peut lancer des tâches automatiques est refusé', async () =
     await page.goto(url);
     await agent(page);
     await paste(page, 'github_pat_actions');
-    await page.getByText('Ce jeton peut modifier vos projets : créez-en un en lecture seule avec le bouton ci-dessus.').waitFor();
+    await page.getByText('Ce jeton peut modifier vos projets (Actions) : créez-en un en lecture seule avec le bouton ci-dessus.').waitFor();
     await card(page).waitFor();
     assert.equal(await page.evaluate(() => localStorage.getItem('factory.chatToken')), null);
     assert.deepEqual(chatCalls, []);
