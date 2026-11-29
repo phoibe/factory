@@ -1,5 +1,5 @@
 import { toBase64, fromBase64 } from './lib.mjs';
-import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
+import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
 import { $, store, app, el, toast, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call } from './common.mjs';
@@ -206,7 +206,9 @@ async function checkReadToken(value) {
   const [file, ...probes] = await Promise.all([probe(`/repos/${repo}/contents/factory.config.json`),
     ...WRITE_PROBES.map(async ([method, path]) => probe(probeUrl(repo, path, path.includes('{sha}') ? await sha : ''), { method, body: '{}' }))]);
   if ((await Promise.all([file, ...probes].map(down))).some(Boolean)) throw new Error('github');
-  return readTokenProblem({ status: user.status, login, owner, readable: file.ok, writable: probes.some((p) => probeSaysWritable(p.status)) });
+  const rights = WRITE_PROBES.filter((w, i) => probeSaysWritable(probes[i].status)).map(([, path]) => PROBE_RIGHTS[path]);
+  if (rights.length) console.warn('factory: read token may write', WRITE_PROBES.map(([m, path], i) => `${m} ${path} ${probes[i].status}`));
+  return readTokenProblem({ status: user.status, login, owner, readable: file.ok, writable: rights.length ? rights : false });
 }
 
 $('read-token-form').addEventListener('submit', async (e) => {

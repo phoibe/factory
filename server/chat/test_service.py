@@ -65,6 +65,7 @@ class FakeGitHub:
         self.requests = []  # (method, path) of every call the server made
         self.probes = []  # (method, path) of every write probe (an empty body)
         self.writable = set()  # paths a « good » token may write to (a probe there gets a 422)
+        self.odd = {}  # path -> status a read-only token gets there instead of a 403 (409, 415, a redirect...)
         self.head = "c0ffee" * 6 + "c0ff"  # the default branch's last commit
         self.head_status = 200  # status of the commits/HEAD read (404: the token cannot see the project)
         self.head_headers = {}
@@ -94,7 +95,7 @@ class FakeGitHub:
                 return httpx.Response(403, json={}, headers={"x-ratelimit-remaining": "0"})
             if self.probe_secondary and path.endswith("/hooks"):  # no header says it: only the message
                 return httpx.Response(403, json={"message": "You have exceeded a secondary rate limit. Please wait a few minutes."})
-            return httpx.Response(422 if writer else 403, json={})
+            return httpx.Response(422 if writer else self.odd.get(path, 403), json={})
         if method != "GET":
             self.writes.append((method, path))
         if path.endswith("/issues") and method == "GET":
@@ -222,6 +223,14 @@ class ServiceTest(unittest.TestCase):
             self.assertEqual(r.status_code, 403, path)
             self.assertEqual(r.json()["code"], "writable", path)
         self.assertFalse(os.path.exists(self.claude + ".prompt"))
+
+    def test_a_read_only_token_is_accepted_when_github_answers_a_probe_with_something_else_than_a_refusal(self):
+        # Only a 2xx, 400 or 422 proves a right: a token made read-only with the panel's button was refused on other answers.
+        for status in (409, 415, 307, 301, 410):
+            self.gh.odd = {"/repos/phoibe/habitudes/pages/deployments": status, "/user/keys": status}
+            r, events = self.post("github_pat_good", {"repo": "phoibe/habitudes", "message": "Salut"})
+            self.assertEqual(r.status_code, 200, status)
+            self.assertEqual(events[-1]["type"], "done", (status, events))
 
     def test_every_write_probe_is_sent_with_an_empty_body_and_never_a_pages_build(self):
         r, events = self.post("github_pat_good", {"repo": "phoibe/habitudes", "message": "Salut"})
