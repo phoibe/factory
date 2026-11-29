@@ -125,6 +125,12 @@ test('without Fable: each Fable role goes to Opus one effort step higher, never 
   assert.deepEqual([rc.models.plan, rc.efforts.plan, rc.models.review, rc.efforts.review], ['opus', 'high', 'opus', 'high']);
 });
 
+test('without Fable: an unknown effort steps up from the role default effort, else medium', () => {
+  // code defaults to medium -> high; simple defaults to low -> medium; review defaults to high -> xhigh; an unknown role -> medium.
+  const r = withoutFable({ code: 'fable', simple: 'fable', review: 'fable', other: 'fable' }, { code: 'max', simple: 'turbo', review: undefined, other: 'turbo' });
+  assert.deepEqual(r.efforts, { code: 'high', simple: 'medium', review: 'xhigh', other: 'medium' });
+});
+
 test('without Fable changes nothing when no role is on Fable', () => {
   const e = split(MODES[0].grid);
   assert.deepEqual(withoutFable(e.models, e.efforts), e);

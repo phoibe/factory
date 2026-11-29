@@ -77,7 +77,8 @@ export function withoutFable(models, efforts) {
   for (const [role, model] of Object.entries(models)) {
     if (model !== 'fable') continue;
     m[role] = 'opus';
-    e[role] = STEP_UP[efforts[role]] || 'xhigh';
+    // An effort that is not one of the four levels: one step up from the role default, 'medium' for an unknown role.
+    e[role] = STEP_UP[efforts[role]] || STEP_UP[MODEL_ROLES.find((r) => r.id === role)?.effort] || 'medium';
   }
   return { models: m, efforts: e };
 }

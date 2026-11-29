@@ -145,6 +145,34 @@ test('sur téléphone une seule colonne, la liste Mode pleine largeur, bouton et
   });
 });
 
+// Final review of #643: on a phone « Très élevé » was clipped to « Très éle » in the 96 px effort list. Whatever the
+// width, no list of the engine or of the effort cuts its chosen name (DESIGN.md: side by side only when it fits).
+// The room a name needs: its text, the list's side paddings and about 20 px for the arrow.
+test('sur téléphone, « Très élevé » se lit en entier', async () => {
+  const settings = { machine: 'dev-server', efforts: Object.fromEntries(ROLES.map((r) => [r, 'xhigh'])) };
+  for (const width of [360, 375, 390, 405, 450, 520, 599]) {
+    await withPanel({ viewport: { width, height: 900 }, factoryFiles: { 'settings.json': settings } }, async ({ page, url }) => {
+      await page.goto(url);
+      await page.getByRole('tab', { name: 'Suivi' }).waitFor();
+      await page.getByText('Plus', { exact: true }).click();
+      await page.getByRole('button', { name: 'Réglages généraux' }).click();
+      await page.locator('#general:not([aria-busy])').waitFor();
+      const clipped = await page.evaluate((roles) => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        return roles.flatMap((r) => [`model-${r}`, `effort-${r}`]).map((id) => {
+          const s = document.getElementById(id); const cs = getComputedStyle(s);
+          ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          const need = ctx.measureText(s.selectedOptions[0].text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 20;
+          return { id, text: s.selectedOptions[0].text, need: Math.ceil(need), has: Math.floor(s.getBoundingClientRect().width) };
+        }).filter((x) => x.need > x.has);
+      }, ROLES);
+      assert.deepEqual(clipped, [], `names clipped at ${width} px`);
+      assert.equal(await page.locator('#effort-plan option:checked').textContent(), 'Très élevé');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, `horizontal scroll at ${width} px`);
+    });
+  }
+});
+
 // The « Consommation » page: the third list is « Revues allégées » (the `economy` field of the records).
 const HOUR = 3600e3;
 const hourKey = (ms) => new Date(ms).toISOString().slice(0, 13);

@@ -235,7 +235,7 @@ Coins doucement arrondis : 6 px (champs, puces), 10 px (boutons), 14 px (cartes,
 - **Largeur** : celle du contenu du projet ; les listes de choix de 420 px au plus.
 - **Libellés et explications** : le nom du rôle en gras, sa phrase d'aide en gris dessous (65 caractères par ligne au plus, moins large que la liste), puis la liste ; les seules autres aides sont les phrases grises de « Se passer de Fable » (« Remplace Fable par Opus, un cran d'effort plus haut ») et de « Revues allégées » (« Petites demandes : relecture finale en effort moyen au plus. 2ᵉ et 3ᵉ relectures limitées aux corrections. ») ; sous les cinq rôles, un court paragraphe gris dit que le modèle de l'agent qui pilote se règle sur claude.ai.
 - **Volets repliables** : aucun.
-- **Sur téléphone** : une seule colonne, blocs et listes de choix pleine largeur (la liste « Mode » aussi, le bouton « Se passer de Fable » et sa phrase dessous ; sauf la liste du moteur et la liste « Effort », côte à côte quand le nom du moteur y tient en entier, l'une sous l'autre sinon, le petit libellé « Effort » passant au-dessus de sa liste) ; le bouton d'ouverture se range dans « Plus » avec les autres.
+- **Sur téléphone** : une seule colonne, blocs et listes de choix pleine largeur (la liste « Mode » aussi, le bouton « Se passer de Fable » et sa phrase dessous ; sauf la liste du moteur et la liste « Effort », côte à côte quand le nom du moteur et l'effort choisis y tiennent en entier, l'une sous l'autre sinon, par exemple « Très élevé » à 390 px, le petit libellé « Effort » passant au-dessus de sa liste) ; le bouton d'ouverture se range dans « Plus » avec les autres.
 - **Écrans concernés** : Réglages généraux.
 
 ### Consommation (page à part)
