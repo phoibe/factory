@@ -150,7 +150,7 @@ test('sur téléphone une seule colonne, la liste Mode pleine largeur, bouton et
 // The room a name needs: its text, the list's side paddings and about 20 px for the arrow.
 test('sur téléphone, « Très élevé » se lit en entier', async () => {
   const settings = { machine: 'dev-server', efforts: Object.fromEntries(ROLES.map((r) => [r, 'xhigh'])) };
-  for (const width of [360, 375, 390, 405, 450, 520, 599]) {
+  for (const width of [320, 360, 375, 390, 405, 410, 411, 419, 420, 450, 520, 599, 600]) {
     await withPanel({ viewport: { width, height: 900 }, factoryFiles: { 'settings.json': settings } }, async ({ page, url }) => {
       await page.goto(url);
       await page.getByRole('tab', { name: 'Suivi' }).waitFor();
@@ -169,6 +169,54 @@ test('sur téléphone, « Très élevé » se lit en entier', async () => {
       assert.deepEqual(clipped, [], `names clipped at ${width} px`);
       assert.equal(await page.locator('#effort-plan option:checked').textContent(), 'Très élevé');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, `horizontal scroll at ${width} px`);
+    });
+  }
+});
+
+// Re-critique of #643: on a phone the role rows zigzagged (each effort list as wide as its chosen effort, some rows side
+// by side and others stacked, a row jumping when « Très élevé » was chosen). Now every effort list has the same width
+// and every row the same layout, whatever the efforts chosen; and no list cuts any of its names, chosen or not.
+const MIXED = { machine: 'dev-server', efforts: { plan: 'xhigh', code: 'low', review: 'medium', audit: 'high', simple: 'low' } };
+async function phoneRows(page, url, width) {
+  await page.goto(url);
+  await page.getByRole('tab', { name: 'Suivi' }).waitFor();
+  await page.getByText('Plus', { exact: true }).click();
+  await page.getByRole('button', { name: 'Réglages généraux' }).click();
+  await page.locator('#general:not([aria-busy])').waitFor();
+  return page.evaluate(({ roles, width }) => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    const widest = (s) => { const cs = getComputedStyle(s); ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      return Math.ceil(Math.max(...[...s.options].map((o) => ctx.measureText(o.text).width)) + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 20); };
+    return roles.map((r) => {
+      const m = document.getElementById(`model-${r}`); const e = document.getElementById(`effort-${r}`);
+      const a = m.getBoundingClientRect(); const b = e.getBoundingClientRect();
+      return { r, layout: Math.abs(a.bottom - b.bottom) <= 1 ? 'side' : b.top >= a.bottom ? 'stacked' : 'other',
+        effortWidth: Math.round(b.width), effortLeft: Math.round(b.left), right: Math.round(Math.max(a.right, b.right)),
+        clipped: [[m, a], [e, b]].filter(([s, box]) => widest(s) > Math.floor(box.width)).map(([s]) => s.id), width };
+    });
+  }, { roles: ROLES, width });
+}
+test('à 390 px avec des efforts mêlés, toutes les lignes ont la même disposition et des listes Effort de même largeur', async () => {
+  await withPanel({ viewport: { width: 390, height: 900 }, factoryFiles: { 'settings.json': MIXED } }, async ({ page, url }) => {
+    const rows = await phoneRows(page, url, 390);
+    assert.equal(await page.locator('#effort-plan option:checked').textContent(), 'Très élevé');
+    assert.equal(new Set(rows.map((x) => x.layout)).size, 1, `rows differ: ${JSON.stringify(rows)}`);
+    assert.notEqual(rows[0].layout, 'other', JSON.stringify(rows));
+    assert.equal(new Set(rows.map((x) => x.effortWidth)).size, 1, `effort widths differ: ${JSON.stringify(rows)}`);
+    assert.equal(new Set(rows.map((x) => x.right)).size, 1, `right edges zigzag: ${JSON.stringify(rows)}`);
+  });
+});
+test('sur téléphone, à toute largeur, les lignes changent de disposition toutes ensemble et aucun nom n est coupé', async () => {
+  for (const width of [320, 360, 390, 410, 411, 420, 450, 520, 600]) {
+    await withPanel({ viewport: { width, height: 900 }, factoryFiles: { 'settings.json': MIXED } }, async ({ page, url }) => {
+      const rows = await phoneRows(page, url, width);
+      assert.equal(new Set(rows.map((x) => x.layout)).size, 1, `rows differ at ${width} px: ${JSON.stringify(rows)}`);
+      assert.notEqual(rows[0].layout, 'other', JSON.stringify(rows));
+      assert.equal(new Set(rows.map((x) => x.effortWidth)).size, 1, `effort widths differ at ${width} px: ${JSON.stringify(rows)}`);
+      assert.equal(new Set(rows.map((x) => x.effortLeft)).size, 1, `effort lists not lined up at ${width} px: ${JSON.stringify(rows)}`);
+      assert.deepEqual(rows.flatMap((x) => x.clipped), [], `names clipped at ${width} px`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, `horizontal scroll at ${width} px`);
+      if (width >= 420) assert.equal(rows[0].layout, 'side', `stacked at ${width} px although both lists fit`);
     });
   }
 });

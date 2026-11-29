@@ -745,16 +745,21 @@ details.advanced fieldset > legend { font-weight: 600; }
 .effort-choice { display: flex; align-items: center; gap: 8px; flex: 0 1 200px; min-width: 0; }
 .effort-choice select { flex: 1 1 auto; min-width: 0; }
 .effort-label { flex: none; white-space: nowrap; font-size: .8125rem; color: var(--muted); }
-/* On a phone each list starts at the width of its text (the engine list at its longest name, the effort list at the
-   chosen effort), so the effort list goes under the engine list as soon as both no longer fit « en entier » on one
-   line (« Très élevé » at 390 px, any effort under 390 px). The engine list takes the room left on its line; alone on
-   its line, the effort list takes all of it. */
+/* On a phone every row has the same layout, whatever the efforts chosen (re-critique of #643): the effort list has a
+   fixed 120 px, room for « Très élevé » whole (117 px with the arrow), and the engine list takes the rest. Under 420 px
+   the widest engine name (« Sonnet (5.5 aujourd’hui) », 217 px) and that list no longer fit side by side (345 px of
+   content): all the rows stack at once, both lists full width, the small « Effort » label above its list. */
 @media (max-width: 600px) {
-  .model-choice { align-items: flex-end; column-gap: 8px; }
-  .model-choice > select { flex: 1000 1 auto; width: auto; }
-  .effort-choice { flex: 1 1 auto; flex-direction: column; align-items: stretch; gap: 0; }
-  .effort-choice select { field-sizing: content; }
+  .model-choice { flex-wrap: nowrap; align-items: flex-end; column-gap: 8px; }
+  .model-choice > select { flex: 1 1 auto; width: auto; }
+  .effort-choice { flex: none; width: 120px; flex-direction: column; align-items: stretch; gap: 0; }
+  .effort-choice select { width: 100%; }
   .effort-label { padding-bottom: 4px; }
+}
+@media (max-width: 419px) {
+  .model-choice { flex-direction: column; align-items: stretch; }
+  .model-choice > select { width: 100%; }
+  .effort-choice { width: auto; }
 }
 /* Issue #643: the « Mode » list opens the block, the discreet « Se passer de Fable » and its grey phrase under it. */
 .mode-row > div { flex: 1 1 auto; min-width: 0; }
@@ -763,7 +768,7 @@ details.advanced fieldset > legend { font-weight: 600; }
 #without-fable { margin-top: 8px; }
 .mode-row p { margin: 4px 0 8px; } /* with the row's 8 px and the next row's 8 px: 24 px before the first role */
 #without-fable-help, .economy-row p { max-width: 44ch; text-wrap: pretty; } /* the measure of the roles' help */
-#general button:disabled { opacity: .55; cursor: default; } /* DESIGN.md: inactive buttons at 55 % */
+#general :is(button, select, input):disabled { opacity: .55; cursor: default; } /* DESIGN.md: inactive buttons and fields at 55 % */
 #general button:disabled:hover { border-color: var(--line); }
 @media (max-width: 600px) { #mode { max-width: none; } }
 .models-note { margin: 12px 0 0; color: var(--muted); font-size: .8125rem; max-width: 65ch; }

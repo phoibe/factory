@@ -77,8 +77,21 @@ test('des réglages illisibles grisent la liste Mode, Se passer de Fable, les li
       assert.equal(await page.getByRole('checkbox', { name: 'Revues allégées' }).isDisabled(), true);
       assert.equal(await page.locator('#mode').isDisabled(), true, 'Mode disabled');
       assert.equal(await page.getByRole('button', { name: 'Se passer de Fable' }).isDisabled(), true, 'Se passer de Fable disabled');
+      // Review of #643: DESIGN.md « Boutons et champs inactifs : opacité 55 % » holds for the lists, the box and the radios too.
+      const looks = await page.evaluate(() => [...document.querySelectorAll('#general :is(button, select, input):disabled')]
+        .map((e) => ({ id: e.id || e.value, opacity: getComputedStyle(e).opacity, cursor: getComputedStyle(e).cursor })));
+      assert.ok(looks.length >= 14, JSON.stringify(looks)); // Mode, the button, 10 lists, the box, 2 radios
+      assert.deepEqual(looks.filter((l) => l.opacity !== '0.55' || l.cursor !== 'default'), [], 'not at 55 %');
     });
   }
+});
+
+// Re-critique of #643: « 2ᵉ » was left alone at the end of a line; « 2ᵉ et 3ᵉ relectures » never splits.
+test('la phrase de Revues allégées ne coupe jamais « 2ᵉ et 3ᵉ relectures »', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    assert.match(await page.locator('#economy-help').textContent(), /2ᵉ\u00a0et\u00a03ᵉ\u00a0relectures/);
+  });
 });
 
 test('sur téléphone la ligne d un type de tâche ne déborde pas avec sa liste Effort', async () => {
@@ -142,7 +155,9 @@ test('sur la page Consommation la liste Revues allégées filtre les lignes', as
 
 // Design critique of #630: the engine and its effort sit side by side on one line, on a computer and on a phone. On a
 // computer the small « Effort » label stands on that line too, before its list: no empty band above the engine.
-for (const width of [1280, 390]) {
+// Re-critique of #643: on a phone they are side by side from 420 px only (the widest engine name and a 120 px effort
+// list), so the phone case is checked at 450 px instead of 390 px; 390 px stacks every row (see modes.e2e.mjs).
+for (const width of [1280, 450]) {
   test(`à ${width} px la liste du moteur et la liste Effort sont côte à côte sur une ligne`, async () => {
     await withPanel({ viewport: { width, height: 900 } }, async ({ page, url }) => {
       await page.goto(url);
@@ -210,9 +225,10 @@ for (const width of [390, 375, 360]) {
         }).filter((x) => x.need > x.has);
       }, ROLES);
       assert.deepEqual(clipped, [], 'engine names clipped');
-      if (width === 390) for (const r of ROLES) {
+      // Re-critique of #643: under 420 px every row stacks (it was side by side at 390 px with the default efforts).
+      for (const r of ROLES) {
         const [a, b] = await Promise.all([page.locator(`#model-${r}`).boundingBox(), page.locator(`#effort-${r}`).boundingBox()]);
-        assert.ok(Math.abs(a.y - b.y) <= 1, `${r}: not side by side at 390 px`);
+        assert.ok(b.y >= a.y + a.height, `${r}: not stacked at ${width} px`);
       }
     });
   });
