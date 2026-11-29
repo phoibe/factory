@@ -76,3 +76,4 @@
 {"t":"2026-11-29T00:54:26.918Z","kind":"test","cmd":"git add .factory/journal; git commit -qm \"chore: factory journal (#643)\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01S7xAMyA7BhvHqLBdxQyvwm","ok":true,"id":"toolu_01VYTquqM4Nx3SnmecVQ3Z4D"}
 {"t":"2026-11-29T01:00:37.437Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 590 npm run test:e2e 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" | head -20","ok":true,"id":"toolu_015VpW5Z3HE6hx5erNyzm7qw"}
 {"t":"2026-11-29T01:00:52.034Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 npm run test:a11y 2>&1 | grep -E \"^# (pass|fail)\"; node .factory/scripts/journal-check.mjs 2>&1 | grep -v \"fatal:\" | tail -15","ok":true,"id":"toolu_018SCkxP7zmvN9ZuYWrCA17k"}
+{"t":"2026-11-29T01:00:58.102Z","kind":"skill","name":"verification-before-completion","id":"toolu_01SKE1V5136gQ7hefUhgXV3b"}
