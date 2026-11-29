@@ -215,3 +215,74 @@ test('sur la page Consommation la troisième liste est Revues allégées et filt
     assert.deepEqual((await reviewEngines(page)).sort(), ['Fable · moyen', 'Opus · très élevé'].sort());
   });
 });
+
+// Design critique of #643: the greyed button, the focus kept after a change, the help sentences' measure, the room
+// under the « Mode » control.
+test('sur Économe le bouton Se passer de Fable paraît inactif : opacité 55 %, curseur normal, filet inchangé au survol', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    await mode(page).selectOption({ label: 'Économe' });
+    const button = page.locator('#without-fable');
+    const look = () => button.evaluate((b) => { const s = getComputedStyle(b); return { opacity: s.opacity, cursor: s.cursor, border: s.borderTopColor }; });
+    const before = await look();
+    assert.equal(before.opacity, '0.55');
+    assert.notEqual(before.cursor, 'pointer');
+    await button.hover({ force: true });
+    assert.equal((await look()).border, before.border, 'no hover border on a disabled button');
+  });
+});
+
+test('après avoir choisi un mode, la liste Mode garde le focus', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    await mode(page).focus();
+    await mode(page).selectOption({ label: 'Poussé' });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'mode');
+  });
+});
+
+test('après Se passer de Fable, devenu grisé, le focus passe à la liste Mode', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    await mode(page).selectOption({ label: 'Poussé' });
+    await page.locator('#without-fable').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#without-fable').isDisabled(), true);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'mode');
+  });
+});
+
+test('après avoir changé un moteur ou la case Revues allégées, le focus reste dessus', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await openPage(page, url);
+    await page.locator('#effort-code').focus();
+    await page.locator('#effort-code').selectOption({ label: 'Moyen' });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'effort-code');
+    await page.locator('#economy').focus();
+    await page.keyboard.press('Space');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'economy');
+  });
+});
+
+test('sur ordinateur les phrases de Revues allégées et de Se passer de Fable sont aussi étroites que celles des rôles', async () => {
+  await withPanel({ viewport: { width: 1280, height: 900 } }, async ({ page, url }) => {
+    await openPage(page, url);
+    const m = await page.evaluate(() => {
+      const cap = parseFloat(getComputedStyle(document.getElementById('model-plan-help')).maxWidth);
+      const width = (id) => document.getElementById(id).getBoundingClientRect().width;
+      return { cap, economy: width('economy-help'), fable: width('without-fable-help') };
+    });
+    assert.ok(m.cap > 0, `role help has no cap: ${JSON.stringify(m)}`);
+    assert.ok(m.economy <= m.cap + 1, `Revues allégées too wide: ${JSON.stringify(m)}`);
+    assert.ok(m.fable <= m.cap + 1, `Se passer de Fable too wide: ${JSON.stringify(m)}`);
+  });
+});
+
+test('sous la phrase de Se passer de Fable, 24 px avant le premier rôle', async () => {
+  await withPanel({ viewport: { width: 1280, height: 900 } }, async ({ page, url }) => {
+    await openPage(page, url);
+    const gap = await page.evaluate(() => document.querySelector('label[for=model-plan]').getBoundingClientRect().top
+      - document.getElementById('without-fable-help').getBoundingClientRect().bottom);
+    assert.ok(gap >= 23.5, `gap ${gap} < 24`);
+  });
+});

@@ -96,6 +96,9 @@ function closeGeneral(giveFocusBack = false) {
 }
 
 function renderGeneral() {
+  // The page is rebuilt on every change: the control that had the focus gets it back, or « Mode » when it is now
+  // greyed (« Se passer de Fable » after its click).
+  const focused = $('general').contains(document.activeElement) ? document.activeElement.id : '';
   $('general').removeAttribute('aria-busy');
   const modelRows = MODEL_ROLES.map((r) => el('div', { class: 'row model-row' }, el('div', {},
     el('label', { for: `model-${r.id}` }, r.name),
@@ -142,6 +145,7 @@ function renderGeneral() {
   $('general').replaceChildren(...failed, models, usageLink, tasks, el('div', { class: 'savebar' },
     el('button', { type: 'submit', class: 'secondary', disabled: !dirty || general.unreadable }, 'Enregistrer'),
     el('span', { class: 'muted' }, general.unreadable ? '' : dirty ? 'Modifications non enregistrées' : 'Tout est enregistré')));
+  if (focused) { const back = $(focused); (back && !back.disabled ? back : $('mode'))?.focus(); }
 }
 
 let savingGeneral = false;

@@ -761,7 +761,10 @@ details.advanced fieldset > legend { font-weight: 600; }
 .mode-row label { padding-bottom: 0; }
 #mode { display: block; width: 100%; max-width: 420px; }
 #without-fable { margin-top: 8px; }
-.mode-row p { margin: 4px 0 0; }
+.mode-row p { margin: 4px 0 8px; } /* with the row's 8 px and the next row's 8 px: 24 px before the first role */
+#without-fable-help, .economy-row p { max-width: 44ch; text-wrap: pretty; } /* the measure of the roles' help */
+#general button:disabled { opacity: .55; cursor: default; } /* DESIGN.md: inactive buttons at 55 % */
+#general button:disabled:hover { border-color: var(--line); }
 @media (max-width: 600px) { #mode { max-width: none; } }
 .models-note { margin: 12px 0 0; color: var(--muted); font-size: .8125rem; max-width: 65ch; }
 .rules-more { margin: 0 0 16px; }
