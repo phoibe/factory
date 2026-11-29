@@ -50,3 +50,5 @@
 {"t":"2026-11-29T00:29:37.376Z","kind":"test","cmd":"for f in modes mode-econome general-settings; do echo \"== $f\"; CHROMIUM_PATH=… timeout 300 node --test e2e/$f.e2e.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)\"; done; CHROMIUM_PATH=… timeout 300 npm run","ok":true,"id":"toolu_01RxSkBa7HNc3G6rFFgowCPQ"}
 {"t":"2026-11-29T00:30:10.520Z","kind":"agent","model":"opus","effort":"high","role":"review","label":"Tour 2","id":"toolu_01QuZE1gxBqTa7N6PJxvujaM"}
 {"t":"2026-11-29T00:30:17.017Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Recritique","id":"toolu_01HzphekzNrN8ZXjkhutu32T"}
+{"t":"2026-11-29T00:31:19.154Z","kind":"test","cmd":"git status --short | head; git rev-parse HEAD; npm test 2>&1 | tail -15","ok":true,"id":"toolu_01TRRt58a3wvpjcGyni6auuX"}
+{"t":"2026-11-29T00:31:58.332Z","kind":"test","cmd":"mkdir -p /tmp/claude-0/-home-user-factory/b34947b2-3b1c-5c1f-8c59-5e7365e90c00/scratchpad/round2 && CHROMIUM_PATH=… timeout 300 node --test e2e/modes.e2e.mjs e2e/mode-econome.e2e.mjs e2e/general-setti","ok":true,"id":"toolu_017NikGXpN1pZUL5BdeRETWS"}
