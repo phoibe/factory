@@ -27,8 +27,12 @@ test('la carte de questions montre « Oui pour tout » en bleu puis « Répondre
       // Blue like « go » / « Ok »; « Répondre » stays quiet, on the same line.
       const reply = card(page).locator('.card-actions a.button.secondary');
       assert.equal(await reply.textContent(), 'Répondre');
-      const [a, b] = [await page.locator('button.go[data-go="20"]').boundingBox(), await reply.boundingBox()];
-      assert.ok(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)) < 2, `same line at ${viewport.width}px`);
+      // Both boxes measured in the same frame, once the card has settled (a loaded CI runner can catch a layout in between).
+      const boxes = () => card(page).locator('.card-actions').evaluate((n) => [n.querySelector('button.go'), n.querySelector('a.button.secondary')].map((e) => e.getBoundingClientRect().toJSON()));
+      const aligned = ([x, y]) => Math.abs(x.y + x.height / 2 - (y.y + y.height / 2)) < 2;
+      let [a, b] = await boxes();
+      for (let i = 0; i < 20 && !aligned([a, b]); i++) { await page.waitForTimeout(100); [a, b] = await boxes(); }
+      assert.ok(aligned([a, b]), `same line at ${viewport.width}px`);
       assert.ok(b.x + b.width <= viewport.width, 'nothing overflows the screen');
     });
   }
