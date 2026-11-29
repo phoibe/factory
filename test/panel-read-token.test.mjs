@@ -99,7 +99,9 @@ test('the issues the agent proposes are created as the server created them', () 
 });
 
 test('the write probes cover files, requests and pull requests, always with an empty body', () => {
-  assert.deepEqual(WRITE_PROBES.slice(0, 3), [['PUT', 'contents/.factory-write-probe'], ['POST', 'issues'], ['POST', 'pulls']]);
+  assert.deepEqual(WRITE_PROBES.slice(0, 3), [['PUT', 'contents/.factory-write-probe'], ['POST', 'labels'], ['POST', 'pulls']]);
+  // Measured with a real read-only token (29/11/2026): POST issues {} answers 422 (body checked first), POST labels {} 403.
+  assert.ok(!WRITE_PROBES.some(([m, p]) => m === 'POST' && p === 'issues'));
 });
 
 // Issue #558: a token that can launch automated tasks or change the project's settings is refused too.

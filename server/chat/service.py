@@ -47,7 +47,7 @@ IMAGE_RE = re.compile(r"attachments/chat/[\w-]+\.(?:png|jpe?g|gif|webp)", re.ASC
 # secrets are not probed: their encrypted_value is optional, so an empty body could create an empty secret.
 WRITE_PROBES = (
     ("PUT", "contents/.factory-write-probe"),  # files
-    ("POST", "issues"),  # requests
+    ("POST", "labels"),  # requests (Issues). Never POST issues: GitHub checks its body first, 422 to a read-only token
     ("POST", "pulls"),  # pull requests
     ("PUT", "actions/oidc/customization/sub"),  # Actions (use_default missing)
     ("POST", "keys"),  # Administration: deploy keys

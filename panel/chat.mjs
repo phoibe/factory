@@ -392,7 +392,7 @@ export const hasScopes = (headers) => Boolean(headers?.get('x-oauth-scopes')?.tr
 // optional, so an empty body could create an empty secret.
 export const WRITE_PROBES = [
   ['PUT', 'contents/.factory-write-probe'], // files
-  ['POST', 'issues'], // requests
+  ['POST', 'labels'], // requests (Issues). Never POST issues: GitHub checks its body first and answers 422 to a read-only token
   ['POST', 'pulls'], // pull requests
   ['PUT', 'actions/oidc/customization/sub'], // Actions (use_default missing)
   ['POST', 'keys'], // Administration: deploy keys
@@ -416,7 +416,7 @@ export const probeSaysWritable = (status) => (status >= 200 && status < 300) || 
 // Each probe's right, as GitHub's token page names it: the refusal says which one to remove.
 export const PROBE_RIGHTS = {
   'contents/.factory-write-probe': 'Contents',
-  'issues': 'Issues',
+  'labels': 'Issues',
   'pulls': 'Pull requests',
   'actions/oidc/customization/sub': 'Actions',
   'keys': 'Administration',

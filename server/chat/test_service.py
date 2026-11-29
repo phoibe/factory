@@ -90,7 +90,7 @@ class FakeGitHub:
             # A write probe: GitHub refuses a read-only token before looking at the (empty) body; a writer gets a 422.
             self.probes.append((method, path))
             auth = request.headers["authorization"]
-            writer = "writer" in auth or ("issues" in auth and path.endswith("/issues")) or path in self.writable
+            writer = "writer" in auth or ("issues" in auth and path.endswith("/labels")) or path in self.writable
             if writer and self.probe_limited:  # GitHub's rate limit is a 403 too
                 return httpx.Response(403, json={}, headers={"x-ratelimit-remaining": "0"})
             if self.probe_secondary and path.endswith("/hooks"):  # no header says it: only the message
