@@ -344,6 +344,33 @@ test('si la réponse arrive mais n\'a pas pu être enregistrée, la conversation
   });
 });
 
+test('si je crée en même temps une demande enregistrée et une demande d\'une réponse non enregistrée, la conversation reste ouverte', async () => {
+  const chatServer = { answer: 'Voici.', issues: [first] };
+  const failing = new Set();
+  await withPanel({ chatServer, failing, issueDelay: 1500 }, async ({ page, url, writes }) => {
+    await ask(page, url);
+    const one = page.locator('.proposal', { hasText: first.title });
+    await one.getByRole('button', { name: 'Créer cette demande' }).waitFor();
+    await page.waitForFunction(() => !document.getElementById('chat-send').disabled);
+    const convPath = writes.find((w) => w.method === 'PUT' && /chats\//.test(w.path)).path;
+    failing.add(convPath); // the next answer cannot be saved
+    Object.assign(chatServer, { issues: [second], answer: 'Autre réponse.' });
+    await page.locator('#chat-input').fill('Et aussi autre chose');
+    await page.locator('#chat-send').click();
+    await page.getByText('Réponse reçue, mais conversation non enregistrée. Ne renvoyez pas votre message.').waitFor({ timeout: 10000 });
+    failing.delete(convPath); // the first card's choice can be written again
+    const two = page.locator('.proposal', { hasText: second.title });
+    await one.getByRole('button', { name: 'Créer cette demande' }).click();
+    await page.waitForTimeout(800);
+    await two.getByRole('button', { name: 'Créer cette demande' }).click(); // while the first is still being created
+    await two.getByRole('link', { name: /Voir la demande/ }).waitFor({ timeout: 10000 });
+    await one.getByRole('link', { name: /Voir la demande/ }).waitFor({ timeout: 10000 });
+    await page.waitForTimeout(2000);
+    assert.equal(closedIndex(writes), false);
+    assert.equal(await page.locator('#chat-messages').getByText(NOTICE).count(), 0);
+  });
+});
+
 // Issue #535: the end that waits for the agent's turn happens wherever the owner is once that turn is over.
 const turnConv = () => issue(7, 'Le bouton plante', ['factory:question', 'factory:running'], { body: 'Le bouton Enregistrer plante', comments: 1 });
 const turnThread = () => [

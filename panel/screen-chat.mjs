@@ -705,10 +705,11 @@ async function decide(p, state) {
         }
       }
       marks.delete(key);
-      // Never while an answer is on its way (it may bring new cards), nor while another card of it is being decided.
+      // Never while an answer is on its way (it may bring new cards): the end then waits for it. While another card of
+      // it is being decided, the last of them ends it. Never an answer that could not be saved: it stays open.
       if (!unsaved && here()) {
         // An answer still on its way: the end waits for it (finishWhenDone, issue #521).
-        if (answering()) later.set(open, state === 'created' || later.get(open) ? FINISHED_SAID : '');
+        if (answering()) { if (state === 'created') later.set(open, FINISHED_SAID); }
         else {
           // The turn is over: this click decides now, and a mark left from the turn is used up here.
           earlier = Boolean(later.get(open));
@@ -717,13 +718,14 @@ async function decide(p, state) {
           // does, even in a conversation reopened after an earlier request.
           const ends = state === 'created' || earlier;
           const others = [...deciding].some((k) => k !== key && k.startsWith(`${open}:`));
-          // Another card of it is still being decided: the last of them ends the conversation (decide or finishWhenDone).
-          if (ends && others) later.set(open, FINISHED_SAID);
+          // Another card of it is still being decided: the last of them ends the conversation (decide or finishWhenDone),
+          // unless its last answer could not be saved (review #655).
+          if (ends && others && !chat.conv?.unsaved) later.set(open, FINISHED_SAID);
           finish = ends && !others && !chat.conv?.unsaved && !closedHere(open) && finishesConversation(conversationCards(open, decided));
         }
       } else if (!unsaved && !gone()) {
         // The owner went to another conversation meanwhile: it is put away from there, once its agent is done (#535).
-        later.set(open, state === 'created' || later.get(open) ? FINISHED_SAID : '');
+        if (state === 'created') later.set(open, FINISHED_SAID);
       }
     } catch {
       if (!gone()) toast(state === 'created' ? 'Demande créée, mais ce choix n\'a pas pu être enregistré dans la conversation.' : 'Ce choix n\'a pas pu être enregistré dans la conversation.');
@@ -761,12 +763,13 @@ async function finishWhenDone() {
       const seen = id === chat.open ? openThread(id) : await otherThread(id);
       // Still on its turn, not loaded yet, no answer after a long wait, or GitHub did not answer: the next refresh checks again.
       if (!seen || chat.later !== later || !later.has(id)) continue;
+      const created = Boolean(later.get(id));
+      later.delete(id);
+      // Only a request created ends it, never on top of an answer that could not be saved (review #655).
+      if (!created || seen.closed || seen.unsaved || !finishesConversation(seen.cards)) continue;
       // Away from it, the message names the conversation: the one on screen is not the one put away.
       const title = id === chat.open ? null : chat.list?.find((c) => c.key === id)?.title;
-      const created = Boolean(later.get(id));
-      const said = title ? `Demande créée, « ${title} » rangée dans « Terminées »` : later.get(id);
-      later.delete(id);
-      if (created && !seen.closed && finishesConversation(seen.cards)) await closeConversation({ id, stay: true, said });
+      await closeConversation({ id, stay: true, said: title ? `Demande créée, « ${title} » rangée dans « Terminées »` : FINISHED_SAID });
     }
   } finally {
     if (chat.finishing === later) chat.finishing = null;
@@ -782,7 +785,7 @@ function openThread(id) {
   if (answering() || streaming.has(`${chat.repo}:${id}`) || (slow ? chat.issue?.number !== id : chat.conv?.id !== id)) return null;
   if (slow && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'late') return null;
   const closed = slow ? chat.issue.state === 'closed' : chat.list?.find((c) => c.key === id)?.state === 'closed';
-  return { closed, cards: conversationCards(id, chat.decided) };
+  return { closed, unsaved: Boolean(!slow && chat.conv.unsaved), cards: conversationCards(id, chat.decided) };
 }
 
 // Another conversation, read again from GitHub, or null while its agent is on it (or when it cannot be read).
