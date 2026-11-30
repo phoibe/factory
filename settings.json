@@ -21,6 +21,12 @@
         "all": 91,
         "fable": 100,
         "outside": null
+      },
+      {
+        "at": "2026-11-30T12:13:02.727Z",
+        "all": 93,
+        "fable": 100,
+        "outside": false
       }
     ],
     "calibration": null
