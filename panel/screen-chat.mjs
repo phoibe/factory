@@ -705,19 +705,27 @@ async function decide(p, state) {
         }
       }
       marks.delete(key);
-      // Never while an answer is on its way (it may bring new cards), nor while another card of it is being decided.
+      // Never while an answer is on its way (it may bring new cards): the end then waits for it. While another card of
+      // it is being decided, the last of them ends it. Never an answer that could not be saved: it stays open.
       if (!unsaved && here()) {
         // An answer still on its way: the end waits for it (finishWhenDone, issue #521).
-        if (answering()) later.set(open, state === 'created' || later.get(open) ? FINISHED_SAID : '');
+        if (answering()) { if (state === 'created') later.set(open, FINISHED_SAID); }
         else {
           // The turn is over: this click decides now, and a mark left from the turn is used up here.
           earlier = Boolean(later.get(open));
           later.delete(open);
-          finish = !chat.conv?.unsaved && ![...deciding].some((k) => k !== key && k.startsWith(`${open}:`)) && finishesConversation(conversationCards(open, decided));
+          // Issue #655: only a request created (now, or during the turn) ends the conversation; « Ignorer » alone never
+          // does, even in a conversation reopened after an earlier request.
+          const ends = state === 'created' || earlier;
+          const others = [...deciding].some((k) => k !== key && k.startsWith(`${open}:`));
+          // Another card of it is still being decided: the last of them ends the conversation (decide or finishWhenDone),
+          // unless its last answer could not be saved (review #655).
+          if (ends && others && !chat.conv?.unsaved) later.set(open, FINISHED_SAID);
+          finish = ends && !others && !chat.conv?.unsaved && !closedHere(open) && finishesConversation(conversationCards(open, decided));
         }
       } else if (!unsaved && !gone()) {
         // The owner went to another conversation meanwhile: it is put away from there, once its agent is done (#535).
-        later.set(open, state === 'created' || later.get(open) ? FINISHED_SAID : '');
+        if (state === 'created') later.set(open, FINISHED_SAID);
       }
     } catch {
       if (!gone()) toast(state === 'created' ? 'Demande créée, mais ce choix n\'a pas pu être enregistré dans la conversation.' : 'Ce choix n\'a pas pu être enregistré dans la conversation.');
@@ -738,9 +746,12 @@ async function decide(p, state) {
 
 const FINISHED_SAID = 'Demande créée, conversation rangée dans « Terminées »';
 
-// Issue #521: a card decided while the agent was still on its turn ends the conversation once that turn is over, if
-// every card is then decided and a request was created (the answer may have brought new cards: then it stays open).
-// Issue #535: checked for every conversation waiting for it, the open one or not, at each refresh.
+// Already in « Terminées », as the screen has it: a request made from one of its waiting cards does not end it again.
+const closedHere = (id) => (slowKey(id) ? chat.issue?.number === id && chat.issue.state === 'closed' : chat.list?.find((c) => c.key === id)?.state === 'closed');
+
+// Issue #521: a request created while the agent was still on its turn ends the conversation once that turn is over
+// (issue #655: even when the answer brought new cards, which keep their buttons). A card only ignored meanwhile ends
+// nothing. Issue #535: checked for every conversation waiting for it, the open one or not, at each refresh.
 async function finishWhenDone() {
   const later = chat.later;
   if (chat.finishing === later || !later.ids().length) return;
@@ -752,11 +763,13 @@ async function finishWhenDone() {
       const seen = id === chat.open ? openThread(id) : await otherThread(id);
       // Still on its turn, not loaded yet, no answer after a long wait, or GitHub did not answer: the next refresh checks again.
       if (!seen || chat.later !== later || !later.has(id)) continue;
+      const created = Boolean(later.get(id));
+      later.delete(id);
+      // Only a request created ends it, never on top of an answer that could not be saved (review #655).
+      if (!created || seen.closed || seen.unsaved || !finishesConversation(seen.cards)) continue;
       // Away from it, the message names the conversation: the one on screen is not the one put away.
       const title = id === chat.open ? null : chat.list?.find((c) => c.key === id)?.title;
-      const said = title && later.get(id) ? `Demande créée, « ${title} » rangée dans « Terminées »` : later.get(id);
-      later.delete(id);
-      if (!seen.closed && finishesConversation(seen.cards)) await closeConversation({ id, stay: true, said: said || undefined });
+      await closeConversation({ id, stay: true, said: title ? `Demande créée, « ${title} » rangée dans « Terminées »` : FINISHED_SAID });
     }
   } finally {
     if (chat.finishing === later) chat.finishing = null;
@@ -772,7 +785,7 @@ function openThread(id) {
   if (answering() || streaming.has(`${chat.repo}:${id}`) || (slow ? chat.issue?.number !== id : chat.conv?.id !== id)) return null;
   if (slow && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'late') return null;
   const closed = slow ? chat.issue.state === 'closed' : chat.list?.find((c) => c.key === id)?.state === 'closed';
-  return { closed, cards: conversationCards(id, chat.decided) };
+  return { closed, unsaved: Boolean(!slow && chat.conv.unsaved), cards: conversationCards(id, chat.decided) };
 }
 
 // Another conversation, read again from GitHub, or null while its agent is on it (or when it cannot be read).
@@ -1418,8 +1431,8 @@ const closeServerConversation = (id) => writeChatFile(chat.repo, 'index.json', (
   return index.map((c) => (c.id === id ? { ...c, state: 'closed' } : c));
 }, 'chore(factory): chat index');
 
-// « Terminer », or the end of a conversation whose cards are all decided (issue #516): then the conversation stays on
-// screen (`stay`) and says how it ended (`said`).
+// « Terminer », or the end of a conversation once a request is created from it (issues #516, #655): then the
+// conversation stays on screen (`stay`) and says how it ended (`said`).
 async function closeConversation({ id = chat.open, stay = false, said } = {}) {
   const open = id;
   const server = !slowKey(open); // a live conversation is closed in the branch's index
