@@ -53,6 +53,7 @@ export function drawGauges() {
     button.querySelector('.gauge-age').hidden = !v.age;
     button.classList.toggle('aged', Boolean(v.age));
   }
+  $('gauges').classList.toggle('aged', buttons().some((b) => b.classList.contains('aged')));
   // « Consommation » says in one sentence, under its title, why the gauges no longer update.
   const status = statusSentence(state.live, now);
   const line = $('usage-gauges-status');
@@ -63,8 +64,10 @@ export function drawGauges() {
 }
 
 // The gauges sit on the logo's row when the room left by the logo and the right-hand buttons holds their tightest
-// form; otherwise they take a row of their own under it, and the buttons stay where they are.
+// form; otherwise they take a row of their own under it, and the buttons stay where they are. The tightest form has no
+// room for an age: with one shown, they need the room of « il y a 59 min » beside the bar.
 const INLINE_AT_LEAST = 170;
+const INLINE_AGED_AT_LEAST = 240;
 function fitGauges() {
   const box = $('gauges');
   const top = box.parentElement;
@@ -76,7 +79,7 @@ function fitGauges() {
   const navWidth = shown.reduce((sum, n) => sum + n.offsetWidth, 0) + Math.max(0, shown.length - 1) * (parseFloat(getComputedStyle(nav).columnGap) || 0);
   const brand = top.querySelector('.brand');
   const room = top.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - brand.scrollWidth - navWidth - 2 * gap;
-  top.classList.toggle('gauges-below', room < INLINE_AT_LEAST);
+  top.classList.toggle('gauges-below', room < (box.classList.contains('aged') ? INLINE_AGED_AT_LEAST : INLINE_AT_LEAST));
 }
 if ('ResizeObserver' in window) {
   const watch = new ResizeObserver(() => fitGauges());

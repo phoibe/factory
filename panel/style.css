@@ -908,13 +908,14 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 /* Stale: still grey, but hatched, never the solid grey of a fresh reading. */
 .gauge[data-level="stale"] .gauge-fill { background: var(--muted) repeating-linear-gradient(90deg, transparent 0 3px, var(--track) 3px 5px); }
 .gauge[data-level="stale"] .gauge-name, .gauge[data-level="stale"] .gauge-num, .gauge[data-level="empty"] .gauge-num { color: var(--muted); }
-/* Little room (a phone): « jeu. 18h30 », and the age takes the reset's place, without « il y a ». */
+/* Little room (a phone): « jeu. 18h30 », and the age takes the reset's place, still « il y a 20 min » (a bare « 20 min »
+   would read as a time). */
 @container (max-width: 339px) {
   .gauge-when { display: none; }
   .gauge-when-tight { display: inline; }
   .gauge.aged .gauge-reset { display: none; }
   .gauge.aged .gauge-age { grid-area: 2 / 2 / 3 / -1; justify-self: start; margin-left: 0; }
-  .gauge-ago { display: none; }
+  .gauges.aged .gauge { --bar: 24px; } /* both bars, so they keep the same length */
 }
 /* Tightest (a desktop window with the project list): the name, then the bar and the percent. */
 @container (max-width: 199px) {

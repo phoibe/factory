@@ -34,6 +34,18 @@ const shown = async (page) => page.locator('#gauges').isVisible();
 const waitText = (page, name, text) => page.waitForFunction(([n, t]) => [...document.querySelectorAll('#gauges .gauge')]
   .some((g) => g.textContent.replace(/\s+/g, ' ').includes(n) && g.textContent.replace(/\s+/g, ' ').includes(t)), [name, text]);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// What the eye reads in a gauge's age (hidden parts left out), and the gauge's texts that leave it or overlap.
+const shownAge = async (page, name) => {
+  const age = gauge(page, name).locator('.gauge-age');
+  return (await age.isVisible()) ? flat(await age.innerText()) : '(cachée)';
+};
+const overflowing = (page, name) => gauge(page, name).evaluate((g) => {
+  const b = g.getBoundingClientRect();
+  const text = (c) => { const range = document.createRange(); range.selectNodeContents(c); return range.getBoundingClientRect(); };
+  const shown = [...g.children].filter((c) => c.getBoundingClientRect().width > 0);
+  const boxes = shown.map((c) => [c.className, text(c)]);
+  return boxes.filter(([, t], i) => t.right > b.right - 1 || t.left < b.left || boxes.some(([, o], j) => j !== i && t.top < o.bottom && o.top < t.bottom && t.left < o.right && o.left < t.right && o.width && t.width)).map(([n]) => n);
+});
 
 test('à droite du logo Factory, Tous moteurs puis Fable avec leur barre, leur pourcentage et leur remise à zéro', async () => {
   await withPanel({ viewport: wide, factoryFiles: { 'gauges.json': reading() } }, async ({ page, url }) => {
@@ -339,7 +351,7 @@ async function topWithAndWithout(page) {
 }
 
 test('sur ordinateur à 1200 px avec la liste des projets, les jauges tiennent sur la ligne du logo et la barre ne grandit pas', async () => {
-  for (const readAgo of [2 * MIN, 3 * HOUR]) {
+  for (const readAgo of [2 * MIN, 10 * MIN]) {
     await withPanel({ viewport: { width: 1200, height: 800 }, factoryFiles: { 'gauges.json': reading({ readAgo }) } }, async ({ page, url }) => {
       await page.goto(url);
       await waitText(page, 'Fable', '12 %');
@@ -438,5 +450,41 @@ test('sur téléphone, une remise à zéro avec les minutes tient dans sa jauge'
         assert.equal(clipped, false, `nom ${name} entier (${viewport.width} px)`);
       }
     });
+  }
+});
+
+test('sur ordinateur à 1200 px avec la liste des projets, un relevé de 20 minutes et un relevé périmé de 3 h montrent leur âge', async () => {
+  for (const [r, age] of [[reading({ readAgo: 20 * MIN }), 'il y a 20 min'], [reading({ error: 'missing', readAgo: MIN, gaugeAgo: 3 * HOUR }), 'il y a 3 h']]) {
+    await withPanel({ viewport: { width: 1200, height: 800 }, factoryFiles: { 'gauges.json': r } }, async ({ page, url }) => {
+      await page.goto(url);
+      await waitText(page, 'Fable', '12 %');
+      for (const name of ['Tous moteurs', 'Fable']) {
+        assert.equal(await shownAge(page, name), age, `âge de ${name}`);
+        assert.deepEqual(await overflowing(page, name), [], `${name} déborde`);
+        const clipped = await gauge(page, name).locator('.gauge-name').evaluate((n) => n.scrollWidth > n.getBoundingClientRect().width + 0.5);
+        assert.equal(clipped, false, `nom ${name} entier`);
+      }
+      const logo = await page.locator('.brand').boundingBox();
+      const logout = await page.getByRole('button', { name: 'Se déconnecter' }).boundingBox();
+      assert.ok(Math.abs(logout.y + logout.height / 2 - (logo.y + logo.height / 2)) <= 2, 'Se déconnecter sur la ligne du logo');
+    });
+  }
+});
+
+test('sur téléphone et sur ordinateur vers 1300 px, l\'âge se lit « il y a 20 min », pas comme une heure', async () => {
+  const screens = [[{ width: 390, height: 844 }, true], [{ width: 360, height: 780 }, true], [{ width: 1300, height: 800 }, false]];
+  for (const [viewport, phone] of screens) {
+    for (const [r, age] of [[reading({ readAgo: 20 * MIN }), 'il y a 20 min'], [reading({ error: 'missing', readAgo: MIN, gaugeAgo: 3 * HOUR }), 'il y a 3 h']]) {
+      await withPanel({ viewport, ...(phone ? { device: { hasTouch: true, isMobile: true } } : {}), factoryFiles: { 'gauges.json': r } }, async ({ page, url }) => {
+        await page.goto(url);
+        await waitText(page, 'Fable', '12 %');
+        for (const name of ['Tous moteurs', 'Fable']) {
+          assert.equal(await shownAge(page, name), age, `âge de ${name} (${viewport.width} px)`);
+          assert.deepEqual(await overflowing(page, name), [], `${name} déborde (${viewport.width} px)`);
+          const clipped = await gauge(page, name).locator('.gauge-name').evaluate((n) => n.scrollWidth > n.getBoundingClientRect().width + 0.5);
+          assert.equal(clipped, false, `nom ${name} entier (${viewport.width} px)`);
+        }
+      });
+    }
   }
 });
