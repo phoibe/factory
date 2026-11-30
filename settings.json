@@ -15,7 +15,14 @@
         "hour": 14
       }
     },
-    "readings": [],
+    "readings": [
+      {
+        "at": "2026-11-30T08:19:53.678Z",
+        "all": 91,
+        "fable": 100,
+        "outside": null
+      }
+    ],
     "calibration": null
   },
   "efforts": {
