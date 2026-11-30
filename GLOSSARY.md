@@ -16,6 +16,10 @@ _À éviter_ : cloud, runners hébergés
 L'état d'un projet privé dont les tâches passent sur les machines GitHub parce que le serveur de dev est éteint ou déconnecté.
 _À éviter_ : fallback, repli
 
+**Clé d'abonnement Claude** :
+La clé du compte Claude du propriétaire, gardée dans les secrets de la factory, qui fait travailler Claude en dehors des routines : la discussion en direct de l'onglet « Agent » et les relevés automatiques. Elle ne quitte jamais l'endroit protégé où elle est rangée.
+_À éviter_ : jeton Claude (un jeton, ici, est toujours GitHub), clé API, token
+
 **Clé d'accès des runners** :
 La clé personnelle, limitée aux projets du propriétaire, qui permet à la factory de voir si le serveur de dev est connecté et de basculer les projets.
 _À éviter_ : token, jeton
@@ -233,15 +237,27 @@ Le réglage qui dit à un moteur jusqu'où pousser sa réflexion sur une tâche 
 _À éviter_ : intensité, puissance, budget de réflexion, xhigh
 
 **Jauge du forfait** :
-L'un des deux pourcentages que Claude affiche au propriétaire pour la semaine en cours de son forfait : l'un pour tous les moteurs, l'autre pour Fable seul. Elles comptent tout ce qu'il fait avec Claude, pas seulement la factory, et la factory ne peut pas les lire.
+L'un des deux pourcentages que Claude donne pour la semaine en cours du forfait du propriétaire : « Tous moteurs » et « Fable » (Fable seul). Elles comptent tout ce qu'il fait avec Claude, pas seulement la factory. Claude ne les ouvre à aucun programme officiellement : la factory les obtient par le relevé automatique.
 _À éviter_ : quota, compteur, limite (le moment où une jauge est pleine est la limite du forfait atteinte)
 
+**Jauges du haut** :
+Les deux petites jauges du forfait, « Tous moteurs » et « Fable », toujours visibles dans la barre du haut du tableau de bord : chacune montre le pourcentage du dernier relevé automatique et la remise à zéro annoncée par Claude. Elles ne dépendent de rien de ce qui est saisi sur la page « Consommation ».
+_À éviter_ : quota, compteur, indicateur, widget
+
+**Remise à zéro** :
+Le moment de la semaine où une jauge du forfait repart de 0 % ; chaque jauge a la sienne, et celle de Fable peut tomber à un autre moment. Les jauges du haut suivent celle que Claude annonce ; la page « Consommation » garde celle que le propriétaire y a saisie.
+_À éviter_ : reset, renouvellement, début de semaine
+
 **Relevé** :
-Les pourcentages des deux jauges du forfait, que le propriétaire recopie lui-même sur la page « Consommation » à un moment donné.
+Les pourcentages des deux jauges du forfait, que le propriétaire recopie lui-même sur la page « Consommation » à un moment donné ; c'est sur eux que se fait l'étalonnage.
 _À éviter_ : mesure (ce que la factory compte elle-même), saisie, pointage
 
+**Relevé automatique** :
+Les pourcentages des deux jauges du forfait et leurs remises à zéro, que la factory demande elle-même à Claude, au plus une fois toutes les 10 minutes et seulement quand un tableau de bord est ouvert. Il alimente les jauges du haut et n'est pas un relevé de la page « Consommation » : il ne sert pas à l'étalonnage.
+_À éviter_ : relevé en direct, synchronisation, lecture du quota
+
 **Étalonnage** :
-Le calcul de ce que vaut 1 % de chaque jauge du forfait, fait à partir de deux relevés entre lesquels seule la factory a utilisé Claude. Il sert à dire ce que pèse chaque type de tâche sur la semaine du forfait, et reste valable tant que Claude ne change pas les limites du forfait.
+Le calcul de ce que vaut 1 % de chaque jauge du forfait, fait à partir de deux relevés recopiés par le propriétaire, entre lesquels seule la factory a utilisé Claude. Il sert à dire ce que pèse chaque type de tâche sur la semaine du forfait, et reste valable tant que Claude ne change pas les limites du forfait.
 _À éviter_ : calibrage, conversion, réglage du forfait
 
 **Usage hors factory** :

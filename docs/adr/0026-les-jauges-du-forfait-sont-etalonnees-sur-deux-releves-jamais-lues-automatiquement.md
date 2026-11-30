@@ -8,3 +8,5 @@ Deux autres voies ont été écartées :
 - Un seul relevé par semaine, comparé à ce que la factory a consommé depuis la remise à zéro : le propriétaire utilise aussi Claude en dehors de la factory, la factory aurait donc toujours cru peser plus qu'en réalité.
 
 Limites acceptées : le résultat reste une estimation (toujours précédée de « ≈ »), il faut au moins 5 points d'écart entre les deux relevés, et un usage hors factory oublié fausse l'étalonnage, qu'il suffit alors de refaire.
+
+Remplacée en partie par 0037 (#651) : la factory relève désormais elle-même les deux jauges avec la clé d'abonnement Claude qu'elle a déjà ; l'étalonnage sur deux relevés saisis à la main reste tel quel.
