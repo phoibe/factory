@@ -77,3 +77,9 @@
 {"t":"2026-11-30T10:33:05.106Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Recritique","id":"toolu_01NnqtpNJJnzWwnntNEZVrAu"}
 {"t":"2026-11-30T10:33:06.631Z","kind":"skill","name":"impeccable","id":"toolu_012Dm6i6uWEjtCQD2TXrHHVj"}
 {"t":"2026-11-30T10:33:33.918Z","kind":"agent","model":"sonnet","effort":"low","role":"simple","label":"Captures avant/après","id":"toolu_01GjF3gaHKPTuGtfJT4mxTGP"}
+{"t":"2026-11-30T10:36:26.064Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Phrase Consommation","id":"toolu_01Nc6vvi6Axr4PL2BcLk21wV"}
+{"t":"2026-11-30T10:36:27.301Z","kind":"skill","name":"receiving-code-review","id":"toolu_01SLAZsJbkarjtRjYfVXwDew"}
+{"t":"2026-11-30T10:36:28.893Z","kind":"skill","name":"test-driven-development","id":"toolu_019iLebaVQi3QwDXMbGk75Ew"}
+{"t":"2026-11-30T10:37:04.980Z","kind":"test","cmd":"python3 - <<'EOF'\nimport re\np=…; s=…\ns=… n\\\\'a pas donné les pourcentages au dernier relevé (il y a 3 h).'\"\"\",\"\"\"'Claude n\\\\'a pas donné les pourcentages au dernier relevé (il y a 3 h) : rien à faire,","ok":false,"id":"toolu_01JEoiGQ8FSpQsFbhT9enZWa"}
+{"t":"2026-11-30T10:37:38.367Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\nold=…\"`Claude n'a pas donné les pourcentages au dernier relevé${age ? ` (${age})` : ''}.`\"\"\"\nassert old in s\ns=… n'a pas donné les pourcentages au dernier relevé${age ? ` ($","ok":true,"id":"toolu_01JhSSs32V656JhmSKZhaDCu"}
+{"t":"2026-11-30T10:38:49.735Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ns=… The sentence under the « Consommation » title when the gauges no longer update (what happens and what to do), or null, with the link to renew a\n// refused key.\"\"\",\"\"\"// ","ok":true,"id":"toolu_01U2KVLSYYhwm76SnaDnSmYc"}

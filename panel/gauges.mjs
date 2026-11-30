@@ -77,8 +77,8 @@ export function gaugeView(key, live, now) {
   return { state: past ? 'reset' : 'fresh', stale: old, level, percent, fill: Math.min(percent, 100) / 100, text, reset: past ? '' : resetText(g.reset), resetTight: past ? '' : resetText(g.reset, 'tight'), age, label };
 }
 
-// The sentence under the « Consommation » title when the gauges no longer update, or null, with the link to renew a
-// refused key. The age is the oldest stale gauge's, left out when no gauge was ever given.
+// The sentence under the « Consommation » title when the gauges no longer update (what happens and what to do), or
+// null, with the link to renew a refused key. The age is the oldest stale gauge's, left out when no gauge was ever given.
 export function statusSentence(live, now) {
   if (!live || live.error === null) return null;
   const ages = ['all', 'fable'].map((k) => live[k]).filter((g) => g && stale(live, g)).map((g) => now.getTime() - Date.parse(g.at));
@@ -86,5 +86,5 @@ export function statusSentence(live, now) {
   if (live.error === 'refused') {
     return { text: `Claude a refusé la clé d'abonnement de la factory${age ? ` (dernier relevé ${age})` : ''}.`, tone: 'warn', link: { text: 'Renouveler la clé', href: RENEW_KEY_URL } };
   }
-  return { text: `Claude n'a pas donné les pourcentages au dernier relevé${age ? ` (${age})` : ''}.`, tone: 'muted', link: null };
+  return { text: `Claude n'a pas donné les pourcentages au dernier relevé${age ? ` (${age})` : ''} : rien à faire, la factory réessaie toute seule.`, tone: 'muted', link: null };
 }

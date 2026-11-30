@@ -295,11 +295,11 @@ test('quand Claude a refusé la clé, la page Consommation le dit en une phrase 
   });
 });
 
-test('quand Claude n\'a pas donné les pourcentages, la page le dit en une phrase courte', async () => {
+test('quand Claude n\'a pas donné les pourcentages, la page dit que la factory réessaie toute seule', async () => {
   await withPanel({ viewport: desk, factoryFiles: { 'gauges.json': reading({ error: 'missing', readAgo: MIN, gaugeAgo: 3 * HOUR }) } }, async ({ page, url }) => {
     await openUsage(page, url);
     await statusLine(page).waitFor();
-    assert.equal(flat(await statusLine(page).innerText()), 'Claude n\'a pas donné les pourcentages au dernier relevé (il y a 3 h).');
+    assert.equal(flat(await statusLine(page).innerText()), 'Claude n\'a pas donné les pourcentages au dernier relevé (il y a 3 h) : rien à faire, la factory réessaie toute seule.');
   });
 });
 

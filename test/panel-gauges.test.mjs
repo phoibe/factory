@@ -122,7 +122,7 @@ test('an unreadable file is no reading; a broken gauge is dropped alone', () => 
   assert.equal(parseGauges({ ...l, error: 'refused' }).error, 'refused');
 });
 
-test('the status sentence of « Consommation » says what happens, with a link to renew a refused key', () => {
+test('the status sentence of « Consommation » says what happens and what to do, with a link to renew a refused key', () => {
   const refused = statusSentence(live({ error: 'refused', readAgo: MIN, gaugeAgo: 3 * H }), NOW);
   assert.equal(refused.tone, 'warn');
   assert.equal(plain(refused.text), 'Claude a refusé la clé d\'abonnement de la factory (dernier relevé il y a 3 h).');
@@ -130,12 +130,12 @@ test('the status sentence of « Consommation » says what happens, with a link t
   assert.match(RENEW_KEY_URL, /^https:\/\/github\.com\/phoibe\/factory#/);
   const missing = statusSentence(live({ error: 'missing', readAgo: MIN, gaugeAgo: 3 * H }), NOW);
   assert.equal(missing.tone, 'muted');
-  assert.equal(plain(missing.text), 'Claude n\'a pas donné les pourcentages au dernier relevé (il y a 3 h).');
+  assert.equal(plain(missing.text), 'Claude n\'a pas donné les pourcentages au dernier relevé (il y a 3 h) : rien à faire, la factory réessaie toute seule.');
   assert.equal(missing.link, null);
   const never = statusSentence(live({ all: null, fable: null, error: 'refused' }), NOW);
   assert.equal(plain(never.text), 'Claude a refusé la clé d\'abonnement de la factory.');
   const neverMissing = statusSentence(live({ all: null, fable: null, error: 'missing' }), NOW);
-  assert.equal(plain(neverMissing.text), 'Claude n\'a pas donné les pourcentages au dernier relevé.');
+  assert.equal(plain(neverMissing.text), 'Claude n\'a pas donné les pourcentages au dernier relevé : rien à faire, la factory réessaie toute seule.');
   assert.equal(statusSentence(live(), NOW), null);
   assert.equal(statusSentence(null, NOW), null);
 });
