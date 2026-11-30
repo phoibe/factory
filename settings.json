@@ -18,6 +18,8 @@
     "readings": [],
     "calibration": null
   },
-  "efforts": {},
+  "efforts": {
+    "audit": "medium"
+  },
   "economy": false
 }
