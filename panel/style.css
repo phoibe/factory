@@ -4,7 +4,7 @@
   --bg: #fbfbfa; --surface: #ffffff; --text: #0e0f11; --muted: #5f6368; --line: #e6e6e3;
   --accent: #1850e8; --accent-text: #ffffff; --you: #1850e8; --you-bg: #eaf0ff; --ok: #1a7f4b; --danger: #c62828;
   --surface-2: #f4f4f2; --track: #e6e6e3; --work: #5f6368; --you-line: #b9cbfa; --danger-bg: #fdecea;
-  --shadow: none; --warn-soft: #fff4e5; --warn-line: #f3c58f; --ok-soft: #ebf6ef; --ok-line: #a9d8bc;
+  --shadow: none; --warn-soft: #fff4e5; --warn-line: #f3c58f; --warn: #b45309; --ok-soft: #ebf6ef; --ok-line: #a9d8bc;
   --radius: 14px; --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -12,14 +12,15 @@
     --bg: #101113; --surface: #18191c; --text: #f2f2ef; --muted: #9aa0a6; --line: #2a2c30;
     --accent: #6c93ff; --accent-text: #0e0f11; --you: #6c93ff; --you-bg: #16213f; --ok: #6fcf97; --danger: #ff8a80;
     --surface-2: #1d1e22; --track: #2a2c30; --work: #9aa0a6; --you-line: #2c437f; --danger-bg: #3a1f1c;
-    --shadow: none; color-scheme: dark; --warn-soft: #33240f; --warn-line: #6b4a1f; --ok-soft: #12291c; --ok-line: #285c3d;
+    --shadow: none; color-scheme: dark; --warn-soft: #33240f; --warn-line: #6b4a1f; --warn: #f0a050; --ok-soft: #12291c; --ok-line: #285c3d;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 a { color: var(--accent); }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 2; }
-.brand { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .01em; color: var(--text); text-decoration: none; }
+.brand { flex: none; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .01em; color: var(--text); text-decoration: none; }
+/* The logo never shrinks: squeezed by buttons a little too wide, it grew taller and moved them (#651). */
 .brand svg { width: 22px; height: 22px; color: var(--text); }
 [hidden] { display: none !important; } /* a hidden button, link or select never shows, whatever its own display */
 nav { display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -876,3 +877,73 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
   .usage-toggle .chev { margin-top: .55em; }
   .usage-toggle::after { content: ""; position: absolute; inset: -12px -8px; }
 }
+
+/* ---- Top plan gauges (issue #651, DESIGN.md « Jauges du haut »): right of the logo, the nav stays right ---- */
+.gauges { container-type: inline-size; display: flex; align-items: center; gap: 12px; flex: 1 1 0; min-width: 0; }
+.gauges[hidden] { display: none; }
+.top:has(.gauges:not([hidden])) nav { margin-left: auto; }
+/* No room for even the tightest form beside the logo and the buttons (fitGauges in screen-gauges.mjs): the gauges take
+   a row of their own under the logo; the logo and the buttons keep their row and their places. */
+.top.gauges-below { flex-wrap: wrap; row-gap: 0; }
+.top.gauges-below nav { flex: 1 1 0; justify-content: safe flex-end; }
+.top.gauges-below .gauges { order: 1; flex: 1 0 100%; }
+.top.gauges-below .new-version { order: 2; }
+/* Two lines: the name and the percent, then the bar (the same length in both gauges), the reset and the age. */
+.top .gauge { --bar: 32px; display: grid; grid-template-columns: var(--bar) minmax(auto, 1fr) auto; grid-template-areas: "name name num" "bar reset age"; align-content: center; gap: 2px 4px; min-height: 44px; min-width: min-content; padding: 2px 4px; background: transparent; border-color: transparent; border-radius: 10px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.25; white-space: nowrap; text-align: left; }
+.top .gauge:hover { border-color: var(--line); }
+/* The name is never the part that gives way: on a gauge short of room, the reset or the age ends in « … ». */
+.gauge-name { grid-area: name; min-width: max-content; }
+.gauge-num { grid-area: num; justify-self: end; }
+.gauge-name, .gauge-num { color: var(--text); }
+.gauge-bar { grid-area: bar; align-self: center; display: block; width: var(--bar); height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.gauge-reset { grid-area: reset; color: var(--muted); }
+.gauge-reset, .gauge-age { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gauge:not(.aged) .gauge-reset { grid-column: 2 / -1; }
+.gauge-age { grid-area: age; justify-self: end; margin-left: 4px; color: var(--muted); }
+.gauge-sep, .gauge-when-tight { display: none; }
+.gauge-reset[hidden], .gauge-age[hidden] { display: none; }
+/* Nothing read yet: the name, then « relevé en cours… » under it, without the empty bar. */
+.gauge[data-level="empty"] .gauge-num { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+.gauge[data-level="empty"] .gauge-bar { display: none; }
+.gauge-fill { display: block; height: 100%; border-radius: 999px; background: var(--muted); }
+.gauge[data-level="high"] .gauge-fill { background: var(--warn); }
+.gauge[data-level="full"] .gauge-fill { background: var(--danger); }
+/* Stale: still grey, but hatched, never the solid grey of a fresh reading. */
+.gauge[data-level="stale"] .gauge-fill { background: var(--muted) repeating-linear-gradient(90deg, transparent 0 3px, var(--track) 3px 5px); }
+.gauge[data-level="stale"] .gauge-name, .gauge[data-level="stale"] .gauge-num, .gauge[data-level="empty"] .gauge-num { color: var(--muted); }
+/* Little room (a phone): « jeu. 18h30 », and the age takes the reset's place, still « il y a 20 min » (a bare « 20 min »
+   would read as a time). */
+@container (max-width: 339px) {
+  .gauge-when { display: none; }
+  .gauge-when-tight { display: inline; }
+  .gauge.aged .gauge-reset { display: none; }
+  .gauge.aged .gauge-age { grid-area: 2 / 2 / 3 / -1; justify-self: start; margin-left: 0; }
+  .gauges.aged .gauge { --bar: 24px; } /* both bars, so they keep the same length */
+}
+/* Tightest (a desktop window with the project list): the name, then the bar and the percent. */
+@container (max-width: 199px) {
+  .top .gauge { grid-template-areas: "name name name" "bar num num"; }
+  .gauge-num { justify-self: start; }
+  .gauge-reset, .gauge-age, .gauge.aged .gauge-age { display: none; }
+}
+/* Room enough: one line per gauge, « Tous moteurs ▬ 43 % · lun. 9 h il y a 20 min ». */
+@container (min-width: 640px) {
+  .top .gauge { --bar: 48px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: .8125rem; }
+  .top .gauge > * { flex: none; }
+  .gauge-sep { display: inline; }
+  .gauge[data-level="empty"] .gauge-bar { display: block; }
+}
+/* Short of room (fitGauges measures it): the padding and the gaps inside each gauge give way first, then the two bars
+   alike; the names never. */
+.gauges.snug .gauge { padding-inline: 0; column-gap: 2px; }
+.gauges.short .gauge { --bar: 16px; }
+@media (max-width: 600px) {
+  .top { column-gap: 8px; }
+  .gauges { justify-content: flex-end; }
+  .top .gauge { padding: 2px; }
+}
+/* « Consommation »: why the gauges no longer update, under the title. */
+.gauges-status { margin: 0 0 24px; }
+.gauges-status.warn { color: var(--danger); }
+.gauges-status.muted { color: var(--muted); }
+.gauges-status a { white-space: nowrap; }

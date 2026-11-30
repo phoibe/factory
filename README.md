@@ -53,6 +53,10 @@ Issue / commentaire / PR ──► GitHub Actions (relay.yml) ──► decide()
    (compte [Modal](https://modal.com), Settings → API Tokens) et `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
    Le workflow du panneau déploie alors `server/chat` et le panneau l'utilise. Sans eux, chaque message du chat
    passe par une issue `factory:question` et la routine de l'agent (une minute ou plus).
+   `CLAUDE_CODE_OAUTH_TOKEN` alimente aussi les deux jauges du haut du tableau de bord (« Tous moteurs » et
+   « Fable ») : sans lui, elles restent sur « indisponible ». Si Claude refuse la clé (la page « Consommation »
+   le dit), renouvelez-la : `claude setup-token`, puis remplacez le secret `CLAUDE_CODE_OAUTH_TOKEN` par la
+   nouvelle valeur.
 
 ## Limites connues
 

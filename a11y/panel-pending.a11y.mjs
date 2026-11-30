@@ -99,6 +99,8 @@ test('a waiting « go » card keeps a grey « go » that sends at the touch; a b
     await page.route('https://api.github.com/**', (route) => {
       const path = new URL(route.request().url()).pathname;
       const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      // The top gauges ask for a reading on load (issue #651): not a write of the project.
+      if (path === '/repos/phoibe/factory/actions/workflows/gauges.yml/dispatches') return route.fulfill({ status: 204 });
       if (route.request().method() === 'POST') { posted.push(path); return json({}); }
       if (path === '/user/repos') return json([{ full_name: 'o/r', name: 'r', owner: { login: 'o' }, private: true, html_url: 'http://x/o/r', homepage: '' }]);
       if (path.endsWith('/contents/factory.config.json')) return json({ content: Buffer.from('{}').toString('base64'), encoding: 'base64' });

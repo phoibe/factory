@@ -1,0 +1,31 @@
+# The top plan gauges' reading (issue #651, scripts/gauges.mjs): one tiny request to Claude with the owner's
+# subscription key (the CLAUDE_CODE_OAUTH_TOKEN secret, already used by the live chat), whose answer headers carry the
+# weekly « Tous moteurs » and « Fable » percentages; written to gauges.json on the factory-runners branch.
+# The request uses Fable: only that engine's answers carry the Fable gauge, and a refused request consumes nothing.
+# No schedule on purpose: only a dashboard that is open starts it (at most once per 10 minutes, re-checked by the
+# script), so a closed dashboard reads nothing and consumes nothing. Runs here, in the factory: a public project, so
+# these minutes are free.
+name: Plan gauges
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plan-gauges
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/gauges.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

@@ -190,6 +190,8 @@ const UNSTAMPED = new Set(['version.json', 'chat-server.json']);
 // Call sites whose quoted names are not files of the site but paths in a GitHub repository (runner settings, chat
 // branch, Vercel), matched against the code just before the name: the same name anywhere else is still flagged.
 const REMOTE = /(?:\b(?:runnersFile|readRunnersFile|branchJson)\(\s*|\bwriteChatFile\([^,()]*,\s*|\bpath:\s*)$/;
+// Names exempt only at their one declaration: the top gauges' file on factory-runners (issue #651, panel/gauges.mjs).
+const REMOTE_NAMES = new Map([['gauges.json', /(?:^|\n)export const GAUGES_FILE = $/]]);
 // Module specifiers: `import … from '…'`, `export … from '…'`, `import '…'` and `import('…')`.
 // Written on purpose independently of STATIC/DYNAMIC in scripts/stamp-panel.mjs, so they do not share a blind spot.
 const SPECIFIERS = /^\s*(?:import|export)\b[^;]*?\bfrom\s*(['"])[^'"]*\1|^\s*import\s*(['"])[^'"]*\2|\bimport\s*\(\s*(['"])[^'"]*\3\s*\)/gm;
@@ -205,7 +207,7 @@ function unversionedLoads(text) {
   for (const m of code.matchAll(/(['"`])((?:\.{1,2}\/)?[\w./-]+\.(?:json|js|css|mjs|html|txt))(?:\?[^'"`\s]*)?\1/g)) {
     const name = m[2].replace(/^(?:\.{1,2}\/)+/, '');
     const before = code.slice(0, m.index);
-    if (UNSTAMPED.has(name) || REMOTE.test(before)) continue;
+    if (UNSTAMPED.has(name) || REMOTE.test(before) || REMOTE_NAMES.get(name)?.test(before)) continue;
     if (/\bversioned\(\s*$/.test(before)) continue;
     found.push(m[0]);
   }
@@ -230,8 +232,15 @@ test('the guard over run-time loads exempts a repository path by its call site, 
   assert.deepEqual(unversionedLoads("await fetch('index.json');"), ["'index.json'"]);
   const remote = "runnersFile('settings.json'); readRunnersFile('status.json'); branchJson('index.json');\n"
     + "writeChatFile(repo, 'index.json', f); writeChatFile(chat.repo, 'index.json', (index) => x);\n"
-    + "const tree = [{ path: 'vercel.json', mode: '100644' }];";
+    + "const tree = [{ path: 'vercel.json', mode: '100644' }];\nexport const GAUGES_FILE = 'gauges.json';";
   assert.deepEqual(unversionedLoads(remote), []);
+});
+
+test('the gauges\' file is exempt only as the one constant that names it', () => {
+  assert.deepEqual(unversionedLoads("export const GAUGES_FILE = 'gauges.json';"), []);
+  assert.deepEqual(unversionedLoads("export const GAUGES_FILE = 'extra.json';"), ["'extra.json'"]);
+  assert.deepEqual(unversionedLoads("let GAUGES_FILE = 'gauges.json';"), ["'gauges.json'"]);
+  assert.deepEqual(unversionedLoads("GAUGES_FILE = 'gauges.json'; fetch('gauges.json');"), ["'gauges.json'", "'gauges.json'"]);
 });
 
 /** Every unversioned run-time load in the panel modules of `root`, as `path: load`. */
