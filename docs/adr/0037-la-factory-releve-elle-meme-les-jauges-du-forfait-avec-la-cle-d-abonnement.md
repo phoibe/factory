@@ -7,3 +7,5 @@ Limite acceptée : ce n'est pas un service promis par Anthropic, mais une inform
 Quand relever : seulement quand un tableau de bord est ouvert (à l'ouverture, toutes les 10 minutes, au retour sur l'onglet), et jamais plus d'un relevé toutes les 10 minutes, quel que soit le nombre d'écrans ouverts ; tableau de bord fermé, rien n'est relevé ni consommé. Un relevé toutes les 30 minutes jour et nuit (environ 340 par semaine) a été écarté : des chiffres toujours frais à l'ouverture ne valaient pas de consommer en permanence.
 
 La page « Consommation » ne change pas : l'étalonnage reste fait sur deux relevés recopiés à la main, car seul le propriétaire sait s'il a utilisé Claude ailleurs entre deux relevés, ce qu'un relevé automatique ne peut pas savoir.
+
+Précision à la construction : la petite question est posée avec Fable, et non avec le moteur le plus léger, car seules les réponses de Fable portent le pourcentage Fable ; une question refusée parce que la semaine Fable est épuisée porte quand même les deux pourcentages et ne consomme rien.

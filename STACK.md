@@ -21,7 +21,7 @@
 ## Données
 - **Pas de base de données classique** : tout est stocké dans GitHub.
 - **Demandes GitHub et leurs étiquettes** — vos demandes, leurs échanges et l'étape où elles en sont
-- **Branches dédiées** — les conversations de la discussion, les images collées, les captures avant/après et l'état du serveur de dev
+- **Branches dédiées** — les conversations de la discussion, les images collées, les captures avant/après et l'état du serveur de dev, et le dernier relevé automatique des jauges du haut
 - **Navigateur** — votre jeton GitHub est gardé dans le navigateur du panneau et ne le quitte jamais ; la discussion en direct transmet à son serveur seulement un second jeton, limité à la lecture, sans qu'il soit conservé
 
 ## Bibliothèques
@@ -38,7 +38,7 @@
 
 ## Services nécessaires
 - **GitHub** — garde le code, les demandes et les données, fait tourner le moteur et publie le panneau. Gratuit, compte nécessaire. Le dépôt factory est public : GitHub Actions y est illimité, et GitHub Pages accepte un site de 1 Go et environ 100 Go de trafic par mois.
-- **Claude (abonnement)** — fait travailler l'agent et répond dans la discussion. Payant, compte nécessaire. Le nombre de lancements de l'agent par jour dépend de votre abonnement.
+- **Claude (abonnement)** — fait travailler l'agent et répond dans la discussion. Payant, compte nécessaire. Le nombre de lancements de l'agent par jour dépend de votre abonnement. Il donne aussi les pourcentages des deux jauges du haut : une toute petite question lui est posée depuis une machine GitHub, au plus une fois toutes les 10 minutes et seulement quand un tableau de bord est ouvert.
 - **Modal** — héberge le serveur de discussion en direct. Gratuit, compte nécessaire. Gratuit jusqu'à 30 $ d'usage par mois.
 - **ntfy** — envoie les alertes sur votre téléphone. Gratuit, sans compte. Le service public limite le nombre de messages par jour (limite à vérifier), très au-dessus de l'usage de la factory.
 
