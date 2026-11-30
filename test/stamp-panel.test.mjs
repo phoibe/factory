@@ -188,8 +188,9 @@ test('buildSite skips the dotfiles at the top of the panel, as `cp -r panel/*` d
 // Files the panel loads at run time that must follow GitHub's or the server's latest, never the build (no-store).
 const UNSTAMPED = new Set(['version.json', 'chat-server.json']);
 // Call sites whose quoted names are not files of the site but paths in a GitHub repository (runner settings, chat
-// branch, Vercel), matched against the code just before the name: the same name anywhere else is still flagged.
-const REMOTE = /(?:\b(?:runnersFile|readRunnersFile|branchJson)\(\s*|\bwriteChatFile\([^,()]*,\s*|\bpath:\s*)$/;
+// branch, Vercel, the top gauges' file of issue #651), matched against the code just before the name: the same name
+// anywhere else is still flagged.
+const REMOTE = /(?:\b(?:runnersFile|readRunnersFile|branchJson)\(\s*|\bwriteChatFile\([^,()]*,\s*|\bpath:\s*|\bGAUGES_FILE\s*=\s*)$/;
 // Module specifiers: `import … from '…'`, `export … from '…'`, `import '…'` and `import('…')`.
 // Written on purpose independently of STATIC/DYNAMIC in scripts/stamp-panel.mjs, so they do not share a blind spot.
 const SPECIFIERS = /^\s*(?:import|export)\b[^;]*?\bfrom\s*(['"])[^'"]*\1|^\s*import\s*(['"])[^'"]*\2|\bimport\s*\(\s*(['"])[^'"]*\3\s*\)/gm;
@@ -230,7 +231,7 @@ test('the guard over run-time loads exempts a repository path by its call site, 
   assert.deepEqual(unversionedLoads("await fetch('index.json');"), ["'index.json'"]);
   const remote = "runnersFile('settings.json'); readRunnersFile('status.json'); branchJson('index.json');\n"
     + "writeChatFile(repo, 'index.json', f); writeChatFile(chat.repo, 'index.json', (index) => x);\n"
-    + "const tree = [{ path: 'vercel.json', mode: '100644' }];";
+    + "const tree = [{ path: 'vercel.json', mode: '100644' }];\nexport const GAUGES_FILE = 'gauges.json';";
   assert.deepEqual(unversionedLoads(remote), []);
 });
 
