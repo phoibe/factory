@@ -1,0 +1,29 @@
+{
+ "id": "20261130-124308-c8eid",
+ "title": "Je viens de créer une nouvelle demande via l'agent dans le projet…",
+ "state": "open",
+ "created": "2026-11-30T12:43:32Z",
+ "updated": "2026-11-30T12:43:32Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Je viens de créer une nouvelle demande via l'agent dans le projet Yolivesound. Pourtant, la conversation dans l'agent n'est pas passée à terminée.",
+   "images": [],
+   "at": "2026-11-30T12:43:32Z"
+  },
+  {
+   "who": "agent",
+   "text": "Ce n'est pas le fonctionnement prévu. Une conversation est censée passer toute seule à « Terminées » dès que vous avez créé une demande depuis l'agent. Je n'ai pas trouvé la cause exacte de ce cas.\n\nD'après ce que j'ai lu dans le code, le rangement ne se fait que si toutes ces conditions sont réunies :\n- Il ne reste aucune autre proposition de l'agent en attente de votre choix. Si l'agent en a fait plusieurs, il faut avoir créé ou ignoré chacune.\n- L'agent a fini de répondre.\n- La conversation est bien enregistrée, sans modification en cours.\n- Vous êtes toujours sur la conversation, ou la bascule se fait quand l'agent a terminé.\n\nJe n'ai pas pu savoir laquelle de ces conditions a bloqué chez vous. Je n'ai pas non plus pu regarder le projet Yolivesound lui-même. Il se peut qu'il utilise une version plus ancienne du tableau de suivi. Tout cela vient de la lecture du code, pas d'un test sur votre cas.\n\n⚠️ Pour que je cherche la cause, dites-moi si l'agent avait proposé une seule carte ou plusieurs. Dites-moi aussi si vous avez changé de conversation juste après avoir cliqué.\n\nJe vous propose cette fiche. Relisez-la et cliquez si vous êtes d'accord.",
+   "at": "2026-11-30T12:43:32Z",
+   "proposals": [
+    {
+     "id": "811c3844-0",
+     "kind": "bug",
+     "title": "La conversation de l'agent ne passe pas à « Terminées » après la création d'une demande",
+     "body": "Le propriétaire a créé une nouvelle demande via l'agent dans le projet Yolivesound. La conversation de l'agent n'est pourtant pas passée à « Terminée ».\n\nComportement attendu (issue #516) : une conversation se range toute seule dans « Terminées » quand plus aucune carte proposée par l'agent n'attend de choix et qu'au moins une demande a été créée. Si toutes les cartes sont ignorées, elle reste ouverte.\n\nCe qui existe : la règle est dans le panneau (finishesConversation). Le rangement est différé si l'agent répond encore, si la conversation n'est pas enregistrée, si une autre carte est en cours de décision, ou si le propriétaire est parti sur une autre conversation.\n\nCause non identifiée : à vérifier si le cas vient d'une carte restée en attente, d'une conversation non enregistrée, d'un changement d'écran juste après le clic, ou d'une version plus ancienne du panneau dans le projet Yolivesound.\n\nPour reproduire : ouvrir une conversation avec l'agent, lui faire proposer une carte, cliquer « Créer cette demande », puis vérifier que la conversation passe bien à « Terminées ».",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
