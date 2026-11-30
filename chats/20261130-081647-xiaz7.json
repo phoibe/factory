@@ -21,7 +21,8 @@
      "kind": "feature",
      "title": "Deux jauges de quota toujours visibles (hebdo général et Fable)",
      "body": "Demande : « Je voudrais avoir toujours visible dans la factory deux jauges : une jauge avec mon quota Claude hebdomadaire général et une autre avec le quota Fable. »\n\nContexte : l'écran Consommation suit déjà deux compteurs, « Tous moteurs » et « Fable ». Il contient la remise à zéro hebdomadaire, les relevés en pourcentage saisis à la main et une estimation de la consommation par type de tâche. Aucune jauge n'est visible en permanence sur les autres écrans. Il faudrait afficher deux jauges compactes (général et Fable), visibles sur tous les écrans, alimentées par les données déjà calculées. Elles montreraient le pourcentage estimé et la date de remise à zéro. Quand aucun relevé n'est calibré, elles devraient l'indiquer clairement.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/651"
     }
    ]
   }
