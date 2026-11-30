@@ -29,3 +29,8 @@ Questions skipped: run autonome de la factory.
 
 ## Detector
 CLI: 8 findings on index.html + style.css, all pre-existing or false positives (lightbox src set at runtime, chat typing dots, Geist font, side-tab) except `design-system-font-size` style.css:887 (12 px gauges, asked by DESIGN.md on phone). In-page: 1 finding (overused font), nothing on the gauges.
+
+## Re-critique (single assessment, after fixes): 30/40
+Fixed: orange contrast (new `warn` token, 4.02:1 light / 6.56:1 dark), refused-key sentence shortened with a « Renouveler la clé » link, hatched stale bar, 12 px phone gap, equal bar widths, no truncated names at 390/360 px, minimum visible fill, right buttons never pushed.
+Found again and fixed without a new critique: age hidden at ~1180–1260 px (gauges now take their own row there), bare « 20 min » now « il y a 20 min ».
+Remaining (P3): one-line gauges close to « Outils Mac » at ~1680 px; values under ~19 % draw the same minimum bar; at 360 px a « Tous moteurs » of 104 % or more can be cut.
