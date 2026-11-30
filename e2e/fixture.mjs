@@ -54,6 +54,8 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // `writes` and created like the features: added to `issues` (number 100 + its length) and answered in full.
 // `chatServer.steps`: [[ms, event], …] the chat server writes, each `ms` after the previous one, before its usual
 // `delta` / `answer` / `done`; the chat is then a real local server (a page route sends a whole body at once).
+// `gaugeAsks` (issue #651): the body of each request to start the top gauges' reading (gauges.yml), kept out of `writes`;
+// their file is `factoryFiles['gauges.json']`, read at each request (a journey may change it on the way).
 // `chatServer.down` (read at each request): the chat server is unreachable, each `/chat` call is recorded in
 // `chatCalls` then refused. `chatServer.saveDelay`: ms GitHub takes to answer a write of the `factory-chat` branch.
 export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {} }, journey) {
@@ -67,6 +69,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
   }).listen(0);
   const browser = await launchBrowser(server);
   const writes = [];
+  const gaugeAsks = [];
   const reads = [];
   const probes = [];
   let chatHttp = null;
@@ -121,7 +124,8 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/x-ndjson' }, body: events.map((e) => JSON.stringify(e)).join('\n') + '\n' });
       });
     }
-    await page.route('https://api.github.com/**', async (route) => {
+    // On the context: a second page of the same journey (a second screen, issue #651) talks to the same fake GitHub.
+    await context.route('https://api.github.com/**', async (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
       // `etag`: GitHub's ETags on reads, and « 304 Not Modified » when the panel already has the same answer.
@@ -211,6 +215,11 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         const text = data === 'invalid' ? '{ not json' : JSON.stringify(data);
         return json({ content: Buffer.from(text).toString('base64'), encoding: 'base64', sha: 'u' });
       }
+      // Issue #651: a dashboard asking for a reading of the top gauges goes to `gaugeAsks`, not to `writes`.
+      if (req.method() === 'POST' && path === '/repos/phoibe/factory/actions/workflows/gauges.yml/dispatches') {
+        gaugeAsks.push(req.postDataJSON());
+        return route.fulfill({ status: 204 });
+      }
       if (req.method() !== 'GET') {
         writes.push({ method: req.method(), path, body: req.postDataJSON?.() ?? null });
         if (writeDelay) await new Promise((r) => setTimeout(r, writeDelay));
@@ -285,7 +294,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (/^\/repos\/[^/]+\/[^/]+\/contents\//.test(path)) return json({ message: 'Not Found' }, 404);
       return json([]);
     });
-    await journey({ page, writes, reads, probes, chatCalls, chatBranch, context, browser, url: `http://localhost:${server.address().port}/` });
+    await journey({ page, writes, gaugeAsks, reads, probes, chatCalls, chatBranch, context, browser, url: `http://localhost:${server.address().port}/` });
   } finally {
     await browser.close();
     server.close();

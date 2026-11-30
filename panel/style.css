@@ -876,3 +876,41 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
   .usage-toggle .chev { margin-top: .55em; }
   .usage-toggle::after { content: ""; position: absolute; inset: -12px -8px; }
 }
+
+/* ---- Top plan gauges (issue #651, DESIGN.md « Jauges du haut »): right of the logo, the nav stays right ---- */
+/* The bar wraps only when the gauges have no room beside the logo and the buttons (a narrow window with the project
+   list): the buttons then take a row of their own, still on the right. */
+.top:has(.gauges:not([hidden])) { flex-wrap: wrap; row-gap: 0; }
+.gauges { container-type: inline-size; display: flex; align-items: center; gap: 4px; flex: 1 1 236px; min-width: 0; }
+.gauges[hidden] { display: none; }
+.top:has(.gauges:not([hidden])) nav { margin-left: auto; }
+.top .gauge { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name num" "bar when"; align-content: center; gap: 2px 4px; min-height: 44px; min-width: 0; padding: 2px 4px; background: transparent; border-color: transparent; border-radius: 10px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.25; white-space: nowrap; text-align: left; }
+.top .gauge:hover { border-color: var(--line); }
+.gauge-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; }
+.gauge-num { grid-area: num; justify-self: end; }
+.gauge-name, .gauge-num { color: var(--text); }
+.gauge-bar { grid-area: bar; align-self: center; display: block; min-width: 24px; height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.gauge-reset, .gauge-age { grid-area: when; justify-self: end; color: var(--muted); }
+.gauge.aged .gauge-reset, .gauge-sep { display: none; }
+.gauge-reset[hidden], .gauge-age[hidden] { display: none; }
+/* Two lines and nothing read yet: the name, then « relevé en cours… » under it, without the empty bar. */
+.gauge[data-level="empty"] .gauge-num { grid-area: auto; grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+.gauge[data-level="empty"] .gauge-bar { display: none; }
+.gauge-fill { display: block; height: 100%; border-radius: 999px; background: var(--muted); }
+.gauge[data-level="high"] .gauge-fill { background: var(--warn-line); }
+.gauge[data-level="full"] .gauge-fill { background: var(--danger); }
+.gauge[data-level="stale"] .gauge-fill { background: var(--muted); }
+.gauge[data-level="stale"] .gauge-name, .gauge[data-level="stale"] .gauge-num, .gauge[data-level="empty"] .gauge-num { color: var(--muted); }
+/* Room enough: one line per gauge, « Tous moteurs ▬ 43 % · lun. 9 h il y a 20 min ». */
+@container (min-width: 640px) {
+  .top .gauge { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: .8125rem; }
+  .top .gauge > * { flex: none; }
+  .gauge-bar { flex: none; width: 48px; }
+  .gauge.aged .gauge-reset, .gauge-sep { display: inline; }
+  .gauge[data-level="empty"] .gauge-bar { display: block; }
+}
+@media (max-width: 600px) {
+  .top { column-gap: 8px; }
+  .gauges { gap: 2px; flex: 1 1 0; justify-content: flex-end; }
+  .top .gauge { padding: 2px; }
+}

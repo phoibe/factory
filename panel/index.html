@@ -13,6 +13,7 @@
 <body>
   <header class="top">
     <a class="brand" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 20V10l5 3V10l5 3V6l8 4v10z"/></svg>Factory</a>
+    <div id="gauges" class="gauges" hidden></div>
     <nav id="nav" hidden>
       <a class="button ghost" data-menu href="https://github.com/phoibe/factory/releases/download/outils/factory-outils.zip">Outils Mac</a>
       <button id="stable" data-menu class="ghost" type="button" hidden>Déclarer stable</button>
@@ -121,6 +122,7 @@
       <section id="usage-view" aria-labelledby="usage-title" hidden>
         <button id="usage-back" type="button" class="link-button">← Retour aux réglages généraux</button>
         <h1 id="usage-title" class="general-title" tabindex="-1">Consommation</h1>
+        <p id="usage-gauges-status" class="machine-status" hidden></p>
         <div id="usage"></div>
       </section>
     </section>

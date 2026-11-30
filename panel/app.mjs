@@ -8,6 +8,7 @@ import { PROJECT_KEY, $, store, app, el, toast, resetSession, unsavedParts, show
 import './github.mjs';
 import './screen-general.mjs';
 import './screen-usage.mjs';
+import { refreshGauges } from './screen-gauges.mjs';
 import { recallProjects, loadProjects, checkProjects, refreshDots, renderProjectList } from './screen-projects.mjs';
 import { enterBoard, renderBoard, startLive, boardInfo } from './screen-board.mjs';
 import { resetChat, setChatServer } from './screen-chat.mjs';
@@ -138,6 +139,7 @@ async function start() {
       app.projects = remembered;
       refreshStable().catch(() => {});
       refreshRuns();
+      refreshGauges();
       refreshRunnerAlert().catch(() => {});
       await openProject(store.get(PROJECT_KEY));
       refreshDots();
@@ -161,6 +163,7 @@ async function start() {
   }
   refreshStable().catch(() => {});
   refreshRuns();
+  refreshGauges();
   refreshRunnerAlert().catch(() => {});
   if (!app.projects.length) return show('empty');
   await openProject(store.get(PROJECT_KEY));
