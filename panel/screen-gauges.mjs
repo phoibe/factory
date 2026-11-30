@@ -63,28 +63,67 @@ export function drawGauges() {
   fitGauges();
 }
 
-// The gauges sit on the logo's row when the room left by the logo and the right-hand buttons holds their tightest
-// form; otherwise they take a row of their own under it, and the buttons stay where they are. The tightest form has no
-// room for an age: with one shown, they need the room of « il y a 59 min » beside the bar.
-const INLINE_AT_LEAST = 170;
-const INLINE_AGED_AT_LEAST = 240;
+// The gauges sit on the logo's row when the room left by the logo and the right-hand buttons holds the form that room
+// selects (style.css's container queries); otherwise they take a row of their own under it, and the buttons stay where
+// they are. The tightest form has no room for an age: with one shown, it does not count. What a form needs is measured
+// in the fonts the browser really has (a web font still loading, or a wider fallback, needs more), never guessed.
+// Short of room, the gauges give way in this order before moving: their padding and inner gaps, then both bars alike.
+const GIVE = [[], ['snug'], ['snug', 'short']];
+const width = (n) => n.getBoundingClientRect().width;
+
+// The width the gauges need in `room` px with `give` applied: a hidden copy laid out in that room, each gauge at its
+// natural width, the gaps between them included; Infinity when that form hides an age that is shown.
+function need(box, room, give) {
+  const copy = box.cloneNode(true);
+  copy.removeAttribute('id');
+  copy.inert = true;
+  copy.setAttribute('aria-hidden', 'true');
+  copy.classList.remove(...GIVE.flat());
+  copy.classList.add(...give);
+  copy.style.cssText = `position: absolute; left: 0; top: 0; visibility: hidden; flex: none; width: ${room}px`;
+  box.parentElement.append(copy);
+  const gauges = [...copy.children];
+  for (const g of gauges) g.style.flex = 'none';
+  const lost = gauges.some((g) => g.classList.contains('aged') && !g.querySelector('.gauge-age').getClientRects().length);
+  const total = gauges.reduce((sum, g) => sum + width(g), 0) + Math.max(0, gauges.length - 1) * (parseFloat(getComputedStyle(copy).columnGap) || 0);
+  copy.remove();
+  return lost ? Infinity : total;
+}
+// The first give that holds the gauges in `room`, -1 when none does.
+const giveFor = (box, room) => GIVE.findIndex((give) => need(box, room, give) <= room);
+
 function fitGauges() {
   const box = $('gauges');
   const top = box.parentElement;
-  if (box.hidden || matchMedia('(max-width: 600px)').matches) { top.classList.remove('gauges-below'); return; }
+  const settle = (below, give) => {
+    top.classList.toggle('gauges-below', below);
+    for (const name of GIVE.flat()) box.classList.toggle(name, GIVE[give].includes(name));
+  };
+  if (box.hidden || !box.firstElementChild) { settle(false, 0); return; }
   const css = getComputedStyle(top);
   const gap = parseFloat(css.columnGap) || 0;
+  const row = top.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+  const beside = row - width(top.querySelector('.brand')) - gap;
+  // A phone: the buttons are on a row below, the gauges always beside the logo, the last give if none holds them.
+  if (matchMedia('(max-width: 600px)').matches) {
+    const give = giveFor(box, beside);
+    settle(false, give < 0 ? GIVE.length - 1 : give);
+    return;
+  }
   const nav = $('nav');
   const shown = [...nav.children].filter((n) => n.offsetWidth > 0);
-  const navWidth = shown.reduce((sum, n) => sum + n.offsetWidth, 0) + Math.max(0, shown.length - 1) * (parseFloat(getComputedStyle(nav).columnGap) || 0);
-  const brand = top.querySelector('.brand');
-  const room = top.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - brand.scrollWidth - navWidth - 2 * gap;
-  top.classList.toggle('gauges-below', room < (box.classList.contains('aged') ? INLINE_AGED_AT_LEAST : INLINE_AT_LEAST));
+  const navWidth = shown.reduce((sum, n) => sum + width(n), 0) + Math.max(0, shown.length - 1) * (parseFloat(getComputedStyle(nav).columnGap) || 0);
+  const inline = giveFor(box, beside - navWidth - gap);
+  if (inline >= 0) { settle(false, inline); return; }
+  const below = giveFor(box, row);
+  settle(true, below < 0 ? GIVE.length - 1 : below);
 }
 if ('ResizeObserver' in window) {
   const watch = new ResizeObserver(() => fitGauges());
   for (const n of [document.querySelector('header.top'), document.querySelector('.brand'), $('nav'), $('gauges')]) if (n) watch.observe(n);
 }
+// A web font arriving changes every width, the gauges' own too.
+document.fonts?.addEventListener?.('loadingdone', () => fitGauges());
 
 function openUsage(from) {
   Promise.resolve(call('openGeneral', from)).catch((err) => toast(errorText(err)));

@@ -19,7 +19,8 @@
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 a { color: var(--accent); }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 2; }
-.brand { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .01em; color: var(--text); text-decoration: none; }
+.brand { flex: none; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .01em; color: var(--text); text-decoration: none; }
+/* The logo never shrinks: squeezed by buttons a little too wide, it grew taller and moved them (#651). */
 .brand svg { width: 22px; height: 22px; color: var(--text); }
 [hidden] { display: none !important; } /* a hidden button, link or select never shows, whatever its own display */
 nav { display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -888,13 +889,15 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .top.gauges-below .gauges { order: 1; flex: 1 0 100%; }
 .top.gauges-below .new-version { order: 2; }
 /* Two lines: the name and the percent, then the bar (the same length in both gauges), the reset and the age. */
-.top .gauge { --bar: 32px; display: grid; grid-template-columns: var(--bar) minmax(0, 1fr) auto; grid-template-areas: "name name num" "bar reset age"; align-content: center; gap: 2px 4px; min-height: 44px; min-width: 0; padding: 2px 4px; background: transparent; border-color: transparent; border-radius: 10px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.25; white-space: nowrap; text-align: left; }
+.top .gauge { --bar: 32px; display: grid; grid-template-columns: var(--bar) minmax(auto, 1fr) auto; grid-template-areas: "name name num" "bar reset age"; align-content: center; gap: 2px 4px; min-height: 44px; min-width: min-content; padding: 2px 4px; background: transparent; border-color: transparent; border-radius: 10px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.25; white-space: nowrap; text-align: left; }
 .top .gauge:hover { border-color: var(--line); }
-.gauge-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; }
+/* The name is never the part that gives way: on a gauge short of room, the reset or the age ends in « … ». */
+.gauge-name { grid-area: name; min-width: max-content; }
 .gauge-num { grid-area: num; justify-self: end; }
 .gauge-name, .gauge-num { color: var(--text); }
 .gauge-bar { grid-area: bar; align-self: center; display: block; width: var(--bar); height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
 .gauge-reset { grid-area: reset; color: var(--muted); }
+.gauge-reset, .gauge-age { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gauge:not(.aged) .gauge-reset { grid-column: 2 / -1; }
 .gauge-age { grid-area: age; justify-self: end; margin-left: 4px; color: var(--muted); }
 .gauge-sep, .gauge-when-tight { display: none; }
@@ -930,6 +933,10 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
   .gauge-sep { display: inline; }
   .gauge[data-level="empty"] .gauge-bar { display: block; }
 }
+/* Short of room (fitGauges measures it): the padding and the gaps inside each gauge give way first, then the two bars
+   alike; the names never. */
+.gauges.snug .gauge { padding-inline: 0; column-gap: 2px; }
+.gauges.short .gauge { --bar: 16px; }
 @media (max-width: 600px) {
   .top { column-gap: 8px; }
   .gauges { justify-content: flex-end; }
