@@ -1,0 +1,29 @@
+{
+ "id": "20261130-081647-xiaz7",
+ "title": "Je voudrais avoir toujours visible dans la factory deux jauges :…",
+ "state": "open",
+ "created": "2026-11-30T08:17:30Z",
+ "updated": "2026-11-30T08:17:30Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Je voudrais avoir toujours visible dans la factory deux jauges : une jauge avec mon quota Claude hebdomadaire général et une autre avec le quota Fable.",
+   "images": [],
+   "at": "2026-11-30T08:17:30Z"
+  },
+  {
+   "who": "agent",
+   "text": "Non, pas tel quel aujourd'hui. Il existe bien un écran « Consommation » qui suit les deux quotas : « Tous moteurs » et « Fable ». Vous y saisissez le jour et l'heure de remise à zéro de la semaine. Vous y notez aussi vos relevés en pourcentage, et la factory estime ensuite la part de chaque type de tâche. Je n'ai trouvé aucune jauge affichée en permanence, sur tous les écrans. Vous devez ouvrir cet écran pour voir où vous en êtes.\n\nCe que je sais vient de la lecture du code, sans test lancé. Ces quotas reposent sur vos relevés manuels et sur une estimation du coût des tâches. Les jauges seraient donc des approximations, pas la valeur exacte de votre compte.\n\n\n\nRelisez la carte, puis cliquez sur « Créer cette demande » si elle vous convient. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-11-30T08:17:30Z",
+   "proposals": [
+    {
+     "id": "c3f8bda3-0",
+     "kind": "feature",
+     "title": "Deux jauges de quota toujours visibles (hebdo général et Fable)",
+     "body": "Demande : « Je voudrais avoir toujours visible dans la factory deux jauges : une jauge avec mon quota Claude hebdomadaire général et une autre avec le quota Fable. »\n\nContexte : l'écran Consommation suit déjà deux compteurs, « Tous moteurs » et « Fable ». Il contient la remise à zéro hebdomadaire, les relevés en pourcentage saisis à la main et une estimation de la consommation par type de tâche. Aucune jauge n'est visible en permanence sur les autres écrans. Il faudrait afficher deux jauges compactes (général et Fable), visibles sur tous les écrans, alimentées par les données déjà calculées. Elles montreraient le pourcentage estimé et la date de remise à zéro. Quand aucun relevé n'est calibré, elles devraient l'indiquer clairement.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
