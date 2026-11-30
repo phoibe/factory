@@ -21,7 +21,8 @@
      "kind": "bug",
      "title": "La conversation de l'agent ne passe pas à « Terminées » après la création d'une demande",
      "body": "Le propriétaire a créé une nouvelle demande via l'agent dans le projet Yolivesound. La conversation de l'agent n'est pourtant pas passée à « Terminée ».\n\nComportement attendu (issue #516) : une conversation se range toute seule dans « Terminées » quand plus aucune carte proposée par l'agent n'attend de choix et qu'au moins une demande a été créée. Si toutes les cartes sont ignorées, elle reste ouverte.\n\nCe qui existe : la règle est dans le panneau (finishesConversation). Le rangement est différé si l'agent répond encore, si la conversation n'est pas enregistrée, si une autre carte est en cours de décision, ou si le propriétaire est parti sur une autre conversation.\n\nCause non identifiée : à vérifier si le cas vient d'une carte restée en attente, d'une conversation non enregistrée, d'un changement d'écran juste après le clic, ou d'une version plus ancienne du panneau dans le projet Yolivesound.\n\nPour reproduire : ouvrir une conversation avec l'agent, lui faire proposer une carte, cliquer « Créer cette demande », puis vérifier que la conversation passe bien à « Terminées ».",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/655"
     }
    ]
   }
