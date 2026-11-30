@@ -124,14 +124,17 @@ test('review #492: the answer saved and its copy on screen share their card ids'
   assert.equal(stored.messages.at(-1).proposals[0].id, onScreen.messages.at(-1).proposals[0].id);
 });
 
-test('finishesConversation: every card decided and at least one request created (issue #516)', () => {
+test('finishesConversation: a request created from the conversation ends it (issues #516, #655)', () => {
   const card = (state) => ({ id: state, state });
   assert.equal(finishesConversation([card('created')]), true);
   assert.equal(finishesConversation([card('created'), card('ignored')]), true);
-  // A card still waiting keeps the conversation open, whatever the others say.
-  assert.equal(finishesConversation([card('created'), card('pending')]), false);
+  // Issue #655: cards still waiting stay as they are, a created request ends the conversation anyway.
+  assert.equal(finishesConversation([card('created'), card('pending')]), true);
+  assert.equal(finishesConversation([card('pending'), card('pending'), card('created')]), true);
   // Nothing created: the conversation stays open, as before.
   assert.equal(finishesConversation([card('ignored'), card('ignored')]), false);
+  assert.equal(finishesConversation([card('ignored'), card('pending')]), false);
+  assert.equal(finishesConversation([card('pending')]), false);
   assert.equal(finishesConversation([]), false);
   assert.equal(finishesConversation(), false);
 });

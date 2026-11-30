@@ -506,10 +506,9 @@ export function decideProposal(conv, id, state, url) {
   return true;
 }
 
-// Issue #516: a conversation ends by itself once none of its cards waits for the owner's choice and at least one
-// request was created from it (ignoring every card keeps it open, as before).
-export const finishesConversation = (cards = []) => cards.length > 0
-  && cards.every((c) => c.state === 'created' || c.state === 'ignored') && cards.some((c) => c.state === 'created');
+// Issues #516 and #655: a conversation ends by itself as soon as a request is created from one of its cards. The
+// cards still waiting stay as they are (the owner may decide them later); ignoring cards alone never ends it.
+export const finishesConversation = (cards = []) => cards.some((c) => c.state === 'created');
 
 // Why a pasted read token is refused, or null when it is fine.
 // `writable`: the rights GitHub let through (or true).

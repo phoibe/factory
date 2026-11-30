@@ -713,7 +713,13 @@ async function decide(p, state) {
           // The turn is over: this click decides now, and a mark left from the turn is used up here.
           earlier = Boolean(later.get(open));
           later.delete(open);
-          finish = !chat.conv?.unsaved && ![...deciding].some((k) => k !== key && k.startsWith(`${open}:`)) && finishesConversation(conversationCards(open, decided));
+          // Issue #655: only a request created (now, or during the turn) ends the conversation; « Ignorer » alone never
+          // does, even in a conversation reopened after an earlier request.
+          const ends = state === 'created' || earlier;
+          const others = [...deciding].some((k) => k !== key && k.startsWith(`${open}:`));
+          // Another card of it is still being decided: the last of them ends the conversation (decide or finishWhenDone).
+          if (ends && others) later.set(open, FINISHED_SAID);
+          finish = ends && !others && !chat.conv?.unsaved && !closedHere(open) && finishesConversation(conversationCards(open, decided));
         }
       } else if (!unsaved && !gone()) {
         // The owner went to another conversation meanwhile: it is put away from there, once its agent is done (#535).
@@ -738,9 +744,12 @@ async function decide(p, state) {
 
 const FINISHED_SAID = 'Demande créée, conversation rangée dans « Terminées »';
 
-// Issue #521: a card decided while the agent was still on its turn ends the conversation once that turn is over, if
-// every card is then decided and a request was created (the answer may have brought new cards: then it stays open).
-// Issue #535: checked for every conversation waiting for it, the open one or not, at each refresh.
+// Already in « Terminées », as the screen has it: a request made from one of its waiting cards does not end it again.
+const closedHere = (id) => (slowKey(id) ? chat.issue?.number === id && chat.issue.state === 'closed' : chat.list?.find((c) => c.key === id)?.state === 'closed');
+
+// Issue #521: a request created while the agent was still on its turn ends the conversation once that turn is over
+// (issue #655: even when the answer brought new cards, which keep their buttons). A card only ignored meanwhile ends
+// nothing. Issue #535: checked for every conversation waiting for it, the open one or not, at each refresh.
 async function finishWhenDone() {
   const later = chat.later;
   if (chat.finishing === later || !later.ids().length) return;
@@ -754,9 +763,10 @@ async function finishWhenDone() {
       if (!seen || chat.later !== later || !later.has(id)) continue;
       // Away from it, the message names the conversation: the one on screen is not the one put away.
       const title = id === chat.open ? null : chat.list?.find((c) => c.key === id)?.title;
-      const said = title && later.get(id) ? `Demande créée, « ${title} » rangée dans « Terminées »` : later.get(id);
+      const created = Boolean(later.get(id));
+      const said = title ? `Demande créée, « ${title} » rangée dans « Terminées »` : later.get(id);
       later.delete(id);
-      if (!seen.closed && finishesConversation(seen.cards)) await closeConversation({ id, stay: true, said: said || undefined });
+      if (created && !seen.closed && finishesConversation(seen.cards)) await closeConversation({ id, stay: true, said });
     }
   } finally {
     if (chat.finishing === later) chat.finishing = null;
@@ -1418,8 +1428,8 @@ const closeServerConversation = (id) => writeChatFile(chat.repo, 'index.json', (
   return index.map((c) => (c.id === id ? { ...c, state: 'closed' } : c));
 }, 'chore(factory): chat index');
 
-// « Terminer », or the end of a conversation whose cards are all decided (issue #516): then the conversation stays on
-// screen (`stay`) and says how it ended (`said`).
+// « Terminer », or the end of a conversation once a request is created from it (issues #516, #655): then the
+// conversation stays on screen (`stay`) and says how it ended (`said`).
 async function closeConversation({ id = chat.open, stay = false, said } = {}) {
   const open = id;
   const server = !slowKey(open); // a live conversation is closed in the branch's index
