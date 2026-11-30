@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  GAUGES_FILE, READ_EVERY, AGE_SHOWN, GAUGE_NAMES, parseGauges, needsReading, ageText, resetText, gaugeView, statusSentence,
+  GAUGES_FILE, RENEW_KEY_URL, READ_EVERY, AGE_SHOWN, GAUGE_NAMES, parseGauges, needsReading, ageText, resetText, gaugeView, statusSentence,
 } from '../panel/gauges.mjs';
 
 const MIN = 60_000;
@@ -84,6 +84,11 @@ test('reset and age texts', () => {
   assert.equal(plain(resetText(THURSDAY_1830)), 'jeu. 18 h 30');
   assert.equal(plain(resetText(THURSDAY_1830, true)), 'jeudi à 18 h 30');
   assert.equal(plain(resetText(new Date(2026, 11, 7, 9, 5).toISOString())), 'lun. 9 h 05');
+  // The tight form, beside a bar on a phone: no space around « h ».
+  assert.equal(plain(resetText(THURSDAY_1830, 'tight')), 'jeu. 18h30');
+  assert.equal(plain(resetText(MONDAY_9, 'tight')), 'lun. 9h');
+  assert.equal(plain(view('all', live(), NOW).resetTight), 'lun. 9h');
+  assert.equal(view('all', live({ reset: ago(MIN) }), NOW).resetTight, '');
   assert.equal(ageText(30_000), 'à l\'instant');
   assert.equal(plain(ageText(5 * MIN)), 'il y a 5 min');
   assert.equal(plain(ageText(2 * H + 10 * MIN)), 'il y a 2 h');
@@ -117,17 +122,20 @@ test('an unreadable file is no reading; a broken gauge is dropped alone', () => 
   assert.equal(parseGauges({ ...l, error: 'refused' }).error, 'refused');
 });
 
-test('the status sentence of « Consommation » says what happens and what to do', () => {
+test('the status sentence of « Consommation » says what happens, with a link to renew a refused key', () => {
   const refused = statusSentence(live({ error: 'refused', readAgo: MIN, gaugeAgo: 3 * H }), NOW);
   assert.equal(refused.tone, 'warn');
-  assert.equal(plain(refused.text), 'Les jauges du haut ne se mettent plus à jour : Claude a refusé la clé d\'abonnement de la factory (dernier relevé il y a 3 h). Renouvelez-la : la marche à suivre est dans la page de présentation de la factory.');
+  assert.equal(plain(refused.text), 'Claude a refusé la clé d\'abonnement de la factory (dernier relevé il y a 3 h).');
+  assert.deepEqual(refused.link, { text: 'Renouveler la clé', href: RENEW_KEY_URL });
+  assert.match(RENEW_KEY_URL, /^https:\/\/github\.com\/phoibe\/factory#/);
   const missing = statusSentence(live({ error: 'missing', readAgo: MIN, gaugeAgo: 3 * H }), NOW);
   assert.equal(missing.tone, 'muted');
-  assert.equal(plain(missing.text), 'Les jauges du haut ne se mettent plus à jour : Claude n\'a pas donné les pourcentages au dernier relevé (il y a 3 h). Rien à faire de votre côté : la factory réessaie toute seule.');
+  assert.equal(plain(missing.text), 'Claude n\'a pas donné les pourcentages au dernier relevé (il y a 3 h).');
+  assert.equal(missing.link, null);
   const never = statusSentence(live({ all: null, fable: null, error: 'refused' }), NOW);
-  assert.equal(plain(never.text), 'Les jauges du haut ne se mettent plus à jour : Claude a refusé la clé d\'abonnement de la factory. Renouvelez-la : la marche à suivre est dans la page de présentation de la factory.');
+  assert.equal(plain(never.text), 'Claude a refusé la clé d\'abonnement de la factory.');
   const neverMissing = statusSentence(live({ all: null, fable: null, error: 'missing' }), NOW);
-  assert.equal(plain(neverMissing.text), 'Les jauges du haut ne se mettent plus à jour : Claude n\'a pas donné les pourcentages au dernier relevé. Rien à faire de votre côté : la factory réessaie toute seule.');
+  assert.equal(plain(neverMissing.text), 'Claude n\'a pas donné les pourcentages au dernier relevé.');
   assert.equal(statusSentence(live(), NOW), null);
   assert.equal(statusSentence(null, NOW), null);
 });

@@ -40,11 +40,16 @@ export function drawGauges() {
     const v = gaugeView(button.dataset.gauge, state.live, now);
     button.dataset.level = v.level;
     button.setAttribute('aria-label', v.label);
-    button.querySelector('.gauge-fill').style.width = `${v.fill * 100}%`;
+    const fill = button.querySelector('.gauge-fill');
+    fill.style.width = `${v.fill * 100}%`;
+    fill.style.minWidth = v.fill > 0 ? '6px' : ''; // a small percent stays a bar, not a dot
     button.querySelector('.gauge-num').replaceChildren(...(v.percent == null ? [v.text] : figures(v.text)));
-    button.querySelector('.gauge-reset').replaceChildren(...(v.reset ? [el('span', { class: 'gauge-sep' }, '· '), ...figures(v.reset)] : []));
+    button.querySelector('.gauge-reset').replaceChildren(...(v.reset ? [el('span', { class: 'gauge-sep' }, '· '),
+      el('span', { class: 'gauge-when' }, ...figures(v.reset)), el('span', { class: 'gauge-when-tight' }, ...figures(v.resetTight))] : []));
     button.querySelector('.gauge-reset').hidden = !v.reset;
-    button.querySelector('.gauge-age').replaceChildren(...figures(v.age));
+    // « il y a » drops in the tightest form: « 20 min » stays.
+    const ago = v.age.match(/^(il y a )(.*)$/);
+    button.querySelector('.gauge-age').replaceChildren(...(ago ? [el('span', { class: 'gauge-ago' }, ago[1]), ...figures(ago[2])] : figures(v.age)));
     button.querySelector('.gauge-age').hidden = !v.age;
     button.classList.toggle('aged', Boolean(v.age));
   }
@@ -52,8 +57,30 @@ export function drawGauges() {
   const status = statusSentence(state.live, now);
   const line = $('usage-gauges-status');
   line.hidden = !status;
-  line.className = `machine-status${status ? ` ${status.tone}` : ''}`;
-  line.textContent = status?.text || '';
+  line.className = `gauges-status${status ? ` ${status.tone}` : ''}`;
+  line.replaceChildren(...(status ? [status.text, ...(status.link ? [' ', el('a', { href: status.link.href, target: '_blank', rel: 'noopener' }, status.link.text)] : [])] : []));
+  fitGauges();
+}
+
+// The gauges sit on the logo's row when the room left by the logo and the right-hand buttons holds their tightest
+// form; otherwise they take a row of their own under it, and the buttons stay where they are.
+const INLINE_AT_LEAST = 170;
+function fitGauges() {
+  const box = $('gauges');
+  const top = box.parentElement;
+  if (box.hidden || matchMedia('(max-width: 600px)').matches) { top.classList.remove('gauges-below'); return; }
+  const css = getComputedStyle(top);
+  const gap = parseFloat(css.columnGap) || 0;
+  const nav = $('nav');
+  const shown = [...nav.children].filter((n) => n.offsetWidth > 0);
+  const navWidth = shown.reduce((sum, n) => sum + n.offsetWidth, 0) + Math.max(0, shown.length - 1) * (parseFloat(getComputedStyle(nav).columnGap) || 0);
+  const brand = top.querySelector('.brand');
+  const room = top.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - brand.scrollWidth - navWidth - 2 * gap;
+  top.classList.toggle('gauges-below', room < INLINE_AT_LEAST);
+}
+if ('ResizeObserver' in window) {
+  const watch = new ResizeObserver(() => fitGauges());
+  for (const n of [document.querySelector('header.top'), document.querySelector('.brand'), $('nav'), $('gauges')]) if (n) watch.observe(n);
 }
 
 function openUsage(from) {
@@ -101,11 +128,12 @@ export async function refreshGauges() {
 }
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.timer) read().catch(() => {}); });
-onView((e) => { if (e.what === 'screen') $('gauges').hidden = e.screen !== 'project-view'; });
+onView((e) => { if (e.what === 'screen') { $('gauges').hidden = e.screen !== 'project-view'; fitGauges(); } });
 onReset(() => {
   clearInterval(state.timer);
   Object.assign(state, START);
   $('gauges').hidden = true;
   $('gauges').replaceChildren();
+  fitGauges();
   $('usage-gauges-status').hidden = true;
 });

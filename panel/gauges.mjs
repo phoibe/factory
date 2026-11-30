@@ -8,6 +8,8 @@
 // the last attempt failed and did not give it.
 
 export const GAUGES_FILE = 'gauges.json';
+// Where a refused subscription key is renewed: the README's setup section (CLAUDE_CODE_OAUTH_TOKEN).
+export const RENEW_KEY_URL = 'https://github.com/phoibe/factory#mise-en-route-de-la-factory-elle-même-une-seule-fois';
 export const READ_EVERY = 600_000; // at most one reading per 10 minutes
 export const AGE_SHOWN = 900_000; // a reading older than 15 minutes shows its age
 export const GAUGE_NAMES = { all: 'Tous moteurs', fable: 'Fable' };
@@ -42,12 +44,15 @@ export function ageText(ms) {
   return `il y a ${Math.floor(ms / DAY)}${NB}j`;
 }
 
-// « lun. 9 h » / « lundi à 9 h », « 18 h 30 » when the minutes are not 0, in the browser's local time.
-export function resetText(iso, long = false) {
+// « lun. 9 h » / « lundi à 9 h » (form 'long', or true) / « lun. 9h » (form 'tight', beside a bar on a phone), « 18 h 30 »
+// when the minutes are not 0, in the browser's local time.
+export function resetText(iso, form = 'short') {
+  const long = form === true || form === 'long';
   const d = new Date(iso);
   const day = d.toLocaleDateString('fr-FR', { weekday: long ? 'long' : 'short' });
   const min = d.getMinutes();
-  const hour = `${d.getHours()}${NB}h${min ? `${NB}${String(min).padStart(2, '0')}` : ''}`;
+  const sp = form === 'tight' ? '' : NB;
+  const hour = `${d.getHours()}${sp}h${min ? `${sp}${String(min).padStart(2, '0')}` : ''}`;
   return long ? `${day} à ${hour}` : `${day} ${hour}`;
 }
 
@@ -58,7 +63,7 @@ export function gaugeView(key, live, now) {
   const g = live?.[key];
   if (!g) {
     const text = live && live.error !== null ? 'indisponible' : 'relevé en cours…';
-    return { state: live && live.error !== null ? 'unavailable' : 'pending', stale: false, level: 'empty', percent: null, fill: 0, text, reset: '', age: '', label: colon(`${name} : ${text}`) };
+    return { state: live && live.error !== null ? 'unavailable' : 'pending', stale: false, level: 'empty', percent: null, fill: 0, text, reset: '', resetTight: '', age: '', label: colon(`${name} : ${text}`) };
   }
   const t = now.getTime();
   const old = stale(live, g);
@@ -69,17 +74,17 @@ export function gaugeView(key, live, now) {
   const age = ageMs > AGE_SHOWN || old ? ageText(Math.max(0, ageMs)) : '';
   const text = `${percent}${NB}%`;
   const label = colon(`${name} : ${text}, remise à zéro ${past ? 'passée' : resetText(g.reset, true)}${age ? `, relevé ${age}` : ''}`);
-  return { state: past ? 'reset' : 'fresh', stale: old, level, percent, fill: Math.min(percent, 100) / 100, text, reset: past ? '' : resetText(g.reset), age, label };
+  return { state: past ? 'reset' : 'fresh', stale: old, level, percent, fill: Math.min(percent, 100) / 100, text, reset: past ? '' : resetText(g.reset), resetTight: past ? '' : resetText(g.reset, 'tight'), age, label };
 }
 
-// The sentence under the « Consommation » title when the gauges no longer update, or null. The age is the oldest stale
-// gauge's, left out when no gauge was ever given.
+// The sentence under the « Consommation » title when the gauges no longer update, or null, with the link to renew a
+// refused key. The age is the oldest stale gauge's, left out when no gauge was ever given.
 export function statusSentence(live, now) {
   if (!live || live.error === null) return null;
   const ages = ['all', 'fable'].map((k) => live[k]).filter((g) => g && stale(live, g)).map((g) => now.getTime() - Date.parse(g.at));
   const age = ages.length ? ageText(Math.max(0, ...ages)) : '';
-  const text = live.error === 'refused'
-    ? `Les jauges du haut ne se mettent plus à jour : Claude a refusé la clé d'abonnement de la factory${age ? ` (dernier relevé ${age})` : ''}. Renouvelez-la : la marche à suivre est dans la page de présentation de la factory.`
-    : `Les jauges du haut ne se mettent plus à jour : Claude n'a pas donné les pourcentages au dernier relevé${age ? ` (${age})` : ''}. Rien à faire de votre côté : la factory réessaie toute seule.`;
-  return { text: colon(text), tone: live.error === 'refused' ? 'warn' : 'muted' };
+  if (live.error === 'refused') {
+    return { text: `Claude a refusé la clé d'abonnement de la factory${age ? ` (dernier relevé ${age})` : ''}.`, tone: 'warn', link: { text: 'Renouveler la clé', href: RENEW_KEY_URL } };
+  }
+  return { text: `Claude n'a pas donné les pourcentages au dernier relevé${age ? ` (${age})` : ''}.`, tone: 'muted', link: null };
 }
