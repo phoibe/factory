@@ -1,5 +1,5 @@
 import { toBase64, fromBase64 } from './lib.mjs';
-import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenKey, readSeen, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
+import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenOf, markSeenIn, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
 import { $, store, app, el, toast, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide } from './common.mjs';
@@ -99,7 +99,7 @@ export function resetChat() {
   $('chat-input').value = '';
   drawPendingImages();
   autosize();
-  chat.seen = readSeen(store.get(seenKey(chat.repo)));
+  chat.seen = seenOf(store, chat.repo);
   $('chat').classList.remove('viewing');
   // The new project's count as the project list knows it (issue #665): tab and list agree from the first frame.
   // chat.badge stays null: nothing is read out for it.
@@ -108,28 +108,34 @@ export function resetChat() {
 }
 
 function markSeen(issue) {
-  chat.seen[issue.number] = issue.comments || 0;
-  store.set(seenKey(chat.repo), JSON.stringify(chat.seen));
+  markFor(chat.repo, issue.number, issue.comments || 0);
 }
 
-// Review #665: a read mark of `repo` whichever project is on screen when a write to it ends. Still on it (or back on
-// it): its marks in memory, which are the ones written next. Gone: its stored marks, which the project list reads.
-// `change` edits the marks and says whether it changed them.
-function markIn(repo, change) {
-  const seen = chat.repo === repo ? chat.seen : readSeen(store.get(seenKey(repo)));
-  if (change(seen)) store.set(seenKey(repo), JSON.stringify(seen));
+// Issues #664, #665: the one way a read mark is written, on the project it belongs to whichever project is on screen
+// when a write to it ends. Its stored marks are updated (the project list reads them); on that project (or back on
+// it), the marks on screen too, which stay right even where the browser keeps nothing.
+const marksOf = (repo) => (chat.repo === repo ? chat.seen : seenOf(store, repo));
+function markFor(repo, key, value) {
+  if (chat.repo === repo) chat.seen[key] = value;
+  markSeenIn(store, repo, key, value);
 }
 // The owner's own comment on a slow conversation: already seen, never a « new answer ».
-const ownComment = (repo, n) => markIn(repo, (seen) => {
-  if (seen[n] == null) return false;
-  seen[n] += 1;
-  return true;
-});
+function ownComment(repo, n) {
+  const count = marksOf(repo)[n];
+  if (count != null) markFor(repo, n, count + 1);
+}
+// A mark written after the owner left its project: the project list counts it again. Back there already, the chat
+// list is read again at once, since it was read without that conversation (else its badge would wait 30 s).
+function markedAway(repo) {
+  call('wakeDots');
+  if (chat.repo !== repo) return;
+  drawChatList();
+  scheduleChat(0);
+}
 
 // Instant mode: the time of the conversation whose answer is on screen.
 function markServerSeen(id, updated) {
-  chat.seen[id] = updated;
-  store.set(seenKey(chat.repo), JSON.stringify(chat.seen));
+  markFor(chat.repo, id, updated);
 }
 
 // The open conversation is on screen: the Agent tab is shown and, on a phone, the thread rather than the list.
@@ -1158,9 +1164,9 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
     // Sent to the end even if the owner switched project meanwhile; only the screen updates below are skipped.
     if (typeof open !== 'number') {
       const issue = await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title: fallback?.title || titleFrom(text || 'Image envoyée'), labels: [CHAT_LABEL], body }) });
-      // Seen as it is, even when the owner left the project meanwhile: its answer will be a new one (review #665).
-      markIn(repo, (seen) => { seen[issue.number] = issue.comments || 0; return true; });
-      if (gone()) return;
+      // Seen as it is, even when the owner left the project meanwhile: its answer will be a new one there (#664, #665).
+      markFor(repo, issue.number, issue.comments || 0);
+      if (gone()) return void markedAway(repo);
       // The issue's description is the message. It opens unless the owner went elsewhere meanwhile (« Nouvelle
       // conversation » is offered as soon as a message falls back).
       if (chat.pending === mine) {
@@ -1321,15 +1327,12 @@ async function sendToServer(text, files, withImages, again = null) {
         else if (!serverUnread(c, chat.seen)) markServerSeen(c.id, new Date(0).toISOString());
       }
     } else if (saved) {
-      // Finished after the owner left the project (issue #665): « never seen » in that project's own marks, so the
-      // project list shows its new answer.
-      // Back on that project meanwhile: its marks in memory are the ones written next, so they get it too.
-      markIn(repo, (seen) => {
-        if (serverUnread({ id: conv.id, updated: conv.updated }, seen)) return false;
-        seen[conv.id] = new Date(0).toISOString();
-        return true;
-      });
-      call('wakeDots');
+      // Finished after the owner left the project (#664, #665): « never seen » in that project's own marks, so the
+      // project list shows its new answer and the conversation is flagged once the owner is back.
+      if (!serverUnread({ id: conv.id, updated: conv.updated }, marksOf(repo))) {
+        markFor(repo, conv.id, new Date(0).toISOString());
+        markedAway(repo);
+      }
     }
   } catch (e) {
     marks.delete(sentTo); // the agent did not answer: the conversation stays open with the message to resend (#521, #535)

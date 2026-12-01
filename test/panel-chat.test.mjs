@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seenKey, readSeen, isUnread, unreadCount, unreadLabel, hasLiveMarks, questionIssues, openRequests, cleanBody, chatMessages, chatStatus, titleFrom, markdown, conversations, unread, serverUnread, ASK, safeGithubUrl } from '../panel/chat.mjs';
+import { seenKey, seenOf, markSeenIn, isUnread, unreadCount, unreadLabel, hasLiveMarks, questionIssues, openRequests, cleanBody, chatMessages, chatStatus, titleFrom, markdown, conversations, unread, serverUnread, ASK, safeGithubUrl } from '../panel/chat.mjs';
 
 const AGENT = '<!-- factory-agent -->';
 const FOOT = '\n\n---\n_Généré par [Claude Code](https://claude.ai/code) · software factory_';
@@ -413,6 +413,7 @@ test('« 1 nouvelle réponse », « 2 nouvelles réponses », rien pour zéro', 
 });
 
 test('des marques de lecture absentes ou abîmées valent aucune marque', () => {
+  const readSeen = (text) => seenOf({ get: () => text }, 'o/r');
   assert.deepEqual(readSeen(null), {});
   assert.deepEqual(readSeen('{oops'), {});
   assert.deepEqual(readSeen('[1]'), {});
@@ -443,4 +444,32 @@ test('les conversations lentes sont les demandes marquées factory:question', ()
   ];
   assert.deepEqual(questionIssues(issues).map((i) => i.number), [1, 2]);
   assert.deepEqual(questionIssues(null), []);
+});
+
+// Issue #664: an answer that ends while another project is shown is marked on its own project, read from the browser.
+test('markSeenIn writes the mark in the given project\'s store, keeping its other marks and leaving other projects alone', () => {
+  const saved = new Map([['factory.chat.seen.o/r', JSON.stringify({ 7: 1 })], ['factory.chat.seen.o/alpha', JSON.stringify({ 3: 2 })]]);
+  const store = { get: (k) => saved.get(k) ?? null, set: (k, v) => saved.set(k, v) };
+  const epoch = new Date(0).toISOString();
+  assert.deepEqual(markSeenIn(store, 'o/r', 'c1', epoch), { 7: 1, c1: epoch });
+  assert.deepEqual(JSON.parse(saved.get('factory.chat.seen.o/r')), { 7: 1, c1: epoch });
+  assert.deepEqual(JSON.parse(saved.get('factory.chat.seen.o/alpha')), { 3: 2 });
+  // A new conversation marked this way is flagged once its answer is newer than the mark.
+  assert.equal(serverUnread({ id: 'c1', updated: new Date().toISOString() }, JSON.parse(saved.get('factory.chat.seen.o/r'))), true);
+  // Nothing stored yet, or something unreadable: a fresh map.
+  saved.set('factory.chat.seen.o/b', 'pas du json');
+  assert.deepEqual(markSeenIn(store, 'o/b', 42, 0), { 42: 0 });
+  assert.deepEqual(markSeenIn(store, 'o/c', 5, 1), { 5: 1 });
+});
+
+test('seenOf reads a project\'s marks, and gives a fresh map for anything that is not one', () => {
+  const saved = new Map();
+  const store = { get: (k) => saved.get(k) ?? null };
+  const at = (v) => { saved.set('factory.chat.seen.o/r', v); return seenOf(store, 'o/r'); };
+  assert.deepEqual(seenOf(store, 'o/r'), {});
+  assert.deepEqual(at(JSON.stringify({ 7: 1, c1: 'x' })), { 7: 1, c1: 'x' });
+  assert.deepEqual(at('[1,2]'), {});
+  assert.deepEqual(at('null'), {});
+  assert.deepEqual(at('3'), {});
+  assert.deepEqual(at('pas du json'), {});
 });

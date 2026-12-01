@@ -6,7 +6,7 @@ import { errorText } from './errors.mjs';
 import { sortProjects, projectDot, blockedNumbers, othersDot, othersUnread, switchMark, nextDots, dotsDelay, dotsWake, DOT_LABELS, configCheck, readProjectsCache, writeProjectsCache, tokenTag } from './projects.mjs';
 import { PROJECT_KEY, PROJECTS_KEY, $, store, app, el, toast, onReset, sessionExpired, hasUnsaved, onView, show, boardFirst, provide, call } from './common.mjs';
 import { API, api, cachedGet, mapLimit, branchJson } from './github.mjs';
-import { seenKey, readSeen, hasLiveMarks, unreadCount, unreadLabel, chatList, questionIssues } from './chat.mjs';
+import { seenOf, hasLiveMarks, unreadCount, unreadLabel, chatList, questionIssues } from './chat.mjs';
 
 provide('renderProjectList', renderProjectList);
 provide('settingsSaved', settingsSaved);
@@ -234,7 +234,7 @@ async function projectStateOf(repo) {
 // Issue #665: the slow conversations are in the open issues already read; the live ones need the project's chat index,
 // read only when this device holds a live read mark for it (else none can be flagged) and a chat server exists.
 async function unreadOf(repo, issues) {
-  const seen = readSeen(store.get(seenKey(repo)));
+  const seen = seenOf(store, repo);
   let index = null;
   try {
     if (call('chatServer') && hasLiveMarks(seen)) index = await branchJson(repo, 'index.json', indexTags);

@@ -141,14 +141,26 @@ export const unread = (c, seen) => seen[c.number] != null && (c.comments || 0) >
 // Instant mode (chat server): seen is { [id]: the conversation's `updated` time when its answer was last shown }.
 export const serverUnread = (c, seen) => seen[c.id] != null && Date.parse(c.updated) > Date.parse(seen[c.id]);
 
-// Issue #665: this device's read marks of a project, kept under its own key (absent or damaged: no mark).
+// Issue #665: this device's read marks of a project, kept under its own key in the browser and read from it each time
+// (absent or damaged: no mark).
 export const seenKey = (repo) => `factory.chat.seen.${repo}`;
-export function readSeen(text) {
+export function seenOf(store, repo) {
   try {
-    const v = JSON.parse(text);
-    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    const seen = JSON.parse(store.get(seenKey(repo)) || '{}');
+    return seen && typeof seen === 'object' && !Array.isArray(seen) ? seen : {};
   } catch { return {}; }
 }
+
+// Issues #664, #665: a mark written on the project it belongs to, whichever project is on screen when a send ends;
+// without it a conversation sent from there would never be flagged. Its other marks are kept, other projects are not
+// touched.
+export function markSeenIn(store, repo, key, value) {
+  const seen = seenOf(store, repo);
+  seen[key] = value;
+  store.set(seenKey(repo), JSON.stringify(seen));
+  return seen;
+}
+
 // A slow conversation (issue number) or a live one (chat server id).
 export const isUnread = (c, seen) => (typeof c.key === 'number' ? unread(c, seen) : serverUnread(c, seen));
 // The number of new answers: open conversations holding an answer not yet seen on this device.
