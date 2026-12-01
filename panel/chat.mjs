@@ -141,6 +141,23 @@ export const unread = (c, seen) => seen[c.number] != null && (c.comments || 0) >
 // Instant mode (chat server): seen is { [id]: the conversation's `updated` time when its answer was last shown }.
 export const serverUnread = (c, seen) => seen[c.id] != null && Date.parse(c.updated) > Date.parse(seen[c.id]);
 
+// The « read » marks a project keeps in the browser (`factory.chat.seen.<repo>`), read from it each time.
+export function seenOf(store, repo) {
+  try {
+    const seen = JSON.parse(store.get(`factory.chat.seen.${repo}`) || '{}');
+    return seen && typeof seen === 'object' && !Array.isArray(seen) ? seen : {};
+  } catch { return {}; }
+}
+
+// Issue #664: a send whose owner went to another project still marks its conversation, on the project it belongs to;
+// without a mark it would never be flagged. Its other marks are kept, other projects are not touched.
+export function markSeenIn(store, repo, key, value) {
+  const seen = seenOf(store, repo);
+  seen[key] = value;
+  store.set(`factory.chat.seen.${repo}`, JSON.stringify(seen));
+  return seen;
+}
+
 // ---- A small Markdown reader --------------------------------------------------------------------
 // Turns the agent's answer into a tree the page builds with DOM nodes (never innerHTML), so nothing in a
 // message can run code. Supports what the agent writes: paragraphs, **bold**, *italic*, `code`, links,

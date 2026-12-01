@@ -231,3 +231,88 @@ test('de retour des Réglages généraux sur « Agent », la réponse affichée 
     assert.equal(await page.locator('.conv', { hasText: 'Nouvelle réponse' }).count(), 0);
   });
 });
+
+// Issue #664: a new conversation whose answer ends while another project is shown had no « read » mark at all, so it
+// was never flagged once back on its project.
+const pick = (page, name) => page.locator('#projects .project-item', { hasText: name }).click();
+const onProject = (page, name) => page.waitForFunction((n) => document.getElementById('project-name').textContent === n, name);
+const until = async (page, ok, what) => {
+  for (let i = 0; i < 150 && !ok(); i++) await page.waitForTimeout(100);
+  assert.ok(ok(), what);
+};
+
+test('en mode instantané, je change de projet pendant que la réponse s\'écrit : de retour, la pastille est allumée', async () => {
+  await withPanel({ repos: ['o/r', 'o/alpha'], chatServer: { delay: 2500, answer: 'Deux demandes en cours.' }, viewport: { width: 1280, height: 800 } }, async ({ page, url, writes }) => {
+    await page.addInitScript(() => { if (!sessionStorage.getItem('project.once')) { sessionStorage.setItem('project.once', '1'); localStorage.setItem('factory.project', 'o/r'); } });
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+    await page.locator('#chat-input').fill('Combien de demandes en cours ?');
+    await page.locator('#chat-send').click();
+    await page.locator('#chat-messages').getByText('Combien de demandes en cours ?').waitFor();
+    await pick(page, 'alpha');
+    await onProject(page, 'alpha');
+    // The answer is complete and saved on its project's `factory-chat` branch.
+    await until(page, () => writes.some((w) => w.method === 'PUT' && w.path === '/repos/o/r/contents/index.json'), 'the answer was saved');
+    await pick(page, 'r');
+    await onProject(page, 'r');
+    await badge(page).waitFor({ timeout: 10_000 });
+    assert.match(await page.locator('#tab-chat').innerText(), /^Agent\s*1$/);
+    // The Agent tab opens on the most recent conversation (issue #477): the answer is there and the badge goes.
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    await page.locator('#chat-messages .msg.agent', { hasText: 'Deux demandes en cours.' }).waitFor();
+    await badge(page).waitFor({ state: 'detached', timeout: 5000 });
+  });
+});
+
+test('quand le serveur de discussion est coupé, je change de projet avant la réponse de l\'agent : de retour, la pastille est allumée', async () => {
+  const issues = [];
+  const comments = {};
+  await withPanel({ repos: ['o/r', 'o/alpha'], chatServer: { answer: 'Bonjour.', down: true }, issues, comments, writeDelay: 1500, viewport: { width: 1280, height: 800 } }, async ({ page, url, writes }) => {
+    await page.addInitScript(() => { if (!sessionStorage.getItem('project.once')) { sessionStorage.setItem('project.once', '1'); localStorage.setItem('factory.project', 'o/r'); } });
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+    await page.locator('#chat-input').fill('Quels onglets a le tableau de bord ?');
+    await page.locator('#chat-send').click();
+    // The message falls back to the slow path: its conversation (an issue) is being created when I leave.
+    const made = () => writes.some((w) => w.method === 'POST' && w.path === '/repos/o/r/issues');
+    await until(page, made, 'the slow conversation is being created');
+    await pick(page, 'alpha');
+    await onProject(page, 'alpha');
+    await until(page, () => issues.length === 1, 'the slow conversation exists');
+    await page.waitForTimeout(500);
+    const slow = issues[0];
+    comments[slow.number] = [answer('Trois onglets.')];
+    slow.comments = 1;
+    slow.updated_at = new Date().toISOString();
+    await pick(page, 'r');
+    await onProject(page, 'r');
+    await badge(page).waitFor({ timeout: 10_000 });
+    assert.match(await page.locator('#tab-chat').innerText(), /^Agent\s*1$/);
+  });
+});
+
+test('en mode instantané, je change de projet puis reviens avant la fin de la réponse : la pastille s\'allume dès qu\'elle est enregistrée', async () => {
+  await withPanel({ repos: ['o/r', 'o/alpha'], chatServer: { delay: 6000, answer: 'Deux demandes en cours.' }, viewport: { width: 1280, height: 800 } }, async ({ page, url, writes }) => {
+    await page.addInitScript(() => { if (!sessionStorage.getItem('project.once')) { sessionStorage.setItem('project.once', '1'); localStorage.setItem('factory.project', 'o/r'); } });
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+    await page.locator('#chat-input').fill('Combien de demandes en cours ?');
+    await page.locator('#chat-send').click();
+    await page.locator('#chat-messages').getByText('Combien de demandes en cours ?').waitFor();
+    await pick(page, 'alpha');
+    await onProject(page, 'alpha');
+    await page.getByRole('tab', { name: 'Suivi' }).click();
+    await pick(page, 'r');
+    await onProject(page, 'r');
+    // Back before the answer: its project's list was read without it.
+    const saved = () => writes.some((w) => w.method === 'PUT' && w.path === '/repos/o/r/contents/index.json');
+    assert.equal(saved(), false, 'back before the answer was saved');
+    await until(page, saved, 'the answer was saved');
+    // Well before the next 30 s refresh.
+    await badge(page).waitFor({ timeout: 5000 });
+    assert.match(await page.locator('#tab-chat').innerText(), /^Agent\s*1$/);
+  });
+});
