@@ -1,5 +1,5 @@
 import { toBase64, fromBase64 } from './lib.mjs';
-import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
+import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, seenOf, markSeenIn, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
 import { $, store, app, el, toast, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call } from './common.mjs';
@@ -115,6 +115,15 @@ function markSeen(issue) {
 function markServerSeen(id, updated) {
   chat.seen[id] = updated;
   store.set(`${SEEN_KEY}.${chat.repo}`, JSON.stringify(chat.seen));
+}
+
+// Issue #664: a send finished after the owner went to another project marks its conversation on the project it was
+// sent from. Back there already: the marks on screen follow, and the badge with them.
+function markFor(repo, key, value) {
+  const seen = markSeenIn(store, repo, key, value);
+  if (chat.repo !== repo) return;
+  chat.seen = seen;
+  drawChatList();
 }
 
 // The open conversation is on screen: the Agent tab is shown and, on a phone, the thread rather than the list.
@@ -1167,7 +1176,8 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
     // Sent to the end even if the owner switched project meanwhile; only the screen updates below are skipped.
     if (typeof open !== 'number') {
       const issue = await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title: fallback?.title || titleFrom(text || 'Image envoyée'), labels: [CHAT_LABEL], body }) });
-      if (gone()) return;
+      // Marked all the same, on its own project: the agent's answer is then flagged there (issue #664).
+      if (gone()) return void markFor(repo, issue.number, issue.comments || 0);
       // The issue's description is the message. It opens unless the owner went elsewhere meanwhile (« Nouvelle
       // conversation » is offered as soon as a message falls back).
       if (chat.pending === mine) {
@@ -1327,6 +1337,10 @@ async function sendToServer(text, files, withImages, again = null) {
         if (threadShown()) markServerSeen(c.id, c.updated);
         else if (!serverUnread(c, chat.seen)) markServerSeen(c.id, new Date(0).toISOString());
       }
+    } else if (saved) {
+      // Finished on another project: marked on its own, so it is flagged once the owner is back (issue #664).
+      const c = { id: conv.id, updated: conv.updated };
+      if (!serverUnread(c, seenOf(store, repo))) markFor(repo, c.id, new Date(0).toISOString());
     }
   } catch (e) {
     marks.delete(sentTo); // the agent did not answer: the conversation stays open with the message to resend (#521, #535)
