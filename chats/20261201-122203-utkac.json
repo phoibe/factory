@@ -43,7 +43,8 @@
      "kind": "bug",
      "title": "Une demande reste « au travail » à l'étape Questions alors que les questions sont déjà publiées",
      "body": "Le propriétaire constate qu'une demande (#247, « Bouton Créer l'équivalence depuis une ligne refusée du plan ») reste affichée « Un agent travaille » à l'étape 1/6 « Questions » depuis plus de 25 minutes, avec la mention « Plus long que prévu ». Les questions sont pourtant déjà publiées dans la demande GitHub. La fiche n'affiche ni boutons ni action possible, et il a fini par répondre directement sur GitHub. Il trouve la situation inquiétante.\n\nCe qui existe : la fiche ne passe à « à vous de répondre » qu'une fois le marquage « au travail » retiré, et c'est la toute dernière action de l'agent. Si l'agent est coupé ou bloqué entre la publication des questions et ce retrait, la fiche reste coincée. Le suivi affiche « Plus long que prévu » mais ne détecte pas ce blocage et ne fait rien pour le résoudre.\n\nAttendu : détecter une fiche restée « au travail » alors que les questions sont publiées et que plus rien ne bouge, puis la débloquer (ou au minimum alerter le propriétaire et lui proposer de répondre). Les réponses données sur GitHub pendant ce temps doivent aussi être prises en compte.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/658"
     }
    ]
   }
