@@ -1,9 +1,9 @@
 import { toBase64, fromBase64 } from './lib.mjs';
-import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, unread, serverUnread, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
+import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenKey, readSeen, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
-import { $, store, app, el, toast, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call } from './common.mjs';
-import { API, guardRead, api } from './github.mjs';
+import { $, store, app, el, toast, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide } from './common.mjs';
+import { API, guardRead, api, branchJson } from './github.mjs';
 
 // Opening « Agent » on a computer puts the cursor where there is something to type (issue #489): the read token
 // while it is missing, the message box otherwise. Never on a phone: the keyboard would hide half the screen.
@@ -55,7 +55,6 @@ if ('ResizeObserver' in window) {
 //   a chat server. While an answer is awaited it is checked every 4 s, otherwise every 15 s, with ETags.
 // The list mixes both by date. While the live chat exists a slow conversation is read-only: a new one continues it.
 // Either way the owner only ever sees the chat.
-const SEEN_KEY = 'factory.chat.seen';
 const EXAMPLES = [
   'Que se passe-t-il si je ferme l\'appli au milieu d\'une saisie ?',
   'Je voudrais pouvoir exporter mes données.',
@@ -86,6 +85,8 @@ function laterMarks(repo) {
 const chat = { error: false, repo: null, list: null, open: null, issue: null, comments: [], etags: new Map(), timer: null, busy: false, pending: null, seen: {}, files: [], images: new Map(), server: null, conv: null, live: null, warmed: 0, badge: null, run: null, decided: new Map(), deciding: new Set(), refused: new Map(), later: laterMarks(null), created: createdMarks(store, null), recording: false, unsent: unsentBox(), fellBack: new Map() };
 
 export function setChatServer(url) { chat.server = url; }
+// Issue #665: the project list reads the other projects' chat index only when a chat server exists.
+provide('chatServer', () => chat.server);
 
 export function resetChat() {
   clearTimeout(chat.timer);
@@ -98,23 +99,23 @@ export function resetChat() {
   $('chat-input').value = '';
   drawPendingImages();
   autosize();
-  try { chat.seen = JSON.parse(store.get(`${SEEN_KEY}.${chat.repo}`) || '{}'); } catch { chat.seen = {}; }
+  chat.seen = readSeen(store.get(seenKey(chat.repo)));
   $('chat').classList.remove('viewing');
-  // The old project's « new answers » count goes with it.
-  $('chat-badge').hidden = true;
-  $('chat-badge-label').textContent = '';
+  // The new project's count as the project list knows it (issue #665): tab and list agree from the first frame.
+  // chat.badge stays null: nothing is read out for it.
+  paintBadge(call('unreadOf', chat.repo) || 0);
   if (shown().tab === 'chat') openChat(); else scheduleChat(2000);
 }
 
 function markSeen(issue) {
   chat.seen[issue.number] = issue.comments || 0;
-  store.set(`${SEEN_KEY}.${chat.repo}`, JSON.stringify(chat.seen));
+  store.set(seenKey(chat.repo), JSON.stringify(chat.seen));
 }
 
 // Instant mode: the time of the conversation whose answer is on screen.
 function markServerSeen(id, updated) {
   chat.seen[id] = updated;
-  store.set(`${SEEN_KEY}.${chat.repo}`, JSON.stringify(chat.seen));
+  store.set(seenKey(chat.repo), JSON.stringify(chat.seen));
 }
 
 // The open conversation is on screen: the Agent tab is shown and, on a phone, the thread rather than the list.
@@ -128,7 +129,6 @@ const slowKey = (key) => typeof key === 'number';
 // message falls back to it (its issue not created yet).
 const readOnly = () => Boolean(chat.server) && (slowKey(chat.open) || Boolean(chat.pending?.fellBack));
 
-const isUnread = (c) => (slowKey(c.key) ? unread(c, chat.seen) : serverUnread(c, chat.seen));
 
 async function chatGet(path) {
   const hit = chat.etags.get(path);
@@ -251,32 +251,12 @@ async function openChat() {
   await refreshChat();
 }
 
-// A JSON file of the `factory-chat` branch, or null. Read with its ETag (issue #563): an unchanged file is a free « 304 »
-// and is parsed again from the text kept, so a change made on screen to the last copy never comes back.
-async function branchJson(path) {
-  const cache = chat.etags; // captured: a project switch mid-fetch must not write into the new project's map
-  const url = `${API}/repos/${chat.repo}/contents/${path}?ref=${CHAT_BRANCH}`;
-  const hit = cache.get(url);
-  const res = await fetch(url, {
-    cache: 'no-store', headers: { authorization: `Bearer ${app.token}`, accept: 'application/vnd.github.raw', ...(hit ? { 'if-none-match': hit.etag } : {}) },
-  });
-  if (res.status === 304 && hit) return JSON.parse(hit.text);
-  if (res.status === 404) { cache.delete(url); return null; }
-  if (res.status === 401) sessionExpired(); // issue #592: back to the login page, as every other read
-  if (!res.ok) throw httpError(res.status, (await res.json().catch(() => ({}))).message);
-  const text = await res.text();
-  const data = JSON.parse(text);
-  const etag = res.headers.get('etag');
-  if (etag) cache.set(url, { etag, text }); else cache.delete(url);
-  return data;
-}
-
 // The open live conversation, read again from the `factory-chat` branch.
 async function loadLiveConversation() {
   const repo = chat.repo;
   const id = chat.open;
   if (id && id !== 'new' && !slowKey(id) && !chat.live) {
-    const conv = await branchJson(`chats/${id}.json`);
+    const conv = await branchJson(chat.repo, `chats/${id}.json`, chat.etags);
     // An answer that could not be saved stays on screen (issue #395): the stored version does not have it.
     if (chat.repo === repo && chat.open === id && !chat.live && !(chat.conv?.unsaved && chat.conv.id === id)) chat.conv = conv;
     const entry = chat.list.find((c) => c.key === id);
@@ -305,7 +285,7 @@ async function refreshChat() {
   const clicks = chat.clicks;
   try {
     // Both paths in one list (issue #642): the live chat's index, and the slow conversations (about a hundred in three weeks).
-    const [index, issues] = await Promise.all([chat.server ? branchJson('index.json') : null,
+    const [index, issues] = await Promise.all([chat.server ? branchJson(repo, 'index.json', chat.etags) : null,
       chatGet(`/repos/${repo}/issues?labels=${encodeURIComponent(CHAT_LABEL)}&state=all&sort=updated&direction=desc&per_page=100`)]);
     if (chat.repo !== repo) return;
     chat.list = chatList(index, issues);
@@ -373,7 +353,7 @@ async function recordCreated() {
           // One more comment on the conversation: already seen, never a « new answer ».
           if (chat.repo === repo && chat.seen[open] != null) {
             chat.seen[open] += 1;
-            store.set(`${SEEN_KEY}.${repo}`, JSON.stringify(chat.seen));
+            store.set(seenKey(repo), JSON.stringify(chat.seen));
           }
         }
         marks.delete(key);
@@ -701,7 +681,7 @@ async function decide(p, state) {
         // The choice is one more comment on the conversation: already seen, never a « new answer ».
         if (chat.repo === repo && chat.seen[open] != null) {
           chat.seen[open] += 1;
-          store.set(`${SEEN_KEY}.${repo}`, JSON.stringify(chat.seen));
+          store.set(seenKey(repo), JSON.stringify(chat.seen));
         }
       }
       marks.delete(key);
@@ -797,7 +777,7 @@ async function otherThread(id) {
       if (chat.live || chat.sending || !chat.list || streaming.has(`${repo}:${id}`)) return null;
       const entry = chat.list.find((c) => c.key === id);
       if (!entry || entry.state === 'closed') return gone;
-      const conv = await branchJson(`chats/${id}.json`);
+      const conv = await branchJson(chat.repo, `chats/${id}.json`, chat.etags);
       return chat.repo === repo && conv ? { closed: false, cards: threadCards(id, serverMessages(conv), chat.decided) } : null;
     }
     const issue = await chatGet(`/repos/${repo}/issues/${id}`);
@@ -871,7 +851,7 @@ function drawChatList() {
     // A slow conversation whose message just fell back is answering too, before its agent starts (issue #642).
     const thinking = !slowKey(key) ? Boolean(chat.live || chat.pending?.fellBack) && chat.open === key
       : c.state === 'open' && (c.labels.some((l) => l.name === 'factory:running') || (chat.open === key && chat.issue?.number === key && chat.server && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking'));
-    const fresh = isUnread(c) && !(chat.open === key && threadShown());
+    const fresh = isUnread(c, chat.seen) && !(chat.open === key && threadShown());
     const unsent = chat.unsent.shown(key).length > 0;
     return el('li', {},
       el('button', { type: 'button', class: `conv${chat.open === key ? ' current' : ''}${fresh ? ' fresh' : ''}`, 'aria-current': chat.open === key ? 'true' : false, onclick: () => selectConversation(key) },
@@ -881,7 +861,7 @@ function drawChatList() {
           unsent ? el('span', { class: 'conv-unsent' }, 'Non envoyé') : null)));
   };
   items.replaceChildren(...(coming ? [coming] : []), ...open.map(row), ...(done.length ? [el('li', { class: 'chat-sep' }, 'Terminées')] : []), ...done.map(row));
-  const n = open.filter(isUnread).length;
+  const n = unreadCount(chat.list, chat.seen);
   // Away from the thread, a screen reader hears that an answer came in (the badge itself is silent).
   if (chat.badge != null && n > chat.badge && !threadShown()) {
     const say = $('chat-badge-announce');
@@ -889,9 +869,14 @@ function drawChatList() {
     requestAnimationFrame(() => { say.textContent = 'Nouvelle réponse de l\'agent.'; });
   }
   chat.badge = n;
+  paintBadge(n);
+  call('setUnread', chat.repo, n); // the project list shows the same number, gone at the same time (issue #665)
+}
+
+function paintBadge(n) {
   $('chat-badge').hidden = !n;
   $('chat-badge').textContent = String(n);
-  $('chat-badge-label').textContent = n ? `${n} ${n > 1 ? 'nouvelles réponses' : 'nouvelle réponse'}` : '';
+  $('chat-badge-label').textContent = unreadLabel(n);
 }
 
 // Each redraw replaces every row: the keyboard stays on the « Renvoyer » / « Modifier » it was on (issue #580).
@@ -1327,6 +1312,16 @@ async function sendToServer(text, files, withImages, again = null) {
         if (threadShown()) markServerSeen(c.id, c.updated);
         else if (!serverUnread(c, chat.seen)) markServerSeen(c.id, new Date(0).toISOString());
       }
+    } else if (saved) {
+      // Finished after the owner left the project (issue #665): « never seen » in that project's own marks, so the
+      // project list shows its new answer.
+      // Back on that project meanwhile: its marks in memory are the ones written next, so they get it too.
+      const seen = chat.repo === repo ? chat.seen : readSeen(store.get(seenKey(repo)));
+      if (!serverUnread({ id: conv.id, updated: conv.updated }, seen)) {
+        seen[conv.id] = new Date(0).toISOString();
+        store.set(seenKey(repo), JSON.stringify(seen));
+      }
+      call('wakeDots');
     }
   } catch (e) {
     marks.delete(sentTo); // the agent did not answer: the conversation stays open with the message to resend (#521, #535)

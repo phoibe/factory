@@ -4,6 +4,7 @@ import { app, onReset, sessionExpired } from './common.mjs';
 import { trustRead } from './trust.mjs';
 import { rateLimitDelay, MAX_PAUSE_MS } from './ratelimit.mjs';
 import { httpError, emptyOn404 } from './errors.mjs';
+import { CHAT_BRANCH } from './chat.mjs';
 
 export const API = 'https://api.github.com';
 
@@ -59,4 +60,24 @@ export async function cachedGet(path, cache = etags) {
   const etag = res.headers.get('etag');
   if (etag) cache.set(path, { etag, data });
   return { data, changed: true };
+}
+
+// A JSON file of a project's `factory-chat` branch, or null. Read with its ETag (issue #563): an unchanged file is a free
+// « 304 » and is parsed again from the text kept, so a change made on screen to the last copy never comes back.
+// `cache`: the caller's own map (captured, so a project switch mid-fetch never writes into another project's map).
+export async function branchJson(repo, path, cache) {
+  const url = `${API}/repos/${repo}/contents/${path}?ref=${CHAT_BRANCH}`;
+  const hit = cache.get(url);
+  const res = await fetch(url, {
+    cache: 'no-store', headers: { authorization: `Bearer ${app.token}`, accept: 'application/vnd.github.raw', ...(hit ? { 'if-none-match': hit.etag } : {}) },
+  });
+  if (res.status === 304 && hit) return JSON.parse(hit.text);
+  if (res.status === 404) { cache.delete(url); return null; }
+  if (res.status === 401) sessionExpired(); // issue #592: back to the login page, as every other read
+  if (!res.ok) throw httpError(res.status, (await res.json().catch(() => ({}))).message);
+  const text = await res.text();
+  const data = JSON.parse(text);
+  const etag = res.headers.get('etag');
+  if (etag) cache.set(url, { etag, text }); else cache.delete(url);
+  return data;
 }
