@@ -3,6 +3,8 @@
 // is older than LOCK_MINUTES, and starts a second one. A routine session has no time limit, so a long build that is
 // still working was about to be doubled. While it works, this note on the card's « Dernier lancement » comment says
 // so: the factory keeps the lock as long as the note is recent (scripts/relay/state.mjs, up to a ceiling).
+// Once the agent has published its message for the owner (questions, spec, blocking question), a lock with no comment
+// and no sign of life for HANDOVER_MINUTES is taken for left behind and freed early (issue #658).
 //
 // Called by the journal hook after the agent's tools (Bash, Skill, Agent). At most once every BEAT_MINUTES, it edits
 // the comment in a detached process, so the agent never waits. An edit triggers no factory run (only new comments do).
