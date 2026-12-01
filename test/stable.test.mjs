@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { nextTag, notes, readyToPromote, ownerRequestActive, hourlyRunActive } from '../scripts/stable.mjs';
 
 test('nextTag numbers the stable versions by day', () => {
@@ -47,4 +48,23 @@ test('hourlyRunActive: an owner request waits for an hourly run already under wa
   assert.equal(hourlyRunActive([run(2, 'workflow_dispatch', 'in_progress')], 2), false);
   assert.equal(hourlyRunActive([run(1, 'schedule', 'in_progress'), run(2, 'workflow_dispatch', 'in_progress')], 2), true);
   assert.equal(hourlyRunActive([run(1, 'schedule', 'completed'), run(2, 'workflow_dispatch', 'in_progress')], 2), false);
+});
+
+// Issue #661: the panel opens « Déclarer stable » with no label (a label set at creation sends a second `labeled`
+// event, a « skipped » Factory run); the workflow knows the request by the marker at the start of its body, then
+// sets the label itself with its own token (an event made by github.token starts no workflow).
+test('stable.yml knows the panel\'s request by its marker and sets factory:release itself', () => {
+  const yml = readFileSync(new URL('../.github/workflows/stable.yml', import.meta.url), 'utf8');
+  const cond = yml.split('\n').find((l) => /^\s+if: .*github\.event_name == 'workflow_dispatch'/.test(l));
+  assert.ok(cond, 'the job condition');
+  assert.match(cond, /startsWith\(github\.event\.issue\.body, '<!-- factory-release -->'\)/);
+  assert.match(cond, /contains\(github\.event\.issue\.labels\.\*\.name, 'factory:release'\)/, 'old requests still accepted');
+  // Both ways stay reserved to the owner.
+  assert.match(cond, /\(startsWith\([^)]*\) \|\| contains\([^)]*\)\) && github\.event\.sender\.login == github\.repository_owner/);
+  assert.match(yml, /^\s+issues: write$/m);
+  const step = yml.split(/\n(?=\s+- (?:name|id|uses):)/).find((s) => s.includes('--add-label'));
+  assert.ok(step, 'a step sets the label');
+  assert.match(step, /if: github\.event_name == 'issues'/);
+  assert.match(step, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(step, /gh issue edit "\$N" --repo "\$GITHUB_REPOSITORY" --add-label factory:release/);
 });
