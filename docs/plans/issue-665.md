@@ -46,7 +46,7 @@
 **Interfaces (Produces):**
 - `chat.mjs`
   - `seenKey(repo: string): string` → `` `factory.chat.seen.${repo}` ``
-  - `readSeen(text: string | null): object` → parsed marks, `{}` when null, invalid JSON, array or non-object
+  - `seenOf(text: string | null): object` → parsed marks, `{}` when null, invalid JSON, array or non-object
   - `isUnread(c, seen): boolean` → `typeof c.key === 'number' ? unread(c, seen) : serverUnread(c, seen)`
   - `unreadCount(list, seen): number` → entries with `state === 'open'` and `isUnread` (`list` null → 0)
   - `unreadLabel(n: number): string` → `''` for 0, `'1 nouvelle réponse'`, `'2 nouvelles réponses'`
@@ -61,7 +61,7 @@
   - `le nombre de nouvelles réponses compte les conversations encore ouvertes qui ont une réponse non lue, lentes et instantanées` — list `[{key:7,number:7,state:'open',comments:2}, {key:8,number:8,state:'open',comments:0}, {key:'a-1',id:'a-1',state:'open',updated:'2026-12-01T10:00:00Z'}, {key:9,number:9,state:'closed',comments:5}]`, seen `{7:1, 8:0, 'a-1':'2026-12-01T09:00:00Z', 9:1}` → `2`; seen `{}` → `0`; `unreadCount(null, {})` → `0`.
   - `une conversation terminée ne compte plus` — same list with 7 `state: 'closed'` → `1`.
   - `« 1 nouvelle réponse », « 2 nouvelles réponses », rien pour zéro` — `unreadLabel`.
-  - `des marques de lecture absentes ou abîmées valent aucune marque` — `readSeen(null)`, `readSeen('{oops')`, `readSeen('[1]')`, `readSeen('3')` → `{}`; `readSeen('{"7":1}')` → `{7:1}`.
+  - `des marques de lecture absentes ou abîmées valent aucune marque` — `seenOf(null)`, `seenOf('{oops')`, `seenOf('[1]')`, `seenOf('3')` → `{}`; `seenOf('{"7":1}')` → `{7:1}`.
   - `hasLiveMarks` (`{7:1}` false, `{7:1,'a-1':'…'}` true) and `questionIssues` (keeps `factory:question` only, labels as `{name}` or strings).
 
   In `test/panel-projects.test.mjs`:
@@ -106,15 +106,15 @@
 - [ ] **Step 2:** `CHROMIUM_PATH=/opt/pw-browsers/chromium timeout 300 node --test e2e/unread-replies.e2e.mjs` → the tests fail (no `.badge` in the list). Criteria 2, 6, 10 may already pass: expected.
 - [ ] **Step 3: `panel/github.mjs`** — move `branchJson` out of `screen-chat.mjs` as `export async function branchJson(repo, path, cache)` (same body: raw accept, ETag kept as `{ etag, text }`, 304 → parse kept text, 404 → `null`, 401 → `sessionExpired()`, else throw `httpError`). `CHAT_BRANCH` comes from `chat.mjs`. In `screen-chat.mjs` every call becomes `branchJson(chat.repo, path, chat.etags)`.
 - [ ] **Step 4: `panel/screen-chat.mjs`**
-  - Replace `SEEN_KEY` uses by `seenKey(repo)`, the JSON read in `resetChat` by `readSeen(store.get(seenKey(chat.repo)))`, the local `isUnread` by `isUnread(c, chat.seen)` from `chat.mjs`.
+  - Replace `SEEN_KEY` uses by `seenKey(repo)`, the JSON read in `resetChat` by `seenOf(store.get(seenKey(chat.repo)))`, the local `isUnread` by `isUnread(c, chat.seen)` from `chat.mjs`.
   - `drawChatList`: `const n = unreadCount(chat.list, chat.seen)`; right after the tab badge is painted, `call('setUnread', chat.repo, n)`; the label uses `unreadLabel(n)`.
   - `resetChat`: instead of always hiding the tab badge, paint it from `call('unreadOf', chat.repo)` (number and label; `chat.badge` stays `null`, so nothing is announced), so tab and list agree from the first frame on a project switch.
-  - Live answer finished while `gone()` and `saved`: write the « never seen » mark for **`repo`** (the project the message was sent from), in its own key: `const marks = readSeen(store.get(seenKey(repo))); if (!serverUnread({ id: conv.id, updated: conv.updated }, marks)) { marks[conv.id] = new Date(0).toISOString(); store.set(seenKey(repo), JSON.stringify(marks)); }` then `call('wakeDots')`.
+  - Live answer finished while `gone()` and `saved`: write the « never seen » mark for **`repo`** (the project the message was sent from), in its own key: `const marks = seenOf(store.get(seenKey(repo))); if (!serverUnread({ id: conv.id, updated: conv.updated }, marks)) { marks[conv.id] = new Date(0).toISOString(); store.set(seenKey(repo), JSON.stringify(marks)); }` then `call('wakeDots')`.
   - `provide('chatServer', () => chat.server)`.
 - [ ] **Step 5: `panel/screen-projects.mjs`**
   - `let unreads = new Map()` (full name → number), cleared in `onReset`.
   - `setUnread(repo, n)`: like `setDot` (no redraw when unchanged). `unreadOf(repo)`: `unreads.get(repo) || 0`.
-  - `projectDotOf(repo)` becomes `projectStateOf(repo)` returning `{ dot, unread }`. After the dot is computed from `issues`: `const seen = readSeen(store.get(seenKey(repo)))`; `index = call('chatServer') && hasLiveMarks(seen) ? await branchJson(repo, 'index.json', indexTags) : null` inside its **own** `try/catch` (a failure gives `unread: undefined`, the dot is still returned; `indexTags` is a module `Map`, cleared in `onReset`); `unread = unreadCount(chatList(index, questionIssues(issues)), seen)`. When the issues read itself fails: `{ dot: undefined, unread: undefined }`; a rate limit still throws as today.
+  - `projectDotOf(repo)` becomes `projectStateOf(repo)` returning `{ dot, unread }`. After the dot is computed from `issues`: `const seen = seenOf(store.get(seenKey(repo)))`; `index = call('chatServer') && hasLiveMarks(seen) ? await branchJson(repo, 'index.json', indexTags) : null` inside its **own** `try/catch` (a failure gives `unread: undefined`, the dot is still returned; `indexTags` is a module `Map`, cleared in `onReset`); `unread = unreadCount(chatList(index, questionIssues(issues)), seen)`. When the issues read itself fails: `{ dot: undefined, unread: undefined }`; a rate limit still throws as today.
   - `refreshDots`: build both result maps from the same `found`, `unreads = nextDots(unreads, …)`, one `renderProjectList()` when either changed. The project opened meanwhile is still skipped for both.
   - `projectItems`: after `.pname`, when `unreads.get(name) > 0`: `el('span', { class: 'badge', role: 'img', 'aria-label': unreadLabel(n), title: unreadLabel(n) }, String(n))`, before the « ! » of #504.
   - `renderProjectList`: the arrow dot comes from `switchMark({ other, warn, unread: app.current ? othersUnread(unreads, app.current.repo.full_name) : false })`: class `` `pdot pdot-${kind}` ``, `role="img"`, `aria-label` and `title` = `label`; `null` hides it and removes the three attributes (today's two branches collapse into this one).
