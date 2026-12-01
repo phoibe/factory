@@ -144,3 +144,95 @@ test('an agent lock older than its time limit is released at the tick, a fresh o
   assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 5 && c[2] === L.running));
   assert.ok(!gh.calls.some((c) => c[1] === 6));
 });
+
+// Issue #658: the agent published its questions, then stopped without taking off its lock. Past HANDOVER_MINUTES
+// without a move (no comment, no sign of life), the lock is taken for dead well before 150 minutes.
+const ROUND = '<!-- factory-agent -->\n1. Le bouton apparaît-il sur chaque ligne refusée ? ➡️ oui\n\nRépondez par numéro (ex. « 1 oui, 2 non : … »), ou « oui à tout ».\n<!-- factory-upstream stage=grilling model=claude-x role=plan text=0123456789abcdef -->';
+const ESTIMATE = '<!-- factory-agent -->\n<!-- factory-estimate size=medium min=40 max=90 -->\nTaille de la demande : moyenne.';
+const stuck = ({ extra = [], labels = [L.feature, L.grilling, L.running], aliveAgo = 29, roundAgo = 28, lockAgo = 35, body = ROUND, login = 'phoibe' } = {}) => fakeGh({
+  issues: [{ number: 247, labels }], prs: [],
+  events: { 247: runEvents(lockAgo) },
+  comments: { 247: [
+    { id: 1, user: { login: 'github-actions[bot]' }, created_at: minutesAgo(lockAgo), body: `<!-- factory-session -->\nDernier lancement${aliveAgo == null ? '' : `\n<!-- factory-alive ${minutesAgo(aliveAgo)} -->`}` },
+    { id: 2, user: { login }, created_at: minutesAgo(roundAgo), body },
+    ...extra,
+  ] },
+});
+const lockRemoved = (gh) => gh.calls.some((c) => c[0] === 'remove' && c[1] === 247 && c[2] === L.running);
+
+test('questions published, lock left behind, nothing moves since: the tick frees the card (issue #658)', async () => {
+  const gh = stuck();
+  const { relay, sent } = onTick(gh);
+  await relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(lockRemoved(gh), JSON.stringify(gh.calls));
+  assert.equal(sent.length, 0); // no agent relaunched: the card waits for the owner
+});
+
+test('the answer given on GitHub meanwhile is handled once the stuck lock is freed (issue #658)', async () => {
+  const gh = stuck({ extra: [{ id: 3, user: { login: 'phoibe' }, created_at: minutesAgo(5), body: 'oui à tout' }], labels: [L.feature, L.grilling, L.running, L.pending] });
+  const { relay, sent } = onTick(gh);
+  await relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 247 && c[2] === L.pending), JSON.stringify(gh.calls));
+  assert.equal(payloadOf(sent[0].body).stage, 'grilling');
+});
+
+test('an owner message on a card stuck after its questions starts the agent instead of waiting (issue #658)', async () => {
+  const gh = stuck();
+  const { relay, sent } = onTick(gh);
+  await relay.handle(owner(247, 'oui à tout', [L.feature, L.grilling, L.running]), { ownerLogin: 'phoibe' });
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[1] === 247 && c[2] === L.pending), JSON.stringify(gh.calls));
+  assert.equal(payloadOf(sent[0].body).stage, 'grilling');
+});
+
+test('a stuck lock is kept while the agent may still be at work (issue #658)', async () => {
+  const cases = {
+    'round published 5 min ago': { roundAgo: 5, aliveAgo: 5 },
+    'sign of life 3 min ago': { aliveAgo: 3 },
+    'sign of life 20 min ago': { aliveAgo: 20 },
+    'only an estimate since the lock': { body: ESTIMATE },
+    'round published before the lock': { lockAgo: 30, roundAgo: 33, aliveAgo: 30 },
+    'round written by a stranger': { login: 'stranger' },
+    'blocked card, message 5 min ago': { labels: [L.feature, L.building, L.blocked, L.running], body: '<!-- factory-agent -->\nUne question ?', roundAgo: 5, aliveAgo: 5 },
+  };
+  for (const [name, opts] of Object.entries(cases)) {
+    const gh = stuck(opts);
+    const { relay, sent } = onTick(gh);
+    await relay.handle(tick, { ownerLogin: 'phoibe' });
+    assert.ok(!lockRemoved(gh), `${name}: ${JSON.stringify(gh.calls)}`);
+    assert.equal(sent.length, 0, name);
+  }
+});
+
+test('a build whose agent last spoke 28 min ago keeps its lock: no second agent (issue #658)', async () => {
+  const gh = stuck({ labels: [L.feature, L.building, L.running], body: '<!-- factory-agent -->\nJe commence la construction.' });
+  const { relay, sent } = onTick(gh);
+  await relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(!lockRemoved(gh), JSON.stringify(gh.calls));
+  assert.equal(sent.length, 0);
+});
+
+test('a blocked card whose agent asked its question and stopped is freed too (issue #658)', async () => {
+  const gh = stuck({ labels: [L.feature, L.building, L.blocked, L.running], body: '<!-- factory-agent -->\nIl me manque la clé du service : pouvez-vous la créer ?' });
+  await onTick(gh).relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(lockRemoved(gh), JSON.stringify(gh.calls));
+});
+
+// Issue #658 review: an auto-go spec does not wait for the owner (the build starts on its own, scripts/lib/decide.mjs).
+// Freeing its lock would fire the build at once, a second agent if the first one is still at work.
+const SPEC = '<!-- factory-agent -->\n<!-- factory-spec -->\n## Spec (version 1)\nJe lance la construction sans attendre votre validation.\n<!-- factory-upstream stage=spec model=claude-x role=plan text=0123456789abcdef -->';
+
+test('an auto-go spec whose agent went quiet keeps its lock: no build fired behind it (issue #658)', async () => {
+  const gh = stuck({ labels: [L.feature, L.specReview, L.autoGo, L.running], body: SPEC, roundAgo: 30, aliveAgo: 29, lockAgo: 40 });
+  const { relay, sent } = onTick(gh);
+  await relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(!lockRemoved(gh), JSON.stringify(gh.calls));
+  assert.equal(sent.length, 0, `launched: ${sent.map((s) => payloadOf(s.body).stage)}`);
+});
+
+test('a spec waiting for validation, nothing moved since: lock freed, no agent launched (issue #658)', async () => {
+  const gh = stuck({ labels: [L.feature, L.specReview, L.running], body: SPEC, roundAgo: 30, aliveAgo: 29, lockAgo: 40 });
+  const { relay, sent } = onTick(gh);
+  await relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(lockRemoved(gh), JSON.stringify(gh.calls));
+  assert.equal(sent.length, 0);
+});

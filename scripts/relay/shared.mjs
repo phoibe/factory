@@ -24,6 +24,11 @@ export const LOCK_MINUTES = 150; // longer than the agent's 120-minute job timeo
 // life (agent/scripts/alive.mjs, renewed every 10 min while it works) is under ALIVE_MINUTES old, up to LOCK_MAX_MINUTES.
 export const ALIVE_MINUTES = 30;
 export const LOCK_MAX_MINUTES = 360;
+// Issue #658: an agent that published its message for the owner (a round of questions, a spec, a blocking question)
+// and has not moved for this long (no comment, no sign of life) is gone, even if it forgot to take off its lock.
+// The sign of life beats at most every 10 minutes and only after a tool, so the gap can exceed 10 minutes: two and a
+// half beats, so that an agent still at work is never taken for gone.
+export const HANDOVER_MINUTES = 25;
 export const PROJECT_WORKFLOW = 'factory.yml';
 // The branch the host publishes on projects whose production waits for the owner (issue #294).
 export const PROD_BRANCH = 'production';

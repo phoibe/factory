@@ -1,8 +1,8 @@
 // Part of the relay engine (scripts/relay.mjs): the state of one relay run (outputs, comment cache, places in use, card locks).
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
-import { L, SESSION_MARKER } from '../lib/labels.mjs';
+import { L, AGENT_MARKER, SESSION_MARKER } from '../lib/labels.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
-import { SHOTS_BRANCH, LOCK_MINUTES, ALIVE_MINUTES, LOCK_MAX_MINUTES, prIssue, names } from './shared.mjs';
+import { SHOTS_BRANCH, LOCK_MINUTES, ALIVE_MINUTES, LOCK_MAX_MINUTES, HANDOVER_MINUTES, prIssue, names } from './shared.mjs';
 import { aliveAt } from '../../agent/scripts/alive.mjs';
 import { readRelaunch } from '../lib/relaunch.mjs';
 
@@ -59,6 +59,7 @@ export function statePart(ctx) {
     const start = await lockStart(number);
     if (start === null) return false;
     const age = now() - start;
+    if (age >= HANDOVER_MINUTES * 60_000 && (await handedOver(number, labels, start))) return false;
     if (age < LOCK_MINUTES * 60_000) return true;
     if (age >= LOCK_MAX_MINUTES * 60_000) return false;
     return (await signOfLife(number, start)) !== null;
@@ -73,6 +74,25 @@ export function statePart(ctx) {
     return at !== null && at >= start && now() - at < ALIVE_MINUTES * 60_000 ? at : null;
   }
 
+  // Issue #658: the agent has handed the card over to the owner and stopped, but left its lock behind. True when the
+  // card waits for the owner (questions, spec to validate, blocked; never a build that is not blocked, nor a spec
+  // published without validation (auto-go), whose build starts on its own: a second agent would be launched on it),
+  // the agent's last word since the lock was taken is its message for him (for questions and a spec, a published
+  // round: it ends with the upstream proof line, which the early estimate does not carry), and nothing has moved since
+  // for HANDOVER_MINUTES, neither a comment nor a sign of life.
+  async function handedOver(number, labels, start) {
+    const waits = labels.includes(L.blocked) || (!labels.includes(L.building) && !labels.includes(L.autoGo) && [L.grilling, L.specReview].some((l) => labels.includes(l)));
+    if (!waits) return false;
+    const owner = String(repo || '').split('/')[0];
+    const comments = ((await gh.listComments(number)) || []).filter((c) => trustedAuthor(c, owner));
+    const last = comments.filter((c) => (c.body || '').includes(AGENT_MARKER) && !(c.body || '').includes(SESSION_MARKER) && Date.parse(c.created_at) >= start).pop();
+    if (!last) return false;
+    if (!labels.includes(L.blocked) && !/<!-- factory-upstream stage=/.test(last.body)) return false;
+    const alive = aliveAt(comments.find((c) => (c.body || '').includes(SESSION_MARKER))?.body);
+    const moved = Math.max(Date.parse(last.created_at), alive !== null && alive >= start ? alive : 0);
+    return now() - moved >= HANDOVER_MINUTES * 60_000;
+  }
 
-  return { outputs, liveLabels, postedCaptures, fromFork, woken, commentCache, cardComments, inFlight, lockStart, lockFresh, signOfLife };
+
+  return { outputs, liveLabels, postedCaptures, fromFork, woken, commentCache, cardComments, inFlight, lockStart, lockFresh, signOfLife, handedOver };
 }
