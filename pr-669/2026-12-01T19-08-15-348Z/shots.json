@@ -1,0 +1,42 @@
+{
+  "files": [
+    "projets--desktop--sombre.png",
+    "projets--desktop.png",
+    "projets--mobile--sombre.png",
+    "projets--mobile.png",
+    "projets-point--mobile--sombre.png",
+    "projets-point--mobile.png"
+  ],
+  "unchanged": [
+    "agent--mobile--sombre.png",
+    "agent--mobile.png",
+    "projets-fermee--mobile--sombre.png",
+    "projets-fermee--mobile.png",
+    "reglages--desktop--sombre.png",
+    "reglages--desktop.png",
+    "reglages--mobile--sombre.png",
+    "reglages--mobile.png",
+    "suivi--desktop--sombre.png",
+    "suivi--desktop.png",
+    "suivi--mobile--sombre.png",
+    "suivi--mobile.png"
+  ],
+  "setAside": [
+    {
+      "file": "agent--desktop.png",
+      "reason": "seul un léger bruit d'affichage diffère contour de la ligne du projet ouvert : deux captures prises de suite sur la même version diffèrent pareil"
+    },
+    {
+      "file": "agent--desktop--sombre.png",
+      "reason": "seul un léger bruit d'affichage diffère contour de la ligne du projet ouvert : deux captures prises de suite sur la même version diffèrent pareil"
+    }
+  ],
+  "framed": [
+    "projets--desktop--sombre.png",
+    "projets--desktop.png",
+    "projets--mobile--sombre.png",
+    "projets--mobile.png",
+    "projets-point--mobile--sombre.png",
+    "projets-point--mobile.png"
+  ]
+}
