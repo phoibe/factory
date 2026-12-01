@@ -1,0 +1,29 @@
+{
+ "id": "20261201-122203-utkac",
+ "title": "Je constate, après avoir lancé une demande sur Pulsar Novae, que la…",
+ "state": "open",
+ "created": "2026-12-01T12:23:17Z",
+ "updated": "2026-12-01T12:23:17Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Je constate, après avoir lancé une demande sur Pulsar Novae, que la phase « question » est résolue. Les questions sont bien mises dans l'issue GitHub, et pourtant la demande reste en phase « question » sans les boutons d'action et avec rien à faire pour moi pendant de nombreuses minutes. J'ai d'ailleurs décidé de répondre aux questions directement dans la demande GitHub, alors même que sa fiche est toujours à l'étape « questions » et ne me propose pas encore d'y répondre. Comment cela se fait-il ?",
+   "images": [],
+   "at": "2026-12-01T12:23:17Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, il y a une explication. Je n'ai pas pu la confirmer sur votre demande précise, parce que je ne vois pas son historique.\n\nLa fiche suit une règle simple. Tant que l'agent est marqué « au travail », elle reste dans la colonne « en cours », sans boutons et sans rien à faire pour vous. Elle ne passe à « à vous de répondre » qu'une fois ce marquage retiré.\n\nOr l'agent publie ses questions avant la fin de son travail. Après avoir posé les questions, il lui reste des gestes de clôture. Il note sa consommation, puis retire le marquage « au travail », et c'est la toute dernière chose qu'il fait. Si cette fin traîne, ou s'il se bloque ou s'arrête avant, les questions sont déjà visibles sur GitHub. La fiche, elle, croit que l'agent travaille encore. C'est ce que vous avez vu.\n\nLes messages que vous écrivez pendant que l'agent est marqué au travail sont mis de côté. L'usine les traite quand le marquage disparaît. Votre réponse sur GitHub n'est donc sans doute pas perdue. Elle sera prise en compte au retrait du marquage.\n\nCe qui est confirmé : le fonctionnement décrit ci-dessus, lu dans le code. Ce qui ne l'est pas : le cas exact de Pulsar Novae. Plusieurs minutes d'attente, c'est trop long pour une clôture normale. Je ne peux pas dire si l'agent a été coupé ou s'il a oublié de retirer son marquage.\n\n⚠️ Pour l'instant, rien ne détecte une fiche coincée « au travail » alors que ses questions sont déjà posées. Rien ne la débloque non plus toute seule.\n\nJe vous propose une fiche pour corriger ça.\n\n\n\n➡️ Relisez la carte et cliquez sur « Créer cette demande » si elle vous convient. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-12-01T12:23:17Z",
+   "proposals": [
+    {
+     "id": "4a82abf1-0",
+     "kind": "bug",
+     "title": "Une demande reste en phase « questions » sans boutons alors que les questions sont déjà publiées",
+     "body": "Constat du propriétaire sur Pulsar Novae : après le lancement d'une demande, les questions sont bien publiées dans l'issue GitHub, mais la fiche reste en phase « questions » pendant de nombreuses minutes, sans boutons d'action et sans rien à faire pour lui. Il a fini par répondre directement dans l'issue GitHub, alors que la fiche ne lui proposait pas encore de répondre.\n\nCe qui a été trouvé dans le code : la fiche reste dans la voie « travail des agents » tant que le marquage « en cours » (factory:running) est posé sur la demande. Elle ne passe dans « à vous » (avec les boutons de réponse) qu'après le retrait de ce marquage. L'agent publie ses questions, puis ne retire le marquage qu'à la toute fin de son run, après avoir noté sa consommation. Si cette fin traîne, ou si l'agent s'arrête sans retirer le marquage, la fiche reste bloquée « au travail » alors que les questions sont déjà visibles.\n\nComportement attendu : dès qu'un tour de questions est publié, la fiche affiche les boutons de réponse sans attendre la fin du run. Si le marquage reste posé anormalement longtemps après la publication des questions, la fiche doit le signaler ou être débloquée. À vérifier aussi : une réponse écrite dans l'issue pendant cette attente doit bien être prise en compte.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
