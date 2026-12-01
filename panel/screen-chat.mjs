@@ -875,7 +875,7 @@ function drawChatList() {
 
 function paintBadge(n) {
   $('chat-badge').hidden = !n;
-  $('chat-badge').textContent = String(n);
+  $('chat-badge').textContent = n ? String(n) : ''; // never « 0 », even hidden (a tab's text holds it)
   $('chat-badge-label').textContent = unreadLabel(n);
 }
 
