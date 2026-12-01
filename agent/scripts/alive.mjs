@@ -8,7 +8,8 @@
 //
 // Called by the journal hook after the agent's tools (Bash, Skill, Agent). At most once every BEAT_MINUTES, it edits
 // the comment in a detached process, so the agent never waits. An edit triggers no factory run (only new comments do).
-// Every failure is silent: without the note, the factory simply keeps its time limit.
+// Every failure is silent: without the note, the factory keeps its time limit, except on a card that waits for the
+// owner once the agent has published its message for him: there the lock is freed after HANDOVER_MINUTES.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

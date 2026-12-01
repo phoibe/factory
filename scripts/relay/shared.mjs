@@ -26,8 +26,9 @@ export const ALIVE_MINUTES = 30;
 export const LOCK_MAX_MINUTES = 360;
 // Issue #658: an agent that published its message for the owner (a round of questions, a spec, a blocking question)
 // and has not moved for this long (no comment, no sign of life) is gone, even if it forgot to take off its lock.
-// More than the sign of life's 10-minute beat, so that an agent still at work is never taken for gone.
-export const HANDOVER_MINUTES = 15;
+// The sign of life beats at most every 10 minutes and only after a tool, so the gap can exceed 10 minutes: two and a
+// half beats, so that an agent still at work is never taken for gone.
+export const HANDOVER_MINUTES = 25;
 export const PROJECT_WORKFLOW = 'factory.yml';
 // The branch the host publishes on projects whose production waits for the owner (issue #294).
 export const PROD_BRANCH = 'production';

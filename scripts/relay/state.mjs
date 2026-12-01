@@ -75,12 +75,13 @@ export function statePart(ctx) {
   }
 
   // Issue #658: the agent has handed the card over to the owner and stopped, but left its lock behind. True when the
-  // card waits for the owner (questions, spec to validate, blocked; never a build that is not blocked: a second agent
-  // would be launched on it), the agent's last word since the lock was taken is its message for him (for questions
-  // and a spec, a published round: it ends with the upstream proof line, which the early estimate does not carry), and
-  // nothing has moved since for HANDOVER_MINUTES, neither a comment nor a sign of life.
+  // card waits for the owner (questions, spec to validate, blocked; never a build that is not blocked, nor a spec
+  // published without validation (auto-go), whose build starts on its own: a second agent would be launched on it),
+  // the agent's last word since the lock was taken is its message for him (for questions and a spec, a published
+  // round: it ends with the upstream proof line, which the early estimate does not carry), and nothing has moved since
+  // for HANDOVER_MINUTES, neither a comment nor a sign of life.
   async function handedOver(number, labels, start) {
-    const waits = labels.includes(L.blocked) || (!labels.includes(L.building) && [L.grilling, L.specReview].some((l) => labels.includes(l)));
+    const waits = labels.includes(L.blocked) || (!labels.includes(L.building) && !labels.includes(L.autoGo) && [L.grilling, L.specReview].some((l) => labels.includes(l)));
     if (!waits) return false;
     const owner = String(repo || '').split('/')[0];
     const comments = ((await gh.listComments(number)) || []).filter((c) => trustedAuthor(c, owner));
