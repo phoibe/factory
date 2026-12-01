@@ -1,9 +1,6 @@
 {
   "machine": "dev-server",
-  "models": {
-    "plan": "opus",
-    "review": "opus"
-  },
+  "models": {},
   "quota": {
     "reset": {
       "all": {
@@ -32,7 +29,9 @@
     "calibration": null
   },
   "efforts": {
+    "plan": "medium",
+    "review": "medium",
     "audit": "medium"
   },
-  "economy": true
+  "economy": false
 }
