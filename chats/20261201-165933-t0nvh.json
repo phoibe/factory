@@ -1,0 +1,29 @@
+{
+ "id": "20261201-165933-t0nvh",
+ "title": "On se retrouve encore dans une situation où j'ai validé des…",
+ "state": "open",
+ "created": "2026-12-01T17:00:18Z",
+ "updated": "2026-12-01T17:00:18Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "On se retrouve encore dans une situation où j'ai validé des captures et où l'interface dit qu'elle attend GitHub depuis de longues minutes.",
+   "images": [],
+   "at": "2026-12-01T17:00:18Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, ce cas est connu. Voici ce que je lis dans le code (je n'ai rien pu tester en direct).\n\nQuand vous validez les captures, votre « ok » est envoyé à GitHub. C'est GitHub qui doit ensuite réveiller l'usine, et il met parfois très longtemps à le faire. Pendant ce temps, la carte reste « En attente de GitHub ». Au bout de 10 minutes, elle passe en avertissement : « Réponse pas encore prise en compte · GitHub tarde depuis X min ».\n\nSi vous voyez cet avertissement, votre validation est bien partie. Elle n'est pas perdue, mais l'usine ne l'a pas encore prise.\n\nAujourd'hui, le tableau ne fait que signaler le retard. Je n'ai rien trouvé qui relance la validation automatiquement, ni de bouton pour la relancer. Vous ne pouvez donc qu'attendre.\n\n⚠️ Je ne connais pas la cause du retard côté GitHub. Je ne peux pas vérifier si c'est une panne de leur côté ou un défaut chez nous.\n\nJe vous propose une fiche pour que le tableau agisse au lieu de seulement prévenir.\n\n\n\nRelisez la carte et cliquez sur « Créer cette demande » si elle vous convient. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-12-01T17:00:18Z",
+   "proposals": [
+    {
+     "id": "f87a0c96-0",
+     "kind": "feature",
+     "title": "Relancer une validation que GitHub tarde à transmettre à l'usine",
+     "body": "Le propriétaire valide les captures (« ok ») et la carte reste de longues minutes sur « En attente de GitHub », puis sur « GitHub tarde depuis X min ». Il dit que cela se reproduit encore.\n\nContexte : le tableau envoie la réponse, puis attend que GitHub démarre l'usine. Passé 10 minutes sans prise en compte, il affiche seulement un avertissement. Rien ne relance la validation, et aucun bouton ne permet de le faire à la main.\n\nSouhait : quand la validation n'est pas prise en compte après un délai raisonnable, le tableau la relance automatiquement, ou propose un bouton « Relancer » sur la carte. Il faut aussi éviter les doublons si GitHub finit par répondre. La cause du retard côté GitHub reste à investiguer.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
