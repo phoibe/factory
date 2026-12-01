@@ -85,6 +85,8 @@ test('« Confirmer » demande la mise en production des deux modifications, puis
     await page.getByText(/Mise en production lancée/).waitFor();
     const sent = writes.find((w) => w.method === 'POST' && w.path === '/repos/o/r/issues');
     assert.deepEqual(sent.body.labels, ['factory:production']);
+    // Issue #661: the marker the relay reads comes first (the label goes once the stable relays read it).
+    assert.ok(sent.body.body.startsWith('<!-- factory-production -->'), sent.body.body);
     assert.match(sent.body.body, /Ajout du mode sombre/);
     assert.equal(await button(page).getAttribute('aria-disabled'), 'true');
   });

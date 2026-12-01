@@ -97,6 +97,14 @@ export const NOTHING_TO_TEST_MARKER = '<!-- factory-nothing-to-test -->';
 export const REVERT_MARKER = '<!-- factory-revert -->';
 // In an issue body: written by the factory after a broken delivery. Not an idea to sort: it starts at once.
 export const PROD_BUG_MARKER = '<!-- factory-prod-check -->';
+// Issue #661: the panel's requests (« Mise en production » of a project, « Déclarer stable » of the factory), known by
+// this marker at the very start of their body. An issue opened with its label already on sends `opened` then `labeled`,
+// and the second one is a « skipped » Factory run; the label is set afterwards with the workflow's own token, which
+// starts no workflow. The panel writes the same values (panel/lib.mjs).
+export const PRODUCTION_MARKER = '<!-- factory-production -->';
+export const RELEASE_MARKER = '<!-- factory-release -->';
+// Only at the start (after spaces): a request that quotes the marker in its text is no panel request.
+export const startsWithMarker = (body, marker) => String(body || '').trimStart().startsWith(marker);
 
 // The stage that builds a card with no spec: a bug, a general review, a UI improvement, a stack sheet, or else a feature.
 export const buildStage = (labels) => (labels.includes(L.bug) ? 'bugfix' : labels.includes(L.audit) ? 'audit'

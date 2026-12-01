@@ -4069,3 +4069,38 @@ test('a « Mise en production » without a version number holds nothing: the syn
   await askRelease(made.relay);
   assert.equal(syncStarted(made.gh), true);
 });
+
+// Issue #661: the panel's « Mise en production » known by the hidden marker at the start of its body, its label set by
+// the relay (whose token starts no workflow): no second `labeled` event, no « skipped » Factory run.
+const PROD_MARK = '<!-- factory-production -->';
+const askByMarker = (relay, fromOwner = true) => relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [], fromOwner });
+
+test('a « Mise en production » opened with no label but the marker first is released, and gets its label', async () => {
+  const awaiting = [{ number: 11, title: 'X', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const { gh, relay } = prodGh({ awaiting, branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [], body: `${PROD_MARK}\nDemandé depuis le tableau de bord.\n\n- X (#11)` }] });
+  const { action } = await askByMarker(relay);
+  assert.equal(action.type, 'release');
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && c.includes(L.production)), 'label set by the relay');
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'updateRef'), ['updateRef', 'production', 'a2']);
+});
+
+test('the marker after leading spaces counts; the label already there is not added twice', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production], body: `  \n${PROD_MARK}\nDemandé` }] });
+  const { action } = await relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+  assert.equal(action.type, 'release');
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && c.includes(L.production)));
+  const spaced = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [], body: `  \n${PROD_MARK}\nDemandé` }] });
+  assert.equal((await askByMarker(spaced.relay)).action.type, 'release');
+});
+
+test('the marker quoted in the middle of a request, or a request from someone else, starts no release', async () => {
+  const awaiting = [{ number: 11, title: 'X', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const middle = prodGh({ awaiting, branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [], body: `Le bouton écrit ${PROD_MARK} dans la demande.` }] });
+  const quoted = await askByMarker(middle.relay);
+  assert.notEqual(quoted.action.type, 'release');
+  assert.ok(!middle.gh.calls.some((c) => c[0] === 'updateRef' || (c[0] === 'add' && c.includes(L.production))));
+  const other = prodGh({ awaiting, branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [], body: `${PROD_MARK}\nDemandé` }] });
+  const stranger = await askByMarker(other.relay, false);
+  assert.equal(stranger.action.type, 'ignore');
+  assert.ok(!other.gh.calls.some((c) => c[0] === 'updateRef' || (c[0] === 'add' && c.includes(L.production))));
+});

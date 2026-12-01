@@ -1,3 +1,5 @@
+import { versionLine } from './changelog.mjs';
+
 // Pure helpers for the panel (tested in test/panel-lib.test.mjs).
 export const COLUMNS = [
   { id: 'grilling', title: 'Questions en cours', label: 'factory:grilling', yours: true },
@@ -265,6 +267,22 @@ export function releaseButton(pending, running = false) {
   if (!n) return { text: 'Mise en production', disabled: true, hint: 'Rien en attente' };
   return { text: `Mise en production (${n})`, disabled: false, hint: `${n} modification${n > 1 ? 's' : ''} en attente` };
 }
+
+// Issue #661: the panel's requests carry a hidden marker at the very start of their body (the same values as
+// scripts/lib/labels.mjs). An issue created with its label on sends a second `labeled` event, a « skipped » Factory run.
+export const PRODUCTION_MARKER = '<!-- factory-production -->';
+export const RELEASE_MARKER = '<!-- factory-release -->';
+
+// « Mise en production »: the label stays for now, since the projects' relays follow @stable and an older one knows
+// the request only by it; it goes once a stable relay reads the marker.
+export function productionRequest(pending, version) {
+  const list = pending.map((p) => `- ${p.title} (#${p.number})`).join('\n');
+  const body = `${PRODUCTION_MARKER}\nDemandé depuis le tableau de bord.\n\n${version ? `${versionLine(version)}\n\n` : ''}${list}`;
+  return { title: version ? `Mise en production : version ${version}` : 'Mise en production', labels: ['factory:production'], body };
+}
+
+// « Déclarer stable »: no label; stable.yml knows the request by its marker and sets factory:release itself.
+export const stableRequest = (list) => ({ title: 'Déclarer stable', body: `${RELEASE_MARKER}\nDemandé depuis le tableau.\n\n${list}` });
 
 // The project's site address, only when it is a web link: a `javascript:` (or any other) address is no site.
 export const siteLink = (...candidates) => candidates.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))?.trim() || '';

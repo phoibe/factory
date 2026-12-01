@@ -32,3 +32,23 @@ test('avec 2 vraies modifications et 1 commit automatique, le bouton dit « Déc
     assert.equal(await btn.locator('span.num').textContent(), '2');
   });
 });
+
+// Issue #661: a label set at creation sent a second `labeled` event, a « skipped » Factory run: the request goes with no
+// label, known by the marker at the start of its body (stable.yml sets the label itself).
+test('« Déclarer stable » ouvre la demande sans label, reconnue par le marqueur en tête', async () => {
+  const commits = [commit('fix(panel): le bouton suit la liste')];
+  await withPanel({ viewport: VP, stable: { ahead_by: 1, commits } }, async ({ page, url, writes }) => {
+    page.on('dialog', (d) => d.accept());
+    await page.goto(url);
+    const btn = page.locator('#stable');
+    await btn.waitFor({ state: 'visible', timeout: 15000 });
+    await btn.click();
+    await page.getByText(/Tests en cours/).waitFor({ timeout: 5000 });
+    const sent = writes.find((w) => w.method === 'POST' && w.path === '/repos/phoibe/factory/issues');
+    assert.ok(sent, 'the request was sent');
+    assert.equal(sent.body.title, 'Déclarer stable');
+    assert.equal(sent.body.labels, undefined);
+    assert.ok(sent.body.body.startsWith('<!-- factory-release -->'), sent.body.body);
+    assert.match(sent.body.body, /• fix\(panel\): le bouton suit la liste/);
+  });
+});

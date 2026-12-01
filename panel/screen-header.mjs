@@ -1,10 +1,10 @@
-import { fromBase64, phoneLink, releaseButton, siteLink, stableView, versioned } from './lib.mjs';
+import { fromBase64, phoneLink, productionRequest, releaseButton, siteLink, stableRequest, stableView, versioned } from './lib.mjs';
 import { gapView, deploymentState, isLiveEnv, tagged } from './production.mjs';
 import { effectiveProduction } from './config-core.mjs';
 import { errorText } from './errors.mjs';
 import { parisMidnight, runsToday, runsText } from './runs.mjs';
 import { parseStack, inlineParts, stackDate, frenchSpaces, deliveryOf, STACK_FILE } from './stack.mjs';
-import { CHANGELOG_PATHS, readChangelog, versionProblem, versionLine } from './changelog.mjs';
+import { CHANGELOG_PATHS, readChangelog, versionProblem } from './changelog.mjs';
 import { FACTORY_REPO, $, app, el, toast, onReset, onView, shown, selectTab, boardFirst, provide, call } from './common.mjs';
 import { api, cachedGet, mapLimit } from './github.mjs';
 
@@ -258,9 +258,7 @@ export function drawRelease() {
 }
 async function sendRelease(pending, version) {
   const repo = app.current.repo.full_name;
-  const list = pending.map((p) => `- ${p.title} (#${p.number})`).join('\n');
-  const body = `Demandé depuis le tableau de bord.\n\n${version ? `${versionLine(version)}\n\n` : ''}${list}`;
-  await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title: version ? `Mise en production : version ${version}` : 'Mise en production', labels: ['factory:production'], body }) });
+  await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify(productionRequest(pending, version)) });
   for (const p of pending) release.sent.set(`${repo}#${p.number}`, Date.now());
   release.pending = release.pending.filter((p) => !wasSent(`${repo}#${p.number}`));
   drawRelease();
@@ -361,7 +359,7 @@ $('stable').addEventListener('click', async () => {
   try {
     const issue = await api(`/repos/${FACTORY_REPO}/issues`, {
       method: 'POST',
-      body: JSON.stringify({ title: 'Déclarer stable', labels: ['factory:release'], body: `Demandé depuis le tableau.\n\n${list}` }),
+      body: JSON.stringify(stableRequest(list)),
     });
     toast('Tests en cours : la version stable sera prête dans 2 minutes environ');
     if (issue?.html_url) window.open(issue.html_url, '_blank', 'noopener');

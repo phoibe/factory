@@ -1,7 +1,7 @@
 // Part of the relay engine (scripts/relay.mjs): reacting to events (a message, a « go », a label, the end of a run), previews, captures and the end-of-run report.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { decide, afterChecks } from '../lib/decide.mjs';
-import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER } from '../lib/labels.mjs';
+import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PRODUCTION_MARKER, startsWithMarker } from '../lib/labels.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
 import { trustBodies } from '../lib/trust.mjs';
 import { CATCH_UP, FABRICATION_MARKER, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
@@ -298,8 +298,10 @@ export function eventsPart(ctx) {
     }
     // A request opened by an outsider on a public project (issue #557): the owner's word there starts a copy.
     let outsider = false;
+    let liveBody = '';
     if (ev.kind !== 'none' && ev.number) {
       const live = await gh.getIssue(ev.number);
+      liveBody = live?.body || '';
       outsider = ev.kind === 'issue' && live?.untrusted === true;
       ev = { ...ev, labels: names(live?.labels), closed: live?.state === 'closed', ...(live && ev.kind === 'pr' ? { open: live.state === 'open', merged: live.pull_request?.merged_at || null } : {}) }; // webhook labels can be stale
       ctx.lockFresh = await lockFresh(ev.number, ev.labels);
@@ -314,10 +316,16 @@ export function eventsPart(ctx) {
     if (ev.kind === 'pr' && ev.event === 'pull_request' && ev.fromOwner && ev.open !== false && [L.visualReview, L.checks].some((l) => ev.labels.includes(l))) {
       if (await showCaptures(ev.number, ev.labels)) ev = { ...ev, labels: await liveLabels(ev.number) };
     }
-    // The board's « Mise en production » (issue #294): an issue the owner opens with L.production.
-    if (ev.kind === 'issue' && ev.event === 'issues' && ev.action === 'opened' && ev.labels.includes(L.production)) {
+    // The board's « Mise en production » (issue #294): an issue the owner opens with L.production, or with the marker at
+    // the very start of its body (issue #661: the label set at creation made a second, « skipped » Factory run).
+    if (ev.kind === 'issue' && ev.event === 'issues' && ev.action === 'opened' && (ev.labels.includes(L.production) || startsWithMarker(liveBody, PRODUCTION_MARKER))) {
       if (ev.closed) return { action: { type: 'ignore', reason: 'demande de mise en production déjà traitée' }, outputs };
       if (!ev.fromOwner) return { action: { type: 'ignore', reason: 'mise en production demandée par un autre que le propriétaire' }, outputs };
+      // The board files the request under this label; set with the relay's token, it starts no workflow.
+      if (!ev.labels.includes(L.production)) {
+        await gh.addLabels(ev.number, [L.production]);
+        ev = { ...ev, labels: [...ev.labels, L.production] };
+      }
       await releaseToProduction(ev.number);
       return { action: { type: 'release' }, outputs };
     }

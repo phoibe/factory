@@ -361,3 +361,38 @@ test('versioned stamps a run-time load on a deployed panel only', () => {
 test('versioned appends to a query the url already has', () => {
   assert.equal(versioned('catalog.json?lang=fr', 'a1b2c3d'), 'catalog.json?lang=fr&v=a1b2c3d');
 });
+
+// Issue #661: an issue created with its label already on sends `opened` then `labeled`; the second one is refused by the
+// Factory workflow's job filter and shows as a « skipped » run. The panel's requests carry a hidden marker instead.
+test('stableRequest opens « Déclarer stable » with no label and the release marker at the very start', async () => {
+  const { stableRequest, RELEASE_MARKER } = await import('../panel/lib.mjs');
+  assert.equal(RELEASE_MARKER, '<!-- factory-release -->');
+  const req = stableRequest('• fix: a\n• feat: b');
+  assert.equal(req.title, 'Déclarer stable');
+  assert.ok(!('labels' in req) || req.labels.length === 0, 'no label at creation');
+  assert.ok(req.body.startsWith(RELEASE_MARKER), req.body);
+  assert.match(req.body, /Demandé depuis le tableau\.\n\n• fix: a\n• feat: b$/);
+});
+
+test('productionRequest puts the production marker first and keeps the label for now (relays on @stable)', async () => {
+  const { productionRequest, PRODUCTION_MARKER, releaseList } = await import('../panel/lib.mjs');
+  assert.equal(PRODUCTION_MARKER, '<!-- factory-production -->');
+  const pending = [{ number: 11, title: 'Ajout du mode sombre' }, { number: 12, title: 'Correction du menu' }];
+  const req = productionRequest(pending, '0.18.0');
+  assert.equal(req.title, 'Mise en production : version 0.18.0');
+  assert.deepEqual(req.labels, ['factory:production']);
+  assert.ok(req.body.startsWith(PRODUCTION_MARKER), req.body);
+  assert.match(req.body, /^Version : 0\.18\.0$/m);
+  assert.deepEqual(releaseList(req.body), pending);
+  const plain = productionRequest(pending.slice(0, 1), null);
+  assert.equal(plain.title, 'Mise en production');
+  assert.ok(plain.body.startsWith(PRODUCTION_MARKER));
+  assert.doesNotMatch(plain.body, /Version :/);
+});
+
+test('the panel\'s markers are the ones the relay reads', async () => {
+  const { PRODUCTION_MARKER, RELEASE_MARKER } = await import('../panel/lib.mjs');
+  const labels = await import('../scripts/lib/labels.mjs');
+  assert.equal(labels.PRODUCTION_MARKER, PRODUCTION_MARKER);
+  assert.equal(labels.RELEASE_MARKER, RELEASE_MARKER);
+});

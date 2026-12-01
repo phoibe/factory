@@ -17,7 +17,7 @@ permissions:
   checks: read
 jobs:
   promote:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (contains(github.event.issue.labels.*.name, 'factory:release') && github.event.sender.login == github.repository_owner)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || ((startsWith(github.event.issue.body, '<!-- factory-release -->') || contains(github.event.issue.labels.*.name, 'factory:release')) && github.event.sender.login == github.repository_owner)
     # On the job, not the workflow: a skipped run (any other new issue) never takes the queue's single pending place.
     # The hourly run has a queue of its own: GitHub keeps one pending run per group and cancels the older one, so a
     # shared queue let the hourly run displace the owner's waiting request. It gives way instead (scripts/stable.mjs).
@@ -28,6 +28,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # The panel opens the request with no label, only a marker at the start of its body (issue #661: a label set at
+      # creation sends a second `labeled` event, a « skipped » Factory run). The label is set here with the workflow's
+      # token, which starts no workflow; the relay leaves a factory:release issue alone (scripts/relay/launches.mjs).
+      - name: Label the request
+        if: github.event_name == 'issues'
+        # A missing label only changes how the card is filed: the release goes on.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.issue.number }}
+        # The REST call creates the label if the repository lacks it, and does not go through GraphQL.
+        run: gh api "repos/${{ github.repository }}/issues/$N/labels" -f 'labels[]=factory:release'
       - uses: actions/checkout@v4
         with:
           ref: main
