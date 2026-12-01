@@ -21,7 +21,7 @@
      "kind": "bug",
      "title": "Une demande reste en phase « questions » sans boutons alors que les questions sont déjà publiées",
      "body": "Constat du propriétaire sur Pulsar Novae : après le lancement d'une demande, les questions sont bien publiées dans l'issue GitHub, mais la fiche reste en phase « questions » pendant de nombreuses minutes, sans boutons d'action et sans rien à faire pour lui. Il a fini par répondre directement dans l'issue GitHub, alors que la fiche ne lui proposait pas encore de répondre.\n\nCe qui a été trouvé dans le code : la fiche reste dans la voie « travail des agents » tant que le marquage « en cours » (factory:running) est posé sur la demande. Elle ne passe dans « à vous » (avec les boutons de réponse) qu'après le retrait de ce marquage. L'agent publie ses questions, puis ne retire le marquage qu'à la toute fin de son run, après avoir noté sa consommation. Si cette fin traîne, ou si l'agent s'arrête sans retirer le marquage, la fiche reste bloquée « au travail » alors que les questions sont déjà visibles.\n\nComportement attendu : dès qu'un tour de questions est publié, la fiche affiche les boutons de réponse sans attendre la fin du run. Si le marquage reste posé anormalement longtemps après la publication des questions, la fiche doit le signaler ou être débloquée. À vérifier aussi : une réponse écrite dans l'issue pendant cette attente doit bien être prise en compte.",
-     "state": "pending"
+     "state": "ignored"
     }
    ]
   }
