@@ -38,7 +38,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           N: ${{ github.event.issue.number }}
-        run: gh issue edit "$N" --repo "$GITHUB_REPOSITORY" --add-label factory:release
+        # The REST call creates the label if the repository lacks it, and does not go through GraphQL.
+        run: gh api "repos/${{ github.repository }}/issues/$N/labels" -f 'labels[]=factory:release'
+      - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
