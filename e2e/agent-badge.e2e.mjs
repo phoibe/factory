@@ -292,3 +292,27 @@ test('quand le serveur de discussion est coupé, je change de projet avant la r�
     assert.match(await page.locator('#tab-chat').innerText(), /^Agent\s*1$/);
   });
 });
+
+test('en mode instantané, je change de projet puis reviens avant la fin de la réponse : la pastille s\'allume dès qu\'elle est enregistrée', async () => {
+  await withPanel({ repos: ['o/r', 'o/alpha'], chatServer: { delay: 6000, answer: 'Deux demandes en cours.' }, viewport: { width: 1280, height: 800 } }, async ({ page, url, writes }) => {
+    await page.addInitScript(() => { if (!sessionStorage.getItem('project.once')) { sessionStorage.setItem('project.once', '1'); localStorage.setItem('factory.project', 'o/r'); } });
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+    await page.locator('#chat-input').fill('Combien de demandes en cours ?');
+    await page.locator('#chat-send').click();
+    await page.locator('#chat-messages').getByText('Combien de demandes en cours ?').waitFor();
+    await pick(page, 'alpha');
+    await onProject(page, 'alpha');
+    await page.getByRole('tab', { name: 'Suivi' }).click();
+    await pick(page, 'r');
+    await onProject(page, 'r');
+    // Back before the answer: its project's list was read without it.
+    const saved = () => writes.some((w) => w.method === 'PUT' && w.path === '/repos/o/r/contents/index.json');
+    assert.equal(saved(), false, 'back before the answer was saved');
+    await until(page, saved, 'the answer was saved');
+    // Well before the next 30 s refresh.
+    await badge(page).waitFor({ timeout: 5000 });
+    assert.match(await page.locator('#tab-chat').innerText(), /^Agent\s*1$/);
+  });
+});

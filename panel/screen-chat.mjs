@@ -98,7 +98,7 @@ export function resetChat() {
   $('chat-input').value = '';
   drawPendingImages();
   autosize();
-  try { chat.seen = JSON.parse(store.get(`${SEEN_KEY}.${chat.repo}`) || '{}'); } catch { chat.seen = {}; }
+  chat.seen = seenOf(store, chat.repo);
   $('chat').classList.remove('viewing');
   // The old project's « new answers » count goes with it.
   $('chat-badge').hidden = true;
@@ -118,12 +118,14 @@ function markServerSeen(id, updated) {
 }
 
 // Issue #664: a send finished after the owner went to another project marks its conversation on the project it was
-// sent from. Back there already: the marks on screen follow, and the badge with them.
+// sent from. Back there already: the marks on screen follow, and the list is read again at once, since it was read
+// without that conversation (otherwise its badge would wait for the next 30 s refresh).
 function markFor(repo, key, value) {
   const seen = markSeenIn(store, repo, key, value);
   if (chat.repo !== repo) return;
   chat.seen = seen;
   drawChatList();
+  scheduleChat(0);
 }
 
 // The open conversation is on screen: the Agent tab is shown and, on a phone, the thread rather than the list.

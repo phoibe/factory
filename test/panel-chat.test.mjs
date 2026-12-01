@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openRequests, cleanBody, chatMessages, chatStatus, titleFrom, markdown, conversations, unread, serverUnread, ASK, safeGithubUrl, markSeenIn } from '../panel/chat.mjs';
+import { openRequests, cleanBody, chatMessages, chatStatus, titleFrom, markdown, conversations, unread, serverUnread, ASK, safeGithubUrl, markSeenIn, seenOf } from '../panel/chat.mjs';
 
 const AGENT = '<!-- factory-agent -->';
 const FOOT = '\n\n---\n_Généré par [Claude Code](https://claude.ai/code) · software factory_';
@@ -400,4 +400,16 @@ test('markSeenIn writes the mark in the given project\'s store, keeping its othe
   saved.set('factory.chat.seen.o/b', 'pas du json');
   assert.deepEqual(markSeenIn(store, 'o/b', 42, 0), { 42: 0 });
   assert.deepEqual(markSeenIn(store, 'o/c', 5, 1), { 5: 1 });
+});
+
+test('seenOf reads a project\'s marks, and gives a fresh map for anything that is not one', () => {
+  const saved = new Map();
+  const store = { get: (k) => saved.get(k) ?? null };
+  const at = (v) => { saved.set('factory.chat.seen.o/r', v); return seenOf(store, 'o/r'); };
+  assert.deepEqual(seenOf(store, 'o/r'), {});
+  assert.deepEqual(at(JSON.stringify({ 7: 1, c1: 'x' })), { 7: 1, c1: 'x' });
+  assert.deepEqual(at('[1,2]'), {});
+  assert.deepEqual(at('null'), {});
+  assert.deepEqual(at('3'), {});
+  assert.deepEqual(at('pas du json'), {});
 });
