@@ -21,7 +21,8 @@
      "kind": "bug",
      "title": "La pastille de réponse a disparu de l'onglet Agent",
      "body": "Le propriétaire ne voit plus la petite pastille dans l'onglet Agent qui indique que l'agent a répondu.\nContexte : la pastille existe dans le code. Elle compte les conversations ouvertes avec une réponse non lue. Elle est recalculée à chaque rafraîchissement de la liste des conversations, y compris en arrière-plan quand on est sur un autre onglet. Elle se cache quand le compte est à zéro. La cause n'est pas identifiée. Pistes : le calcul du « non lu » (marques de lecture mémorisées), ou la vérification en arrière-plan qui ne tourne pas dans certains cas. À reproduire : demander quelque chose à l'agent, passer sur un autre onglet du projet, attendre la réponse et regarder l'onglet Agent.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/664"
     },
     {
      "id": "3f37cbc7-1",
