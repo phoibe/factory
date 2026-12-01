@@ -3,7 +3,7 @@
  "title": "Lors d'une mise en production, je constate sur GitHub qu'il y a…",
  "state": "open",
  "created": "2026-12-01T13:57:42Z",
- "updated": "2026-12-01T13:57:42Z",
+ "updated": "2026-12-01T13:58:43Z",
  "messages": [
   {
    "who": "me",
@@ -24,6 +24,19 @@
      "state": "pending"
     }
    ]
+  },
+  {
+   "who": "me",
+   "text": "",
+   "images": [
+    "attachments/chat/1796133510202-y0ih6n.jpg"
+   ],
+   "at": "2026-12-01T13:58:43Z"
+  },
+  {
+   "who": "agent",
+   "text": "Cette capture confirme ce que je pensais : il n'y a qu'une seule demande, la n°250, « Mise en production : version 0.10.7 ».\n\nElle apparaît sur deux lignes d'exécution, créées au même moment :\n- la première (n°784) vient de « demande ouverte ». Elle a réussi (coche verte) et a duré 4 min 50 s, c'est la vraie mise en ligne ;\n- la seconde (n°783) vient de « étiquette ajoutée ». Elle a été écartée en 2 s (icône grise « skipped »), donc rien n'a été fait.\n\nIl n'y a donc pas de deuxième demande dans les issues, et rien n'est déployé deux fois. C'est juste du bruit visuel dans l'onglet des exécutions. Cette capture ne montre que l'écran GitHub. Le fonctionnement interne vient toujours de ma lecture du code.\n\nLa fiche que je vous avais proposée couvre déjà ce sujet. Il suffit de la relire et de cliquer dessus si vous voulez supprimer ce bruit.",
+   "at": "2026-12-01T13:58:43Z"
   }
  ]
 }
