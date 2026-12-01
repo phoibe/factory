@@ -3,7 +3,7 @@
  "title": "Je constate, après avoir lancé une demande sur Pulsar Novae, que la…",
  "state": "open",
  "created": "2026-12-01T12:23:17Z",
- "updated": "2026-12-01T12:23:17Z",
+ "updated": "2026-12-01T12:36:35Z",
  "messages": [
   {
    "who": "me",
@@ -22,6 +22,28 @@
      "title": "Une demande reste en phase « questions » sans boutons alors que les questions sont déjà publiées",
      "body": "Constat du propriétaire sur Pulsar Novae : après le lancement d'une demande, les questions sont bien publiées dans l'issue GitHub, mais la fiche reste en phase « questions » pendant de nombreuses minutes, sans boutons d'action et sans rien à faire pour lui. Il a fini par répondre directement dans l'issue GitHub, alors que la fiche ne lui proposait pas encore de répondre.\n\nCe qui a été trouvé dans le code : la fiche reste dans la voie « travail des agents » tant que le marquage « en cours » (factory:running) est posé sur la demande. Elle ne passe dans « à vous » (avec les boutons de réponse) qu'après le retrait de ce marquage. L'agent publie ses questions, puis ne retire le marquage qu'à la toute fin de son run, après avoir noté sa consommation. Si cette fin traîne, ou si l'agent s'arrête sans retirer le marquage, la fiche reste bloquée « au travail » alors que les questions sont déjà visibles.\n\nComportement attendu : dès qu'un tour de questions est publié, la fiche affiche les boutons de réponse sans attendre la fin du run. Si le marquage reste posé anormalement longtemps après la publication des questions, la fiche doit le signaler ou être débloquée. À vérifier aussi : une réponse écrite dans l'issue pendant cette attente doit bien être prise en compte.",
      "state": "ignored"
+    }
+   ]
+  },
+  {
+   "who": "me",
+   "text": "Ça devient inquiétant, tout de même.",
+   "images": [
+    "attachments/chat/1796128570524-vwgc5s.jpg"
+   ],
+   "at": "2026-12-01T12:36:35Z"
+  },
+  {
+   "who": "agent",
+   "text": "Je comprends l'inquiétude. La capture montre bien le cas : la demande #247 est affichée « Un agent travaille » depuis 25 minutes, à l'étape 1/6 « Questions », avec la mention « Plus long que prévu ». La fiche attend donc un agent qui, d'après ce que vous m'avez décrit, a déjà posé ses questions.\n\nCe que ça veut dire concrètement :\n- Le suivi sait que c'est anormalement long, puisqu'il l'écrit. Mais il ne fait que l'afficher : il ne débloque rien et ne vous prévient pas.\n- Vos réponses données sur GitHub sont mises de côté tant que la fiche reste « au travail ». Elles seront traitées quand le marquage sera retiré, donc rien n'est perdu. Mais rien n'avance non plus d'ici là.\n- Je ne peux pas voir si l'agent tourne encore, s'il a été coupé ou s'il a oublié de retirer son marquage. Le lien « Voir ce qu'il fait » sur la fiche vous le dira : si plus rien ne bouge depuis longtemps, il est bloqué.\n\nCe qui est lu dans le code : le message « Plus long que prévu » ne sert que d'affichage. Je n'ai rien trouvé qui détecte une fiche coincée alors que les questions sont publiées.\n\n➡️ Si l'agent est bien arrêté, il faudra probablement relancer ou débloquer la demande #247 à la main. Je ne peux pas le faire d'ici.\n\nLa carte précédente n'a pas été créée. Je la reformule avec ce cas précis, au cas où vous voudriez la garder.\n\n\n\nRelisez la carte et cliquez sur « Créer cette demande » si elle vous convient, ou dites-moi ce qu'il faut changer.",
+   "at": "2026-12-01T12:36:35Z",
+   "proposals": [
+    {
+     "id": "ad93e8b2-0",
+     "kind": "bug",
+     "title": "Une demande reste « au travail » à l'étape Questions alors que les questions sont déjà publiées",
+     "body": "Le propriétaire constate qu'une demande (#247, « Bouton Créer l'équivalence depuis une ligne refusée du plan ») reste affichée « Un agent travaille » à l'étape 1/6 « Questions » depuis plus de 25 minutes, avec la mention « Plus long que prévu ». Les questions sont pourtant déjà publiées dans la demande GitHub. La fiche n'affiche ni boutons ni action possible, et il a fini par répondre directement sur GitHub. Il trouve la situation inquiétante.\n\nCe qui existe : la fiche ne passe à « à vous de répondre » qu'une fois le marquage « au travail » retiré, et c'est la toute dernière action de l'agent. Si l'agent est coupé ou bloqué entre la publication des questions et ce retrait, la fiche reste coincée. Le suivi affiche « Plus long que prévu » mais ne détecte pas ce blocage et ne fait rien pour le résoudre.\n\nAttendu : détecter une fiche restée « au travail » alors que les questions sont publiées et que plus rien ne bouge, puis la débloquer (ou au minimum alerter le propriétaire et lui proposer de répondre). Les réponses données sur GitHub pendant ce temps doivent aussi être prises en compte.",
+     "state": "pending"
     }
    ]
   }
