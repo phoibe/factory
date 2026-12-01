@@ -1,0 +1,40 @@
+{
+  "files": [
+    "agent--desktop--sombre.png",
+    "projets--desktop--sombre.png",
+    "projets--desktop.png",
+    "projets--mobile--sombre.png",
+    "projets--mobile.png",
+    "projets-point--mobile--sombre.png",
+    "projets-point--mobile.png"
+  ],
+  "unchanged": [
+    "agent--mobile--sombre.png",
+    "agent--mobile.png",
+    "projets-fermee--mobile--sombre.png",
+    "projets-fermee--mobile.png",
+    "reglages--desktop--sombre.png",
+    "reglages--desktop.png",
+    "reglages--mobile--sombre.png",
+    "reglages--mobile.png",
+    "suivi--desktop--sombre.png",
+    "suivi--desktop.png",
+    "suivi--mobile--sombre.png",
+    "suivi--mobile.png"
+  ],
+  "setAside": [
+    {
+      "file": "agent--desktop.png",
+      "reason": "seules quelques lignes de pixels du contour de la ligne du projet et du champ de saisie varient d une capture à l autre, sans changement visible"
+    }
+  ],
+  "framed": [
+    "agent--desktop--sombre.png",
+    "projets--desktop--sombre.png",
+    "projets--desktop.png",
+    "projets--mobile--sombre.png",
+    "projets--mobile.png",
+    "projets-point--mobile--sombre.png",
+    "projets-point--mobile.png"
+  ]
+}
