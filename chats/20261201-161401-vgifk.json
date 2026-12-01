@@ -1,0 +1,36 @@
+{
+ "id": "20261201-161401-vgifk",
+ "title": "Je ne vois plus la petite pastille dans l'onglet Agent qui indique…",
+ "state": "open",
+ "created": "2026-12-01T16:14:58Z",
+ "updated": "2026-12-01T16:14:58Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Je ne vois plus la petite pastille dans l'onglet Agent qui indique qu'il m'a répondu. En outre, quand un agent a répondu sur un projet, il faudrait trouver un moyen adapté de le faire savoir dans la liste des projets.",
+   "images": [],
+   "at": "2026-12-01T16:14:58Z"
+  },
+  {
+   "who": "agent",
+   "text": "Il y a bien une pastille prévue, mais je n'ai pas trouvé pourquoi elle ne s'affiche plus chez vous.\n\n**La pastille de l'onglet Agent.** Elle doit afficher le nombre de conversations ouvertes où l'agent a répondu et que vous n'avez pas encore regardées. Le panneau vérifie les réponses en arrière-plan quand vous êtes sur un autre onglet. Dans le code, la pastille se cache d'elle-même quand ce nombre est à zéro, donc le problème vient sans doute du calcul du « non lu ». Je n'ai pas pu lancer le panneau et je n'ai pas trouvé la cause exacte. Mon constat vient de la lecture du code et je n'ai pas de test qui le confirme.\n\n**La liste des projets.** Aujourd'hui, chaque projet y a une pastille de couleur : rouge si c'est bloqué, bleu si c'est à vous de jouer, gris si ça travaille. Elle ne regarde que les demandes en cours, pas les réponses de l'agent dans le chat. Une réponse reçue sur un autre projet n'y apparaît donc pas.\n\nJe vous propose une fiche pour chaque sujet. Relisez-les et cliquez si vous êtes d'accord.",
+   "at": "2026-12-01T16:14:58Z",
+   "proposals": [
+    {
+     "id": "3f37cbc7-0",
+     "kind": "bug",
+     "title": "La pastille de réponse a disparu de l'onglet Agent",
+     "body": "Le propriétaire ne voit plus la petite pastille dans l'onglet Agent qui indique que l'agent a répondu.\nContexte : la pastille existe dans le code. Elle compte les conversations ouvertes avec une réponse non lue. Elle est recalculée à chaque rafraîchissement de la liste des conversations, y compris en arrière-plan quand on est sur un autre onglet. Elle se cache quand le compte est à zéro. La cause n'est pas identifiée. Pistes : le calcul du « non lu » (marques de lecture mémorisées), ou la vérification en arrière-plan qui ne tourne pas dans certains cas. À reproduire : demander quelque chose à l'agent, passer sur un autre onglet du projet, attendre la réponse et regarder l'onglet Agent.",
+     "state": "pending"
+    },
+    {
+     "id": "3f37cbc7-1",
+     "kind": "feature",
+     "title": "Signaler dans la liste des projets qu'un agent a répondu",
+     "body": "Le propriétaire voudrait que, quand un agent a répondu sur un projet, la liste des projets le fasse savoir d'une manière adaptée.\nContexte : la liste affiche déjà une pastille de couleur par projet (bloqué, à vous de jouer, en cours), calculée à partir des demandes ouvertes. Elle ne tient pas compte des réponses de l'agent dans le chat. Il faudrait ajouter un signal distinct pour « réponse non lue dans le chat », sans le confondre avec les pastilles existantes. Il devrait disparaître une fois la réponse lue dans l'onglet Agent du projet.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
