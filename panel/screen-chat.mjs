@@ -112,6 +112,20 @@ function markSeen(issue) {
   store.set(seenKey(chat.repo), JSON.stringify(chat.seen));
 }
 
+// Review #665: a read mark of `repo` whichever project is on screen when a write to it ends. Still on it (or back on
+// it): its marks in memory, which are the ones written next. Gone: its stored marks, which the project list reads.
+// `change` edits the marks and says whether it changed them.
+function markIn(repo, change) {
+  const seen = chat.repo === repo ? chat.seen : readSeen(store.get(seenKey(repo)));
+  if (change(seen)) store.set(seenKey(repo), JSON.stringify(seen));
+}
+// The owner's own comment on a slow conversation: already seen, never a « new answer ».
+const ownComment = (repo, n) => markIn(repo, (seen) => {
+  if (seen[n] == null) return false;
+  seen[n] += 1;
+  return true;
+});
+
 // Instant mode: the time of the conversation whose answer is on screen.
 function markServerSeen(id, updated) {
   chat.seen[id] = updated;
@@ -128,7 +142,6 @@ const slowKey = (key) => typeof key === 'number';
 // A slow conversation cannot be continued while the live chat exists: it is read-only (issue #642), from the moment a
 // message falls back to it (its issue not created yet).
 const readOnly = () => Boolean(chat.server) && (slowKey(chat.open) || Boolean(chat.pending?.fellBack));
-
 
 async function chatGet(path) {
   const hit = chat.etags.get(path);
@@ -350,11 +363,7 @@ async function recordCreated() {
           }
         } else {
           await api(`/repos/${repo}/issues/${open}/comments`, { method: 'POST', body: JSON.stringify({ body: decisionComment(id, 'created', url) }) });
-          // One more comment on the conversation: already seen, never a « new answer ».
-          if (chat.repo === repo && chat.seen[open] != null) {
-            chat.seen[open] += 1;
-            store.set(seenKey(repo), JSON.stringify(chat.seen));
-          }
+          ownComment(repo, open); // even when the owner left the project meanwhile (review #665)
         }
         marks.delete(key);
         // Recorded now: the conversation is put away once its agent is done, as after a click (finishWhenDone).
@@ -678,11 +687,8 @@ async function decide(p, state) {
         if (here() && !chat.conv?.unsaved) chat.conv = conv;
       } else {
         await api(`/repos/${repo}/issues/${open}/comments`, { method: 'POST', body: JSON.stringify({ body: decisionComment(p.id, state, url) }) });
-        // The choice is one more comment on the conversation: already seen, never a « new answer ».
-        if (chat.repo === repo && chat.seen[open] != null) {
-          chat.seen[open] += 1;
-          store.set(seenKey(repo), JSON.stringify(chat.seen));
-        }
+        // The choice is one more comment on the conversation, even when the owner left the project meanwhile.
+        ownComment(repo, open);
       }
       marks.delete(key);
       // Never while an answer is on its way (it may bring new cards): the end then waits for it. While another card of
@@ -1152,6 +1158,8 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
     // Sent to the end even if the owner switched project meanwhile; only the screen updates below are skipped.
     if (typeof open !== 'number') {
       const issue = await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title: fallback?.title || titleFrom(text || 'Image envoyée'), labels: [CHAT_LABEL], body }) });
+      // Seen as it is, even when the owner left the project meanwhile: its answer will be a new one (review #665).
+      markIn(repo, (seen) => { seen[issue.number] = issue.comments || 0; return true; });
       if (gone()) return;
       // The issue's description is the message. It opens unless the owner went elsewhere meanwhile (« Nouvelle
       // conversation » is offered as soon as a message falls back).
@@ -1161,7 +1169,6 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
         chat.comments = [];
       }
       chat.pending = null;
-      markSeen(issue);
       if (fallback) chat.fellBack.set(issue.number, fallback.since);
       if (again) chat.unsent.remove(key, again.id);
       // Messages left unsent in the new conversation follow it; a fallback's stay in their live conversation.
@@ -1172,6 +1179,7 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
     } else {
       if (wasClosed) await api(`/repos/${repo}/issues/${open}`, { method: 'PATCH', body: JSON.stringify({ state: 'open' }) });
       await api(`/repos/${repo}/issues/${open}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
+      ownComment(repo, open); // the refresh below counts it again, but never runs once the owner left (review #665)
     }
     if (gone()) return;
     if (again) chat.unsent.remove(key, again.id);
@@ -1316,11 +1324,11 @@ async function sendToServer(text, files, withImages, again = null) {
       // Finished after the owner left the project (issue #665): « never seen » in that project's own marks, so the
       // project list shows its new answer.
       // Back on that project meanwhile: its marks in memory are the ones written next, so they get it too.
-      const seen = chat.repo === repo ? chat.seen : readSeen(store.get(seenKey(repo)));
-      if (!serverUnread({ id: conv.id, updated: conv.updated }, seen)) {
+      markIn(repo, (seen) => {
+        if (serverUnread({ id: conv.id, updated: conv.updated }, seen)) return false;
         seen[conv.id] = new Date(0).toISOString();
-        store.set(seenKey(repo), JSON.stringify(seen));
-      }
+        return true;
+      });
       call('wakeDots');
     }
   } catch (e) {

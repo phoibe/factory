@@ -307,3 +307,75 @@ test('sans conversation instantanée lue sur cet appareil, aucun fichier de disc
     assert.equal(reads.filter((p) => p === '/repos/o/r/contents/index.json').length, 0);
   });
 });
+
+// Review #665: a write to project A that GitHub records after the owner went to project B is the owner's own comment
+// (or conversation), never a « new answer » on A.
+const posted = async (page, writes, path) => {
+  for (let i = 0; i < 100 && !writes.some((w) => w.method === 'POST' && w.path === path); i++) await page.waitForTimeout(100);
+  assert.ok(writes.some((w) => w.method === 'POST' && w.path === path), `${path} was written`);
+};
+const record = (issues, comments, n, body) => {
+  const conv = issues.find((i) => i.number === n);
+  comments[n].push({ ...mine('x', 0), body });
+  conv.comments += 1;
+  conv.updated_at = at(0);
+};
+
+test('mon message envoyé juste avant de changer de projet n\'est pas compté comme une nouvelle réponse', async () => {
+  const issues = [issue(7, 'Combien de demandes en cours ?', ['factory:question'], { comments: 1, body: 'Bonjour' })];
+  const comments = { 7: [answer('Deux demandes.')] };
+  await withPanel({ repos, issues, comments, writeDelay: 1500, viewport: desk }, async ({ page, url, writes }) => {
+    await openOn(page, 'o/r');
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    await page.locator('.msg.agent', { hasText: 'Deux demandes.' }).waitFor(WAIT);
+    await page.locator('#chat-input').fill('Et maintenant ?');
+    await page.locator('#chat-send').click();
+    await rowB(page).click();
+    await page.locator('#projects [data-repo="o/alpha"][aria-current="true"]').waitFor();
+    await posted(page, writes, '/repos/o/r/issues/7/comments');
+    record(issues, comments, 7, 'Et maintenant ?');
+    await page.waitForTimeout(25_000);
+    assert.equal(await rowA(page).locator('.badge').count(), 0, 'no agent answer: no number on A');
+  });
+});
+
+test('une nouvelle conversation créée juste avant de changer de projet signale ensuite la réponse de l\'agent', async () => {
+  const issues = [];
+  await withPanel({ repos, issues, comments: {}, writeDelay: 1500, viewport: desk }, async ({ page, url, writes }) => {
+    await openOn(page, 'o/r', {});
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+    await page.locator('#chat-input').fill('Combien de demandes en cours ?');
+    await page.locator('#chat-send').click();
+    await rowB(page).click();
+    await page.locator('#projects [data-repo="o/alpha"][aria-current="true"]').waitFor();
+    await posted(page, writes, '/repos/o/r/issues');
+    await page.waitForTimeout(3000); // GitHub's answer reaches the panel
+    const conv = issues.find((i) => (i.labels || []).some((l) => (l.name || l) === 'factory:question'));
+    assert.ok(conv, 'the conversation exists');
+    conv.comments = 1;
+    conv.updated_at = at(0);
+    await rowA(page).locator('.badge', { hasText: '1' }).waitFor({ timeout: 25_000 });
+  });
+});
+
+test('mon choix sur une carte, enregistré après avoir changé de projet, n\'est pas compté comme une nouvelle réponse', async () => {
+  const issues = [issue(7, 'Le bouton plante', ['factory:question'], { comments: 1, body: 'Le bouton Enregistrer plante' })];
+  const comments = { 7: [answer('Voici le bug que je vous propose.\n\n<creer-issue type="bug" titre="Enregistrer plante">\nLe bouton plante.\n</creer-issue>')] };
+  await withPanel({ repos, issues, comments, writeDelay: 1500, viewport: desk }, async ({ page, url, writes }) => {
+    await openOn(page, 'o/r');
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    const card = page.locator('.proposal', { hasText: 'Enregistrer plante' });
+    await card.getByRole('button', { name: 'Ignorer' }).click();
+    await rowB(page).click();
+    await page.locator('#projects [data-repo="o/alpha"][aria-current="true"]').waitFor();
+    await posted(page, writes, '/repos/o/r/issues/7/comments');
+    await page.waitForTimeout(2000); // GitHub's answer reaches the panel
+    record(issues, comments, 7, '<!-- factory-agent -->\n<!-- factory-proposal: x ignored -->');
+    await page.waitForTimeout(25_000);
+    assert.equal(await rowA(page).locator('.badge').count(), 0, 'no agent answer: no number on A');
+  });
+});
