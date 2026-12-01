@@ -30,9 +30,25 @@
         "all": 0,
         "fable": 0,
         "outside": true
+      },
+      {
+        "at": "2026-12-01T17:00:30.312Z",
+        "all": 9,
+        "fable": 9,
+        "outside": false
       }
     ],
-    "calibration": null
+    "calibration": {
+      "from": "2026-12-01T12:10:25.913Z",
+      "to": "2026-12-01T17:00:30.312Z",
+      "all": 20.78581236429878,
+      "fable": 6.8973335472738135,
+      "points": {
+        "all": 9,
+        "fable": 9
+      },
+      "previous": null
+    }
   },
   "efforts": {
     "plan": "medium",
