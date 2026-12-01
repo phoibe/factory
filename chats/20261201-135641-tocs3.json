@@ -1,0 +1,29 @@
+{
+ "id": "20261201-135641-tocs3",
+ "title": "Lors d'une mise en production, je constate sur GitHub qu'il y a…",
+ "state": "open",
+ "created": "2026-12-01T13:57:42Z",
+ "updated": "2026-12-01T13:57:42Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Lors d'une mise en production, je constate sur GitHub qu'il y a toujours une issue créée en double pour cette mise en production, et l'une des deux hérite du statut skipped.",
+   "images": [],
+   "at": "2026-12-01T13:57:42Z"
+  },
+  {
+   "who": "agent",
+   "text": "Je pense que ce n'est pas une vraie deuxième demande, mais je n'ai pas pu le confirmer.\n\nVoici ce que j'ai lu dans le code. Le bouton « Mise en production » du tableau ne crée qu'une seule demande sur GitHub, avec son étiquette de mise en production déjà posée. À la création, GitHub envoie deux signaux à la factory : « demande ouverte » et « étiquette ajoutée ». La factory traite le premier, qui lance la mise en ligne. Elle écarte volontairement le second, parce que l'étiquette de mise en production ne figure pas dans la liste de celles qui la déclenchent. Cela produit une ligne « skipped » qui ressemble à un doublon dans l'onglet des exécutions. Cette ligne est inoffensive : rien n'est mis en ligne deux fois.\n\nJe n'ai pas vu d'endroit où la factory crée elle-même une seconde demande lors d'une mise en production. Les autres demandes qu'elle crée portent d'autres titres, par exemple « Corriger la mise en production… » après un échec du site en ligne.\n\n⚠️ Si vous voyez bien deux demandes distinctes dans la liste des issues, et pas seulement deux lignes d'exécution, ce n'est pas ce que je décris. Dites-moi alors leurs titres et leur heure de création.\n\nJe n'ai rien testé : c'est une lecture du code, pas un test. Voici une fiche pour supprimer ce bruit, si vous le souhaitez. Relisez-la et cliquez si elle vous convient.",
+   "at": "2026-12-01T13:57:42Z",
+   "proposals": [
+    {
+     "id": "8e9b66ef-0",
+     "kind": "bug",
+     "title": "Mise en production : une exécution « skipped » apparaît en double sur GitHub",
+     "body": "Le propriétaire constate que, à chaque mise en production, GitHub montre un doublon, et que l'un des deux porte le statut « skipped ».\nCe que j'ai lu dans le code : le bouton « Mise en production » du tableau crée une seule demande, avec son étiquette déjà posée. GitHub envoie donc deux signaux (demande ouverte, puis étiquette ajoutée). Le second est écarté par le filtre du workflow de la factory, car l'étiquette de mise en production ne fait pas partie des étiquettes autorisées. D'où une exécution « skipped » qui ressemble à un doublon.\nÀ faire : vérifier avec le propriétaire s'il s'agit d'une ligne d'exécution ou d'une vraie seconde demande. S'il s'agit d'une exécution, éviter ce déclenchement inutile, par exemple en filtrant plus tôt, pour que la liste des exécutions reste lisible. Si c'est une vraie seconde demande, chercher l'origine du doublon.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
