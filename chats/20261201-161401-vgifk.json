@@ -29,7 +29,8 @@
      "kind": "feature",
      "title": "Signaler dans la liste des projets qu'un agent a répondu",
      "body": "Le propriétaire voudrait que, quand un agent a répondu sur un projet, la liste des projets le fasse savoir d'une manière adaptée.\nContexte : la liste affiche déjà une pastille de couleur par projet (bloqué, à vous de jouer, en cours), calculée à partir des demandes ouvertes. Elle ne tient pas compte des réponses de l'agent dans le chat. Il faudrait ajouter un signal distinct pour « réponse non lue dans le chat », sans le confondre avec les pastilles existantes. Il devrait disparaître une fois la réponse lue dans l'onglet Agent du projet.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/665"
     }
    ]
   }
