@@ -1,3 +1,9 @@
 {"t":"2026-12-01T17:15:21.602Z","kind":"run","stage":"build","issue":665,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"}}
 {"t":"2026-12-01T17:15:56.529Z","kind":"agent","model":"fable","effort":"medium","role":"plan","label":"Plan","id":"toolu_014ngGvBe4F3dBeok6WDx38u"}
 {"t":"2026-12-01T17:15:58.046Z","kind":"skill","name":"writing-plans","id":"toolu_01JxvC3PsbMMohFr7mxrNUJR"}
+{"t":"2026-12-01T17:19:54.757Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Exécution du plan","id":"toolu_01YY1wBTm56MijXvbP6zYwgR"}
+{"t":"2026-12-01T17:19:55.755Z","kind":"skill","name":"executing-plans","id":"toolu_01YT3Sox8KGKnTVEuWB1uXx5"}
+{"t":"2026-12-01T17:19:55.938Z","kind":"skill","name":"test-driven-development","id":"toolu_014v1TaMyiSur6oMzhWvKGcH"}
+{"t":"2026-12-01T17:20:25.409Z","kind":"test","cmd":"cat >> test/panel-chat.test.mjs <<'EOF'\n\n// Issue #665: the number of new answers, the same for the « Agent » tab and the project list.\nconst unreadList = [\n  { key: 7, number: 7, state: 'open', comme","ok":false,"id":"toolu_0152TCKKbkXunz7YTrWciqC1"}
+{"t":"2026-12-01T17:20:27.309Z","kind":"test","cmd":"node --test test/panel-chat.test.mjs test/panel-projects.test.mjs 2>&1 | grep -m3 \"SyntaxError\\|does not provide\"","ok":true,"id":"toolu_016y8CwUrfDhiNTHeNanvWN4"}
+{"t":"2026-12-01T17:20:36.364Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nanchor=…\nadd=…'\n// Issue #665: this device's read marks of a project, kept under its own key (absent or damaged: no mark).\nexport const seenKey = (repo) => `factory.chat.seen","ok":true,"id":"toolu_01PJVUojDeNzwZGbU4WjsCWC"}

@@ -141,6 +141,24 @@ export const unread = (c, seen) => seen[c.number] != null && (c.comments || 0) >
 // Instant mode (chat server): seen is { [id]: the conversation's `updated` time when its answer was last shown }.
 export const serverUnread = (c, seen) => seen[c.id] != null && Date.parse(c.updated) > Date.parse(seen[c.id]);
 
+// Issue #665: this device's read marks of a project, kept under its own key (absent or damaged: no mark).
+export const seenKey = (repo) => `factory.chat.seen.${repo}`;
+export function readSeen(text) {
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+}
+// A slow conversation (issue number) or a live one (chat server id).
+export const isUnread = (c, seen) => (typeof c.key === 'number' ? unread(c, seen) : serverUnread(c, seen));
+// The number of new answers: open conversations holding an answer not yet seen on this device.
+export const unreadCount = (list, seen) => (list || []).filter((c) => c.state === 'open' && isUnread(c, seen)).length;
+export const unreadLabel = (n) => (n > 0 ? `${n} ${n === 1 ? 'nouvelle réponse' : 'nouvelles réponses'}` : '');
+// Slow marks are issue numbers: any other key is a live conversation seen on this device.
+export const hasLiveMarks = (seen) => Object.keys(seen || {}).some((k) => !/^\d+$/.test(k));
+export const questionIssues = (issues) => (Array.isArray(issues) ? issues : [])
+  .filter((i) => (i.labels || []).some((l) => (typeof l === 'string' ? l : l?.name) === LABEL));
+
 // ---- A small Markdown reader --------------------------------------------------------------------
 // Turns the agent's answer into a tree the page builds with DOM nodes (never innerHTML), so nothing in a
 // message can run code. Supports what the agent writes: paragraphs, **bold**, *italic*, `code`, links,
