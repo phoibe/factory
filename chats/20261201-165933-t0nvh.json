@@ -21,7 +21,7 @@
      "kind": "feature",
      "title": "Relancer une validation que GitHub tarde à transmettre à l'usine",
      "body": "Le propriétaire valide les captures (« ok ») et la carte reste de longues minutes sur « En attente de GitHub », puis sur « GitHub tarde depuis X min ». Il dit que cela se reproduit encore.\n\nContexte : le tableau envoie la réponse, puis attend que GitHub démarre l'usine. Passé 10 minutes sans prise en compte, il affiche seulement un avertissement. Rien ne relance la validation, et aucun bouton ne permet de le faire à la main.\n\nSouhait : quand la validation n'est pas prise en compte après un délai raisonnable, le tableau la relance automatiquement, ou propose un bouton « Relancer » sur la carte. Il faut aussi éviter les doublons si GitHub finit par répondre. La cause du retard côté GitHub reste à investiguer.",
-     "state": "pending"
+     "state": "ignored"
     }
    ]
   }
