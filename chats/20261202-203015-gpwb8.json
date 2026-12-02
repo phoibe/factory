@@ -21,7 +21,8 @@
      "kind": "feature",
      "title": "Cartes « Terminé » moins hautes",
      "body": "Demande du propriétaire : les cartes des fonctionnalités terminées sont trop hautes par rapport à leur contenu. Cette hauteur avait été prévue pour pouvoir contenir une carte « Mise en production », mais celle-ci contient désormais moins d'informations.\n\nConstat : toutes les cartes de la colonne « Terminé » prennent la hauteur d'une carte « Mise en production » repliée en ligne réussie. Cette carte comprend le titre, « En ligne ✅ », « N modifications », la version et le lien « Voir le site en ligne ». Beaucoup de cartes « Mise en production » n'ont pas tout cela : les rouges (annulée, ratée, site cassé) n'ont ni modifications, ni version, ni lien, et celles où il n'y avait rien à mettre en ligne sont très courtes. Les cartes de fonctionnalités terminées sont encore plus courtes, d'où un grand vide en bas.\n\nPistes : réduire la hauteur minimale commune, ou laisser les cartes s'adapter à leur contenu. Cela revient sur le choix de la demande n° 435 (« Cartes Terminé de même taille »), à confirmer avec le propriétaire. Une carte « Mise en production » dépliée doit continuer à pouvoir grandir seule.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/689"
     }
    ]
   }
