@@ -423,3 +423,11 @@ test('control characters other than tab are taken out of every body line', () =>
   const line = out.split('\n').find((l) => l.startsWith('│ a'));
   assert.equal(line, '│ a[2Kb\tcde');
 });
+
+test('the build note of a spec reaches the pilot', () => {
+  const body = '<!-- factory-agent -->\n<!-- factory-spec -->\n## Spec (version 1)\nUn bouton.\n<!-- factory-build-note\nFichiers : src/a.js\nVérifications : test/a.test.js\n-->';
+  const comments = [msg(1, 'claude[bot]', 'NONE', body, { user: { login: 'claude[bot]', type: 'Bot' } })];
+  const text = shown({ issue: issue(), comments });
+  assert.ok(text.includes('factory-build-note'));
+  assert.ok(text.includes('Fichiers : src/a.js'));
+});

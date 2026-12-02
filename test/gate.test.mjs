@@ -284,3 +284,12 @@ test('a run stopped by the plan limit may end with steps missing', () => {
   const text = j(run('build'), skill('writing-plans'), { t: '3', kind: 'plan-limit' });
   assert.equal(decide({ hook_event_name: 'Stop' }, env(text)), null);
 });
+
+test('the lock refuses the PR while a short check stands for a full review outside the fast lane', () => {
+  const text = j(run('build'), ...['writing-plans', 'test-driven-development', 'requesting-code-review', 'impeccable'].map(skill),
+    { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true },
+    { t: '5', kind: 'agent', role: 'review', task: 'short-check', label: 'Contrôle court' });
+  const res = decide(bash('gh pr create --body "Essayé en vrai : la page en ligne."'), env(text));
+  assert.equal(res.out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(res.out.hookSpecificOutput.permissionDecisionReason, /un contrôle court ne suffit que sur la voie rapide/);
+});

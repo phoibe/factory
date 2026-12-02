@@ -55,11 +55,13 @@ test('a journal written from the transcript is rebuilt as the session goes on, k
   const root = mkdtempSync(join(tmpdir(), 'repo-'));
   const file = importTranscript(root, 'phoibe/factory', { projectsDir: projects });
   const upstream = JSON.stringify({ t: '9', kind: 'upstream', doc: 'spec', status: 'proved', by: [] });
-  writeFileSync(file, readFileSync(file, 'utf8') + upstream + '\n');
+  const lane = JSON.stringify({ t: '9', kind: 'lane', lane: 'fast' });
+  writeFileSync(file, readFileSync(file, 'utf8') + upstream + '\n' + lane + '\n');
   writeFileSync(session, [...lines, JSON.stringify(use('e', 'Agent', { model: 'fable', description: 'phase amont' }))].join('\n'));
   importTranscript(root, 'phoibe/factory', { projectsDir: projects });
   const kinds = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l).kind);
-  assert.deepEqual(kinds, ['run', 'skill', 'test', 'test', 'agent', 'upstream']);
+  assert.deepEqual(kinds, ['run', 'skill', 'test', 'test', 'agent', 'upstream', 'lane']);
+  assert.ok(readFileSync(file, 'utf8').includes(lane), 'the fast lane survives the rebuild');
 });
 
 test('an entry added to a rebuilt journal stays with its run', () => {
