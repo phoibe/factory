@@ -187,6 +187,7 @@ export function eventsPart(ctx) {
     let unchanged = [];
     let setAside = [];
     let framed = false;
+    let also = '';
     try {
       const parsed = JSON.parse(Buffer.from(meta.content, 'base64').toString('utf8'));
       unchanged = parsed.unchanged || [];
@@ -194,8 +195,10 @@ export function eventsPart(ctx) {
       setAside = (parsed.setAside || []).filter((s) => s && typeof s.file === 'string' && typeof s.reason === 'string' && !files.includes(s.file));
       // At least one published image carries red frames (issue #578): say what they are.
       framed = Array.isArray(parsed.framed) && parsed.framed.some((f) => files.includes(f));
+      // The other screens sharing the changed element (issue #679).
+      also = typeof parsed.also === 'string' ? parsed.also : '';
     } catch { /* an older tool wrote no list: the identical screens are just not named */ }
-    const table = markdownTable({ repo, dir, files, unchanged: unchanged.filter((f) => !files.includes(f)), setAside });
+    const table = markdownTable({ repo, dir, files, unchanged: unchanged.filter((f) => !files.includes(f)), setAside, also });
     await gh.comment(n, say(`${mark}\nLes captures de l'agent (avant à gauche, après à droite), en clair puis en sombre :\n\n${framed ? `${FRAMES_SENTENCE}\n\n` : ''}${table}`));
     log(`captures of #${n} posted from ${dir}`);
     return 'posted';

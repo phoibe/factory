@@ -55,6 +55,7 @@ test('the home-page screenshot sits between the address and the list of features
 test('the README screenshot is the « after » home-page capture, so it follows the design pass and every retouch', () => {
   const s = read('agent/stages/screenshots.md');
   assert.match(s, /accueil--desktop\.png[\s\S]{0,300}docs\/readme\/accueil\.png/);
+  assert.match(s, /accueil--tablet\.png/);
 });
 
 test('the build step comes after the saved spec and leaves the factory itself alone', () => {

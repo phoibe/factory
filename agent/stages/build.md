@@ -14,13 +14,16 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    tu dépasses le haut de ta fourchette, publie une nouvelle estimation (même format) pour ce qu'il reste à faire.
 0 bis. **Rattrapage des documents du projet** : si `grill-with-docs` est installé, lis la partie « Rattrapage » de
    `.factory/stages/docs.md` et fais-la d'abord si le projet n'a pas encore de glossaire (une seule fois par projet).
+0 ter. **Classement design**, seulement si la demande change l'interface : classe-la dès cette première lecture,
+   selon « Petite retouche ou critique design » de `.factory/stages/design-pass.md`, et déclare ton classement avec
+   la commande qu'elle donne (`node .factory/scripts/design-scope.mjs retouche` ou `… critique`).
 1. **Branche** `claude/issue-<n>-<mot-clé>` depuis `{{base}}` (à jour : `origin/{{base}}`).
 2. **Projet vide ?** Si le dépôt n'a pas encore d'application, crée-la selon la stack de `PRODUCT.md` (sans fiche produit, choisis-la avec les critères de `.factory/stages/framing.md`), avec dès le
    départ les scripts npm `typecheck`, `lint`, `test`, `build`, `test:a11y` (Playwright + axe-core sur les
    pages principales) et `test:e2e` (voir l'étape 4 bis). Ces scripts sont ceux que lancent les contrôles automatiques.
 3. **Parcours selon la taille** (ton estimation de l'étape 0). Pas de validation humaine du plan. Dans tous les cas,
-   une relecture finale (étape 5, avec ses tours après correction) par un sous-agent du rôle `review`, et les mêmes tests, contrôles,
-   passe design et captures :
+   une relecture finale (étape 5, avec ses tours après correction) par un sous-agent du rôle `review`, et les mêmes tests et contrôles ;
+   passe design et captures selon ce classement (étape 0 ter) :
    - **petite** : pas de plan écrit ; un sous-agent du rôle `code` (description `[role:code] [kind:build] …`) l'écrit
      d'une traite (tu ne codes plus toi-même,
      voir « Modèles par rôle » dans AGENT.md). Elle prend la **voie rapide**, sauf si la spec est sensible ou touche
@@ -148,7 +151,7 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    `security-review` (outil Skill) sur le diff ; s'il n'existe pas, un sous-agent neuf (rôle `review`, description `[role:review] [kind:security] Sécurité`) relit le diff uniquement
    sous l'angle sécurité (accès sans droit, données d'un autre visibles, injection, secrets, force brute).
    Corrige ce qu'il trouve avec un test qui échoue d'abord, et ajoute une ligne « Sécurité » au résumé de la PR.
-6. **Passe design** (si active et si l'interface change) : suis `.factory/stages/design-pass.md`
+6. **Passe design** (si active, si l'interface change et si ce n'est pas une petite retouche) : suis `.factory/stages/design-pass.md`
    (critique impeccable de chaque écran créé ou modifié, puis correction de tout ce qu'elle trouve), en
    respectant `DESIGN.md` (pas de nouvelle couleur ou police hors de ce fichier) et la règle
    « Textes à l'écran » de `design-pass.md`.
@@ -211,6 +214,7 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    Sinon, mets directement `factory:checks` sur la PR.
    **Portée non prouvée** (étape 4 ter) : pas de `factory:checks`, arrête-toi comme elle le dit.
 10. L'issue garde `factory:building`. Poste sur l'issue un court message avec le lien de la PR et, s'il y a eu une passe design, la ligne
-   « Score design : … » (étape 7 de `design-pass.md`).
+   « Score design : … » (étape 7 de `design-pass.md`), et, si l'interface change, la ligne de classement dans ton message de fin
+   (« Petite retouche : pas de critique design » ou « Critique design faite sur l'écran … »).
 
 Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

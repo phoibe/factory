@@ -3368,6 +3368,16 @@ test('the screens the agent set aside are named with their reason under the capt
   assert.match(body, /Écrans sans changement visible, non montrés : screener · mobile \(seule l'heure diffère\)/);
 });
 
+test('the other screens sharing the changed element are named under the captures the factory posts (#679)', async () => {
+  const relayFor = (gh) => createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet });
+  const withAlso = shotsGh({ meta: { files: ['ecran--desktop.png'], unchanged: [], also: 'Réglages' } });
+  await relayFor(withAlso).handle(labeledChecks);
+  assert.match(withAlso.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2], /_Même élément aussi présent sur : Réglages\._/);
+  const without = shotsGh({ meta: { files: ['ecran--desktop.png'], unchanged: [] } });
+  await relayFor(without).handle(labeledChecks);
+  assert.doesNotMatch(without.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2], /Même élément/);
+});
+
 test('the captures message explains the red frames when a published image has some (#578)', async () => {
   const gh = shotsGh({ meta: { unchanged: [], framed: ['ecran--desktop.png'] } });
   await createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks);

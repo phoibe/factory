@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entryFor, runFromPrompt, isTestCommand, ROLE_DEFAULTS } from '../agent/scripts/journal.mjs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { entriesFor, entryFor, runFromPrompt, isTestCommand, ROLE_DEFAULTS } from '../agent/scripts/journal.mjs';
 import { MODEL_ROLES } from '../scripts/lib/models.mjs';
 
 const now = new Date('2026-11-03T10:00:00Z');
@@ -72,4 +76,29 @@ test('runFromPrompt notes economy mode only when the payload turns it on', () =>
   assert.equal(runFromPrompt('{"stage":"build","issue":5,"economy":true}').economy, true);
   assert.ok(!('economy' in runFromPrompt('{"stage":"build","issue":5,"economy":false}')));
   assert.ok(!('economy' in runFromPrompt('{"stage":"build","issue":5}')));
+});
+
+// Issue #679 review: the design declaration chained with the tests must not hide the test run.
+const DECLARE = 'node .factory/scripts/design-scope.mjs retouche';
+const bashCall = (command, tool_response, ev = 'PostToolUse') => ({ hook_event_name: ev, tool_name: 'Bash', tool_input: { command }, tool_response });
+
+test('a declaration chained with a green test run gives both entries', () => {
+  const got = entriesFor(bashCall(`${DECLARE} && npm test`, { stdout: '# pass 12\n# fail 0', exitCode: 0 }), now);
+  assert.deepEqual(got.map((e) => [e.kind, e.scope ?? e.ok]), [['design', 'retouche'], ['test', true]]);
+});
+
+test('a declaration chained with a red test run keeps the declaration and the red test', () => {
+  const got = entriesFor(bashCall(`${DECLARE}; npm test`, { stdout: '# fail 1', exitCode: 1 }), now);
+  assert.deepEqual(got.map((e) => [e.kind, e.scope ?? e.ok]), [['design', 'retouche'], ['test', false]]);
+  assert.deepEqual(entriesFor(bashCall(`${DECLARE} && npm test`, null, 'PostToolUseFailure'), now).map((e) => [e.kind, e.scope ?? e.ok]), [['design', 'retouche'], ['test', false]]);
+});
+
+test('the hook writes both entries of one chained call to the journal', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hook-'));
+  const session = `chained-${process.pid}-${Date.now()}`;
+  const input = { ...bashCall(`${DECLARE} && npm test`, { stdout: '# fail 0', exitCode: 0 }), session_id: session, tool_use_id: 'toolu_1' };
+  const r = spawnSync(process.execPath, [new URL('../agent/scripts/journal.mjs', import.meta.url).pathname], { input: JSON.stringify(input), env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+  assert.equal(r.status, 0);
+  const lines = readFileSync(join(dir, '.factory/journal', `${session}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((e) => [e.kind, e.id]), [['design', 'toolu_1'], ['test', 'toolu_1']]);
 });

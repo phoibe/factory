@@ -189,8 +189,9 @@ exécuté tâche par tâche (ses tâches parallélisables construites en même t
 la **voie rapide** (`stages/build.md`, étape 3) : un seul sous-agent `code` l'écrit à partir de la note de la spec, une
 relecture finale complète, puis un seul contrôle court des corrections au lieu des tours ; un bug simple aussi
 (`stages/bugfix.md`) ; jamais un sujet sensible ni un changement qui touche aux ordres de bourse. Relecture finale,
-tests, contrôles, passe design et captures sont les mêmes pour toutes : seul ce qui suit les corrections de la
-relecture finale change sur la voie rapide.
+tests et contrôles sont les mêmes pour toutes : seul ce qui suit les corrections de la relecture finale change sur la
+voie rapide. La passe design et les captures ne dépendent pas de la taille mais de ce qui change à l'écran
+(« Petite retouche ou critique design » dans `stages/design-pass.md`).
 **Si le propriétaire donne ou corrige la taille** (« c'est une grosse demande », « c'est une petite retouche »), à
 n'importe quelle étape : suis la sienne et publie aussitôt une nouvelle estimation avec cette taille. Seule exception :
 une « petite » qui touche finalement plus de 3 fichiers de code doit avoir un plan (le verrou le demande) ; dis-le-lui en
