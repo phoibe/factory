@@ -38,6 +38,48 @@ test('sur téléphone, les cartes « Terminé » empilées ont toutes la même h
   });
 });
 
+// Issue #689: the folded « Mise en production » shows four lines (the version sits next to « N modifications »), and every
+// card of « Terminé » takes that more compact height.
+test('la carte « Mise en production » repliée tient en quatre lignes : pas plus de 160 px, sur ordinateur comme sur téléphone', async () => {
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await withPanel({ config: approval, viewport, closed, comments }, async ({ page, url }) => {
+      await page.goto(url);
+      const hs = await heights(page);
+      assert.ok(hs[0] <= 160, `carte « Mise en production » : ${hs[0]}px`);
+      same(hs);
+    });
+  }
+});
+
+test('sans carte « Mise en production », les cartes « Terminé » gardent la même hauteur réservée', async () => {
+  const measure = async (list) => {
+    let h;
+    await withPanel({ config: approval, viewport: { width: 1280, height: 900 }, closed: list, comments }, async ({ page, url }) => {
+      await page.goto(url);
+      await cards(page).filter({ hasText: 'Encore une' }).waitFor();
+      if (list.includes(release)) await releaseCard(page).locator('summary').waitFor();
+      h = await cards(page).filter({ hasText: 'Court' }).evaluate((c) => c.getBoundingClientRect().height);
+    });
+    return h;
+  };
+  const [withRelease, without] = [await measure(closed), await measure(closed.slice(1))];
+  assert.ok(Math.abs(withRelease - without) <= 1, `avec : ${withRelease}px, sans : ${without}px`);
+});
+
+test('sur téléphone, « N modifications » et « Voir le site en ligne » se touchent au doigt (44 px) sans se chevaucher', async () => {
+  await withPanel({ config: approval, viewport: { width: 390, height: 844 }, device: { hasTouch: true, isMobile: true }, closed, comments }, async ({ page, url }) => {
+    await page.goto(url);
+    await heights(page);
+    const fold = await releaseCard(page).locator('summary').boundingBox();
+    const site = await releaseCard(page).getByRole('link', { name: /Voir le site en ligne/ }).boundingBox();
+    assert.ok(fold.height >= 44, `« N modifications » : ${fold.height}px`);
+    assert.ok(site.height >= 44, `« Voir le site en ligne » : ${site.height}px`);
+    assert.ok(fold.y + fold.height <= site.y + 0.5, `zones : ${fold.y}–${fold.y + fold.height} et ${site.y}–${site.y + site.height}`);
+    await releaseCard(page).getByRole('link', { name: /Voir le site en ligne/ }).click({ trial: true, timeout: 5000 });
+    await releaseCard(page).locator('summary').click({ trial: true, timeout: 5000 });
+  });
+});
+
 test('un titre très long est coupé après deux lignes, le titre complet apparaît au survol', async () => {
   await withPanel({ config: approval, viewport: { width: 390, height: 844 }, closed, comments }, async ({ page, url }) => {
     await page.goto(url);

@@ -126,27 +126,29 @@ body:has(#chat:not([hidden])) #toast { bottom: var(--toast-bottom, calc(96px + e
 .release-changes li { margin: 2px 0; }
 .release-changes li::marker { color: var(--muted); }
 /* Issue #430: in « Terminé » the list folds behind « N modifications », with a small arrow that turns when open. */
-.release-fold { position: relative; z-index: 1; align-self: flex-start; margin: -6px 0; }
+/* Issue #689: the row takes its text line only; its 44px touch target reaches 20px up into the headline and 4px down,
+   so it never meets the site link's, which reaches 4px up and 20px down. The version wraps whole on a narrow card. */
+.release-fold { position: relative; z-index: 1; align-self: flex-start; margin: -20px 0 -4px; }
 .release-fold[open] { margin-bottom: 0; }
-.release-fold > summary { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 12px 0; min-height: 44px; box-sizing: border-box; list-style: none; color: var(--text); font-size: .8125rem; font-weight: 500; }
+.release-fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 0; padding: 20px 0 4px; min-height: 44px; box-sizing: border-box; list-style: none; color: var(--text); font-size: .8125rem; font-weight: 500; }
+.release-version { color: var(--muted); font-weight: 400; white-space: nowrap; }
 .release-fold > summary::-webkit-details-marker { display: none; }
 .release-fold > summary::before { content: '▸'; content: '▸' / ''; display: inline-block; width: .875rem; font-size: .8125rem; line-height: 1; color: var(--text); transition: transform .15s ease-out; }
 .release-fold[open] > summary::before { transform: rotate(90deg); }
-.release-fold > summary:hover > span { text-decoration: underline; text-underline-offset: 3px; }
+.release-fold > summary:hover > .release-count { text-decoration: underline; text-underline-offset: 3px; }
 .release-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
 .release-fold > .release-changes { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) { .release-fold > summary::before { transition: none; } }
 .release-meta { margin: 8px 0 0; color: var(--muted); font-size: .8125rem; }
 /* Links keep the page's ink-underlined style (never the signal blue), with a 44px touch target like .quiet-link. */
-.release-site, .release-fix { position: relative; z-index: 1; align-self: flex-start; display: inline-block; margin-top: 4px; padding: 10px 0; font-size: .8125rem; font-weight: 500; text-underline-offset: 3px; }
+.release-site, .release-fix { position: relative; z-index: 1; align-self: flex-start; display: inline-block; margin: -4px 0 -16px; padding: 4px 0 20px; min-height: 44px; box-sizing: border-box; font-size: .8125rem; font-weight: 500; text-underline-offset: 3px; }
 .release-why { margin: 8px 0 0; color: var(--text); font-size: .8125rem; }
 .lane-empty { color: var(--muted); margin: 0; padding: 14px 16px; border: 1px dashed var(--line); border-radius: var(--radius); }
 /* Issue #435: every card of « Terminé » is at least as tall as a folded « Mise en production », content at the top. Its
-   height: padding + border 30px, 4 gaps 32px, fold row 32px (44px - 12px of negative margin), site link padding + margin
-   24px, the headline's 24px line (body 16px/1.5), and in rem the title line and the version and link lines. While no list
-   is open, all rows also take the tallest card's height (a fuller card never stands out); an opened « N modifications »
-   grows its own card only. */
-.lane-done { --done-card-height: calc(142px + 1rem * 1.35 + 2 * .8125rem * 1.5); }
+   height (issue #689, four lines): padding + border 30px, 3 gaps 24px, the headline's 24px line (body 16px/1.5), 4px left
+   below the site link, and in rem the title line and the fold and link lines. While no list is open, all rows also take
+   the tallest card's height (a fuller card never stands out); an opened « N modifications » grows its own card only. */
+.lane-done { --done-card-height: calc(82px + 1rem * 1.35 + 2 * .8125rem * 1.5); }
 .lane-done .ticket { min-height: var(--done-card-height); align-self: start; }
 .lane-done .tickets:not(:has(.release-fold[open])) { grid-auto-rows: 1fr; }
 .lane-done .tickets:not(:has(.release-fold[open])) > .ticket { align-self: stretch; }
