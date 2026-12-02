@@ -1,0 +1,31 @@
+{
+ "id": "20261202-102849-bohx0",
+ "title": "J'ai encore des tâches dont le titre se met en anglais",
+ "state": "open",
+ "created": "2026-12-02T10:29:26Z",
+ "updated": "2026-12-02T10:29:26Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "J'ai encore des tâches dont le titre se met en anglais",
+   "images": [
+    "attachments/chat/1796207327270-3sb3yk.jpg"
+   ],
+   "at": "2026-12-02T10:29:26Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, je vois le problème. La carte de votre capture (« fix(screener): fetch Finnhub earnings… ») porte le titre technique d'une modification, écrit en anglais. Ce n'est pas le titre d'une demande.\n\nCe que j'ai trouvé dans le projet :\n- Une règle existe déjà : les demandes créées par les agents doivent avoir un titre en français. Elle a été livrée avec la fiche « Toujours écrire en français le titre des fiches créées par les agents ». Elle ne concerne que les nouvelles demandes, et les anciennes ne sont pas renommées.\n- Quand une tâche n'a pas de demande d'origine, le tableau retombe sur le titre de la modification. Les agents écrivent ces titres en anglais, avec un préfixe technique comme « fix(...) ».\n- Le tableau enlève déjà ce préfixe à certains endroits, par exemple dans le message de mise en production. Sur votre carte il est resté, donc ce n'est pas appliqué partout.\n\nMa certitude : c'est lu dans le code et dans les fiches, pas vérifié par un test sur votre cas précis. Je pense que cette tâche est une correction lancée sans demande d'origine. Je n'ai pas pu le confirmer depuis la capture.\n\nJe vous propose donc la carte ci-dessous. Relisez-la et cliquez si vous êtes d'accord.",
+   "at": "2026-12-02T10:29:26Z",
+   "proposals": [
+    {
+     "id": "42591620-0",
+     "kind": "bug",
+     "title": "Des tâches du tableau s'affichent avec un titre en anglais",
+     "body": "Le propriétaire écrit : « J'ai encore des tâches dont le titre se met en anglais ». Exemple sur le tableau, dans « Terminé » : « fix(screener): fetch Finnhub earnings once per run, cache it daily, retry 429… ».\n\nContexte : les demandes créées par les agents doivent déjà avoir un titre français, mais cette règle ne couvre que les nouvelles demandes. Quand une tâche n'a pas de demande d'origine, la carte reprend le titre technique de la modification, en anglais et avec son préfixe « fix(...) ». Résultat attendu : toute carte du tableau a un titre en français, sans préfixe technique. Si la carte n'a pas de demande d'origine, le titre vient d'une version française ou d'un libellé neutre. Il faut aussi regarder pourquoi des modifications sont lancées sans demande d'origine.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
