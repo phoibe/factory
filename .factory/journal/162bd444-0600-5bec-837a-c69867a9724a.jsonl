@@ -36,3 +36,4 @@
 {"t":"2026-12-02T19:14:04.043Z","kind":"skill","name":"impeccable","id":"toolu_01Xfbounq7sen6SnXJnCWFhC"}
 {"t":"2026-12-02T19:17:38.030Z","kind":"test","cmd":"npm run lint 2>&1 | tail -5 && npm test 2>&1 | grep -E \"^# (tests|pass|fail)\" ","ok":true,"id":"toolu_01KcMRQGSfwFEMuH1bpsxqcc"}
 {"t":"2026-12-02T19:18:21.102Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/mode-econome.e2e.mjs e2e/modes.e2e.mjs 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\"; CHROMIUM_PATH=… timeout 300 npm run test:a11y 2>&1 | tail -6","ok":true,"id":"toolu_01Q5ifcdDVF8qxuFNomy9Gpr"}
+{"t":"2026-12-02T19:19:48.859Z","kind":"test","cmd":"gh api \"repos/phoibe/factory/contents/settings.json?ref=factory-runners\" -H \"Accept: application/vnd.github.raw\" 2>&1 | grep -o '\"economy\": *[a-z]*'; git diff HEAD~1 --stat | tail -1; npm test 2>&1 | ","ok":true,"id":"toolu_01DiBNkW2yR98wDmWwxs84qC"}
