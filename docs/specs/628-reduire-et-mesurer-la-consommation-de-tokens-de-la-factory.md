@@ -3,6 +3,8 @@
 > Demande [#628](https://github.com/phoibe/factory/issues/628) · 2026-11-28
 >
 > Modifiée par la demande n° [#630](https://github.com/phoibe/factory/issues/630)
+>
+> Modifiée par la demande n° [#678](https://github.com/phoibe/factory/issues/678)
 
 **En une phrase** : une nouvelle page « Consommation », ouverte depuis les Réglages généraux, montre pour tous vos projets ensemble ce que consomme chaque type de tâche de la factory, moteur par moteur et effort par effort, en équivalent dollars et en part estimée de vos deux jauges de forfait.
 

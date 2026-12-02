@@ -32,7 +32,7 @@ Un bug signalé dans l'issue. Pas de grilling.
    l'issue et `factory:blocked`, comme à l'étape 4 ter : une correction de bug est fusionnée sans recette, elle ne part
    donc jamais sans son « ok ». Les autres corrections de bugs ne changent pas.
 3. Revue par un sous-agent neuf (rôle `review`, description `[role:review] [kind:final-review] …`, puis
-   `[role:review] [kind:review-round] Tour <n>` pour les tours suivants ; skill `requesting-code-review`, comme dans `build.md`, au plus {{maxLoops}} tours, en suivant `.factory/stages/code-review.md` : un problème ne bloque que s'il est prouvé). Si l'interface change :
+   `[role:review] [kind:review-round] Tour <n>` pour les tours suivants ; skill `requesting-code-review`, comme dans `build.md`, au plus {{maxLoops}} tours, en suivant `.factory/stages/code-review.md` : un problème ne bloque que s'il est prouvé, et une revue neuve repart seulement dans les cas où le guide la demande). Si l'interface change :
    passe design (`design-pass.md`). Puis vérifications locales.
    **Contrôle du journal** : lance `node .factory/scripts/journal-check.mjs`. S'il liste des étapes manquantes, fais-les maintenant (outil Skill), puis relance-le jusqu'à « rien ne manque ».
 3 bis. **Fiche stack** : si ta PR ajoute, retire ou change de version principale une techno, une bibliothèque ou un service, mets `STACK.md` à jour dans la même PR (format de `.factory/stages/stack.md`). Les contrôles automatiques refusent une PR qui change les bibliothèques sans toucher la fiche.

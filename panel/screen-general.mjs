@@ -133,7 +133,7 @@ function renderGeneral() {
     el('input', { type: 'checkbox', id: 'economy', checked: general.economy, disabled: general.unreadable, 'aria-describedby': 'economy-help', onchange: (e) => { general.economy = e.target.checked; renderGeneral(); } }),
     el('div', {},
       el('label', { for: 'economy' }, 'Revues allégées'),
-      el('p', { id: 'economy-help' }, frenchSpaces('Petites demandes : relecture finale en effort moyen au plus. 2ᵉ\u00a0et\u00a03ᵉ\u00a0relectures limitées aux corrections.'))));
+      el('p', { id: 'economy-help' }, frenchSpaces('Relecture finale d’une petite demande et relectures après correction à l’effort moyen au plus.')))); // « moyen au plus » never splits: no « au plus. » alone on a phone
   const models = el('fieldset', {}, el('legend', {}, 'Modèles'), modeRow, ...modelRows, economy,
     el('p', { class: 'models-note' }, frenchSpaces('L’agent qui pilote chaque lancement garde le modèle de la routine du projet sur claude.ai : la factory ne peut pas le changer, choisissez-le dans la routine. Il confie toujours le plan et l’écriture du code aux rôles ci-dessus, même pour une petite retouche.')));
   // The « Consommation » page (issue #628): it replaces this page and leaves its unsaved choices as they are.
