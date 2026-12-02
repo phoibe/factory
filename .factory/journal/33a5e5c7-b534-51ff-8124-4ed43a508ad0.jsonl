@@ -1,0 +1,21 @@
+{"t":"2026-12-02T10:32:41.580Z","kind":"run","stage":"bugfix","issue":671,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"}}
+{"t":"2026-12-02T10:33:07.390Z","kind":"agent","model":"fable","effort":"medium","role":"plan","up":true,"label":"Analyse #671","id":"toolu_01A2ufBATcqfd8ojYW63dGRi"}
+{"t":"2026-12-02T10:33:08.586Z","kind":"skill","name":"systematic-debugging","id":"toolu_015jjAqmTGKTxBkVb3VUhehe"}
+{"t":"2026-12-02T10:35:08.386Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-02T10:35:16.113Z","kind":"upstream","doc":"bug","status":"proved","by":[{"model":"fable","role":"plan"}]}
+{"t":"2026-12-02T10:35:27.341Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Correction #671","id":"toolu_017TsBtSEWGbkCZSna2iRHrF"}
+{"t":"2026-12-02T10:35:30.389Z","kind":"skill","name":"systematic-debugging","id":"toolu_01WoH6VJcK6gn2QrxfGpXZWC"}
+{"t":"2026-12-02T10:35:31.603Z","kind":"skill","name":"test-driven-development","id":"toolu_01HPFj2DrDwsYiBBppDYmYCZ"}
+{"t":"2026-12-02T10:35:52.448Z","kind":"test","cmd":"cd /home/user/factory; cat >> test/panel-lib.test.mjs <<'EOF'\n\n// Issue #671: a card is titled by the request it delivers (in French), never by the PR's technical English title.\nconst pr561 = { number","ok":false,"id":"toolu_01Pc6UqeMXuwkVr3Lt3hxMjx"}
+{"t":"2026-12-02T10:36:09.069Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'EOF'\np=…; s=…\nold=…\"// An issue whose PR is already open shows only once, on the PR's column.\nexport function boardItems(items) {\n  const linked = new Set();\n  for ","ok":true,"id":"toolu_01DJTzFx68rumcp6dUy17LEJ"}
+{"t":"2026-12-02T10:37:17.434Z","kind":"test","cmd":"cd /home/user/factory; npm test 2>&1 | grep -E \"^not ok|^# (tests|pass|fail|skipped|todo)\"; ls e2e/ | head -30","ok":true,"id":"toolu_011oDZinek61d6W1G7D5oenR"}
+{"t":"2026-12-02T10:37:28.802Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-02T10:37:44.276Z","kind":"test","cmd":"cd /home/user/factory; cat >> e2e/done-cards.e2e.mjs <<'EOF'\n\n// Issue #671: a finished card shows the request's French title, never the PR's « fix(scope): … » title.\ntest('une carte « Terminé » porte","ok":false,"id":"toolu_01BoMSa1pwwFk33CM8SAMHMK"}
+{"t":"2026-12-02T10:37:47.916Z","kind":"test","cmd":"cd /home/user/factory; CHROMIUM_PATH=… timeout 600 node --test e2e/done-cards.e2e.mjs e2e/production-gap.e2e.mjs e2e/release-card.e2e.mjs e2e/release.e2e.mjs e2e/yours-cards.e2e.mjs e2e/board-first.e2","ok":false,"id":"toolu_014wgicTaPY6NuWmcLvkdFsa"}
+{"t":"2026-12-02T10:37:50.543Z","kind":"test","cmd":"cd /home/user/factory; CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=\"un projet sans site\" e2e/production-gap.e2e.mjs 2>&1 | grep -iE \"error|message\" | head -10; ls /opt/pw-browsers/","ok":true,"id":"toolu_01PqMX83ShCDujYhjasoWytU"}
+{"t":"2026-12-02T10:37:53.022Z","kind":"test","cmd":"cd /home/user/factory; CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=\"un projet sans site\" e2e/production-gap.e2e.mjs 2>&1 | grep -A12 \"error:\" | head -20; grep -n \"CHROMIUM_PATH\" e2e/fi","ok":true,"id":"toolu_0131ENAtxmbWHaR8sY8QjDUY"}
+{"t":"2026-12-02T10:38:32.286Z","kind":"test","cmd":"cd /home/user/factory; git stash push panel/lib.mjs panel/production.mjs -q && CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=\"titre français de la demande\" e2e/done-cards.e2e.mjs 2>&1 | ","ok":false,"id":"toolu_01Cxda6T57qZozn4pjPNGZHY"}
+{"t":"2026-12-02T10:39:12.955Z","kind":"test","cmd":"cd /home/user/factory; CHROMIUM_PATH=… timeout 600 node --test e2e/done-cards.e2e.mjs e2e/production-gap.e2e.mjs e2e/release-card.e2e.mjs e2e/release.e2e.mjs e2e/yours-cards.e2e.mjs e2e/board-first.e2","ok":true,"id":"toolu_01GLgGDAavUtaXGuGesPDMBS"}
+{"t":"2026-12-02T10:40:30.342Z","kind":"test","cmd":"cd /home/user/factory; npm test 2>&1 | grep -E \"^not ok|^# (tests|pass|fail)\"; npm run lint 2>&1 | tail -3; npm run typecheck 2>&1 | tail -2","ok":true,"id":"toolu_01SoxaJvt5zJhGAXLaRvMXZR"}
+{"t":"2026-12-02T10:50:20.501Z","kind":"test","cmd":"cd /home/user/factory; CHROMIUM_PATH=… timeout 590 npm run test:e2e 2>&1 | grep -E \"^not ok|^# (tests|pass|fail)\"","ok":false,"id":"toolu_01AYJ7qjzBnGB9CK2VDTzN3U"}
+{"t":"2026-12-02T10:50:39.942Z","kind":"skill","name":"requesting-code-review","id":"toolu_01BLKRGpqQsay4WhHnx5E6e8"}

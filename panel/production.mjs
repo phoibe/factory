@@ -1,3 +1,5 @@
+import { plainTitle } from './lib.mjs';
+
 // The production gap (issue #369): which validated changes are not on the live site yet. Pure functions, tested in
 // test/panel-production.test.mjs; the panel (app.mjs) reads GitHub and draws the line under the project's name.
 // A version is live only when its host reported a successful publication: never because « the site answers ».
@@ -28,7 +30,7 @@ export function deploymentState(deployments, statusesById) {
 }
 
 const closesOf = (body) => Number(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i.exec(body || '')?.[1]) || null;
-const item = (p) => ({ number: p.number, issue: closesOf(p.body) || p.number, title: p.title || `Modification n° ${p.number}`, mergedAt: p.merged_at });
+const item = (p) => ({ number: p.number, issue: closesOf(p.body) || p.number, title: plainTitle(p.title, `Modification n° ${p.number}`), mergedAt: p.merged_at });
 
 // The merged PRs whose merge commit is not live (`aheadShas`: the commits of the validated branch missing from the
 // live one), oldest first. A PR the factory undid (live revert « claude/revert-pr-<n> ») comes back until the PR that

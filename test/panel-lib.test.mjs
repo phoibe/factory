@@ -396,3 +396,31 @@ test('the panel\'s markers are the ones the relay reads', async () => {
   assert.equal(labels.PRODUCTION_MARKER, PRODUCTION_MARKER);
   assert.equal(labels.RELEASE_MARKER, RELEASE_MARKER);
 });
+
+// Issue #671: a card is titled by the request it delivers (in French), never by the PR's technical English title.
+const pr561 = { number: 561, merged_at: '2026-12-01T18:54:28Z', title: 'fix(screener): fetch Finnhub earnings once per run, cache it daily, retry 429 once (#560)', body: '## Résumé pour Pierre\n\nCloses #560', html_url: 'https://github.com/o/r/pull/561' };
+const issue560Title = 'Le screener écarte 20 à 30 % des titres à cause de refus Finnhub (HTTP 429)';
+
+test('doneItems titles a finished card by the request it delivers', () => {
+  const out = doneItems([pr561], [{ number: 560, title: issue560Title, closed_at: '2026-12-01T18:54:29Z', labels: [{ name: 'factory:bug' }], html_url: 'https://github.com/o/r/issues/560' }]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].title, issue560Title);
+});
+
+test('doneItems drops the technical prefix when the request is not in the list', () => {
+  const out = doneItems([pr561], []);
+  assert.equal(out[0].title, 'fetch Finnhub earnings once per run, cache it daily, retry 429 once');
+});
+
+test('boardItems titles a PR card by its request', () => {
+  const out = boardItems([
+    { number: 560, title: issue560Title, labels: ['factory:bug', 'factory:building'] },
+    { number: 561, title: pr561.title, body: pr561.body, labels: ['factory:checks'], pull_request: {} },
+  ]);
+  assert.deepEqual(out.map((i) => [i.number, i.title]), [[561, issue560Title]]);
+});
+
+test('boardItems drops the technical prefix of a PR card whose request is not on the board', () => {
+  const out = boardItems([{ number: 561, title: pr561.title, body: pr561.body, labels: ['factory:checks'], pull_request: {} }]);
+  assert.equal(out[0].title, 'fetch Finnhub earnings once per run, cache it daily, retry 429 once');
+});

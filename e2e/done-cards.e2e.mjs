@@ -129,3 +129,15 @@ test('une liste ouverte dans deux projets : chaque projet garde la hauteur de se
     assert.deepEqual(back.slice(1), before.slice(1));
   });
 });
+
+// Issue #671: a finished card shows the request's French title, never the PR's « fix(scope): … » title.
+test('une carte « Terminé » porte le titre français de la demande, pas le titre technique de la modification', async () => {
+  const request = issue(560, 'Le screener écarte des titres à cause de refus Finnhub', ['factory:bug'], { state: 'closed', closed_at: closedAt(1) });
+  const pr = { number: 561, title: 'fix(screener): fetch Finnhub earnings once per run (#560)', merged_at: closedAt(1), body: '## Résumé\n\nCloses #560', html_url: 'https://github.com/o/r/pull/561' };
+  await withPanel({ config: approval, closed: [request], closedPulls: [pr] }, async ({ page, url }) => {
+    await page.goto(url);
+    const card = cards(page).filter({ hasText: 'Le screener écarte des titres' });
+    await card.waitFor();
+    assert.equal(await cards(page).filter({ hasText: 'fix(screener)' }).count(), 0);
+  });
+});

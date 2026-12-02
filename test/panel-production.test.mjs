@@ -139,3 +139,10 @@ test('the live environments are read with the same rule as the factory itself', 
     assert.equal(isLiveEnv(env), relay.isLiveEnv(env), `${env}`);
   }
 });
+
+// Issue #671: the gap lists a change by a plain title, without its technical prefix nor its « (#n) ».
+test('the gap shows a change without its technical prefix', () => {
+  const docs = { number: 666, merged_at: '2026-12-01T10:00:00Z', merge_commit_sha: 's1', title: 'docs: glossary and decisions (#665)', body: '' };
+  assert.equal(gapItems([docs], new Set(['s1']))[0].title, 'glossary and decisions');
+  assert.equal(gapItems([{ ...docs, title: '' }], new Set(['s1']))[0].title, 'Modification n° 666');
+});
