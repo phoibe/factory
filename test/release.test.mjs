@@ -220,6 +220,8 @@ test('every step that hands a PR to its checks ends by taking off factory:runnin
   const parts = ['screenshots.md', 'stack.md'];
   const steps = readdirSync(dir).filter((f) => f.endsWith('.md') && !parts.includes(f) && readFileSync(new URL(f, dir), 'utf8').includes('`factory:checks`'));
   assert.ok(steps.length >= 10, steps.join(', '));
+  // A message of the owner can lead to a change on the PR (acceptance-fix.md) or only an answer: it ends the same way.
+  steps.push('feedback.md');
   for (const f of steps) assert.match(readFileSync(new URL(f, dir), 'utf8'), /termine le run comme le dit AGENT\.md : en dernier, retire `factory:running`/, f);
 });
 
@@ -302,4 +304,36 @@ test('releaseRun gives every gh call what is left of a short budget, and stops o
   assert.ok(timeouts.every((ms) => ms > 0 && ms <= 20_000), JSON.stringify(timeouts));
   assert.ok(timeouts.length <= 3, JSON.stringify(timeouts));
   assert.deepEqual(f.deleted(), []);
+});
+
+// Review of #674 (round 3): a run started on a message of the owner (feedback.md) ends with its answer, whatever the
+// step of the PR (at its checks, then moved to the recette by the relay) or of the issue (a plain issue, a spec to
+// validate). Its reply since its lock is its hand-back. Without a reply (only an estimate), the lock stays.
+test('releaseRun frees a run on a message of the owner once it answered, whatever the step of the card', () => {
+  const pulls = [{ number: 570, body: 'Closes #562', head: { ref: 'claude/issue-562-x', repo: { full_name: 'o/r' } } }];
+  const building = (comments) => ({ labels: ['factory:feature', 'factory:building', RUNNING], events: [labeled('factory:building', '08:00'), labeled(RUNNING, '09:40')], comments });
+  const atChecks = [labeled('factory:checks', '09:30')];
+  const thenRecette = [...atChecks, { event: 'unlabeled', label: { name: 'factory:checks' }, created_at: at('10:00') }, labeled('factory:acceptance', '10:00')];
+  const cases = {
+    'PR at its checks': [{ 562: building([answer('09:50')]), 570: { labels: ['factory:checks'], events: atChecks } }, pulls],
+    'PR moved to the recette by the relay': [{ 562: building([answer('09:50')]), 570: { labels: ['factory:acceptance'], events: thenRecette } }, pulls],
+    'a plain issue': [{ 562: { labels: ['factory:feature', RUNNING], events: [labeled(RUNNING, '09:40')], comments: [answer('09:50')] } }, []],
+    'a spec to validate': [{ 562: { labels: ['factory:feature', 'factory:spec-review', RUNNING], events: [labeled('factory:spec-review', '09:00'), labeled(RUNNING, '09:40')], comments: [answer('09:50')] } }, []],
+  };
+  for (const [name, [cards, list]] of Object.entries(cases)) {
+    const f = fakeGh({ cards, pulls: list });
+    assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'feedback', issue: 562, pr: null }, f.gh), [562], name);
+  }
+  const keep = {
+    'no answer yet': [],
+    'only an estimate': [answer('09:45', 'claude[bot]', '<!-- factory-agent -->\n<!-- factory-estimate size=small min=5 max=20 -->\nPetite question.')],
+    'an answer before the lock': [answer('09:30')],
+  };
+  for (const [name, comments] of Object.entries(keep)) {
+    const f = fakeGh({ cards: { 562: { labels: ['factory:feature', RUNNING], events: [labeled(RUNNING, '09:40')], comments } } });
+    assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'feedback', issue: 562, pr: null }, f.gh), [], name);
+  }
+  // A PR being fixed is no rest, even after an answer.
+  const fixing = fakeGh({ cards: { 562: building([answer('09:50')]), 570: { labels: ['factory:fixing', RUNNING], events: [labeled('factory:fixing', '09:45')] } }, pulls });
+  assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'feedback', issue: 562, pr: null }, fixing.gh), []);
 });

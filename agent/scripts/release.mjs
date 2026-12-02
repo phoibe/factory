@@ -80,8 +80,11 @@ function listOf(gh, path) {
 // to the owner on a building issue whose PR is in recette changes no step (feedback.md). There, the agent's reply since
 // the lock is its hand-back, only while the PR waits for the owner and no step label of the PR moved since the lock.
 // A build never ends this way: its PR is not at the owner's turn, so its intermediate messages free nothing.
-// `prLabels`: the PR's labels as read on GitHub, or null.
-export function handedBack(gh, repo, issue, pr, prLabels = null) {
+// Review of #674 (round 3): a run started on a message of the owner (`feedback`, feedback.md) ends with its answer,
+// whatever the step of its cards: the PR may be at its checks, then moved to the recette by the relay, or there is no
+// PR (a plain issue, a spec to validate). Its reply since the lock is its hand-back; atRest still keeps a PR being fixed.
+// `prLabels`: the PR's labels as read on GitHub, or null. `stage`: the run's stage.
+export function handedBack(gh, repo, issue, pr, prLabels = null, stage = null) {
   const cards = [issue, pr].filter(Boolean);
   const events = cards.map((n) => listOf(gh, `repos/${repo}/issues/${n}/events`));
   if (events.some((e) => e === null)) return false;
@@ -94,12 +97,14 @@ export function handedBack(gh, repo, issue, pr, prLabels = null) {
   const since = events.map((list) => list.slice(list.findLastIndex(isLock) + 1).filter((e) => time(e) >= start));
   if (since.flat().some((e) => e?.event === 'labeled' && HAND_BACK.includes(e.label?.name))) return true;
   const comments = (n) => listOf(gh, `repos/${repo}/issues/${n}/comments`) || [];
+  const owner = String(repo).split('/')[0];
+  const replied = () => cards.some((n) => comments(n).some((c) => agentReply(c) && trusted(c, owner) && time(c) >= start));
+  if (stage === 'feedback' && replied()) return true;
   if (pr && prLabels && !prLabels.includes('factory:fixing') && !prLabels.includes('factory:blocked') && !prLabels.includes('factory:checks')
     && OWNER_TURN.some((l) => prLabels.includes(l))) {
     const prSince = since[cards.indexOf(pr)];
     const moved = prSince.some((e) => ['labeled', 'unlabeled'].includes(e?.event) && STEPS.includes(e.label?.name));
-    const owner = String(repo).split('/')[0];
-    if (!moved && cards.some((n) => comments(n).some((c) => agentReply(c) && trusted(c, owner) && time(c) >= start))) return true;
+    if (!moved && replied()) return true;
   }
   if (!issue) return false;
   return comments(issue).some((c) => UPSTREAM.test(c?.body || '') && time(c) >= start);
@@ -137,7 +142,7 @@ export function releaseRun(run, rawGh = defaultGh, { now = Date.now, budget = BU
   const pr = run.pr || (run.issue ? prOf(gh, run.repo, run.issue) : null);
   const issueLabels = run.issue ? labelsOf(gh, run.repo, run.issue) : null;
   const prLabels = pr ? labelsOf(gh, run.repo, pr) : null;
-  if (!atRest({ stage: run.stage, issueLabels, prLabels, handedBack: run.stage !== 'question' && handedBack(gh, run.repo, run.issue, pr, prLabels) })) return [];
+  if (!atRest({ stage: run.stage, issueLabels, prLabels, handedBack: run.stage !== 'question' && handedBack(gh, run.repo, run.issue, pr, prLabels, run.stage) })) return [];
   const released = [];
   for (const [n, labels] of [[run.issue, issueLabels], [pr, prLabels]]) {
     if (!n || !labels?.includes(RUNNING)) continue;

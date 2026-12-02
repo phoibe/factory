@@ -386,3 +386,37 @@ test('issue #674: a reply during a build with no PR handed back keeps the issue 
   await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
   assert.ok(!removed(gh, 562), JSON.stringify(gh.calls));
 });
+
+// Review of #674 (round 3). A PR blocked by its agent (a question, a setting on the owner's side: resume.md) keeps
+// its recette or captures label: it follows the rule of issue #658 for blocked cards (the agent's last word, then
+// HANDOVER_MINUTES of calm), not the hand-back of a PR, which never frees a blocked PR.
+test('review of #674: a blocked PR still in recette or at its captures is freed by the rule of #658', async () => {
+  for (const step of [L.acceptance, L.visualReview]) {
+    const gh = recette({ prLabels: [step, L.blocked, L.running], issueLabels: [L.feature, L.building], prEvents: [labeledAt(step, '09:00:00'), labeledAt(L.running, '09:40:00'), labeledAt(L.blocked, '09:55:00')], alive: '09:50:00', prComments: [reply('09:55')] });
+    const { relay, sent } = make(gh, [], { at: AT('10:40') });
+    await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
+    assert.ok(removed(gh, 570), `${step}: ${JSON.stringify(gh.calls)}`);
+    assert.equal(sent.length, 0, step);
+  }
+});
+
+// Review of #674 (round 3): an answer to the owner on a building issue while its PR was at its checks; the relay then
+// moved the PR to the recette (checks taken off, recette put). That move is the relay's, not the agent's: the reply,
+// then HANDOVER_MINUTES of calm, frees the issue.
+test('review of #674: an answer while the PR was at its checks frees the issue once the relay put the PR in recette', async () => {
+  const prEvents = [labeledAt(L.checks, '09:30:00'), { event: 'unlabeled', label: { name: L.checks }, created_at: '2026-12-02T10:00:00Z' }, labeledAt(L.acceptance, '10:00:00')];
+  const gh = recette({ prLabels: [L.acceptance], prEvents, alive: '09:50:00', issueComments: [reply('09:50')] });
+  const { relay, sent } = make(gh, [], { at: AT('10:40') });
+  await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
+  assert.ok(removed(gh, 562), JSON.stringify(gh.calls));
+  assert.equal(sent.length, 0);
+});
+
+// Review of #674 (round 3, remark): GitHub dates its events to the second. A checks label put in the same second as
+// the new lock, but before it in the PR's history, is older than the run: it hands nothing back.
+test('review of #674: a checks label in the same second as the new lock, but before it, hands nothing back', async () => {
+  const gh = recette({ prLabels: [L.checks, L.running], issueLabels: [L.feature, L.building], prEvents: [labeledAt(L.running, '09:00:00'), labeledAt(L.checks, '09:40:00'), labeledAt(L.running, '09:40:00')], alive: null });
+  const { relay } = make(gh, [], { at: AT('10:40') });
+  await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
+  assert.ok(!removed(gh, 570), JSON.stringify(gh.calls));
+});

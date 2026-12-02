@@ -12,6 +12,8 @@ const PR_HANDOVER = [L.checks, L.visualReview, L.acceptance];
 // The PR steps where the owner has the turn, and the labels that mark a PR's step.
 const OWNER_TURN = [L.visualReview, L.acceptance];
 const PR_STEPS = [...PR_HANDOVER, L.fixing, L.blocked];
+// The relay's moves of a PR whose checks passed: off the checks (or the captures), to the captures or the recette.
+const relayMove = (e) => (e.event === 'unlabeled' && [L.checks, L.visualReview].includes(e.label?.name)) || (e.event === 'labeled' && OWNER_TURN.includes(e.label?.name));
 
 export function statePart(ctx) {
   const { gh, repo, now } = ctx;
@@ -94,8 +96,9 @@ export function statePart(ctx) {
   // for HANDOVER_MINUTES, neither a comment nor a sign of life.
   // Issue #674: the same for a PR the agent handed back to its checks (then captures or recette), and for the building
   // issue of such a PR (the lock taken on both cards by one run).
+  // Review of #674 (round 3): a blocked PR keeps its recette or captures label (resume.md): it follows the rule of #658.
   async function handedOver(number, labels, start) {
-    if (PR_HANDOVER.some((l) => labels.includes(l))) return prHandedOver(number, labels, start);
+    if (!labels.includes(L.blocked) && PR_HANDOVER.some((l) => labels.includes(l))) return prHandedOver(number, labels, start);
     if (labels.includes(L.building) && !labels.includes(L.blocked)) return issueHandedOver(number, start);
     const waits = labels.includes(L.blocked) || (!labels.includes(L.building) && !labels.includes(L.autoGo) && [L.grilling, L.specReview].some((l) => labels.includes(l)));
     if (!waits) return false;
@@ -128,16 +131,21 @@ export function statePart(ctx) {
   // Review of #674: unless it answered the owner without code (acceptance-fix.md step 4, feedback.md): the PR is still
   // at the owner's turn, no step label of the PR moved since the lock, and the agent's reply (release.mjs, agentReply:
   // not the relay's own messages, nor an estimate) on the PR or its issue is its last word.
+  // Review of #674 (round 3): what happened since the lock is read after the PR's own latest lock in its history
+  // (GitHub dates events to the second: a label put in the same second, before the lock, is older than the run), and
+  // the relay's own moves of the PR (checks passed: off the checks, to the captures or the recette) are not the agent
+  // starting work again: an answer given while the PR was at its checks still hands the card back.
   async function prHandedOver(number, labels, start) {
     if (labels.includes(L.fixing) || labels.includes(L.blocked)) return false;
     const events = (await gh.listEvents(number)) || [];
-    const handed = events.filter((e) => e.event === 'labeled' && e.label?.name === L.checks).map((e) => Date.parse(e.created_at)).filter((t) => t >= start).pop();
+    const since = events.slice(events.findLastIndex((e) => e.event === 'labeled' && e.label?.name === L.running) + 1).filter((e) => Date.parse(e.created_at) >= start);
+    const handed = since.filter((e) => e.event === 'labeled' && e.label?.name === L.checks).map((e) => Date.parse(e.created_at)).pop();
     const pr = await gh.getPr?.(number).catch(() => null);
     const issue = pr && !fromFork(pr) ? prIssue(pr) : null;
     let word = handed;
     if (word === undefined) {
       if (labels.includes(L.checks) || !OWNER_TURN.some((l) => labels.includes(l))) return false;
-      if (events.some((e) => ['labeled', 'unlabeled'].includes(e.event) && PR_STEPS.includes(e.label?.name) && Date.parse(e.created_at) >= start)) return false;
+      if (since.some((e) => ['labeled', 'unlabeled'].includes(e.event) && PR_STEPS.includes(e.label?.name) && !relayMove(e))) return false;
       word = await lastReply([number, issue], start);
       if (word === undefined) return false;
     }
