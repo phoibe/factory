@@ -1,0 +1,29 @@
+{
+ "id": "20261202-203015-gpwb8",
+ "title": "Je trouve que maintenant, les cartes des fonctionnalités terminées…",
+ "state": "open",
+ "created": "2026-12-02T20:31:11Z",
+ "updated": "2026-12-02T20:31:11Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Je trouve que maintenant, les cartes des fonctionnalités terminées sont un petit peu trop hautes par rapport aux besoins. Elles étaient censées pouvoir contenir les cartes de mise en production, mais finalement, celles-ci contiennent désormais moins d'informations. Confirme cela.",
+   "images": [],
+   "at": "2026-12-02T20:31:11Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, vous avez raison, et la cause est claire.\n\nTant qu'aucune liste n'est dépliée, toutes les cartes de « Terminé » prennent la hauteur d'une carte « Mise en production » repliée. Cette hauteur a été calculée pour une carte qui contient :\n- le titre,\n- la ligne « En ligne ✅ »,\n- le bouton « N modifications »,\n- la ligne « Version … »,\n- le lien « Voir le site en ligne ».\n\nAujourd'hui, la carte « Mise en production » ne contient plus tout cela dans beaucoup de cas :\n- Quand elle est rouge (annulée, ratée ou site cassé), elle n'a ni liste de modifications, ni version, ni lien vers le site. Elle montre seulement un message d'explication.\n- Quand il n'y avait rien à mettre en ligne, elle n'a que le titre et une ligne.\n- Seule la carte « En ligne » réussie remplit vraiment la hauteur prévue.\n\nLes cartes de fonctionnalités terminées, elles, sont plus courtes encore : un titre et une ligne « terminé ». Elles ont donc beaucoup de vide en bas.\n\nCertitude : c'est lu dans le code et dans la fiche d'origine de cette règle (cartes de même taille). Je n'ai pas pu regarder le rendu à l'écran. Je ne sais donc pas de combien de pixels c'est trop haut chez vous.\n\nLa piste serait de ne plus forcer la hauteur minimale, ou de la réduire. Il faudrait choisir entre garder des cartes de même taille, comme demandé à l'époque, et des cartes qui s'adaptent à leur contenu.\n\n\n\nRelisez la carte ci-dessus et cliquez dessus si vous êtes d'accord. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-12-02T20:31:11Z",
+   "proposals": [
+    {
+     "id": "60cfea22-0",
+     "kind": "feature",
+     "title": "Cartes « Terminé » moins hautes",
+     "body": "Demande du propriétaire : les cartes des fonctionnalités terminées sont trop hautes par rapport à leur contenu. Cette hauteur avait été prévue pour pouvoir contenir une carte « Mise en production », mais celle-ci contient désormais moins d'informations.\n\nConstat : toutes les cartes de la colonne « Terminé » prennent la hauteur d'une carte « Mise en production » repliée en ligne réussie. Cette carte comprend le titre, « En ligne ✅ », « N modifications », la version et le lien « Voir le site en ligne ». Beaucoup de cartes « Mise en production » n'ont pas tout cela : les rouges (annulée, ratée, site cassé) n'ont ni modifications, ni version, ni lien, et celles où il n'y avait rien à mettre en ligne sont très courtes. Les cartes de fonctionnalités terminées sont encore plus courtes, d'où un grand vide en bas.\n\nPistes : réduire la hauteur minimale commune, ou laisser les cartes s'adapter à leur contenu. Cela revient sur le choix de la demande n° 435 (« Cartes Terminé de même taille »), à confirmer avec le propriétaire. Une carte « Mise en production » dépliée doit continuer à pouvoir grandir seule.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
