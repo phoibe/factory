@@ -238,3 +238,11 @@ test('defaultGh gives up after a time limit instead of hanging the check', () =>
   assert.equal(calls[0].cmd, 'gh');
   assert.equal(calls[0].opts.timeout, 30_000);
 });
+
+test("la note pour l'agent qui écrit n'est pas rangée avec la spec", () => {
+  const out = cleanSpec('<!-- factory-agent -->\n<!-- factory-spec -->\n## Spec (version 1)\n\n**En une phrase** : un bouton.\n\n'
+    + '<!-- factory-build-note\nFichiers : src/a.js\nVérifications : test/a.test.js prouve le bouton\n-->\n');
+  assert.match(out, /un bouton/);
+  assert.doesNotMatch(out, /factory-build-note/);
+  assert.doesNotMatch(out, /Fichiers :/);
+});

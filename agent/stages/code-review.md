@@ -9,8 +9,9 @@ relecture de chaque tâche d'un grand plan).
 
 Le relecteur reste un sous-agent neuf du rôle `review`, qui n'a pas écrit le code (description
 `[role:review] [kind:final-review] …` pour la première revue, `[role:review] [kind:review-round] Tour <n>` pour les
-suivantes ; `[role:code] [kind:task-review] …` pour la relecture d'une tâche d'un grand plan). Mets dans sa consigne qu'il lit ce
-fichier et suit « Ce que rend le relecteur » ; mets dans celle du sous-agent du rôle `code` qui corrige (`[role:code] [kind:review-fix] …`) qu'il suit
+suivantes, `[role:review] [kind:short-check] Contrôle court` pour le contrôle court de la voie rapide ;
+`[role:code] [kind:task-review] …` pour la relecture d'une tâche d'un grand plan). Mets dans sa consigne qu'il lit ce
+fichier et suit « Ce que rend le relecteur » (le contrôle court aussi) ; mets dans celle du sous-agent du rôle `code` qui corrige (`[role:code] [kind:review-fix] …`) qu'il suit
 « Avant de corriger » et « Les simples remarques ». Ce guide prime sur les skills `requesting-code-review` et
 `receiving-code-review` là où ils disent autre chose : leurs niveaux (Critical, Important, Minor) ne décident pas de
 ce qui bloque.
@@ -61,7 +62,8 @@ dans la PR, sans suite.
 ## Les tours
 
 - Un tour ne compte que si au moins un problème bloquant a été confirmé puis corrigé : une revue neuve (un nouveau
-  sous-agent du rôle `review`) repart alors. Au plus {{maxLoops}} tours.
+  sous-agent du rôle `review`) repart alors (sur la voie rapide, le contrôle court ci-dessous remplace cette revue
+  neuve). Au plus {{maxLoops}} tours.
 - **Revues allégées** (`"economy": true` dans le payload) : la revue neuve d'un tour (`[kind:review-round]`) ne relit que
   les corrections du tour et le code qu'elles touchent (appelants, tests, données lues ou écrites), avec `effort` =
   `models.review.effort`, `medium` au plus (`high` ou `xhigh` devient `medium`, `low` reste `low`). Revues allégées
@@ -71,6 +73,19 @@ dans la PR, sans suite.
 - Si la revue qui suit le tour {{maxLoops}} a encore un problème bloquant confirmé : ne le corrige pas, escalade comme
   le dit l'étape (message simple sur l'issue, `factory:blocked`). Ce message dit en plus, en mots simples, comment le
   problème a été démontré : ce qui a été essayé, ce qu'on a vu, ce qu'on attendait, sans commande ni code.
+
+## Voie rapide : le contrôle court
+
+Seulement sur la voie rapide (déclarée, voir `build.md` étape 3 et `bugfix.md` étape 1). Après les corrections de la
+relecture finale, un sous-agent neuf du rôle `review` (`model` = `models.review.model`, `effort` =
+`models.review.effort`) fait le contrôle court : il **ne relit que les corrections** de la relecture finale (les
+commits de correction) et le code qu'elles touchent, **une seule fois**. Un problème n'y bloque que s'il est
+**prouvé**, avec les mêmes deux listes que plus haut. L'agent qui corrige le vérifie comme dans « Avant de corriger »
+(non confirmé : une simple remarque, la voie rapide continue).
+
+- Rien de confirmé : l'étape est finie.
+- Un problème confirmé : lance `node .factory/scripts/journal-check.mjs lane exit short-check`, fais-le corriger,
+  puis suis « Les tours » à partir du tour 2 : {{maxLoops}} tours au plus en comptant celui déjà fait.
 
 ## Dans la PR
 

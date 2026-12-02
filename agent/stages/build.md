@@ -23,9 +23,20 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    passe design et captures :
    - **petite** : pas de plan écrit ; un sous-agent du rôle `code` (description `[role:code] [kind:build] …`) l'écrit
      d'une traite (tu ne codes plus toi-même,
-     voir « Modèles par rôle » dans AGENT.md). Si elle touche finalement plus de 3 fichiers de
-     code, elle devient moyenne : fais écrire le plan avant la PR (le verrou le demande) et publie une nouvelle estimation
-     `size=medium` (même format), sans déranger le propriétaire ;
+     voir « Modèles par rôle » dans AGENT.md). Elle prend la **voie rapide**, sauf si la spec est sensible ou touche
+     aux ordres de bourse (alors : ce parcours sans voie rapide, avec les étapes 4 ter et 5 bis et les tours de
+     l'étape 5). Avant de lancer le sous-agent : `node .factory/scripts/journal-check.mjs lane fast` depuis le
+     dossier du projet. Il reçoit **tels quels** la spec et sa note `<!-- factory-build-note … -->` (fichiers
+     concernés, vérifications à écrire ; lue avec `thread.mjs` ; absente d'une spec plus ancienne : il reçoit la spec
+     seule), avec la consigne de ne pas réexplorer le projet ; dans la même foulée il écrit les tests, fait la
+     modification, fait passer tous les tests et fait l'essai en conditions réelles de l'étape 7 bis (il te rend ce
+     qu'il a regardé et vu, pour le résumé de la PR). Une voie rapide ne prend **jamais** un sujet sensible ni les
+     ordres de bourse. Si elle touche finalement plus de 3 fichiers de
+     code, elle devient moyenne : lance `node .factory/scripts/journal-check.mjs lane exit files`, fais écrire le plan
+     avant la PR (le verrou le demande) et publie une nouvelle estimation
+     `size=medium` (même format), sans déranger le propriétaire. Un sujet sensible ou les ordres de bourse découverts
+     en route : `node .factory/scripts/journal-check.mjs lane exit sensitive`, puis les étapes 4 ter et 5 bis et les
+     tours habituels ;
    - **moyenne** (si l'étape plan est active) : un sous-agent du rôle `plan` (description `[role:plan] [kind:plan] Plan`)
      écrit le plan (skill `writing-plans`),
      court, enregistré dans `docs/plans/issue-<n>.md` ; puis **un seul** sous-agent du rôle `code` l'exécute
@@ -59,7 +70,7 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
      - plan sans tâche parallélisable : tout s'enchaîne l'une après l'autre, comme avant. Modèles par rôle
        et montée d'un cran inchangés (voir « Modèles par rôle »). Petites et moyennes demandes : jamais de parallèle.
    Si l'étape plan est désactivée, le code s'écrit d'une traite par un seul sous-agent `code`, sans plan écrit.
-   Le journal de la PR indique ce parcours tout seul (« Parcours : petite demande… »).
+   Le journal de la PR indique tout seul le parcours (« Parcours : petite demande… ») et la voie rapide (« Voie rapide : … »).
 4. **Code en TDD** (si l'étape tdd est active) : skill `test-driven-development`, test qui échoue d'abord.
    Mets dans la consigne de chaque sous-agent `code` : il charge lui-même le skill `test-driven-development` (outil Skill), lance le test qui échoue avec la commande de test du projet et le voit échouer avant d'écrire le code (c'est la preuve TDD).
 4 bis. **Parcours rejoués à chaque livraison** : chaque critère d'acceptation de la spec que l'on peut vérifier
@@ -120,6 +131,12 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    allumées et petite feature : cette relecture finale reçoit l'effort `medium` au plus, comme le dit `.factory/AGENT.md`. Fais vérifier puis
    corriger les problèmes bloquants confirmés (skill `receiving-code-review`, même guide dans la consigne ; sous-agent
    `[role:code] [kind:review-fix] …`), puis relance une revue neuve (`[role:review] [kind:review-round] Tour <n>`). Au plus {{maxLoops}} tours, comptés comme le dit le guide.
+   **Sur la voie rapide** (étape 3), après les corrections de la relecture finale, pas de `review-round` : **un seul
+   contrôle court** (`[role:review] [kind:short-check] Contrôle court`, voir « Voie rapide : le contrôle court » dans
+   le guide). Rien de prouvé : l'étape est finie. Un problème prouvé et confirmé : lance
+   `node .factory/scripts/journal-check.mjs lane exit short-check`, fais-le corriger, puis les tours habituels
+   (`[kind:review-round] Tour 2`…), {{maxLoops}} au plus **en comptant celui déjà fait**. Passe design et captures
+   (étapes 6 et 9) inchangées.
    S'il reste un problème bloquant confirmé après le dernier tour : ouvre quand même la PR en brouillon, explique le
    blocage au propriétaire en langage simple sur l'issue, en disant comment le problème a été démontré, mets
    `factory:blocked` et termine.

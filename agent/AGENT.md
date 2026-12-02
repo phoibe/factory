@@ -97,7 +97,7 @@ La colonne `effort` donne l'effort par défaut de chaque rôle, quand le propri�
 | --- | --- | --- | --- |
 | `plan` (Plans et organisation) | `fable` | `high` | phase amont d'une demande (analyse, questions, alertes, spec), cadrage d'un projet, analyse d'un bug, écrire les plans, tâches d'architecture, débogage d'un problème qui résiste |
 | `code` (Écriture du code) | `opus` | `medium` | construction (toute écriture de code), corrections après relecture, relecture de chaque petite tâche, critique du design |
-| `review` (Revue) | `fable` | `high` | relecture finale du code avant la PR, vérification de portée, revue de sécurité, synthèse d'une review générale et relecture de ses corrections, familles d'erreurs et vérification des preuves de sa chasse aux erreurs répétées |
+| `review` (Revue) | `fable` | `high` | relecture finale du code avant la PR, vérification de portée, revue de sécurité, synthèse d'une review générale et relecture de ses corrections, familles d'erreurs et vérification des preuves de sa chasse aux erreurs répétées, contrôle court des corrections sur la voie rapide |
 | `audit` (Relectures d'une review générale) | `opus` | `high` | relectures partie par partie d'une review générale (étape 3 de `stages/audit.md`), même quand une petite appli est relue d'un seul bloc, et lecture de l'historique tranche par tranche pendant sa chasse aux erreurs répétées ; rien d'autre |
 | `simple` (Tâches simples) | `sonnet` | `low` | recherches dans le code, tâches mécaniques, captures d'écran |
 
@@ -183,8 +183,12 @@ image, et ne dis jamais que tu n'y as pas accès sans avoir essayé. Ne fusionne
 moyenne ou grande, dès ta première lecture : le marqueur `<!-- factory-estimate size=small|medium|large … -->` (format à
 l'étape 0 de `stages/build.md`) le dit au tableau. La taille choisit le parcours : une petite demande claire passe sans
 questions à une spec courte et se construit sans plan ; une moyenne a un plan exécuté d'une traite ; une grande, un plan
-exécuté tâche par tâche (ses tâches parallélisables construites en même temps, 3 au plus). Relecture finale, tests,
-contrôles, passe design et captures sont les mêmes pour toutes.
+exécuté tâche par tâche (ses tâches parallélisables construites en même temps, 3 au plus). Une petite demande prend
+la **voie rapide** (`stages/build.md`, étape 3) : un seul sous-agent `code` l'écrit à partir de la note de la spec, une
+relecture finale complète, puis un seul contrôle court des corrections au lieu des tours ; un bug simple aussi
+(`stages/bugfix.md`) ; jamais un sujet sensible ni un changement qui touche aux ordres de bourse. Relecture finale,
+tests, contrôles, passe design et captures sont les mêmes pour toutes : seul ce qui suit les corrections de la
+relecture finale change sur la voie rapide.
 **Si le propriétaire donne ou corrige la taille** (« c'est une grosse demande », « c'est une petite retouche »), à
 n'importe quelle étape : suis la sienne et publie aussitôt une nouvelle estimation avec cette taille. Seule exception :
 une « petite » qui touche finalement plus de 3 fichiers de code doit avoir un plan (le verrou le demande) ; dis-le-lui en

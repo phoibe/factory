@@ -180,3 +180,56 @@ test('the journal check lists the fast-lane steps', () => {
   assert.match(report(four, () => journal, stages, opts), /lane exit files/);
   assert.equal(report(four.slice(0, 3), () => journal, stages, opts), 'Journal : rien ne manque ✅');
 });
+
+// Task 3: the stage texts.
+import { readFileSync } from 'node:fs';
+const read = (f) => readFileSync(new URL(`../agent/${f}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+const from = (text, start, end) => { const i = text.indexOf(start); assert.ok(i >= 0, start); const k = end ? text.indexOf(end, i + start.length) : -1; return text.slice(i, k < 0 ? undefined : k); };
+const has = (text, parts) => { for (const p of parts) assert.ok(text.includes(p), p); };
+
+test('AGENT.md: the short check is a kind of the review role, and the size paragraph names the fast lane', () => {
+  const raw = readFileSync(new URL('../agent/AGENT.md', import.meta.url), 'utf8');
+  const kinds = raw.split('\n').find((l) => l.trim().startsWith('| `review` |'));
+  assert.ok(kinds.includes('`short-check` (contrôle court de la voie rapide)'));
+  const role = raw.split('\n').find((l) => l.startsWith('| `review`'));
+  assert.match(role, /relecture finale du code avant la PR, vérification de portée, revue de sécurité, synthèse d'une review générale et relecture de ses corrections/);
+  assert.match(role, /contrôle court/);
+  has(from(read('AGENT.md'), "**Taille d'une demande.**", '**Si le propriétaire'), ['voie rapide', 'stages/build.md']);
+});
+
+test('build.md: a small request takes the fast lane, declared before the code is written', () => {
+  const build = read('stages/build.md');
+  has(from(build, '- **petite** :', '- **moyenne**'), ['voie rapide', 'node .factory/scripts/journal-check.mjs lane fast', 'factory-build-note',
+    'tels quels', 'jamais', 'sujet sensible', 'ordres de bourse']);
+});
+
+test('build.md: after the final review, one short check of the fixes, then out of the fast lane if it finds a proven problem', () => {
+  const build = read('stages/build.md');
+  has(from(build, '5. **Revue de code**', '5 bis.'), ['[role:review] [kind:short-check]', 'un seul contrôle court', 'lane exit short-check', 'en comptant celui déjà fait']);
+});
+
+test('build.md: the three other ways out', () => {
+  const small = from(read('stages/build.md'), '- **petite** :', '- **moyenne**');
+  has(small, ['lane exit files', 'size=medium', 'lane exit sensitive', '4 ter', '5 bis']);
+});
+
+test('bugfix.md: the analysis says whether the bug is simple, and a simple bug takes the fast lane', () => {
+  const bug = read('stages/bugfix.md');
+  has(from(bug, '1. **Analyse**', ' 2. Branche'), ['bug simple', 'cause claire', '3 fichiers de code au plus', 'lane fast']);
+  has(from(bug, ' 2. Branche', '2 bis.'), ['tels quels', 'lane exit cause', 'lane exit files']);
+  has(from(bug, '2 bis.', ' 3. Revue'), ['lane exit sensitive']);
+  has(from(bug, ' 3. Revue', '3 bis.'), ['[kind:short-check]']);
+});
+
+test('code-review.md: the short check re-reads only the fixes, once, with the same proof rule', () => {
+  const guide = read('stages/code-review.md');
+  const tours = guide.indexOf('## Les tours');
+  const section = guide.indexOf('## Voie rapide : le contrôle court');
+  assert.ok(tours >= 0 && section > tours && section < guide.indexOf('## Dans la PR'));
+  has(from(guide, '## Voie rapide : le contrôle court', '## Dans la PR'), ['ne relit que les corrections', 'une seule fois', 'prouvé',
+    'models.review.effort', 'lane exit short-check', '{{maxLoops}}']);
+});
+
+test('spec.md: a small spec carries a hidden note for the implementer', () => {
+  has(read('stages/spec.md'), ['<!-- factory-build-note', 'Fichiers :', 'Vérifications :', 'le propriétaire ne la voit pas']);
+});
