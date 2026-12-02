@@ -118,3 +118,65 @@ test('the consumption page knows the short check', () => {
   const review = TASK_TYPES.find((t) => t.id === 'review');
   assert.deepEqual(review.kinds.find((k) => k.id === 'short-check'), { id: 'short-check', name: 'contrôle court (voie rapide)' });
 });
+
+// Task 2: the `lane` command of journal-check.mjs, and the lock.
+import { laneUpdate, report } from '../agent/scripts/journal-check.mjs';
+
+const F1 = '.factory/journal/s1.jsonl';
+const F2 = '.factory/journal/s2.jsonl';
+const reader = (map) => (f) => map[f] ?? null;
+const update = (text, args, extra = {}) => laneUpdate([F1, 'src/a.js', ...Object.keys(extra)], reader({ [F1]: text, ...extra }), args);
+
+test('the pilot declares the fast lane with one command', () => {
+  const res = update(j(build), ['lane', 'fast']);
+  assert.equal(res.file, F1);
+  assert.deepEqual(res.entry, { kind: 'lane', lane: 'fast' });
+  assert.equal(res.done, 'Journal : voie rapide notée : committe `.factory/journal/`.');
+  assert.deepEqual(update(j(build), ['lane', 'fast'], { [F2]: j(bugfix) }).file, F1, 'same start: the first one found');
+  const newer = update(j(build), ['lane', 'fast'], { [F2]: j({ ...bugfix, t: '2026-12-01T11:00' }) });
+  assert.equal(newer.file, F2);
+});
+
+test('leaving it needs a known reason', () => {
+  const res = update(j(build, fast), ['lane', 'exit', 'cause']);
+  assert.equal(res.file, F1);
+  assert.deepEqual(res.entry, { kind: 'lane', lane: 'exit', reason: 'cause' });
+  assert.equal(res.done, "Journal : sortie de la voie rapide notée (la cause du bug n'est pas celle de l'analyse) : committe `.factory/journal/`.");
+  const unknown = 'Voie rapide : raison inconnue. Raisons : files, cause, sensitive, short-check.';
+  assert.deepEqual(update(j(build, fast), ['lane', 'exit', 'bored']), { error: unknown });
+  assert.deepEqual(update(j(build, fast), ['lane', 'exit']), { error: unknown });
+});
+
+test('the fast lane is only noted for a build or a bugfix that has a journal', () => {
+  assert.deepEqual(laneUpdate(['src/a.js'], () => null, ['lane', 'fast']), { error: 'Voie rapide : aucun journal pour ce run, rien de noté.' });
+  assert.deepEqual(update(j({ ...build, stage: 'audit' }), ['lane', 'fast']), { error: 'Voie rapide : seulement pour une construction ou une correction de bug.' });
+});
+
+test('the fast lane is noted once and never taken again once left', () => {
+  assert.deepEqual(update(j(build, fast), ['lane', 'fast']), { done: 'Journal : voie rapide déjà notée.' });
+  assert.deepEqual(update(j(build, fast, exit('files')), ['lane', 'fast']), { error: 'Voie rapide : déjà quittée, elle ne se reprend pas.' });
+});
+
+test('leaving a fast lane that is not there writes nothing', () => {
+  const none = { error: "Voie rapide : cette demande n'y est pas, rien de noté." };
+  assert.deepEqual(update(j(build), ['lane', 'exit', 'files']), none);
+  assert.deepEqual(update(j(build, fast, exit('files')), ['lane', 'exit', 'sensitive']), none);
+});
+
+test('any other call is not a lane command', () => {
+  assert.equal(update(j(build), []), null);
+  assert.equal(update(j(build), ['--verbose']), null);
+  const usage = { error: 'Usage : journal-check.mjs lane fast | lane exit <files|cause|sensitive|short-check>' };
+  assert.deepEqual(update(j(build), ['lane']), usage);
+  assert.deepEqual(update(j(build), ['lane', 'slow']), usage);
+});
+
+test('the journal check lists the fast-lane steps', () => {
+  const journal = j(bugfix, fast, { t: '2026-12-01T10:01', kind: 'skill', name: 'systematic-debugging' },
+    { t: '2026-12-01T10:02', kind: 'test', cmd: 'npm test', ok: false }, { t: '2026-12-01T10:03', kind: 'test', cmd: 'npm test', ok: true },
+    { t: '2026-12-01T10:04', kind: 'skill', name: 'requesting-code-review' });
+  const opts = { stage: 'bugfix', current: journal };
+  const four = [F1, 'src/a.js', 'src/b.js', 'src/c.js', 'src/d.js'];
+  assert.match(report(four, () => journal, stages, opts), /lane exit files/);
+  assert.equal(report(four.slice(0, 3), () => journal, stages, opts), 'Journal : rien ne manque ✅');
+});
