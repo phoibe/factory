@@ -70,6 +70,28 @@ export function laneFor(item) {
 
 export const actionFor = (column) => ACTIONS[column] || null;
 
+// Issue #674: past this long without a sign of life, an agent whose card waits for the owner has stopped and only left
+// its lock behind (the relay frees it on its next event). Same delay as ALIVE_MINUTES in scripts/relay/shared.mjs (the
+// panel cannot import it): the sign of life beats every 10 minutes while the agent works.
+export const QUIET_MINUTES = 30;
+
+// The card's last sign of life (ms): its agent's note (aliveFrom), or the start of its lock when later (a new run on
+// an old note). Null when the card has no note: nothing is known, the board shows the lock as before.
+export function lastSign(alive, events, number) {
+  if (alive == null) return null;
+  const lock = (events || []).filter((e) => e.issue?.number === number && e.event === 'labeled' && e.label?.name === 'factory:running')
+    .map((e) => Date.parse(e.created_at)).filter(Number.isFinite);
+  return Math.max(alive, ...lock);
+}
+
+// True when the card carries the agent's lock but waits for the owner (questions, spec, captures, recette, blocked)
+// and its agent gave no sign of life for QUIET_MINUTES: the board shows the owner's turn, not « Un agent travaille ».
+export function agentQuiet(card, sign, now) {
+  if (!(card.labels || []).includes('factory:running') || sign == null) return false;
+  if (!COLUMNS.find((c) => c.id === card.column)?.yours) return false;
+  return now - sign > QUIET_MINUTES * 60_000;
+}
+
 // « Attend #12 · Ajouter un compte » (a single request whose title is known) or « Attend #12, #15 ».
 export function waitsText(waits, titles = new Map()) {
   const title = waits.length === 1 ? titles.get(waits[0]) : null;
