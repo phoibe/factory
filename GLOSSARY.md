@@ -164,6 +164,14 @@ _À éviter_ : surlignage, encadré, zone de différence
 Ce qui a seulement changé de place sur un écran, poussé vers le bas ou remonté par un changement situé plus haut, sans avoir changé lui-même. Il ne reçoit pas de cadre rouge.
 _À éviter_ : contenu déplacé, glissement
 
+**Écran touché** :
+Un écran que la demande modifie ou crée. Un élément commun à plusieurs écrans (l'en-tête, le menu, un bouton présent partout) touche tous les écrans où il apparaît. Seuls les écrans touchés sont capturés avant et après ; un écran qui change sans que la demande le vise n'en fait pas partie.
+_À éviter_ : écran concerné, écran impacté, écran modifié
+
+**Petite retouche** :
+Un bug d'affichage, ou un changement limité sur un écran existant : un texte, une couleur, un espacement, un élément déplacé, agrandi ou retiré. Elle suit le design validé sans critique design. Un nouvel écran, une refonte ou un nouveau bloc important sur un écran existant (une fenêtre, un panneau, un formulaire) n'en est pas une et garde la critique design. C'est l'agent qui classe la demande à sa première lecture ; le propriétaire peut le corriger en l'écrivant dans la demande.
+_À éviter_ : petite demande (qui parle de la taille, pas de l'apparence), correction mineure, ajustement
+
 ## Projets publics
 
 **Inconnu** :
