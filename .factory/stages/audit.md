@@ -150,3 +150,5 @@ prouvée au lieu de simplement la noter. Tu pilotes ; les lectures, le tri et le
    vers la liste « Pièges connus ». Rien trouvé : une seule phrase (« Aucune erreur répétée dans les N dernières
    modifications. »), plus, s'il y en a, ce que l'entretien a retiré ou remis, et le lien vers la liste si elle existe ;
    rien n'est créé.
+
+Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

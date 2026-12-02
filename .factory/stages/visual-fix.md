@@ -16,3 +16,5 @@ Le propriétaire a commenté les captures de la PR sans les valider.
    - Sinon, commente comme le dit `screenshots.md` (sans le tableau : la factory publie les nouvelles captures). Retire
      `factory:visual-review` de la PR et remets `factory:checks` pour que les contrôles retournent sur le nouveau code : la
      factory remet la carte en « Captures à valider » dès que les nouvelles captures sont publiées (issue #455).
+
+Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

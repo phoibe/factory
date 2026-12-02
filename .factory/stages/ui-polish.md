@@ -57,3 +57,5 @@ qu'il a trouvé. Pas de questions, pas de spec à valider : il valide directemen
    sur la PR : la factory publie les captures et pose elle-même `factory:visual-review`.
 10. L'issue garde `factory:building`. Poste sur l'issue un court message avec le lien de la PR et la ligne « Score design : X/40 → Y/40 »
    (score du premier tour → score du dernier tour, étape 7 de `design-pass.md`).
+
+Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

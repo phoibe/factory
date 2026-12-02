@@ -36,3 +36,4 @@ Le propriétaire a testé la preview et signale un problème.
    chez l'hébergeur) : ne touche pas aux labels. La PR reste en recette, et son « ok » la mettra en ligne. N'ajoute
    pas `factory:blocked` : le tableau lui dit déjà que c'est à lui de tester.
 5. Explique en une ou deux phrases ce que tu as corrigé.
+6. Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).
