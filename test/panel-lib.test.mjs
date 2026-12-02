@@ -407,9 +407,10 @@ test('doneItems titles a finished card by the request it delivers', () => {
   assert.equal(out[0].title, issue560Title);
 });
 
-test('doneItems drops the technical prefix when the request is not in the list', () => {
+// A title written as a commit (« fix(scope): … ») is English: without its request, the card gets a neutral French label.
+test('doneItems shows a neutral French label when the request is not in the list and the PR title is a commit', () => {
   const out = doneItems([pr561], []);
-  assert.equal(out[0].title, 'fetch Finnhub earnings once per run, cache it daily, retry 429 once');
+  assert.equal(out[0].title, 'Modification n° 561');
 });
 
 test('boardItems titles a PR card by its request', () => {
@@ -420,7 +421,37 @@ test('boardItems titles a PR card by its request', () => {
   assert.deepEqual(out.map((i) => [i.number, i.title]), [[561, issue560Title]]);
 });
 
-test('boardItems drops the technical prefix of a PR card whose request is not on the board', () => {
+test('boardItems shows a neutral French label for a commit-style PR card whose request is not on the board', () => {
   const out = boardItems([{ number: 561, title: pr561.title, body: pr561.body, labels: ['factory:checks'], pull_request: {} }]);
-  assert.equal(out[0].title, 'fetch Finnhub earnings once per run, cache it daily, retry 429 once');
+  assert.equal(out[0].title, 'Modification n° 561');
+});
+
+test('changeTitle: the request title first, else the PR title when it is not a commit, else a neutral label', async () => {
+  const { changeTitle } = await import('../panel/lib.mjs');
+  assert.equal(changeTitle(pr561, issue560Title), issue560Title);
+  assert.equal(changeTitle(pr561), 'Modification n° 561');
+  assert.equal(changeTitle({ number: 9, title: '[WIP] chore(deps)!: bump (#8)' }), 'Modification n° 9');
+  assert.equal(changeTitle({ number: 9, title: 'Réparer le menu (#8)' }), 'Réparer le menu');
+  assert.equal(changeTitle({ number: 9, title: 'Style : nouvelles couleurs' }), 'Style : nouvelles couleurs');
+  assert.equal(changeTitle({ number: 9, title: '' }), 'Modification n° 9');
+});
+
+test('changeTitles names each pending change by the request it delivers, else by the neutral rule', async () => {
+  const { changeTitles } = await import('../panel/lib.mjs');
+  const pending = [{ number: 561, title: pr561.title, body: pr561.body }, { number: 562, title: 'fix(menu): close it', body: 'Closes #9' }, { number: 563, title: 'Réparer le menu', body: '' }];
+  assert.deepEqual(changeTitles(pending, new Map([[560, issue560Title]])).map((p) => [p.number, p.title]), [[561, issue560Title], [562, 'Modification n° 562'], [563, 'Réparer le menu']]);
+  assert.deepEqual(changeTitles(pending).map((p) => p.title), ['Modification n° 561', 'Modification n° 562', 'Réparer le menu']);
+});
+
+test('releaseList never shows a commit-style title read from an older request body', () => {
+  assert.deepEqual(releaseList('- fix(menu): close it (#12)\n- Mode sombre (#13)'), [{ number: 12, title: 'Modification n° 12' }, { number: 13, title: 'Mode sombre' }]);
+});
+
+// The panel cannot import scripts/: its copy of plainTitle must keep reading titles as the relay does.
+test('the panel cleans a change title with the same rule as the relay', async () => {
+  const { plainTitle } = await import('../panel/lib.mjs');
+  const relay = await import('../scripts/relay/shared.mjs');
+  for (const t of ['feat : réserve', '[WIP] fix(menu) : menu', 'Style : nouvelles couleurs', 'docs(readme): x', 'fix(a)!: b (#3)', 'Réparer (#12)', 'fix(a):', '', null, 'Test: la page', 'refactor: x']) {
+    assert.equal(plainTitle(t), relay.plainTitle(t), `${t}`);
+  }
 });

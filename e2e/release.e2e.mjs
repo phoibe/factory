@@ -240,3 +240,33 @@ test('un projet sans CHANGELOG versionné : pas de numéro demandé', async () =
     assert.equal(await page.locator('#release-version').isVisible(), false);
   });
 });
+
+// Issue #671: a change waiting for production is listed by the request it delivers, never by its commit-style title.
+test('la confirmation et la demande de mise en production nomment la modification par le titre français de sa demande', async () => {
+  const merged = '2026-11-08T10:00:00Z';
+  const body = '## Résumé\n\nCloses #560';
+  const waiting = [issue(561, 'fix(screener): fetch Finnhub earnings once per run (#560)', ['factory:awaiting-production'], { state: 'closed', body, pull_request: { merged_at: merged } })];
+  const request = issue(560, 'Le screener écarte des titres à cause de refus Finnhub', ['factory:bug'], { state: 'closed', closed_at: merged });
+  const pr = { number: 561, title: waiting[0].title, merged_at: merged, body, html_url: 'https://github.com/o/r/pull/561' };
+  await withPanel({ config: approval, awaiting: waiting, closed: [request], closedPulls: [pr] }, async ({ page, url, writes }) => {
+    await page.goto(url);
+    await page.locator('.ticket', { hasText: 'Le screener écarte des titres' }).first().waitFor();
+    await page.getByRole('button', { name: 'Mise en production (1)' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Mettre en production cette modification ?' });
+    await dialog.getByText('Le screener écarte des titres à cause de refus Finnhub').waitFor();
+    assert.equal(await dialog.getByText('fix(screener)').count(), 0);
+    await dialog.getByRole('button', { name: 'Confirmer' }).click();
+    await page.getByText(/Mise en production lancée/).waitFor();
+    const sent = writes.find((w) => w.method === 'POST' && w.path === '/repos/o/r/issues');
+    assert.match(sent.body.body, /^- Le screener écarte des titres à cause de refus Finnhub \(#561\)$/m);
+  });
+});
+
+test('sans demande connue, une modification au titre de commit est listée « Modification n° … »', async () => {
+  const waiting = [issue(562, 'fix(menu): close it on scroll', ['factory:awaiting-production'], { state: 'closed', body: 'Closes #9', pull_request: { merged_at: '2026-11-08T10:00:00Z' } })];
+  await withPanel({ config: approval, awaiting: waiting }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Mise en production (1)' }).click();
+    await page.getByRole('dialog').getByText('Modification n° 562').waitFor();
+  });
+});

@@ -40,8 +40,17 @@ export const deliveredIssue = (pr) => closedIssues(pr?.body)[0] || null;
 // and cannot import scripts/ (issue #671).
 export const plainTitle = (title, fallback = 'Modification') => String(title || '').replace(/^\s*(?:\[[^\]]*\]\s*)*/, '').replace(/^(?:(?:feat|fix)\s*(?:\([^)]*\))?\s*!?\s*:|(?:feat|fix|chore|docs|refactor|test|perf|style|build|ci|revert)(?:\([^)]*\))?!?:)\s*/i, '').replace(/\s*\(#\d+\)\s*$/, '').trim() || fallback;
 
+// Issue #671: the title the owner reads for a change (a PR): the request it delivers when known (`requestTitle`, his own
+// words in French). Else a title written as a commit (« fix(scope): … », English) becomes « Modification n° <n> », and
+// any other one (written in French, as AGENT.md asks) is kept without its tags and « (#n) ».
+const COMMIT_TITLE = /^\s*(?:\[[^\]]*\]\s*)*(?:feat|fix|chore|docs|refactor|test|perf|style|build|ci|revert)(?:\([^)]*\))?!?:/i;
+export const changeTitle = (pr, requestTitle) => requestTitle
+  || (COMMIT_TITLE.test(pr?.title || '') ? `Modification n° ${pr.number}` : plainTitle(pr?.title, `Modification n° ${pr?.number}`));
+// The same for a list of PRs, each looked up by the request it closes in `requestTitles` (number → title).
+export const changeTitles = (prs, requestTitles = new Map()) => (prs || []).map((p) => ({ ...p, title: changeTitle(p, requestTitles.get(deliveredIssue(p))) }));
+
 // An issue whose PR is already open shows only once, on the PR's column.
-// Issue #671: a PR card is titled by the request it delivers (the owner's words, in French), else by its plain title.
+// Issue #671: a PR card is titled by the request it delivers (the owner's words, in French), else as changeTitle says.
 export function boardItems(items) {
   const linked = new Set();
   const requestTitles = new Map();
@@ -49,7 +58,7 @@ export function boardItems(items) {
     if (!it.pull_request) { requestTitles.set(it.number, it.title); continue; }
     if (columnFor(it.labels) && columnFor(it.labels) !== 'building') for (const n of closedIssues(it.body)) linked.add(n);
   }
-  const titled = (it) => (it.pull_request ? requestTitles.get(deliveredIssue(it)) || plainTitle(it.title) : it.title);
+  const titled = (it) => (it.pull_request ? changeTitle(it, requestTitles.get(deliveredIssue(it))) : it.title);
   return items
     .map((it) => ({ ...it, title: titled(it), column: columnFor(it.labels) }))
     .filter((it) => it.column && !(linked.has(it.number) && !it.labels.includes('factory:blocked')));
@@ -65,12 +74,12 @@ export const DONE_SHOWN = 9;
 // Requests the agent closed by itself (already done, duplicate, obsolete) come from closed issues, with their reason.
 export const CLOSE_REASONS = { 'factory:already-done': 'Déjà réglée', 'factory:duplicate': 'En double', 'factory:obsolete': 'Obsolète' };
 const reasonOf = (labels) => (labels || []).map((l) => (typeof l === 'string' ? l : l.name)).map((l) => CLOSE_REASONS[l]).find(Boolean) || null;
-// Issue #671: a merged card is titled by the request it closes when that request is in `issues`, else by the PR's plain title.
+// Issue #671: a merged card is titled by the request it closes when that request is in `issues`, else as changeTitle says.
 export function doneItems(pulls, issues = []) {
   const requestTitles = new Map((issues || []).filter((i) => !i.pull_request).map((i) => [i.number, i.title]));
   const merged = (pulls || [])
     .filter((p) => p.merged_at)
-    .flatMap((p) => closedIssues(p.body).map((n) => ({ number: p.number, issue: n, title: requestTitles.get(n) || plainTitle(p.title), mergedAt: p.merged_at, reason: null, url: String(p.html_url || '').replace(/\/pull\/\d+$/, `/issues/${n}`) })));
+    .flatMap((p) => closedIssues(p.body).map((n) => ({ number: p.number, issue: n, title: changeTitle(p, requestTitles.get(n)), mergedAt: p.merged_at, reason: null, url: String(p.html_url || '').replace(/\/pull\/\d+$/, `/issues/${n}`) })));
   const closedByAgent = (issues || [])
     .filter((i) => !i.pull_request && i.closed_at && reasonOf(i.labels))
     .map((i) => ({ number: i.number, issue: i.number, title: i.title, mergedAt: i.closed_at, reason: reasonOf(i.labels), url: i.html_url }));
@@ -83,7 +92,8 @@ export function doneItems(pulls, issues = []) {
 }
 
 // Issue #370: the changes a « Mise en production » request lists in its body (« - Title (#n) »).
-export const releaseList = (body) => [...String(body || '').matchAll(/^- (.+?) \(#(\d+)\)$/gm)].map((m) => ({ number: Number(m[2]), title: m[1] }));
+// An older request may list a change by its commit-style title: changeTitle names it in French (issue #671).
+export const releaseList = (body) => [...String(body || '').matchAll(/^- (.+?) \(#(\d+)\)$/gm)].map((m) => ({ number: Number(m[2]), title: changeTitle({ number: Number(m[2]), title: m[1] }) }));
 
 // Where a « Mise en production » stands and how it ended, read from the relay's hidden note on the request (the latest
 // trusted comment that carries one). Falls back to the old « En production ✅ » text for releases made before the note
