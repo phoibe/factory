@@ -33,7 +33,7 @@ test('AGENT.md: economy mode never touches the first review of a medium or large
   assert.match(economy, /phase amont/);
 });
 
-test('code-review.md: in economy mode rounds 2 and 3 re-read only the fixes, at medium at most; off, every round re-reads the whole diff', () => {
+test('code-review.md: rounds re-read only the fixes; Revues allégées caps them at medium; the whole diff only for sensitive changes with the box off', () => {
   assert.match(rounds, /\[kind:review-round\]/);
   assert.match(rounds, /ne relit que les corrections/);
   assert.match(rounds, /`medium` au plus/);
