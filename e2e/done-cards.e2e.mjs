@@ -38,6 +38,116 @@ test('sur téléphone, les cartes « Terminé » empilées ont toutes la même h
   });
 });
 
+// Issue #689: the folded « Mise en production » shows four lines (the version sits next to « N modifications »), and every
+// card of « Terminé » takes that more compact height.
+test('la carte « Mise en production » repliée tient en quatre lignes : pas plus de 160 px, sur ordinateur comme sur téléphone', async () => {
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await withPanel({ config: approval, viewport, closed, comments }, async ({ page, url }) => {
+      await page.goto(url);
+      const hs = await heights(page);
+      assert.ok(hs[0] <= 160, `carte « Mise en production » : ${hs[0]}px`);
+      same(hs);
+    });
+  }
+});
+
+test('sans carte « Mise en production », les cartes « Terminé » gardent la même hauteur réservée', async () => {
+  const measure = async (list) => {
+    let h;
+    await withPanel({ config: approval, viewport: { width: 1280, height: 900 }, closed: list, comments }, async ({ page, url }) => {
+      await page.goto(url);
+      await cards(page).filter({ hasText: 'Encore une' }).waitFor();
+      if (list.includes(release)) await releaseCard(page).locator('summary').waitFor();
+      h = await cards(page).filter({ hasText: 'Court' }).evaluate((c) => c.getBoundingClientRect().height);
+    });
+    return h;
+  };
+  const [withRelease, without] = [await measure(closed), await measure(closed.slice(1))];
+  assert.ok(Math.abs(withRelease - without) <= 1, `avec : ${withRelease}px, sans : ${without}px`);
+});
+
+// Issue #689: the finger targets (44 px) are measured where a touch lands, scanning down the card's left edge.
+const touchZones = (card) => card.evaluate((c) => {
+  const cr = c.getBoundingClientRect(), x = c.querySelector('.finished').getBoundingClientRect().left + 8, zones = { fold: [], site: [] };
+  for (let y = cr.top - 30; y <= cr.bottom + 30; y += 0.5) {
+    const e = document.elementFromPoint(x, y);
+    if (e?.closest('summary')) zones.fold.push(y); else if (e?.closest('.release-site')) zones.site.push(y);
+  }
+  const span = (ys) => (ys.length ? { top: ys[0], bottom: ys.at(-1), height: ys.at(-1) - ys[0] + 0.5 } : { height: 0 });
+  return { coarse: matchMedia('(pointer: coarse)').matches, fold: span(zones.fold), site: span(zones.site) };
+});
+
+test('sur téléphone, « N modifications » et « Voir le site en ligne » se touchent au doigt (44 px) sans se chevaucher', async () => {
+  await withPanel({ config: approval, viewport: { width: 390, height: 844 }, device: { hasTouch: true, isMobile: true }, closed, comments }, async ({ page, url }) => {
+    await page.goto(url);
+    await heights(page);
+    const z = await touchZones(releaseCard(page));
+    assert.ok(z.coarse, 'le téléphone est vu comme un écran tactile');
+    assert.ok(z.fold.height >= 44, `« N modifications » : ${z.fold.height}px`);
+    assert.ok(z.site.height >= 44, `« Voir le site en ligne » : ${z.site.height}px`);
+    assert.ok(z.fold.bottom < z.site.top, `zones : ${z.fold.top}–${z.fold.bottom} et ${z.site.top}–${z.site.bottom}`);
+    await releaseCard(page).getByRole('link', { name: /Voir le site en ligne/ }).click({ trial: true, timeout: 5000 });
+    await releaseCard(page).locator('summary').click({ trial: true, timeout: 5000 });
+  });
+});
+
+// Issue #689: with a mouse, the headline « En ligne ✅ » belongs to the card's link, not to the fold line below it.
+test('à la souris, toute la ligne « En ligne ✅ » ouvre la demande, pas la liste des modifications', async () => {
+  await withPanel({ config: approval, viewport: { width: 1280, height: 900 }, closed, comments }, async ({ page, url }) => {
+    await page.goto(url);
+    await heights(page);
+    const hits = await releaseCard(page).evaluate((c) => {
+      const r = document.createRange();
+      r.selectNodeContents(c.querySelector('.finished'));
+      const t = r.getBoundingClientRect();
+      return [t.top + 2, (t.top + t.bottom) / 2, t.bottom - 2].map((y) => { const e = document.elementFromPoint(t.left + 30, y); return e.closest('a')?.className || e.tagName; });
+    });
+    assert.deepEqual(hits, ['main', 'main', 'main']);
+    const line = await releaseCard(page).locator('.finished').boundingBox();
+    await page.mouse.move(line.x + 30, line.y + line.height - 6);
+    assert.equal(await releaseCard(page).locator('.release-count').evaluate((n) => getComputedStyle(n).textDecorationLine), 'none');
+  });
+});
+
+// Issue #689: the keyboard ring (2 px, 2 px away) of the fold line and of the links stays on their own line, inside the card.
+test('au clavier, le cadre de « N modifications » et de « Voir le site en ligne » ne barre pas le texte et reste dans la carte', async () => {
+  const undone = issue(51, 'Mise en production', ['factory:production'], { state: 'closed', closed_at: closedAt(6), comments: 1, body: '' });
+  const both = { ...comments, 51: [botComment(note({ state: 'undone', fix: 60, reason: 'erreur 500' }))] };
+  await withPanel({ config: approval, viewport: { width: 1280, height: 900 }, closed: [...closed, undone], comments: both }, async ({ page, url }) => {
+    await page.goto(url);
+    await cards(page).filter({ hasText: 'Voir la correction' }).waitFor();
+    await heights(page);
+    const ring = (target) => target.evaluate((a) => {
+      a.focus({ focusVisible: true });
+      const c = a.closest('.ticket').getBoundingClientRect(), b = a.getBoundingClientRect(), cs = getComputedStyle(a);
+      const out = parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth), r = document.createRange();
+      r.selectNodeContents(a.closest('.ticket').querySelector('.finished'));
+      return { top: b.top - out - c.top, bottom: b.bottom + out - c.top, headline: r.getBoundingClientRect().bottom - c.top, card: c.height, style: cs.outlineStyle };
+    });
+    await releaseCard(page).getByRole('link', { name: 'Mise en production' }).first().focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), 'SUMMARY');
+    for (const [name, target] of [['N modifications', releaseCard(page).locator('summary')], ['Voir le site en ligne', releaseCard(page).locator('.release-site')], ['Voir la correction', cards(page).filter({ hasText: 'Voir la correction' }).locator('.release-fix')]]) {
+      const g = await ring(target);
+      assert.equal(g.style, 'solid', name);
+      assert.ok(g.top >= g.headline, `${name} : cadre à ${g.top}px, texte de la première ligne jusqu'à ${g.headline}px`);
+      assert.ok(g.top >= 0 && g.bottom <= g.card, `${name} : cadre ${g.top}–${g.bottom}px dans une carte de ${g.card}px`);
+    }
+  });
+});
+
+test('la hauteur réservée des cartes « Terminé » est exactement celle de la carte « Mise en production » repliée', async () => {
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await withPanel({ config: approval, viewport, closed, comments }, async ({ page, url }) => {
+      await page.goto(url);
+      await heights(page);
+      const release = await releaseCard(page).evaluate((c) => c.getBoundingClientRect().height);
+      const reserved = await cards(page).filter({ hasText: 'Court' }).evaluate((c) => parseFloat(getComputedStyle(c).minHeight));
+      assert.ok(Math.abs(release - reserved) < 0.1, `carte repliée ${release}px, hauteur réservée ${reserved}px`);
+    });
+  }
+});
+
 test('un titre très long est coupé après deux lignes, le titre complet apparaît au survol', async () => {
   await withPanel({ config: approval, viewport: { width: 390, height: 844 }, closed, comments }, async ({ page, url }) => {
     await page.goto(url);

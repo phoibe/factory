@@ -1,6 +1,8 @@
 # 430 · Replier la liste des modifications sur les cartes « Mise en production » terminées
 
 > Demande [#430](https://github.com/phoibe/factory/issues/430) · 2026-11-16
+>
+> Modifiée par la demande n° [#689](https://github.com/phoibe/factory/issues/689)
 
 **En une phrase** : sur une carte « Mise en production » terminée, la liste des modifications est repliée derrière un lien « 9 modifications » qui la déplie au clic, pour que les cartes de la colonne « Terminé » gardent une hauteur proche.
 

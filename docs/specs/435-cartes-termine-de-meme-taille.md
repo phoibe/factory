@@ -1,6 +1,8 @@
 # 435 · Cartes « Terminé » de même taille
 
 > Demande [#435](https://github.com/phoibe/factory/issues/435) · 2026-11-16
+>
+> Modifiée par la demande n° [#689](https://github.com/phoibe/factory/issues/689)
 
 **En une phrase** : toutes les cartes de la colonne « Terminé » ont la même hauteur, sur ordinateur comme sur téléphone.
 

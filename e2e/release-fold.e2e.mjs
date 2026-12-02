@@ -52,7 +52,7 @@ test('au clavier, Tab puis Entrée déplie la liste', async () => {
     await done.getByText('9 modifications').waitFor();
     await done.getByRole('link', { name: 'Mise en production' }).focus();
     await page.keyboard.press('Tab');
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), '9 modifications');
+    assert.match(await page.evaluate(() => document.activeElement?.textContent), /^9 modifications\b/);
     await page.keyboard.press('Enter');
     await done.getByText('Capital max alloué').waitFor();
   });
@@ -91,5 +91,62 @@ test('« Voir le site en ligne » se clique sans ouvrir la carte GitHub à la pl
     await page.goto(url);
     // trial: Playwright checks that nothing else (the card's own link) would catch the click.
     await doneCard(page).getByRole('link', { name: /Voir le site en ligne/ }).click({ trial: true, timeout: 5000 });
+  });
+});
+
+// Issue #689: « Version X » sits on the line of « N modifications », in grey after a dot; only the count is underlined.
+const sameLine = async (card) => {
+  const count = await card.getByText('9 modifications').boundingBox();
+  const version = await card.getByText('Version 0.19.0').boundingBox();
+  assert.ok(Math.abs((count.y + count.height / 2) - (version.y + version.height / 2)) <= 2, `« 9 modifications » à ${count.y}px, « Version » à ${version.y}px`);
+  assert.ok(version.x > count.x + count.width, '« Version » à droite de « 9 modifications »');
+};
+
+test('« Version 0.19.0 » est sur la même ligne que « 9 modifications », repliée comme dépliée', async () => {
+  await withPanel({ config: approval, closed: [closedRelease], comments: liveNote(prs) }, async ({ page, url }) => {
+    await page.goto(url);
+    const done = doneCard(page);
+    await done.getByText('Version 0.19.0').waitFor();
+    await sameLine(done);
+    assert.match(await done.locator('summary').textContent(), /^9 modifications\s*·\s*Version 0\.19\.0$/);
+    await done.getByText('9 modifications').click();
+    await done.getByText('Capital max alloué').waitFor();
+    await sameLine(done);
+  });
+});
+
+test('au survol de la ligne, seul « 9 modifications » se souligne, la version reste en gris ; la ligne entière déplie la liste', async () => {
+  await withPanel({ config: approval, closed: [closedRelease], comments: liveNote(prs) }, async ({ page, url }) => {
+    await page.goto(url);
+    const done = doneCard(page);
+    await done.locator('summary').hover();
+    const line = (t) => done.getByText(t).evaluate((n) => ({ deco: getComputedStyle(n).textDecorationLine, color: getComputedStyle(n).color }));
+    const [count, version, meta] = [await line('9 modifications'), await line('Version 0.19.0'), await done.getByText('En ligne ✅').locator('..').locator('.when').evaluate((n) => getComputedStyle(n).color)];
+    assert.equal(count.deco, 'underline');
+    assert.equal(version.deco, 'none');
+    assert.equal(version.color, meta, 'la version a le gris des textes secondaires');
+    await done.getByText('Version 0.19.0').click({ timeout: 5000 });
+    await done.getByText('Capital max alloué').waitFor({ timeout: 3000 });
+  });
+});
+
+test('une mise en production sans numéro de version affiche seulement « 9 modifications »', async () => {
+  const noVersion = { 50: [botComment(note({ state: 'live', prs, site: 'https://site.example' }))] };
+  await withPanel({ config: approval, closed: [closedRelease], comments: noVersion }, async ({ page, url }) => {
+    await page.goto(url);
+    const done = doneCard(page);
+    await done.getByText('9 modifications').waitFor();
+    assert.equal(await done.locator('summary').textContent(), '9 modifications');
+    assert.equal(await done.getByText(/Version/).count(), 0);
+  });
+});
+
+test('une mise en production sans liste de modifications garde « Version 0.19.0 » seule sur sa ligne', async () => {
+  await withPanel({ config: approval, closed: [closedRelease], comments: liveNote([]) }, async ({ page, url }) => {
+    await page.goto(url);
+    const done = doneCard(page);
+    await done.getByText('Version 0.19.0').waitFor();
+    assert.equal(await done.locator('summary').count(), 0);
+    assert.equal(await done.getByText('Version 0.19.0').evaluate((n) => n.textContent), 'Version 0.19.0');
   });
 });

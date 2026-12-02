@@ -365,7 +365,7 @@ const openReleases = new Set();
 // Issue #435: while nothing is open the « Terminé » rows share the tallest card's height. Opening a list ends that rule,
 // so the height the cards had just before is kept (also across redraws, one per project) and the other cards do not move.
 const doneHeight = new Map();
-const foldedChanges = (key, changes) => el('details', {
+const foldedChanges = (key, changes, version) => el('details', {
   class: 'release-fold',
   open: openReleases.has(key) || null,
   ontoggle: (e) => {
@@ -383,7 +383,7 @@ el('summary', {
     doneHeight.set(app.current?.repo.full_name, px);
     lane.style.setProperty('--done-card-height', `${px}px`);
   },
-}, el('span', {}, `${changes.length} modification${changes.length > 1 ? 's' : ''}`)),
+}, el('span', { class: 'release-count' }, `${changes.length} modification${changes.length > 1 ? 's' : ''}`), version ? el('span', { class: 'release-version' }, `· Version ${version}`) : null),
 changeList(changes));
 
 // Issue #370: a finished « Mise en production » in « Terminé ». Its outcome (read from the relay's note) decides the
@@ -402,8 +402,10 @@ function releaseDoneCard(d, now) {
   else if (o.state === 'unknown') body.push(head('✓', 'Terminée')); // an old release with no readable outcome: no false « En ligne ✅ »
   else if (o.state === 'live') body.push(head('', o.unchecked ? 'En ligne (vérification impossible)' : 'En ligne ✅'));
   else body.push(head('✓', 'Terminée')); // closed on the way (« deploying »…): never a false « En ligne »
-  if (!red && changes.length) body.push(foldedChanges(d.url, changes));
-  if (o.state === 'live' && o.version) body.push(el('p', { class: 'release-meta' }, `Version ${o.version}`));
+  // Issue #689: the version sits on the line of « N modifications »; alone on its line only when there is no list.
+  const version = o.state === 'live' && o.version;
+  if (!red && changes.length) body.push(foldedChanges(d.url, changes, version));
+  else if (version) body.push(el('p', { class: 'release-meta' }, `Version ${version}`));
   const site = o.state === 'live' && siteLink(o.site);
   if (site) body.push(el('a', { class: 'release-site', href: site, target: '_blank', rel: 'noopener' }, 'Voir le site en ligne', el('span', { 'aria-hidden': 'true' }, ' ↗')));
   if (red && (o.reason || o.todo)) body.push(el('p', { class: 'release-why' }, [o.reason, o.todo].filter(Boolean).join(' ')));
