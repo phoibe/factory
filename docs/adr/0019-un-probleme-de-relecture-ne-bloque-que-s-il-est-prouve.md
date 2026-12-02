@@ -8,3 +8,5 @@ Choix faits en connaissance de cause :
 - La règle reste une consigne donnée au relecteur et à l'agent qui corrige : aucun contrôle automatique ne vérifie qu'elle est suivie.
 - Elle ne s'applique pas à la première lecture de tout le code d'une review générale (elle cherche aussi des améliorations qu'aucune commande ne démontre), ni à la revue de sécurité des demandes sensibles (tout ce qu'elle trouve reste corrigé), ni aux relectures légères, qui n'ont pas de tours.
 - L'idée vient de la méthode « interrogate » de pstack ; pstack lui-même n'est pas installé.
+
+Remplacée en partie par 0038 (#678) : un écart avec la spec ou une règle écrite non respectée restent bloquants et corrigés, mais ne font plus repartir de relecture ; seuls un problème prouvé et un risque de sécurité ou de perte de données en font repartir une.
