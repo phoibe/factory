@@ -34,6 +34,7 @@ l'affiche dès maintenant.
    `.factory/stages/spec.md` (spec courte) dans ce même run, avec ces évidences dans la partie « Ce que j'ai décidé
    pour vous ». Une demande qui dit déjà exactement quoi faire (« renommer l'onglet X en Y », « retirer le bouton Z »)
    est le cas typique. La construction démarrera seule (sauf si l'étape « validation de chaque spec » est active).
+   Garde les fichiers de code trouvés en jugeant la demande : ils vont dans la note de la spec courte (`spec.md`).
    Une demande **sensible** garde toujours ses questions, même claire : elle peut faire perdre ou effacer des données,
    touche à l'argent, à la sécurité, aux comptes ou au partage de données personnelles, ou change la vision
    (`PRODUCT.md`) ou le design (`DESIGN.md`) validés. Au moindre doute, pose les questions.

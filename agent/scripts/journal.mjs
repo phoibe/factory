@@ -75,9 +75,11 @@ export function agentEntry(input) {
   const desc = String(i.description || '');
   const tag = desc.match(ROLE_TAG);
   // Issue #628: a [kind:<id>] right after the role is for the « Consommation » page, left out of the label.
+  const kindTag = tag ? desc.slice(tag[0].length).match(/^\s*\[\s*kind\s*:\s*([\w-]+)\s*\]/i) : null;
   const label = String((tag ? desc.replace(tag[0], '').replace(/^\s*\[\s*kind\s*:\s*[\w-]+\s*\]/i, '') : desc) || i.subagent_type || '').replace(/\s+/g, ' ').trim().replace(/@/g, '@\u200b').slice(0, 80);
+  // Issue #680: the kind is kept too (key `task`), so the lock can tell a short check from a full review round.
   const entry = { kind: 'agent', model: i.model ? String(i.model) : null, effort: i.effort ? String(i.effort) : null, role: tag ? tag[1].toLowerCase() : null,
-    ...(tag?.[2] ? { up: true } : {}), label };
+    ...(tag?.[2] ? { up: true } : {}), ...(kindTag ? { task: kindTag[1].toLowerCase() } : {}), label };
   // Issue #417: a task of a large plan built at the same time as others works in its own copy (git worktree).
   return i.isolation === 'worktree' ? { ...entry, copy: true } : entry;
 }

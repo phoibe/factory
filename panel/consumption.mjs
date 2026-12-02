@@ -13,7 +13,8 @@ export const TASK_TYPES = [
     { id: 'review-fix', name: 'corrections après relecture' }, { id: 'owner-fix', name: 'corrections après vos retours (captures, recette)' },
     { id: 'checks-fix', name: 'corrections après les contrôles automatiques' }, other] },
   { id: 'review', name: 'Revue', kinds: [
-    { id: 'final-review', name: 'relecture finale' }, { id: 'review-round', name: 'relectures 2 et 3' }, { id: 'scope-check', name: 'vérification de portée' },
+    { id: 'final-review', name: 'relecture finale' }, { id: 'review-round', name: 'relectures 2 et 3' }, { id: 'short-check', name: 'contrôle court (voie rapide)' },
+    { id: 'scope-check', name: 'vérification de portée' },
     { id: 'security', name: 'revue de sécurité' }, { id: 'audit', name: 'review générale' },
     { id: 'questions', name: 'questions et fiche' }, other] },
   { id: 'audit', name: 'Relectures d’une review générale', kinds: [

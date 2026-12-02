@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATCH_UP, expectations, missingSkills, parseJournal, redThenGreen, smallChange, uiChanged, upstreamCheck } from './fabrication.mjs';
+import { CATCH_UP, LANE_EXITS, expectations, planned, laneCheck, laneOf, missingSkills, parseJournal, redThenGreen, smallChange, uiChanged, upstreamCheck } from './fabrication.mjs';
 import { TEXT_PROOF, bugProof, latestRun, subagentRecord, upstreamEntry } from './upstream.mjs';
 import { defaultGh, repoFromRemote } from './specs.mjs';
 import { importTranscript } from './transcript.mjs';
@@ -60,7 +60,7 @@ export function problems(files, readFile, stages, { stage = null, current = null
   if (run && GATED.includes(stage) && expectations(stage, stages, ui, { small }).some((e) => e.tdd && !missing.some((m) => m.skill === e.skill)) && !redThenGreen(run)) {
     out.push('preuve TDD : lance un test qui échoue avec la commande de test du projet, puis fais-le passer');
   }
-  if (stage !== 'skills-fix') out.push(...upstreamCheck(runs).missing.map((m) => m.how));
+  if (stage !== 'skills-fix') out.push(...upstreamCheck(runs).missing.map((m) => m.how), ...laneCheck(runs, { small }).map((m) => m.how));
   return out;
 }
 
@@ -150,6 +150,30 @@ export function upstreamSince(git, { file = '.factory/AGENT.md', needle = INSTRU
   return null;
 }
 
+// Issue #680: `lane fast` declares the fast lane of a small request or a simple bug, `lane exit <reason>` leaves it.
+// `args` are the command's arguments; anything but `lane …` is not for this function (null). Returns the entry to append
+// to the latest run's journal ({ file, entry, done }), or a message alone ({ done } or { error }) when nothing is written.
+const LANE_USAGE = 'Usage : journal-check.mjs lane fast | lane exit <files|cause|sensitive|short-check>';
+export function laneUpdate(files, readFile, args = []) {
+  if (args[0] !== 'lane') return null;
+  const [, what, reason] = args;
+  if (what !== 'fast' && what !== 'exit') return { error: LANE_USAGE };
+  const best = latestRun(files, readFile);
+  if (!best) return { error: 'Voie rapide : aucun journal pour ce run, rien de noté.' };
+  const runs = parseJournal(files.filter((f) => JOURNAL.test(f)).map(readFile).filter(Boolean));
+  const lane = laneOf(runs);
+  if (what === 'fast') {
+    if (!['build', 'bugfix'].includes(best.run.stage)) return { error: 'Voie rapide : seulement pour une construction ou une correction de bug.' };
+    if (!lane && planned(runs)) return { error: 'Voie rapide : cette demande a un plan, elle ne prend pas la voie rapide.' };
+    if (lane?.exit) return { error: 'Voie rapide : déjà quittée, elle ne se reprend pas.' };
+    if (lane) return { done: 'Journal : voie rapide déjà notée.' };
+    return { file: best.file, entry: { kind: 'lane', lane: 'fast' }, done: 'Journal : voie rapide notée : committe `.factory/journal/`.' };
+  }
+  if (!Object.hasOwn(LANE_EXITS, reason ?? '')) return { error: `Voie rapide : raison inconnue. Raisons : ${Object.keys(LANE_EXITS).join(', ')}.` };
+  if (!lane || lane.exit) return { error: "Voie rapide : cette demande n'y est pas, rien de noté." };
+  return { file: best.file, entry: { kind: 'lane', lane: 'exit', reason }, done: `Journal : sortie de la voie rapide notée (${LANE_EXITS[reason]}) : committe \`.factory/journal/\`.` };
+}
+
 export function report(files, readFile, stages, opts) {
   const list = problems(files, readFile, stages, opts);
   const spec = specReminder(files, opts, readFile);
@@ -175,6 +199,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (file) console.log(`Journal reconstitué depuis la session : ${file.slice(root.length + 1)} (à committer avec le reste).`);
     }
     let files = branchFiles(git);
+    // Issue #680: `lane fast` / `lane exit <reason>` notes the fast lane, then the usual check runs as always.
+    const lane = laneUpdate(files, read, process.argv.slice(2));
+    if (lane?.file) appendFileSync(join(root, lane.file), JSON.stringify({ t: new Date().toISOString(), ...lane.entry }) + '\n');
+    if (lane) console.log(lane.done || lane.error);
+    if (lane?.file) files = branchFiles(git);
     // A root commit has no parent: git's « invalid object name » there is expected, not for the owner's log.
     const quiet = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const since = upstreamSince(quiet);

@@ -31,6 +31,11 @@ terminé par la ligne de `node .factory/scripts/upstream.mjs <n> <fichier>`, et 
    **Petite demande** (voir « Taille d'une demande » dans AGENT.md) : spec courte, quelques lignes seulement :
    `**En une phrase** :`, « Ce qui change » et « Comment vérifier » (sans parcours écran par écran ni hors périmètre).
    Elle suit ensuite la même règle de validation (étape 4) : une petite spec sensible se fait toujours valider.
+   Elle se termine (avant la ligne de preuve) par une note pour l'agent qui écrira le code, cachée : le propriétaire
+   ne la voit pas. Quatre lignes : `<!-- factory-build-note`, une ligne `Fichiers : …` (les
+   fichiers de code à modifier, 3 au plus), une ligne `Vérifications : …` (les tests à écrire : fichier et ce que
+   chacun prouve), puis `-->`. Jamais `-->` ni `<!--` à l'intérieur, rien qui ne soit déjà décidé dans la spec
+   visible. Pas de note pour une spec sensible.
    **Questions sautées** (seulement quand tu arrives de l'étape 0 ter de `grilling.md`, jamais si l'étape des
    questions est désactivée) : la spec commence, juste
    sous son titre, par la phrase « Pas de questions : la demande était claire. »
