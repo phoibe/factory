@@ -55,5 +55,5 @@
     "review": "medium",
     "audit": "medium"
   },
-  "economy": false
+  "economy": true
 }
