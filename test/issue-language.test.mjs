@@ -35,3 +35,14 @@ test('every stage that opens issues reminds that their title and text are in Fre
   const step9 = foundation.slice(foundation.indexOf('**Issues de la première version**'));
   assert.match(step9.slice(0, 400), /titre et texte en français/);
 });
+
+// Issue #671: the PR title became the board card (and the squash commit) in English with « fix(scope): ».
+test('the generated AGENT.md says the PR title is the request\'s French title, without a technical prefix', () => {
+  const agent = generated()('AGENT.md');
+  const section = agent.slice(agent.indexOf('## Code et Git'));
+  const line = section.split('\n').find((l) => /titre de la PR/.test(l));
+  assert.ok(line, 'PR title rule missing');
+  assert.match(line, /titre de la demande/);
+  assert.match(line, /français/);
+  assert.match(line, /sans préfixe technique/);
+});

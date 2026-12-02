@@ -1,4 +1,4 @@
-import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFrom, focusComment, openIssueCount, issuesLinkText, sessionFrom, tabTitle, ideaItems, ideasToShow, deliveredIssue, releaseOutcome, releaseList, siteLink } from './lib.mjs';
+import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFrom, focusComment, openIssueCount, issuesLinkText, sessionFrom, tabTitle, ideaItems, ideasToShow, deliveredIssue, releaseOutcome, releaseList, siteLink, changeTitle } from './lib.mjs';
 import { answerForPr } from './answer.mjs';
 import { stageMinutes, estimate, humanMinutes, parseEstimate, buildingMinutes, kindParts } from './eta.mjs';
 import { noteClick, noteReturn, pendingNow, untakenAnswer, heldCards, holdLine, goLabel, sentLine } from './pending.mjs';
@@ -344,7 +344,13 @@ const holdStatus = (hold) => hold.late
 // Issue #370: a « Mise en production » card. While it runs it shows its step and the changes going live; the change
 // list comes from the relay's note once it lands, else from the request body.
 const releaseStep = (c) => (c.labels.includes('factory:release-checking') ? 'Vérification du site en ligne' : 'Mise en ligne en cours');
-const releaseChanges = (c) => (live.releases.get(c.number)?.prs?.length ? live.releases.get(c.number).prs : releaseList(c.body));
+// Issue #671: the relay's note lists each change by its PR title; the card names it as its « Terminé » card does (its
+// request's title), else by changeTitle (never a commit-style English title).
+const noteChanges = (prs) => {
+  const byPr = new Map((live.done || []).filter((d) => !d.release && !d.reason).map((d) => [d.number, d.title]));
+  return prs.map((p) => ({ ...p, title: byPr.get(p.number) || changeTitle(p) }));
+};
+const releaseChanges = (c) => (live.releases.get(c.number)?.prs?.length ? noteChanges(live.releases.get(c.number).prs) : releaseList(c.body));
 const changeList = (changes) => (changes.length ? el('ul', { class: 'release-changes' }, changes.map((p) => el('li', {}, p.title))) : null);
 
 // Issue #430: in « Terminé » the list of changes folds behind « N modifications », so a big release no longer stretches
@@ -378,7 +384,7 @@ changeList(changes));
 // headline and whether the card is red; everything the owner needs is on the card, the title still opens GitHub.
 function releaseDoneCard(d, now) {
   const o = live.releases.get(d.number) || { state: 'unknown' };
-  const changes = (o.prs?.length ? o.prs : d.changes) || [];
+  const changes = (o.prs?.length ? noteChanges(o.prs) : d.changes) || [];
   const red = ['failed', 'undone', 'broken', 'unpublished'].includes(o.state);
   const when = el('span', { class: 'when', 'data-time': '' }, ` · ${doneAgo(d.mergedAt, now)}`);
   const head = (sym, text, cls = '') => el('p', { class: `finished${cls ? ` ${cls}` : ''}` }, sym ? el('span', { 'aria-hidden': 'true' }, `${sym} `) : null, text, when);
@@ -883,7 +889,8 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() - live.last > 5000) refresh(); else schedule();
 });
 
-export function boardInfo() { return { repo: live.repo, issues: live.issues, activity: live.activity, ticking: Boolean(live.tick) }; }
+// `titles`: the project's request titles (number → title), to name a change by its request (issue #671).
+export function boardInfo() { return { repo: live.repo, issues: live.issues, activity: live.activity, ticking: Boolean(live.tick), titles: requestTitles() }; }
 function stopLive() { clearTimeout(live.timer); clearInterval(live.tick); live.tick = null; }
 
 $('tab-board').addEventListener('click', () => { selectTab('board'); renderBoard(); });

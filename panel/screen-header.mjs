@@ -1,4 +1,4 @@
-import { fromBase64, phoneLink, productionRequest, releaseButton, siteLink, stableRequest, stableView, versioned } from './lib.mjs';
+import { changeTitles, fromBase64, phoneLink, productionRequest, releaseButton, siteLink, stableRequest, stableView, versioned } from './lib.mjs';
 import { gapView, deploymentState, isLiveEnv, tagged } from './production.mjs';
 import { effectiveProduction } from './config-core.mjs';
 import { errorText } from './errors.mjs';
@@ -189,6 +189,8 @@ export function drawGap() {
   $('prod-gap').textContent = view.text;
   $('prod-gap').classList.toggle('failed', view.kind === 'failed');
 }
+// The board's request titles (number → title) for the project shown, to name a change by its request (issue #671).
+const boardTitles = () => { const b = call('board'); return b.repo === app.current?.repo.full_name ? b.titles : new Map(); };
 const gapDate = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 $('prod-gap').addEventListener('click', () => {
   const view = gap.views.get(app.current.repo.full_name)?.view;
@@ -200,8 +202,10 @@ $('prod-gap').addEventListener('click', () => {
   $('gap-why').textContent = why;
   $('gap-why').hidden = !why;
   $('gap-list').hidden = !view.items.length;
+  // Issue #671: the request's title when the board knows it; else the item's own (see changeTitle).
+  const titles = boardTitles();
   $('gap-list').replaceChildren(...view.items.map((i) => el('li', {},
-    el('a', { href: `${base}/issues/${i.issue}`, target: '_blank', rel: 'noopener' }, i.title), ' ',
+    el('a', { href: `${base}/issues/${i.issue}`, target: '_blank', rel: 'noopener' }, titles?.get(i.issue) || i.title), ' ',
     el('span', { class: 'gap-date' }, `validée le ${gapDate(i.mergedAt)}`))));
   $('gap-dialog').showModal();
 });
@@ -218,6 +222,9 @@ const SENT_MS = 5 * 60_000;
 // a version number, which the relay writes into it and tags (Pulsar alignment).
 const release = { repo: null, pending: [], sent: new Map(), changelog: null };
 const wasSent = (key) => Date.now() - (release.sent.get(key) || 0) < SENT_MS;
+// Issue #671: a waiting change is named by the request it delivers (read from the board when it knows it), never by
+// its commit-style title; named when shown or sent, so that a board loaded later still gives the request's title.
+const named = (pending) => changeTitles(pending, boardTitles());
 const awaitingOf = (repo, list) => (list || []).filter((i) => (i.labels || []).some((l) => (l.name || l) === AWAITING) && !wasSent(`${repo}#${i.number}`))
   .sort((a, b) => Date.parse(a.pull_request?.merged_at || a.closed_at || 0) - Date.parse(b.pull_request?.merged_at || b.closed_at || 0));
 export async function refreshRelease() {
@@ -258,7 +265,7 @@ export function drawRelease() {
 }
 async function sendRelease(pending, version) {
   const repo = app.current.repo.full_name;
-  await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify(productionRequest(pending, version)) });
+  await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify(productionRequest(named(pending), version)) });
   for (const p of pending) release.sent.set(`${repo}#${p.number}`, Date.now());
   release.pending = release.pending.filter((p) => !wasSent(`${repo}#${p.number}`));
   drawRelease();
@@ -268,7 +275,7 @@ $('release').addEventListener('click', () => {
   const n = release.pending.length;
   $('release-title').textContent = n === 1 ? 'Mettre en production cette modification\u00a0?' : `Mettre en production ces ${n} modifications\u00a0?`;
   $('release-error').hidden = true;
-  $('release-list').replaceChildren(...release.pending.map((p) => el('li', {}, p.title)));
+  $('release-list').replaceChildren(...named(release.pending).map((p) => el('li', {}, p.title)));
   const log = release.repo === app.current.repo.full_name ? release.changelog : null;
   $('release-version').hidden = !log;
   $('release-version-input').value = '';

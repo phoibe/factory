@@ -94,3 +94,19 @@ test('quand le site est trop en retard pour compter, on ne dit pas « à jour »
     await page.locator('#prod-gap', { hasText: 'En ligne : version inconnue' }).waitFor();
   });
 });
+
+// Issue #671: « Pas encore en ligne » names a change by its request when the board knows it, else never by a commit title.
+test('« Pas encore en ligne » nomme une modification par sa demande, ou « Modification n° … » sans titre français', async () => {
+  const known = pr(112, 'fix(menu): close it on scroll (#12)', 's2', '2026-11-08T11:00:00Z', 12);
+  const unknown = pr(111, 'feat(theme): dark mode (#11)', 's1', '2026-11-08T10:00:00Z', 11);
+  const request = issue(12, 'Le menu reste ouvert quand on fait défiler', ['factory:bug'], { state: 'closed', closed_at: '2026-11-08T11:00:00Z' });
+  await withPanel({ ...site, closed: [request], closedPulls: [{ ...known, html_url: 'https://github.com/o/r/pull/112' }], deploy: { ...live(), pulls: [known, unknown], compare: { commits: [{ sha: 's1' }, { sha: 's2' }] } } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('.ticket', { hasText: 'Le menu reste ouvert' }).first().waitFor();
+    await line(page).filter({ hasText: '2 modifications d\'écart' }).click();
+    const items = page.getByRole('dialog', { name: 'Pas encore en ligne' }).locator('#gap-list li');
+    assert.equal(await items.count(), 2);
+    assert.match(await items.nth(0).textContent(), /Modification n° 111/);
+    assert.match(await items.nth(1).textContent(), /Le menu reste ouvert quand on fait défiler/);
+  });
+});

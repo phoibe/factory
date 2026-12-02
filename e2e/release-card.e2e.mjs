@@ -106,3 +106,19 @@ test('une mise en production fermée en cours de route (dernière note « en cou
     await done.getByText('Terminée').waitFor();
   });
 });
+
+// Issue #671: the relay's note lists a change by its PR title; the card names it by its request, else never in commit form.
+test('la liste d\'une mise en production nomme chaque modification par sa demande, ou « Modification n° … »', async () => {
+  const request = issue(11, 'Ajout du mode sombre', ['factory:feature'], { state: 'closed', closed_at: '2026-11-08T10:00:00Z' });
+  const pr = { number: 21, title: 'feat(theme): dark mode (#11)', merged_at: '2026-11-08T10:00:00Z', body: 'Closes #11', html_url: 'https://github.com/o/r/pull/21' };
+  const prs = [{ number: 21, title: pr.title }, { number: 22, title: 'fix(menu): close it on scroll (#12)' }];
+  await withPanel({ config: approval, closed: [closedRelease({ body: '- feat(theme): dark mode (#21)\n- fix(menu): close it on scroll (#22)' }), request], closedPulls: [pr], comments: { 50: [botComment(note({ state: 'live', prs }))] } }, async ({ page, url }) => {
+    await page.goto(url);
+    const done = page.locator('.lane-done .ticket', { hasText: 'Mise en production' }).first();
+    await done.getByText('En ligne ✅').waitFor();
+    await done.getByText('2 modifications').click();
+    await done.getByText('Ajout du mode sombre').waitFor();
+    await done.getByText('Modification n° 22').waitFor();
+    assert.equal(await done.getByText(/feat\(theme\)|fix\(menu\)/).count(), 0);
+  });
+});

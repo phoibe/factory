@@ -292,8 +292,10 @@ est oublié et tu reprends normalement.
 
 ## Code et Git
 
-- Code, noms techniques, commits et détails techniques des PR en anglais ; jamais le titre ni le texte d'une issue,
-  toujours en français (voir « Ouvrir une issue »).
+- Code, noms techniques, commits et détails techniques des PR en anglais ; jamais le titre ni le texte d'une issue, ni le
+  titre d'une PR : ceux-là sont toujours en français (voir « Ouvrir une issue »).
+- Le titre de la PR est le titre de la demande, en français, sans préfixe technique (`fix:`, `feat(...)`) : c'est lui
+  que le propriétaire lit sur le tableau, et il devient le message du commit à la fusion.
 - Branche : `claude/issue-<n>-<mot-clé>`. Jamais de push sur `main` ni sur `preprod`. Tu ne fusionnes jamais une PR :
   la factory le fait après les contrôles et la recette.
 - La PR contient `Closes #<n>` dans sa description, et un résumé en français pour le propriétaire en tête.

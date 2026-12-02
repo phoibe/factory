@@ -396,3 +396,62 @@ test('the panel\'s markers are the ones the relay reads', async () => {
   assert.equal(labels.PRODUCTION_MARKER, PRODUCTION_MARKER);
   assert.equal(labels.RELEASE_MARKER, RELEASE_MARKER);
 });
+
+// Issue #671: a card is titled by the request it delivers (in French), never by the PR's technical English title.
+const pr561 = { number: 561, merged_at: '2026-12-01T18:54:28Z', title: 'fix(screener): fetch Finnhub earnings once per run, cache it daily, retry 429 once (#560)', body: '## Résumé pour Pierre\n\nCloses #560', html_url: 'https://github.com/o/r/pull/561' };
+const issue560Title = 'Le screener écarte 20 à 30 % des titres à cause de refus Finnhub (HTTP 429)';
+
+test('doneItems titles a finished card by the request it delivers', () => {
+  const out = doneItems([pr561], [{ number: 560, title: issue560Title, closed_at: '2026-12-01T18:54:29Z', labels: [{ name: 'factory:bug' }], html_url: 'https://github.com/o/r/issues/560' }]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].title, issue560Title);
+});
+
+// A title written as a commit (« fix(scope): … ») is English: without its request, the card gets a neutral French label.
+test('doneItems shows a neutral French label when the request is not in the list and the PR title is a commit', () => {
+  const out = doneItems([pr561], []);
+  assert.equal(out[0].title, 'Modification n° 561');
+});
+
+test('boardItems titles a PR card by its request', () => {
+  const out = boardItems([
+    { number: 560, title: issue560Title, labels: ['factory:bug', 'factory:building'] },
+    { number: 561, title: pr561.title, body: pr561.body, labels: ['factory:checks'], pull_request: {} },
+  ]);
+  assert.deepEqual(out.map((i) => [i.number, i.title]), [[561, issue560Title]]);
+});
+
+test('boardItems shows a neutral French label for a commit-style PR card whose request is not on the board', () => {
+  const out = boardItems([{ number: 561, title: pr561.title, body: pr561.body, labels: ['factory:checks'], pull_request: {} }]);
+  assert.equal(out[0].title, 'Modification n° 561');
+});
+
+test('changeTitle: the request title first, else the PR title when it is not a commit, else a neutral label', async () => {
+  const { changeTitle } = await import('../panel/lib.mjs');
+  assert.equal(changeTitle(pr561, issue560Title), issue560Title);
+  assert.equal(changeTitle(pr561), 'Modification n° 561');
+  assert.equal(changeTitle({ number: 9, title: '[WIP] chore(deps)!: bump (#8)' }), 'Modification n° 9');
+  assert.equal(changeTitle({ number: 9, title: 'Réparer le menu (#8)' }), 'Réparer le menu');
+  assert.equal(changeTitle({ number: 9, title: 'Style : nouvelles couleurs' }), 'Style : nouvelles couleurs');
+  assert.equal(changeTitle({ number: 9, title: '' }), 'Modification n° 9');
+});
+
+test('changeTitles names each pending change by the request it delivers, else by the neutral rule', async () => {
+  const { changeTitles } = await import('../panel/lib.mjs');
+  const pending = [{ number: 561, title: pr561.title, body: pr561.body }, { number: 562, title: 'fix(menu): close it', body: 'Closes #9' }, { number: 563, title: 'Réparer le menu', body: '' }];
+  assert.deepEqual(changeTitles(pending, new Map([[560, issue560Title]])).map((p) => [p.number, p.title]), [[561, issue560Title], [562, 'Modification n° 562'], [563, 'Réparer le menu']]);
+  assert.deepEqual(changeTitles(pending).map((p) => p.title), ['Modification n° 561', 'Modification n° 562', 'Réparer le menu']);
+});
+
+test('releaseList never shows a commit-style title read from an older request body', () => {
+  assert.deepEqual(releaseList('- fix(menu): close it (#12)\n- Mode sombre (#13)'), [{ number: 12, title: 'Modification n° 12' }, { number: 13, title: 'Mode sombre' }]);
+});
+
+// The panel cannot import scripts/: its copy of plainTitle must keep reading titles as the relay does.
+test('the panel cleans a change title with the same rule as the relay', async () => {
+  const { plainTitle } = await import('../panel/lib.mjs');
+  const relay = await import('../scripts/relay/shared.mjs');
+  for (const t of ['feat : réserve', '[WIP] fix(menu) : menu', 'Style : nouvelles couleurs', 'docs(readme): x', 'fix(a)!: b (#3)', 'Réparer (#12)', 'fix(a):', '', null, 'Test: la page', 'refactor: x']) {
+    assert.equal(plainTitle(t), relay.plainTitle(t), `${t}`);
+  }
+});
