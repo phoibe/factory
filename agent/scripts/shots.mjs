@@ -19,10 +19,18 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const VIEWPORTS = { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } };
+// Issue #679: always two sizes, the phone and a second one: the desktop, or the tablet for a project used mostly on
+// a tablet (`capture --second tablet`). File names stay English (« --tablet »); only the label is French.
+export const TABLET_VIEWPORT = { width: 768, height: 1024 };
+export function viewportsFor(second = 'desktop') {
+  if (second === 'desktop') return VIEWPORTS;
+  if (second === 'tablet') return { tablet: TABLET_VIEWPORT, mobile: VIEWPORTS.mobile };
+  throw new Error(`Deuxième taille inconnue « ${second} » : desktop ou tablet.`);
+}
 export const ASSETS_BRANCH = 'claude/factory-assets';
 // Written when no screen changed: there is nothing to validate, so the agent does not ask for an « ok » (issue #303).
 export const NO_CHANGE_MARKER = '<!-- factory-shots-unchanged -->';
-export const NO_CHANGE_SENTENCE = "J'ai comparé tous les écrans, en clair et en sombre : aucun n'a changé d'apparence.";
+export const NO_CHANGE_SENTENCE = "J'ai comparé les écrans touchés par la demande, en clair et en sombre : aucun n'a changé d'apparence.";
 // Said under the captures when at least one published image carries red frames (issue #578).
 export const FRAMES_SENTENCE = 'Les cadres rouges entourent ce qui a changé.';
 
@@ -89,7 +97,8 @@ export function frozenEnv(env = process.env) {
 }
 const shellQuote = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
 
-export async function capture({ baseUrl, routes, out, toggle, cookies = [] }) {
+export async function capture({ baseUrl, routes, out, toggle, cookies = [], second = 'desktop' }) {
+  const viewports = viewportsFor(second); // refused before a browser is launched
   const { chromium } = loadPlaywright();
   mkdirSync(out, { recursive: true });
   const browser = await chromium.launch(launchOptions());
@@ -117,7 +126,7 @@ export async function capture({ baseUrl, routes, out, toggle, cookies = [] }) {
   };
   let darkFound = false;
   try {
-    for (const [name, viewport] of Object.entries(VIEWPORTS)) {
+    for (const [name, viewport] of Object.entries(viewports)) {
       const light = await shoot(viewport, 'light', false);
       const dark = await shoot(viewport, 'dark', true);
       for (const route of routes) {
@@ -212,10 +221,12 @@ export async function compose({ before, after, out, only = null, loadFrames = ()
   return { framed };
 }
 
-const label = (f) => f.replace(/\.png$/, '').replace(/--/g, ' · ');
+// « route · size · theme »: the size « tablet » is shown in French; the route slug (first part) keeps its name.
+const label = (f) => f.replace(/\.png$/, '').split('--').map((p, i) => (i > 0 && p === 'tablet' ? 'tablette' : p)).join(' · ');
 
-// The screens that look exactly the same before and after (same pixels): not shown, only listed. Every main screen
-// is captured, so that a change breaking a screen the feature did not touch still shows up.
+// The screens that look exactly the same before and after (same pixels): not shown, only listed. Only the screens
+// touched by the request are captured (issue #679): a screen damaged by ricochet is left to the tests and the
+// general review.
 export function sameScreens(before, after, files) {
   if (!before) return [];
   return files.filter((f) => existsSync(join(before, f)) && !differs(readFileSync(join(before, f)), readFileSync(join(after, f))));
@@ -262,7 +273,8 @@ function setAsideLine(setAside) {
   return `_Écrans sans changement visible, non montrés : ${groups.join(' ; ')}._`;
 }
 
-export function markdownTable({ repo, dir, files, unchanged = [], setAside = [] }) {
+export function markdownTable({ repo, dir, files, unchanged = [], setAside = [], also = '' }) {
+  const others = cleanReason(also);
   const url = (f) => `https://github.com/${repo}/blob/${ASSETS_BRANCH}/${dir}/compare/${f}?raw=true`;
   const rows = orderFiles(files).map((f) => `| ${label(f)} | ![avant · après](${url(f)}) |`);
   const table = rows.length ? ['| Écran | Avant (gauche) · Après (droite) |', '| --- | --- |', ...rows].join('\n') : NO_CHANGE_SENTENCE;
@@ -271,6 +283,8 @@ export function markdownTable({ repo, dir, files, unchanged = [], setAside = [] 
   const notes = [
     unchanged.length ? `_Écrans identiques avant et après, non montrés : ${orderFiles(unchanged).map(label).join(', ')}._` : '',
     setAside.length ? setAsideLine(setAside) : '',
+    // A shared element (header, menu) is captured on 3 screens at most; the agent names the others (issue #679).
+    others ? `_Même élément aussi présent sur : ${others}._` : '',
   ].filter(Boolean);
   return [`${mark}\n${table}`, ...notes].join('\n\n');
 }
@@ -278,8 +292,10 @@ export function markdownTable({ repo, dir, files, unchanged = [], setAside = [] 
 // Written next to the images: the factory posts the table itself from that folder (issue #378), and only this file
 // tells it which screens were identical before and after.
 export const SHOTS_META = 'shots.json';
-export const shotsMeta = ({ files, unchanged = [], setAside = [], framed = [] }) =>
-  JSON.stringify({ files, unchanged, ...(setAside.length ? { setAside } : {}), ...(framed.length ? { framed } : {}) }, null, 2);
+export const shotsMeta = ({ files, unchanged = [], setAside = [], framed = [], also = '' }) => {
+  const others = cleanReason(also);
+  return JSON.stringify({ files, unchanged, ...(setAside.length ? { setAside } : {}), ...(framed.length ? { framed } : {}), ...(others ? { also: others } : {}) }, null, 2);
+};
 
 // The table rows of a screenshots message (after its hidden shots mark) that would not show an image: the agent once
 // retyped the table by hand and the dark rows became broken links (issue #375). Empty when every row is an image
@@ -292,7 +308,7 @@ export function brokenShotRows(text) {
   return rows.filter((l) => !/^\|\s*Écran\s*\|/.test(l) && !/^\|[\s|:-]+\|$/.test(l) && !SHOT_ROW.test(l));
 }
 
-async function publish({ pr, before, after, aside = {} }) {
+async function publish({ pr, before, after, aside = {}, also = '' }) {
   const git = (args, cwd) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
   const { repoFromRemote } = await import('./specs.mjs');
   const repo = repoFromRemote(git(['config', '--get', 'remote.origin.url']));
@@ -313,7 +329,7 @@ async function publish({ pr, before, after, aside = {} }) {
     const { files, unchanged, setAside } = screensToShow(from, after, aside);
     if (files.length) {
       const { framed } = await compose({ before: from, after, out: join(wt, dir, 'compare'), only: files });
-      writeFileSync(join(wt, dir, SHOTS_META), shotsMeta({ files, unchanged, setAside, framed }));
+      writeFileSync(join(wt, dir, SHOTS_META), shotsMeta({ files, unchanged, setAside, framed, also }));
       git(['add', '.'], wt);
       git(['commit', '--quiet', '-m', `chore: screenshots for PR #${pr}`], wt);
       // Another PR may have pushed its captures meanwhile: each PR writes its own folder, so a rebase never conflicts.
@@ -324,7 +340,7 @@ async function publish({ pr, before, after, aside = {} }) {
         }
       }
     }
-    return markdownTable({ repo, dir, files, unchanged, setAside });
+    return markdownTable({ repo, dir, files, unchanged, setAside, also });
   } finally {
     try { git(['worktree', 'remove', '--force', wt]); } catch { rmSync(wt, { recursive: true, force: true }); }
   }
@@ -335,7 +351,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = parseArgs(process.argv.slice(2));
   const cmd = args._[0];
   if (cmd === 'capture') {
-    await capture({ baseUrl: args['base-url'], routes: String(args.routes || '/').split(','), out: args.out, toggle: darkToggle(args), cookies: cookiesFor(args.cookie, args['base-url']) });
+    await capture({ baseUrl: args['base-url'], routes: String(args.routes || '/').split(','), out: args.out, toggle: darkToggle(args), cookies: cookiesFor(args.cookie, args['base-url']), ...(args.second === undefined ? {} : { second: args.second }) });
   } else if (cmd === 'check') {
     // node .factory/scripts/shots.mjs check comment.md : refuses a screenshots message whose table is broken.
     const broken = brokenShotRows(readFileSync(args._[1], 'utf8'));
@@ -364,7 +380,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
         process.exit(2);
       }
     }
-    console.log(await publish({ pr: args.pr, before: args.before, after: args.after, aside }));
+    console.log(await publish({ pr: args.pr, before: args.before, after: args.after, aside, also: typeof args.also === 'string' ? args.also : '' }));
   } else {
     console.error('usage: shots.mjs capture|publish|check|run|env ...');
     process.exit(2);

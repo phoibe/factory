@@ -454,3 +454,50 @@ test('when the frames code cannot be loaded, the images are published without fr
     for (const d of [before, after, out]) rmSync(d, { recursive: true, force: true });
   }
 });
+
+test('the second size is the desktop, or the tablet when asked; never a third, never an unknown one (issue #679)', async () => {
+  const { viewportsFor, VIEWPORTS, TABLET_VIEWPORT } = await import('../agent/scripts/shots.mjs');
+  assert.deepEqual(viewportsFor(), VIEWPORTS);
+  assert.deepEqual(viewportsFor('tablet'), { tablet: { width: 768, height: 1024 }, mobile: VIEWPORTS.mobile });
+  assert.deepEqual(TABLET_VIEWPORT, { width: 768, height: 1024 });
+  assert.throws(() => viewportsFor('tv'), /Deuxième taille inconnue « tv »/);
+  assert.throws(() => viewportsFor(true), /Deuxième taille inconnue/); // « --second » without a value
+});
+
+test('a tablet capture is titled « tablette », a route called tablet keeps its name', () => {
+  const md = markdownTable({ repo: 'o/r', dir: 'pr-1/t', files: ['tablet--tablet.png', 'tablet--tablet--sombre.png'] });
+  assert.match(md, /\| tablet · tablette \|/);
+  assert.match(md, /\| tablet · tablette · sombre \|/);
+  assert.match(md, /compare\/tablet--tablet\.png\?raw=true/);
+});
+
+test('the shared-element line names the other screens, cleaned, with or without a changed screen', () => {
+  const md = markdownTable({ repo: 'o/r', dir: 'pr-1/t', files: ['a--mobile.png'], also: 'Réglages, _Profil_ <!-- x' });
+  const line = md.split('\n\n').at(-1);
+  assert.match(line, /^_Même élément aussi présent sur : Réglages, Profil [^_<]*\._$/);
+  assert.match(markdownTable({ repo: 'o/r', dir: 'pr-1/t', files: [], also: 'Réglages' }), /Même élément aussi présent sur : Réglages\./);
+  assert.doesNotMatch(markdownTable({ repo: 'o/r', dir: 'pr-1/t', files: ['a--mobile.png'], also: '  ' }), /Même élément/);
+  assert.equal(JSON.parse(shotsMeta({ files: ['a--mobile.png'], also: 'Réglages' })).also, 'Réglages');
+  assert.ok(!('also' in JSON.parse(shotsMeta({ files: ['a--mobile.png'] }))));
+});
+
+test('with no change, the sentence speaks of the screens touched by the request', async () => {
+  const { NO_CHANGE_SENTENCE } = await import('../agent/scripts/shots.mjs');
+  assert.equal(NO_CHANGE_SENTENCE, "J'ai comparé les écrans touchés par la demande, en clair et en sombre : aucun n'a changé d'apparence.");
+});
+
+test('a tablet project is captured on the phone and the tablet only (issue #679)', async () => {
+  const { mkdtempSync, readdirSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { capture } = await import('../agent/scripts/shots.mjs');
+  const a = await serveMovingPage();
+  const out = mkdtempSync(join(tmpdir(), 't-'));
+  try {
+    await capture({ baseUrl: a.url, routes: ['/'], out, toggle: null, second: 'tablet' });
+    assert.deepEqual(readdirSync(out).sort(), ['accueil--mobile.png', 'accueil--tablet.png']);
+  } finally {
+    a.server.close();
+    rmSync(out, { recursive: true, force: true });
+  }
+});
