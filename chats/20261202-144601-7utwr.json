@@ -1,0 +1,29 @@
+{
+ "id": "20261202-144601-7utwr",
+ "title": "Serait-il pertinent de mettre une limite de contexte à 30% avant de…",
+ "state": "open",
+ "created": "2026-12-02T14:46:15Z",
+ "updated": "2026-12-02T14:46:15Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Serait-il pertinent de mettre une limite de contexte à 30% avant de forcer le compactage sur l'ensemble des agents, dont celui qui pilote ?",
+   "images": [],
+   "at": "2026-12-02T14:46:15Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, l'idée est pertinente, mais 30 % est probablement trop bas pour tous les agents. Je n'ai trouvé aucun réglage de ce genre dans le projet. Aujourd'hui, la factory ne force le compactage nulle part, donc c'est l'outil sous-jacent qui décide seul. C'est une lecture rapide du code, pas un test.\n\n- **Ce que ça apporte :** les agents restent précis plus longtemps. Plus le contexte se remplit, plus ils oublient des consignes ou se répètent. Compacter tôt limite aussi les coûts.\n- **Le risque à 30 % :** les agents compacteraient très souvent. À chaque compactage, du détail se perd. Un agent en pleine tâche peut alors oublier une décision ou un fichier qu'il venait de lire, et refaire du travail.\n- **L'agent qui pilote :** c'est lui qui a le plus à perdre. Il garde le fil de toutes les cartes et de vos décisions. Je le laisserais plus haut (50 à 60 %) ou je lui ferais écrire une note de passation avant le compactage.\n- **Mon conseil :** un seuil différent selon le rôle. Les agents à tâche courte seraient autour de 40 à 50 %, et le pilote plus haut avec une note de passation. On mesurerait ensuite si ça réduit les erreurs avant de resserrer.\n\n➡️ Si vous voulez le faire, relisez la carte ci-dessous et cliquez si elle vous convient.",
+   "at": "2026-12-02T14:46:15Z",
+   "proposals": [
+    {
+     "id": "869259af-0",
+     "kind": "feature",
+     "title": "Seuil de contexte avant compactage forcé pour les agents",
+     "body": "Demande du propriétaire : mettre une limite de contexte (il propose 30 %) avant de forcer le compactage sur l'ensemble des agents, y compris celui qui pilote.\n\nContexte trouvé : aucun réglage de ce type n'existe aujourd'hui dans le projet, le compactage dépend uniquement de l'outil sous-jacent.\n\nPoints à trancher : 30 % risque de provoquer des compactages trop fréquents et des pertes de détail en pleine tâche. Piste proposée : seuil par rôle (environ 40 à 50 % pour les agents à tâche courte, plus haut pour l'agent pilote, avec une note de passation écrite avant compactage), puis mesure de l'effet avant de resserrer.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
