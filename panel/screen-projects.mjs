@@ -3,17 +3,22 @@ import { isIdle } from './live.mjs';
 import { waitedFor } from './waits.mjs';
 import { trustNotes } from './trust.mjs';
 import { errorText } from './errors.mjs';
-import { sortProjects, projectDot, blockedNumbers, othersDot, nextDots, dotsDelay, dotsWake, DOT_LABELS, configCheck, readProjectsCache, writeProjectsCache, tokenTag } from './projects.mjs';
+import { sortProjects, projectDot, blockedNumbers, othersDot, othersUnread, switchMark, nextDots, dotsDelay, dotsWake, DOT_LABELS, configCheck, readProjectsCache, writeProjectsCache, tokenTag } from './projects.mjs';
 import { PROJECT_KEY, PROJECTS_KEY, $, store, app, el, toast, onReset, sessionExpired, hasUnsaved, onView, show, boardFirst, provide, call } from './common.mjs';
-import { API, api, cachedGet, mapLimit } from './github.mjs';
+import { API, api, cachedGet, mapLimit, branchJson } from './github.mjs';
+import { seenOf, hasLiveMarks, unreadCount, unreadLabel, chatList, questionIssues } from './chat.mjs';
 
 provide('renderProjectList', renderProjectList);
 provide('settingsSaved', settingsSaved);
 provide('setDot', setDot);
 provide('wakeDots', wakeDots);
+provide('setUnread', setUnread);
+provide('unreadOf', (repo) => unreads.get(repo) || 0);
 
 // Each project's status dot (issue #314): full name -> 'blocked' | 'yours' | 'working' | null.
 let dots = new Map();
+// Each project's number of new answers from the agent (issue #665): full name -> count. Its `factory-chat` index ETags.
+let unreads = new Map(), indexTags = new Map();
 // What is known of each repository's settings file (issue #399): full name -> { pushed, etag, file | null }.
 let known = new Map(), accountTag = null;
 // Settings saves from this tab, so that a check of the project list started before one does not undo it.
@@ -145,31 +150,30 @@ function projectItems() {
   return sortProjects(app.projects).map((p) => {
     const name = p.repo.full_name, here = app.current && app.current.repo.full_name === name;
     return el('li', {}, el('button', { type: 'button', class: 'project-item', 'data-repo': name, 'aria-current': here ? 'true' : null, title: p.repo.name, onclick: () => pickProject(name) },
-      dotNode(dots.get(name) || null), el('span', { class: 'pname' }, p.repo.name),
+      dotNode(dots.get(name) || null), el('span', { class: 'pname' }, p.repo.name), ...unreadNode(unreads.get(name)),
       ...(call('forgotten').has(p.repo.name) ? [el('span', { class: 'pwarn', role: 'img', 'aria-label': 'Pas vu par le serveur de dev', title: 'Pas vu par le serveur de dev' }, '!')] : [])));
   });
 }
 
-const OTHER_FORGOTTEN = "Un autre projet n'est pas vu par le serveur de dev";
-const OTHERS = { blocked: 'Un autre projet est bloqué', yours: 'Un autre projet attend votre réponse' };
+const unreadNode = (n) => (n > 0 ? [el('span', { class: 'badge', role: 'img', 'aria-label': unreadLabel(n), title: unreadLabel(n) }, String(n))] : []);
+
 // Redrawn every time a dot changes: the focused project keeps the focus.
 export function renderProjectList() {
   const focused = document.activeElement?.closest?.('.project-list') ? document.activeElement.dataset.repo : null;
   $('projects-list').replaceChildren(...projectItems());
   if ($('projects-dialog').open) $('projects-dialog-list').replaceChildren(...projectItems());
   if (focused) document.querySelector(`${$('projects-dialog').open ? '#projects-dialog-list' : '#projects-list'} [data-repo="${CSS.escape(focused)}"]`)?.focus();
-  const other = app.current ? othersDot(dots, app.current.repo.full_name) : null;
+  const current = app.current?.repo.full_name;
+  // Red or blue elsewhere first, then orange (issue #504: a project the dev server does not see), then ink (issue #665).
+  const mark = switchMark({
+    other: current ? othersDot(dots, current) : null,
+    warn: Boolean(current) && [...call('forgotten')].some((n) => n !== app.current.repo.name),
+    unread: current ? othersUnread(unreads, current) : false,
+  });
   const sd = $('switch-dot');
-  // Issue #504: no red or blue elsewhere, but another project the dev server does not see: an orange dot.
-  const warn = !other && app.current && [...call('forgotten')].some((n) => n !== app.current.repo.name);
-  if (warn) {
-    sd.hidden = false; sd.className = 'pdot pdot-warn';
-    sd.setAttribute('role', 'img'); sd.setAttribute('aria-label', OTHER_FORGOTTEN); sd.title = OTHER_FORGOTTEN;
-    return;
-  }
-  sd.hidden = !other;
-  sd.className = other ? `pdot pdot-${other}` : 'pdot';
-  if (other) { sd.setAttribute('role', 'img'); sd.setAttribute('aria-label', OTHERS[other]); sd.title = OTHERS[other]; }
+  sd.hidden = !mark;
+  sd.className = mark ? `pdot pdot-${mark.kind}` : 'pdot';
+  if (mark) { sd.setAttribute('role', 'img'); sd.setAttribute('aria-label', mark.label); sd.title = mark.label; }
   else { sd.removeAttribute('role'); sd.removeAttribute('aria-label'); sd.removeAttribute('title'); }
 }
 
@@ -179,6 +183,13 @@ function pickProject(fullName) {
   call('closeGeneral');
   if (app.current && app.current.repo.full_name === fullName) return;
   call('openProject', fullName).catch((err) => { toast(`Ce projet ne s'ouvre pas. ${errorText(err)}`); renderProjectList(); });
+}
+
+// The open project's count, pushed by the chat as it paints the « Agent » tab badge (both go together).
+function setUnread(repo, n) {
+  if (unreads.get(repo) === n) return;
+  unreads = nextDots(unreads, new Map([[repo, n]]));
+  renderProjectList();
 }
 
 function setDot(repo, dot) {
@@ -194,7 +205,8 @@ function setDot(repo, dot) {
 let dotsTimer = null, dotsBusy = false, dotsLast = 0, dotsPausedUntil = 0;
 // Active owner: 10 s between rounds; calm for 2 minutes or tab hidden: 30 s (issue #488).
 const dotsIdle = () => isIdle(call('board').activity, Date.now(), document.hidden);
-async function projectDotOf(repo) {
+// A project's dot and number of new answers; `undefined` for what GitHub did not answer (the last known stays).
+async function projectStateOf(repo) {
   try {
     const issues = [];
     for (let page = 1; page <= 10; page++) {
@@ -212,11 +224,25 @@ async function projectDotOf(repo) {
       const before = page > 1 ? (await cachedGet(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${page - 1}`)).data : [];
       waits.set(n, waitedFor(trustNotes([...before, ...data], repo.split('/')[0])));
     }
-    return projectDot(issues, waits);
+    return { dot: projectDot(issues, waits), unread: await unreadOf(repo, issues) };
   } catch (err) {
     if (err?.rateLimited) throw err; // the whole round stops and waits, see refreshDots
+    return { dot: undefined, unread: undefined };
+  }
+}
+
+// Issue #665: the slow conversations are in the open issues already read; the live ones need the project's chat index,
+// read only when this device holds a live read mark for it (else none can be flagged) and a chat server exists.
+async function unreadOf(repo, issues) {
+  const seen = seenOf(store, repo);
+  let index = null;
+  try {
+    if (call('chatServer') && hasLiveMarks(seen)) index = await branchJson(repo, 'index.json', indexTags);
+  } catch (err) {
+    if (err?.rateLimited) throw err;
     return undefined;
   }
+  return unreadCount(chatList(index, questionIssues(issues)), seen);
 }
 
 export async function refreshDots() {
@@ -232,13 +258,14 @@ export async function refreshDots() {
   try {
     const others = app.projects.filter((p) => !app.current || p.repo.full_name !== app.current.repo.full_name);
     // A project opened meanwhile is skipped: the board reads it, and must see its changes first (shared ETags).
-    const found = await mapLimit(others, 2, async (p) => [p.repo.full_name, app.current?.repo.full_name === p.repo.full_name ? undefined : await projectDotOf(p.repo.full_name)]);
+    const found = await mapLimit(others, 2, async (p) => [p.repo.full_name, app.current?.repo.full_name === p.repo.full_name ? {} : await projectStateOf(p.repo.full_name)]);
     if (app.token !== session) return; // logged out meanwhile: these dots belong to the previous session
     // The project opened meanwhile is drawn from the board's own data.
-    const results = new Map(found.filter(([repo]) => !app.current || repo !== app.current.repo.full_name));
-    const before = JSON.stringify([...dots]);
-    dots = nextDots(dots, results);
-    if (JSON.stringify([...dots]) !== before) renderProjectList();
+    const kept = found.filter(([repo]) => !app.current || repo !== app.current.repo.full_name);
+    const before = JSON.stringify([[...dots], [...unreads]]);
+    dots = nextDots(dots, new Map(kept.map(([repo, s]) => [repo, s.dot])));
+    unreads = nextDots(unreads, new Map(kept.map(([repo, s]) => [repo, s.unread])));
+    if (JSON.stringify([[...dots], [...unreads]]) !== before) renderProjectList();
   } catch (err) {
     // GitHub limits the calls: no more requests until the wait it asked for (the dots stay as they were).
     if (err?.rateLimited && app.token === session) {
@@ -269,7 +296,7 @@ $('project-switch').addEventListener('click', () => {
 $('projects-close').addEventListener('click', () => $('projects-dialog').close());
 
 onReset(() => {
-  dots = new Map(); known = new Map(); accountTag = null;
+  dots = new Map(); unreads = new Map(); indexTags = new Map(); known = new Map(); accountTag = null;
   clearTimeout(dotsTimer); dotsLast = 0; dotsPausedUntil = 0;
 });
 onView((e) => {

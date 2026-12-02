@@ -11,7 +11,9 @@ const answer = (text) => ({ body: AGENT + text, created_at: at(0), html_url: 'u'
 // Conversation 7 waits for the agent (my last message, agent running); 8 is a quiet one.
 function setup() {
   const waiting = issue(7, 'Combien de demandes en cours ?', ['factory:question', 'factory:running'], { comments: 1, body: 'Bonjour' });
-  const quiet = issue(8, 'Une autre question', ['factory:question'], { comments: 0, body: 'Salut' });
+  // 7 must be the most recent open conversation so it is the one opened by default (#477);
+  // issue() stamps updated_at with the current time, so make 8 explicitly older.
+  const quiet = issue(8, 'Une autre question', ['factory:question'], { comments: 0, body: 'Salut', updated_at: at(60) });
   const comments = { 7: [mine('Et maintenant ?')] };
   const reply = () => {
     comments[7].push(answer('Deux demandes.'));

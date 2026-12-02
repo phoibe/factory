@@ -189,7 +189,7 @@ test('buildSite skips the dotfiles at the top of the panel, as `cp -r panel/*` d
 const UNSTAMPED = new Set(['version.json', 'chat-server.json']);
 // Call sites whose quoted names are not files of the site but paths in a GitHub repository (runner settings, chat
 // branch, Vercel), matched against the code just before the name: the same name anywhere else is still flagged.
-const REMOTE = /(?:\b(?:runnersFile|readRunnersFile|branchJson)\(\s*|\bwriteChatFile\([^,()]*,\s*|\bpath:\s*)$/;
+const REMOTE = /(?:\b(?:runnersFile|readRunnersFile)\(\s*|\b(?:writeChatFile|branchJson)\([^,()]*,\s*|\bpath:\s*)$/;
 // Names exempt only at their one declaration: the top gauges' file on factory-runners (issue #651, panel/gauges.mjs).
 const REMOTE_NAMES = new Map([['gauges.json', /(?:^|\n)export const GAUGES_FILE = $/]]);
 // Module specifiers: `import … from '…'`, `export … from '…'`, `import '…'` and `import('…')`.
@@ -230,7 +230,9 @@ test('the guard over run-time loads sees a query and html or text files', () => 
 test('the guard over run-time loads exempts a repository path by its call site, not by its name', () => {
   assert.deepEqual(unversionedLoads("await fetch('settings.json');"), ["'settings.json'"]);
   assert.deepEqual(unversionedLoads("await fetch('index.json');"), ["'index.json'"]);
-  const remote = "runnersFile('settings.json'); readRunnersFile('status.json'); branchJson('index.json');\n"
+  // Issue #665: branchJson names the project first, as writeChatFile does.
+  const remote = "runnersFile('settings.json'); readRunnersFile('status.json'); branchJson(repo, 'index.json', indexTags);\n"
+    + "branchJson(chat.repo, 'index.json', chat.etags);\n"
     + "writeChatFile(repo, 'index.json', f); writeChatFile(chat.repo, 'index.json', (index) => x);\n"
     + "const tree = [{ path: 'vercel.json', mode: '100644' }];\nexport const GAUGES_FILE = 'gauges.json';";
   assert.deepEqual(unversionedLoads(remote), []);

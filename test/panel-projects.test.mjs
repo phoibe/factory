@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sortProjects, projectDot, blockedNumbers, othersDot, nextDots, DOT_LABELS, slimRepo, configCheck, readProjectsCache, writeProjectsCache, tokenTag } from '../panel/projects.mjs';
+import { othersUnread, switchMark, sortProjects, projectDot, blockedNumbers, othersDot, nextDots, DOT_LABELS, slimRepo, configCheck, readProjectsCache, writeProjectsCache, tokenTag } from '../panel/projects.mjs';
 
 const issue = (number, labels, extra = {}) => ({ number, labels, ...extra });
 import { writeRelaunch } from '../panel/relaunch.mjs';
@@ -161,4 +161,25 @@ test('l\'étiquette du compte distingue deux jetons sans contenir le jeton', asy
 
 test('the remembered repository keeps its creation date (issue #504: a new project is not alerted too early)', () => {
   assert.equal(slimRepo({ full_name: 'o/r', created_at: '2026-11-18T08:00:00Z', owner: {} }).created_at, '2026-11-18T08:00:00Z');
+});
+
+// Issue #665: the dark dot on the phone's arrow, and the counts kept when a check fails.
+test('le point sombre de la flèche ne tient compte que des autres projets', () => {
+  const counts = new Map([['o/a', 1], ['o/b', 0]]);
+  assert.equal(othersUnread(counts, 'o/a'), false);
+  assert.equal(othersUnread(counts, 'o/b'), true);
+  assert.equal(othersUnread(new Map(), 'o/a'), false);
+});
+
+test("sur la flèche, rouge ou bleu passe avant l'orange, qui passe avant le point sombre", () => {
+  assert.deepEqual(switchMark({ other: 'blocked', warn: true, unread: true }), { kind: 'blocked', label: 'Un autre projet est bloqué' });
+  assert.deepEqual(switchMark({ other: 'yours', warn: true, unread: true }), { kind: 'yours', label: 'Un autre projet attend votre réponse' });
+  assert.deepEqual(switchMark({ other: null, warn: true, unread: true }), { kind: 'warn', label: "Un autre projet n'est pas vu par le serveur de dev" });
+  assert.deepEqual(switchMark({ other: null, warn: false, unread: true }), { kind: 'unread', label: 'Un autre projet a une nouvelle réponse' });
+  assert.equal(switchMark({ other: null, warn: false, unread: false }), null);
+});
+
+test('un projet dont la vérification a échoué garde son nombre', () => {
+  assert.equal(nextDots(new Map([['o/a', 2]]), new Map([['o/a', undefined]])).get('o/a'), 2);
+  assert.equal(nextDots(new Map([['o/a', 2]]), new Map([['o/a', 0]])).get('o/a'), 0);
 });

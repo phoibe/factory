@@ -687,11 +687,15 @@ dialog#release-dialog::backdrop, dialog#gap-dialog::backdrop { background: rgb(0
 .pdot-blocked { background: var(--danger); }
 .pdot-yours { background: var(--you); }
 .pdot-working { background: var(--muted); }
+.pdot-unread { background: var(--text); }
 .project-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .project-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); font-weight: 400; text-align: left; }
 .project-item:hover { border-color: transparent; background: color-mix(in srgb, var(--list-current) 55%, var(--list-bg)); }
 .project-item[aria-current="true"], .project-item[aria-current="true"]:hover { background: var(--list-current); border-color: color-mix(in srgb, var(--text) 22%, var(--line)); font-weight: 600; }
 .pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+/* Issue #665: the number of new answers, at the end of the row; the name is cut before it. */
+.project-item .badge { flex: none; margin-left: auto; }
+.project-item .badge + .pwarn { margin-left: 0; }
 .projects { position: fixed; z-index: 2; top: 0; right: 0; bottom: 0; width: 240px; overflow-y: auto; overscroll-behavior: contain; padding: 20px 12px 24px; background: var(--list-bg); border-left: 1px solid var(--line); }
 .projects h2, .projects-dialog-head h2 { font-size: 1rem; margin: 0 0 12px; padding: 0 12px; }
 .project-title { display: flex; align-items: center; min-width: 0; }

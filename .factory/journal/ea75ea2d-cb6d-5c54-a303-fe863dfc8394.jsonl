@@ -1,0 +1,5 @@
+{"t":"2026-12-01T19:20:39.331Z","kind":"run","stage":"fix-checks","issue":665,"pr":669,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"}}
+{"t":"2026-12-01T19:27:23.498Z","kind":"test","cmd":"for i in $(seq 1 8); do (CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=\"sur téléphone, revenir\" e2e/agent-badge.e2e.mjs > /tmp/claude-0/-home-user-factory/ea75ea2d-cb6d-5c54-a303-fe863df","ok":true,"id":"toolu_01La66zuREiqrhY1okcksPPq"}
+{"t":"2026-12-01T19:27:42.840Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Fix flaky e2e setup","id":"toolu_012V1NqtRRxrrbbduuZc2kpj"}
+{"t":"2026-12-01T19:29:28.383Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/agent-badge.e2e.mjs 2>&1 | tail -15","ok":true,"id":"toolu_01C78LNg792o3simdFpoa1HR"}
+{"t":"2026-12-01T19:30:27.653Z","kind":"test","cmd":"npm test 2>&1 | tail -12; git diff","ok":true,"id":"toolu_01GY64wdPaNg9MNc2kE2BX2z"}

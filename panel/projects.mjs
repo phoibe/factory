@@ -37,6 +37,20 @@ export function othersDot(dots, current) {
   return best;
 }
 
+// Issue #665: another project than the open one has new answers (the phone's arrow).
+export const othersUnread = (counts, current) => [...counts].some(([repo, n]) => repo !== current && n > 0);
+
+export const OTHER_FORGOTTEN = "Un autre projet n'est pas vu par le serveur de dev";
+export const OTHERS = { blocked: 'Un autre projet est bloqué', yours: 'Un autre projet attend votre réponse' };
+export const OTHER_UNREAD = 'Un autre projet a une nouvelle réponse';
+// The one dot on the phone's arrow: red or blue first, then orange (issue #504), then the dark one (issue #665).
+export function switchMark({ other, warn, unread }) {
+  if (other) return { kind: other, label: OTHERS[other] };
+  if (warn) return { kind: 'warn', label: OTHER_FORGOTTEN };
+  if (unread) return { kind: 'unread', label: OTHER_UNREAD };
+  return null;
+}
+
 // New dots from a round of checks: `undefined` means GitHub did not answer, so the last known dot stays.
 export function nextDots(prev, results) {
   const out = new Map(prev);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openRequests, cleanBody, chatMessages, chatStatus, titleFrom, markdown, conversations, unread, serverUnread, ASK, safeGithubUrl, markSeenIn, seenOf } from '../panel/chat.mjs';
+import { seenKey, seenOf, markSeenIn, isUnread, unreadCount, unreadLabel, hasLiveMarks, questionIssues, openRequests, cleanBody, chatMessages, chatStatus, titleFrom, markdown, conversations, unread, serverUnread, ASK, safeGithubUrl } from '../panel/chat.mjs';
 
 const AGENT = '<!-- factory-agent -->';
 const FOOT = '\n\n---\n_Généré par [Claude Code](https://claude.ai/code) · software factory_';
@@ -384,6 +384,66 @@ test('the board chat gets the open requests from the panel, without pull request
   assert.deepEqual(openRequests(issues), [{ number: 7, title: 'Exporter en PDF' }, { number: 10, title: 'Labels en objets' }]);
   assert.equal(openRequests(null), null);
   assert.equal(openRequests(Array.from({ length: 300 }, (_, i) => ({ number: i, title: 't', labels: [] }))).length, 200);
+});
+
+// Issue #665: the number of new answers, the same for the « Agent » tab and the project list.
+const unreadList = [
+  { key: 7, number: 7, state: 'open', comments: 2 },
+  { key: 8, number: 8, state: 'open', comments: 0 },
+  { key: 'a-1', id: 'a-1', state: 'open', updated: '2026-12-01T10:00:00Z' },
+  { key: 9, number: 9, state: 'closed', comments: 5 },
+];
+const unreadSeen = { 7: 1, 8: 0, 'a-1': '2026-12-01T09:00:00Z', 9: 1 };
+
+test('le nombre de nouvelles réponses compte les conversations encore ouvertes qui ont une réponse non lue, lentes et instantanées', () => {
+  assert.equal(unreadCount(unreadList, unreadSeen), 2);
+  assert.equal(unreadCount(unreadList, {}), 0);
+  assert.equal(unreadCount(null, {}), 0);
+});
+
+test('une conversation terminée ne compte plus', () => {
+  const list = unreadList.map((c) => (c.key === 7 ? { ...c, state: 'closed' } : c));
+  assert.equal(unreadCount(list, unreadSeen), 1);
+});
+
+test('« 1 nouvelle réponse », « 2 nouvelles réponses », rien pour zéro', () => {
+  assert.equal(unreadLabel(0), '');
+  assert.equal(unreadLabel(1), '1 nouvelle réponse');
+  assert.equal(unreadLabel(2), '2 nouvelles réponses');
+});
+
+test('des marques de lecture absentes ou abîmées valent aucune marque', () => {
+  const readSeen = (text) => seenOf({ get: () => text }, 'o/r');
+  assert.deepEqual(readSeen(null), {});
+  assert.deepEqual(readSeen('{oops'), {});
+  assert.deepEqual(readSeen('[1]'), {});
+  assert.deepEqual(readSeen('3'), {});
+  assert.deepEqual(readSeen('null'), {});
+  assert.deepEqual(readSeen('{"7":1}'), { 7: 1 });
+  assert.equal(seenKey('o/r'), 'factory.chat.seen.o/r');
+});
+
+test('une conversation est non lue selon son mode, lente ou instantanée', () => {
+  assert.equal(isUnread(unreadList[0], unreadSeen), true);
+  assert.equal(isUnread(unreadList[1], unreadSeen), false);
+  assert.equal(isUnread(unreadList[2], unreadSeen), true);
+});
+
+test('seules des marques de conversations instantanées font lire le fichier de discussion', () => {
+  assert.equal(hasLiveMarks({ 7: 1 }), false);
+  assert.equal(hasLiveMarks({}), false);
+  assert.equal(hasLiveMarks({ 7: 1, 'a-1': '2026-12-01T09:00:00Z' }), true);
+});
+
+test('les conversations lentes sont les demandes marquées factory:question', () => {
+  const issues = [
+    { number: 1, labels: [{ name: 'factory:question' }] },
+    { number: 2, labels: ['factory:question'] },
+    { number: 3, labels: [{ name: 'factory:feature' }] },
+    { number: 4 },
+  ];
+  assert.deepEqual(questionIssues(issues).map((i) => i.number), [1, 2]);
+  assert.deepEqual(questionIssues(null), []);
 });
 
 // Issue #664: an answer that ends while another project is shown is marked on its own project, read from the browser.
