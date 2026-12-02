@@ -17,3 +17,8 @@
 {"t":"2026-12-02T19:16:07.502Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\nold=…\"   - **petite** : pas de plan écrit ; un sous-agent du rôle `code` (description `[role:code] [kind:build] …`) l'écrit\n     d'une traite (tu ne codes plus toi-même,\n   ","ok":false,"id":"toolu_01SKgwhV5Xwwp9nR6MCstBTr"}
 {"t":"2026-12-02T19:16:16.564Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ndef rep(old,new):\n    global s\n    assert s.count(old)==1, old\n    s=…\nrep(\"\"\"   cause probable, les fichiers concernés et le test qui reproduira le bug. Dès qu'il te l'a re","ok":false,"id":"toolu_012yqiCToABqp6RKXQ45RV3T"}
 {"t":"2026-12-02T19:17:26.895Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ndef rep(old,new):\n    global s\n    assert s.count(old)==1, old\n    s=…\nrep(\"\"\"`[role:review] [kind:final-review] …` pour la première revue, `[role:review] [kind:review-round","ok":true,"id":"toolu_016beWSv9uk8dXT7hRQhjRj3"}
+{"t":"2026-12-02T19:17:57.040Z","kind":"test","cmd":"git add agent/AGENT.md agent/stages/bugfix.md agent/stages/build.md agent/stages/code-review.md agent/stages/grilling.md agent/stages/spec.md test/fast-lane.test.mjs test/specs.test.mjs test/thread.te","ok":true,"id":"toolu_01BrMfLavhaWoETfzjfpb3of"}
+{"t":"2026-12-02T19:18:14.611Z","kind":"skill","name":"requesting-code-review","id":"toolu_01Juy9nhryG7FuHqq6Fy5bXT"}
+{"t":"2026-12-02T19:18:25.995Z","kind":"agent","model":"fable","effort":"medium","role":"review","label":"Relecture finale","id":"toolu_01SpHgxMCRDz7j8DUcFJzv8i"}
+{"t":"2026-12-02T19:20:08.679Z","kind":"test","cmd":"(npm test 2>&1 | tail -25)","ok":true,"id":"toolu_018WZYjbDUscgrNRo9NGFv3A"}
+{"t":"2026-12-02T19:20:29.441Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"fable","role":"plan"}]}
