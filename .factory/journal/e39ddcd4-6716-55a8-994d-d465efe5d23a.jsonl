@@ -1,0 +1,4 @@
+{"t":"2026-12-02T20:55:21.128Z","kind":"run","stage":"grilling","issue":689,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"},"economy":true}
+{"t":"2026-12-02T20:55:48.355Z","kind":"agent","model":"fable","effort":"medium","role":"plan","up":true,"task":"questions","label":"Issue 689 grilling","id":"toolu_01VCDg7yXJGPuu2CtMGMfMcN"}
+{"t":"2026-12-02T20:55:56.344Z","kind":"skill","name":"grilling","id":"toolu_016LqCp32NMy4zDFs8UpCeBZ"}
+{"t":"2026-12-02T20:55:56.401Z","kind":"skill","name":"domain-modeling","id":"toolu_01M8yJBF4mLE3NsTikk7j12L"}
