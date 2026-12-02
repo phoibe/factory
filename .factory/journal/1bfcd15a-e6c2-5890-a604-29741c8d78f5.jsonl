@@ -32,3 +32,4 @@
 {"t":"2026-12-02T19:25:15.904Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"     en route : `node .factory/scripts/journal-check.mjs lane exit sensitive`, puis les étapes 4 ter et 5 bis et les\n     tours habituels ;\"\"\"\nnew=…\"     en route : `no","ok":true,"id":"toolu_01LQ7uA4Cjx6tVP2CqMmEgeC"}
 {"t":"2026-12-02T19:25:38.355Z","kind":"agent","model":"fable","effort":"medium","role":"review","label":"Tour 2","id":"toolu_012pDumiButd8tALPG872u4K"}
 {"t":"2026-12-02T19:26:41.978Z","kind":"test","cmd":"(npm test 2>&1 | tail -25)","ok":true,"id":"toolu_01MDqg3o2uYsfyGgJvx6dLc9"}
+{"t":"2026-12-02T19:30:17.975Z","kind":"test","cmd":"git fetch -q origin main && git merge -q --no-edit origin/main 2>&1 | tail -2; npm test 2>&1 | grep -E \"^# (pass|fail)\"; npm run lint >/dev/null 2>&1 && echo lint ok; npm run typecheck >/dev/null 2>&1","ok":true,"id":"toolu_018bLuhneNh1Qf3nRUgGdmdv"}
