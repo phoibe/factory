@@ -6,7 +6,8 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { atRest, releaseRun, runFrom } from '../agent/scripts/release.mjs';
+import { atRest, releaseRun, runFrom, agentReply } from '../agent/scripts/release.mjs';
+import { say } from '../scripts/relay/shared.mjs';
 
 const RUNNING = 'factory:running';
 
@@ -220,4 +221,85 @@ test('every step that hands a PR to its checks ends by taking off factory:runnin
   const steps = readdirSync(dir).filter((f) => f.endsWith('.md') && !parts.includes(f) && readFileSync(new URL(f, dir), 'utf8').includes('`factory:checks`'));
   assert.ok(steps.length >= 10, steps.join(', '));
   for (const f of steps) assert.match(readFileSync(new URL(f, dir), 'utf8'), /termine le run comme le dit AGENT\.md : en dernier, retire `factory:running`/, f);
+});
+
+// Review of #674 (round 2): a fix on a remark that pushes nothing leaves the PR in recette with its labels untouched
+// (acceptance-fix.md, step 4), and an answer to the owner on a building issue whose PR is in recette changes no step
+// (feedback.md). Neither puts a hand-back label: the agent's reply since its lock is the hand-back.
+const answer = (hhmm, login = 'claude[bot]', body = '<!-- factory-agent -->\nVoici les liens pour brancher votre hébergeur.') => ({ user: { login }, body, created_at: at(hhmm) });
+const remark = ({ step = 'factory:acceptance', prComments = [], prEvents = [] } = {}) => ({
+  562: { labels: ['factory:feature', 'factory:building', RUNNING], events: [labeled(RUNNING, '09:40')] },
+  570: { labels: [step, RUNNING], events: [labeled('factory:checks', '08:30'), labeled(step, '09:00'), labeled(RUNNING, '09:40'), ...prEvents], comments: prComments },
+});
+
+test('releaseRun frees a fix on a remark that answered without code (acceptance-fix step 4, visual-fix)', () => {
+  for (const [stage, step] of [['acceptance-fix', 'factory:acceptance'], ['visual-fix', 'factory:visual-review']]) {
+    const f = fakeGh({ cards: remark({ step, prComments: [answer('09:55')] }) });
+    assert.deepEqual(releaseRun({ repo: 'o/r', stage, issue: 562, pr: 570 }, f.gh), [562, 570], stage);
+  }
+});
+
+test('releaseRun frees an answer to the owner on a building issue whose PR is in recette (feedback)', () => {
+  const pulls = [{ number: 570, body: 'Closes #562', head: { ref: 'claude/issue-562-x', repo: { full_name: 'o/r' } } }];
+  const cards = {
+    562: { labels: ['factory:feature', 'factory:building', RUNNING], events: [labeled(RUNNING, '09:40')], comments: [answer('09:50', 'o', '<!-- factory-agent -->\nOui, le bouton reste en bas.')] },
+    570: { labels: ['factory:acceptance'], events: [labeled('factory:checks', '08:00'), labeled('factory:acceptance', '09:00')] },
+  };
+  const f = fakeGh({ cards, pulls });
+  assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'feedback', issue: 562, pr: null }, f.gh), [562]);
+});
+
+test('a reply is no hand-back while the agent may still be at work', () => {
+  const keep = {
+    'only an estimate': remark({ prComments: [answer('09:55', 'claude[bot]', '<!-- factory-agent -->\n<!-- factory-estimate size=small min=5 max=20 -->\nPetite correction.')] }),
+    'a message of the relay': remark({ prComments: [answer('09:55', 'github-actions[bot]', say('Votre message attend la fin du run.'))] }),
+    'the session note': remark({ prComments: [answer('09:55', 'github-actions[bot]', '<!-- factory-session -->\n<!-- factory-agent -->\nDernier lancement')] }),
+    'a reply before the lock': remark({ prComments: [answer('09:30')] }),
+    'a reply by a stranger': remark({ prComments: [answer('09:55', 'stranger')] }),
+    'the recette label taken off since the lock': remark({ prComments: [answer('09:55')], prEvents: [{ event: 'unlabeled', label: { name: 'factory:acceptance' }, created_at: at('09:58') }] }),
+  };
+  for (const [name, cards] of Object.entries(keep)) {
+    const f = fakeGh({ cards });
+    assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'acceptance-fix', issue: 562, pr: 570 }, f.gh), [], name);
+  }
+  // A build with no PR handed back yet: an intermediate message never frees its issue.
+  const build = fakeGh({ cards: { 562: { labels: ['factory:feature', 'factory:building', RUNNING], events: [labeled(RUNNING, '09:40')], comments: [answer('09:50')] } } });
+  assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'build', issue: 562, pr: null }, build.gh), []);
+  assert.equal(agentReply({ body: say('x') }), false, 'the relay signs its messages with the footer of say()');
+});
+
+test('the Stop hook frees a fix on a remark that answered without code', () => {
+  // One line: the fake gh is a shell script, whose echo would turn a \\n into a new line.
+  const h = hookDir({ stage: 'acceptance-fix', cards: remark({ prComments: [answer('09:55', 'claude[bot]', '<!-- factory-agent --> Voici les liens.')] }) });
+  assert.equal(h.stop().status, 0);
+  assert.match(h.calls(), /DELETE repos\/o\/r\/issues\/570\/labels\/factory:running/);
+});
+
+// Review remarks of #674: lists cut short, the same second, a gh that hangs.
+test('releaseRun keeps the lock when the label history is longer than it reads', () => {
+  // 1,050 events: the lock and the checks on the first page, a newer lock on the 11th page, which is never read.
+  const events = [labeled(RUNNING, '07:00'), labeled('factory:checks', '07:30'), ...Array.from({ length: 998 }, () => labeled('x', '08:00')), labeled(RUNNING, '09:40'), ...Array.from({ length: 49 }, () => labeled('x', '09:41'))];
+  const f = fakeGh({ cards: { 570: ['factory:checks', RUNNING] } });
+  const gh = (args) => {
+    const m = /issues\/570\/events\?.*page=(\d+)/.exec(args.find((a) => /^repos\//.test(a)));
+    return m ? JSON.stringify(events.slice((m[1] - 1) * 100, m[1] * 100)) : f.gh(args);
+  };
+  assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'fix-checks', issue: null, pr: 570 }, gh), []);
+  assert.deepEqual(f.deleted(), []);
+});
+
+test('releaseRun reads the label history in order: a hand-back in the same second as the new lock is older', () => {
+  const f = fakeGh({ cards: { 570: { labels: ['factory:checks', RUNNING], events: [labeled(RUNNING, '09:00'), labeled('factory:checks', '09:40'), labeled(RUNNING, '09:40')] } } });
+  assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'fix-checks', issue: null, pr: 570 }, f.gh), []);
+});
+
+test('releaseRun gives every gh call what is left of a short budget, and stops once it is spent', () => {
+  const f = fakeGh({ cards: case674() });
+  let t = 0;
+  const timeouts = [];
+  const gh = (args, opts) => { timeouts.push(opts?.timeout); t += 8_000; return f.gh(args); };
+  assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'update-branch', issue: 562, pr: 570 }, gh, { now: () => t }), []);
+  assert.ok(timeouts.every((ms) => ms > 0 && ms <= 20_000), JSON.stringify(timeouts));
+  assert.ok(timeouts.length <= 3, JSON.stringify(timeouts));
+  assert.deepEqual(f.deleted(), []);
 });

@@ -4,10 +4,14 @@ import { L, AGENT_MARKER, SESSION_MARKER } from '../lib/labels.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
 import { SHOTS_BRANCH, LOCK_MINUTES, ALIVE_MINUTES, LOCK_MAX_MINUTES, HANDOVER_MINUTES, prIssue, names } from './shared.mjs';
 import { aliveAt } from '../../agent/scripts/alive.mjs';
+import { agentReply } from '../../agent/scripts/release.mjs';
 import { readRelaunch } from '../lib/relaunch.mjs';
 
 // The PR steps where no agent works: the checks run, the owner looks at the captures or tries the feature.
 const PR_HANDOVER = [L.checks, L.visualReview, L.acceptance];
+// The PR steps where the owner has the turn, and the labels that mark a PR's step.
+const OWNER_TURN = [L.visualReview, L.acceptance];
+const PR_STEPS = [...PR_HANDOVER, L.fixing, L.blocked];
 
 export function statePart(ctx) {
   const { gh, repo, now } = ctx;
@@ -121,14 +125,37 @@ export function statePart(ctx) {
   // step where no agent works (checks, captures, recette; never `fixing`), and nothing has moved since for
   // HANDOVER_MINUTES (no sign of life on the PR nor on its issue). An agent started on a remark (captures, recette)
   // keeps its lock: the step's label predates it, and it never put the checks label since.
+  // Review of #674: unless it answered the owner without code (acceptance-fix.md step 4, feedback.md): the PR is still
+  // at the owner's turn, no step label of the PR moved since the lock, and the agent's reply (release.mjs, agentReply:
+  // not the relay's own messages, nor an estimate) on the PR or its issue is its last word.
   async function prHandedOver(number, labels, start) {
     if (labels.includes(L.fixing) || labels.includes(L.blocked)) return false;
     const events = (await gh.listEvents(number)) || [];
     const handed = events.filter((e) => e.event === 'labeled' && e.label?.name === L.checks).map((e) => Date.parse(e.created_at)).filter((t) => t >= start).pop();
-    if (handed === undefined) return false;
     const pr = await gh.getPr?.(number).catch(() => null);
-    const moved = Math.max(handed, await lastAlive([number, pr && !fromFork(pr) ? prIssue(pr) : null], start));
+    const issue = pr && !fromFork(pr) ? prIssue(pr) : null;
+    let word = handed;
+    if (word === undefined) {
+      if (labels.includes(L.checks) || !OWNER_TURN.some((l) => labels.includes(l))) return false;
+      if (events.some((e) => ['labeled', 'unlabeled'].includes(e.event) && PR_STEPS.includes(e.label?.name) && Date.parse(e.created_at) >= start)) return false;
+      word = await lastReply([number, issue], start);
+      if (word === undefined) return false;
+    }
+    const moved = Math.max(word, await lastAlive([number, issue], start));
     return now() - moved >= HANDOVER_MINUTES * 60_000;
+  }
+
+  // The time of the agent's latest reply on these cards since `start` (ms), or undefined.
+  async function lastReply(numbers, start) {
+    const owner = String(repo || '').split('/')[0];
+    let last;
+    for (const n of numbers.filter(Boolean)) {
+      for (const c of (await gh.listComments(n)) || []) {
+        const t = Date.parse(c.created_at);
+        if (agentReply(c) && trustedAuthor(c, owner) && t >= start && !(t <= last)) last = t;
+      }
+    }
+    return last;
   }
 
   // The building issue of a PR handed over (issue #674): the run locked both, the issue is free with its PR. Only a
@@ -142,5 +169,5 @@ export function statePart(ctx) {
     return false;
   }
 
-  return { outputs, liveLabels, postedCaptures, fromFork, woken, commentCache, cardComments, inFlight, lockedNow, lockStart, lockFresh, signOfLife, handedOver, lastAlive, prHandedOver, issueHandedOver };
+  return { outputs, liveLabels, postedCaptures, fromFork, woken, commentCache, cardComments, inFlight, lockedNow, lockStart, lockFresh, signOfLife, handedOver, lastAlive, lastReply, prHandedOver, issueHandedOver };
 }

@@ -8,6 +8,7 @@
 // Every failure is silent: the relay still frees a lock left behind (scripts/relay/state.mjs).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { trusted } from './specs.mjs';
 
 const RUNNING = 'factory:running';
 // The PR steps where no agent works: the checks run, the owner looks at the captures or tries the feature.
@@ -17,6 +18,20 @@ const PR_AT_REST = ['factory:checks', 'factory:visual-review', 'factory:acceptan
 const HAND_BACK = ['factory:checks', 'factory:blocked', 'factory:spec-review', 'factory:close'];
 // A round of questions keeps its label: it is handed back by its comment, ended by the upstream proof (upstream.mjs).
 const UPSTREAM = /<!-- factory-upstream stage=/;
+// The PR steps where the owner has the turn (captures, recette), and the labels that mark a PR's step.
+const OWNER_TURN = ['factory:visual-review', 'factory:acceptance'];
+const STEPS = [...PR_AT_REST, 'factory:fixing', 'factory:blocked'];
+// The whole Stop hook stays under this, however slow GitHub is: every gh call gets what is left of it.
+export const BUDGET_MS = 20_000;
+
+// The agent's own message to the owner: a comment that starts with the factory's marker, but not the relay's « Dernier
+// lancement » note, nor a relay message (signed with the footer of scripts/relay/shared.mjs, say()), nor an estimate,
+// which is published at the start of a run, before any work.
+export function agentReply(c) {
+  const body = String(c?.body || '');
+  return body.includes('<!-- factory-agent -->') && !body.includes('<!-- factory-session -->')
+    && !body.includes('_Message automatique de la software factory_') && !body.includes('<!-- factory-estimate ');
+}
 
 // Is the card at rest? `issueLabels` / `prLabels`: the labels read on GitHub, or null when there is no such card or
 // it could not be read. `handedBack`: the agent handed the card back since its lock was taken (handedBack below).
@@ -42,7 +57,8 @@ export function runFrom(journalText) {
   return run;
 }
 
-// Every item of a list on GitHub (events, comments), or null when it could not be read.
+// Every item of a list on GitHub (events, comments), or null when it could not be read, or not to its end (more than
+// 10 pages: the latest items, the ones that count, would be missing).
 function listOf(gh, path) {
   try {
     const all = [];
@@ -50,26 +66,43 @@ function listOf(gh, path) {
       const items = JSON.parse(gh(['api', `${path}?per_page=100&page=${page}`]) || '[]');
       if (!Array.isArray(items)) return null;
       all.push(...items);
-      if (items.length < 100) break;
+      if (items.length < 100) return all;
     }
-    return all;
+    return null;
   } catch { return null; }
 }
 
 // Did the agent hand its card back since its lock was taken (the latest `labeled factory:running` on the issue or the
 // PR)? Yes when, since then, a hand-back label was put on one of them, or a round of questions was published on the
 // issue. Like the relay's own hand-over (scripts/relay/state.mjs, prHandedOver). Unknown: no.
-export function handedBack(gh, repo, issue, pr) {
+// Review of #674: two ends of a run put no label. A fix on a remark that pushes nothing (a question, a setting on the
+// owner's side) leaves the PR in recette or at its captures, labels untouched (acceptance-fix.md, step 4), and an answer
+// to the owner on a building issue whose PR is in recette changes no step (feedback.md). There, the agent's reply since
+// the lock is its hand-back, only while the PR waits for the owner and no step label of the PR moved since the lock.
+// A build never ends this way: its PR is not at the owner's turn, so its intermediate messages free nothing.
+// `prLabels`: the PR's labels as read on GitHub, or null.
+export function handedBack(gh, repo, issue, pr, prLabels = null) {
   const cards = [issue, pr].filter(Boolean);
   const events = cards.map((n) => listOf(gh, `repos/${repo}/issues/${n}/events`));
   if (events.some((e) => e === null)) return false;
   const time = (e) => Date.parse(e.created_at);
-  const labeled = events.flat().filter((e) => e?.event === 'labeled');
-  const start = Math.max(...labeled.filter((e) => e.label?.name === RUNNING).map(time));
+  const isLock = (e) => e?.event === 'labeled' && e.label?.name === RUNNING;
+  const start = Math.max(...events.flat().filter(isLock).map(time));
   if (!Number.isFinite(start)) return false;
-  if (labeled.some((e) => HAND_BACK.includes(e.label?.name) && time(e) >= start)) return true;
+  // What happened on each card since the lock: after that card's own latest lock in its list (GitHub keeps the order,
+  // the time only counts the second), and not before the latest lock of the run.
+  const since = events.map((list) => list.slice(list.findLastIndex(isLock) + 1).filter((e) => time(e) >= start));
+  if (since.flat().some((e) => e?.event === 'labeled' && HAND_BACK.includes(e.label?.name))) return true;
+  const comments = (n) => listOf(gh, `repos/${repo}/issues/${n}/comments`) || [];
+  if (pr && prLabels && !prLabels.includes('factory:fixing') && !prLabels.includes('factory:blocked') && !prLabels.includes('factory:checks')
+    && OWNER_TURN.some((l) => prLabels.includes(l))) {
+    const prSince = since[cards.indexOf(pr)];
+    const moved = prSince.some((e) => ['labeled', 'unlabeled'].includes(e?.event) && STEPS.includes(e.label?.name));
+    const owner = String(repo).split('/')[0];
+    if (!moved && cards.some((n) => comments(n).some((c) => agentReply(c) && trusted(c, owner) && time(c) >= start))) return true;
+  }
   if (!issue) return false;
-  return (listOf(gh, `repos/${repo}/issues/${issue}/comments`) || []).some((c) => UPSTREAM.test(c?.body || '') && time(c) >= start);
+  return comments(issue).some((c) => UPSTREAM.test(c?.body || '') && time(c) >= start);
 }
 
 const labelsOf = (gh, repo, n) => {
@@ -85,14 +118,26 @@ function prOf(gh, repo, issue) {
   } catch { return null; }
 }
 
+// Every call gets what is left of the budget as its time limit; once it is spent, the calls fail (the lock stays, the
+// relay frees it).
+function budgeted(gh, now, budget) {
+  const end = now() + budget;
+  return (args) => {
+    const left = end - now();
+    if (left <= 0) throw new Error('budget spent');
+    return gh(args, { timeout: left });
+  };
+}
+
 // Takes `factory:running` off the run's issue and PR when the card is at rest. Returns the cards released.
-// `gh` is the agent's own GitHub access (REST only, see AGENT.md).
-export function releaseRun(run, gh = defaultGh) {
+// `gh` is the agent's own GitHub access (REST only, see AGENT.md), called with the time it may take.
+export function releaseRun(run, rawGh = defaultGh, { now = Date.now, budget = BUDGET_MS } = {}) {
   if (!run?.repo) return [];
+  const gh = budgeted(rawGh, now, budget);
   const pr = run.pr || (run.issue ? prOf(gh, run.repo, run.issue) : null);
   const issueLabels = run.issue ? labelsOf(gh, run.repo, run.issue) : null;
   const prLabels = pr ? labelsOf(gh, run.repo, pr) : null;
-  if (!atRest({ stage: run.stage, issueLabels, prLabels, handedBack: run.stage !== 'question' && handedBack(gh, run.repo, run.issue, pr) })) return [];
+  if (!atRest({ stage: run.stage, issueLabels, prLabels, handedBack: run.stage !== 'question' && handedBack(gh, run.repo, run.issue, pr, prLabels) })) return [];
   const released = [];
   for (const [n, labels] of [[run.issue, issueLabels], [pr, prLabels]]) {
     if (!n || !labels?.includes(RUNNING)) continue;
@@ -104,8 +149,8 @@ export function releaseRun(run, gh = defaultGh) {
   return released;
 }
 
-function defaultGh(args) {
-  return execFileSync('gh', args, { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'ignore'] });
+function defaultGh(args, { timeout = BUDGET_MS } = {}) {
+  return execFileSync('gh', args, { encoding: 'utf8', timeout: Math.min(timeout, 15_000), stdio: ['ignore', 'pipe', 'ignore'] });
 }
 
 // Called by the Stop hook with the session's journal.

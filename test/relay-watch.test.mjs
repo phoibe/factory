@@ -244,7 +244,7 @@ const AT = (hhmm) => Date.parse(`2026-12-02T${hhmm}Z`);
 const labeledAt = (name, iso) => ({ event: 'labeled', label: { name }, created_at: `2026-12-02T${iso}Z` });
 const aliveNote = (hhmmss) => ({ id: 9, user: { login: 'github-actions[bot]' }, created_at: '2026-12-02T09:40:00Z', body: `<!-- factory-session -->\n<!-- factory-agent -->\nDernier lancement de l'agent : **mise à jour de la branche**, à 10:40.${hhmmss ? `\n<!-- factory-alive 2026-12-02T${hhmmss}Z -->` : ''}` });
 // PR 570 « Closes #562 », in recette with the lock left behind on both cards. `prEvents`: the PR's label history.
-const recette = ({ prLabels = [L.acceptance, L.running], issueLabels = [L.feature, L.building, L.running], prEvents, alive = '10:08:00', pending = false, more = [] } = {}) => fakeGh({
+const recette = ({ prLabels = [L.acceptance, L.running], issueLabels = [L.feature, L.building, L.running], prEvents, issueEvents, alive = '10:08:00', pending = false, more = [], prComments = [], issueComments = [] } = {}) => fakeGh({
   issues: [
     { number: 562, labels: issueLabels },
     { number: 570, labels: [...prLabels, ...(pending ? [L.pending] : [])], pull_request: {} },
@@ -253,10 +253,10 @@ const recette = ({ prLabels = [L.acceptance, L.running], issueLabels = [L.featur
   ],
   prs: [{ number: 570, state: 'open', body: 'Closes #562', head: { sha: 'abc', ref: 'claude/issue-562-x' }, labels: prLabels }, ...more],
   events: {
-    562: [labeledAt(L.running, '09:40:00')],
+    562: issueEvents || [labeledAt(L.running, '09:40:00')],
     570: prEvents || [labeledAt(L.running, '09:40:00'), labeledAt(L.checks, '10:08:37'), labeledAt(L.acceptance, '10:31:00')],
   },
-  comments: { 570: [aliveNote(alive), ...(pending ? [{ id: 11, user: { login: 'phoibe' }, created_at: '2026-12-02T10:35:00Z', body: 'le bouton est trop petit' }] : [])] },
+  comments: { 562: issueComments, 570: [aliveNote(alive), ...prComments, ...(pending ? [{ id: 11, user: { login: 'phoibe' }, created_at: '2026-12-02T10:35:00Z', body: 'le bouton est trop petit' }] : [])] },
 });
 const removed = (gh, n) => gh.calls.some((c) => c[0] === 'remove' && c[1] === n && c[2] === L.running);
 const replays = (gh) => gh.calls.filter((c) => c[0] === 'dispatch').map((c) => JSON.parse(c[3]?.payload || '{}').replay).filter(Boolean);
@@ -336,4 +336,53 @@ test('issue #674: the tick still frees the stuck recette and replays it in the s
   assert.ok(removed(gh, 570) && removed(gh, 562), JSON.stringify(gh.calls));
   assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 570 && c[2] === L.pending), JSON.stringify(gh.calls));
   assert.deepEqual(replays(gh), []);
+});
+
+// Review of #674 (round 2): two ends of a run put no hand-back label. A fix on a remark that pushes nothing (a question,
+// a setting on the owner's side) leaves the PR in recette, labels untouched (agent/stages/acceptance-fix.md, step 4);
+// an answer to the owner on a building issue whose PR is in recette changes no step (feedback.md). The agent's reply
+// since the lock is then its hand-back: past HANDOVER_MINUTES with nothing moving, the lock is freed.
+const reply = (hhmm, extra = '') => ({ id: 20, user: { login: 'claude[bot]' }, created_at: `2026-12-02T${hhmm}:00Z`, body: `<!-- factory-agent -->\nIl faut ajouter la variable chez l'hébergeur : voici les clics.${extra}` });
+const remarkRun = (opts = {}) => recette({ prEvents: [labeledAt(L.acceptance, '09:00:00'), labeledAt(L.running, '09:40:00')], alive: '09:50:00', ...opts });
+
+test('issue #674: a fix on a remark that answered without code is freed, and the owner\'s « ok » merges', async () => {
+  const gh = remarkRun({ prComments: [reply('09:55')] });
+  const { relay } = make(gh, [], { at: AT('10:40') });
+  await relay.handle(owner(570, 'ok', [L.acceptance, L.running], 'pr'), { ownerLogin: 'phoibe' });
+  assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 570), JSON.stringify(gh.calls));
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.pending), JSON.stringify(gh.calls));
+});
+
+test('issue #674: an answer to the owner on a building issue whose PR is in recette frees the issue', async () => {
+  const gh = recette({ prLabels: [L.acceptance], prEvents: [labeledAt(L.checks, '08:00:00'), labeledAt(L.acceptance, '09:00:00')], issueComments: [reply('09:50')] });
+  const { relay, sent } = make(gh, [], { at: AT('10:40') });
+  await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
+  assert.ok(removed(gh, 562), JSON.stringify(gh.calls));
+  assert.equal(sent.length, 0);
+});
+
+test('issue #674: a reply does not free a lock while the agent may still be at work', async () => {
+  const cases = {
+    'reply 20 min ago': [{ prComments: [reply('10:20')] }, '10:40'],
+    'sign of life 5 min ago': [{ prComments: [reply('09:55')], alive: '10:35:00' }, '10:40'],
+    'only an estimate': [{ prComments: [{ ...reply('09:55'), body: '<!-- factory-agent -->\n<!-- factory-estimate size=small min=5 max=20 -->\nPetite correction.' }] }, '10:40'],
+    'a message of the relay': [{ prComments: [reply('09:55', '\n\n---\n_Message automatique de la software factory_')] }, '10:40'],
+    'a reply before the lock': [{ prComments: [reply('09:30')] }, '10:40'],
+    'a reply by a stranger': [{ prComments: [{ ...reply('09:55'), user: { login: 'stranger' } }] }, '10:40'],
+    'the recette label taken off since the lock': [{ prLabels: [L.running], prEvents: [labeledAt(L.acceptance, '09:00:00'), labeledAt(L.running, '09:40:00'), { event: 'unlabeled', label: { name: L.acceptance }, created_at: '2026-12-02T09:58:00Z' }], prComments: [reply('09:55')] }, '10:40'],
+  };
+  for (const [name, [opts, at]] of Object.entries(cases)) {
+    const gh = remarkRun(opts);
+    const { relay, sent } = make(gh, [], { at: AT(at) });
+    await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
+    assert.ok(!removed(gh, 570) && !removed(gh, 562), `${name}: ${JSON.stringify(gh.calls)}`);
+    assert.equal(sent.length, 0, name);
+  }
+});
+
+test('issue #674: a reply during a build with no PR handed back keeps the issue locked', async () => {
+  const gh = recette({ prLabels: [L.fixing], prEvents: [labeledAt(L.fixing, '09:39:00')], issueComments: [reply('09:50')] });
+  const { relay } = make(gh, [], { at: AT('10:40') });
+  await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
+  assert.ok(!removed(gh, 562), JSON.stringify(gh.calls));
 });
