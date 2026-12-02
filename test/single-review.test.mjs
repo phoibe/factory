@@ -73,3 +73,17 @@ test('AGENT.md: Revues allégées only caps the effort; the guide says what a ro
   assert.match(economy, /ne change que l'effort/);
   assert.match(economy, /toujours courte[^.]*sauf[^.]*sensible[^.]*ordres de bourse/);
 });
+
+test('guide: after the last round, only a problem that would launch a round escalates; a spec gap or rule is fixed', () => {
+  const i = rounds.indexOf('Si la revue qui suit le tour {{maxLoops}}');
+  assert.ok(i >= 0);
+  const last = rounds.slice(i);
+  assert.match(last, /problème bloquant confirmé qui lancerait un tour/);
+  assert.match(last, /écart avec la spec ou avec une règle écrite[^.]*corrigé[^.]*tests[^.]*sans escalade/);
+});
+
+test('build.md: escalates after the last round only on a problem that would launch a round; a round is not always short', () => {
+  const s = STEPS['build.md']();
+  assert.match(s, /S'il reste après le dernier tour un problème bloquant confirmé qui lancerait un tour/);
+  assert.doesNotMatch(s, /revue neuve, courte/);
+});

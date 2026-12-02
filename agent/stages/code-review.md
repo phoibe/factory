@@ -85,9 +85,12 @@ dans la PR, sans suite.
   `models.review.effort`.
 - Une revue sans problème bloquant confirmé termine l'étape, même s'il reste des remarques, y compris quand elle ne
   signale que des problèmes qui ne se reproduisent pas : aucun tour n'est compté.
-- Si la revue qui suit le tour {{maxLoops}} a encore un problème bloquant confirmé : ne le corrige pas, escalade comme
-  le dit l'étape (message simple sur l'issue, `factory:blocked`). Ce message dit en plus, en mots simples, comment le
-  problème a été démontré : ce qui a été essayé, ce qu'on a vu, ce qu'on attendait, sans commande ni code.
+- Si la revue qui suit le tour {{maxLoops}} a encore un problème bloquant confirmé qui lancerait un tour (prouvé par
+  une commande, ou sécurité ou perte de données ; changement sensible ou ordres de bourse : tout problème bloquant
+  confirmé) : ne le corrige pas, escalade comme le dit l'étape (message simple sur l'issue, `factory:blocked`). Ce
+  message dit en plus, en mots simples, comment le problème a été démontré : ce qui a été essayé, ce qu'on a vu, ce
+  qu'on attendait, sans commande ni code. Un écart avec la spec ou avec une règle écrite constaté à la lecture, hors
+  changement sensible ou ordres de bourse, est corrigé puis vérifié par les tests, sans escalade.
 
 ## Dans la PR
 
