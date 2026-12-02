@@ -32,6 +32,7 @@ export function launchesPart(ctx) {
     for (const n of targets) {
       await gh.removeLabel(n, L.running);
       await gh.addLabels(n, [L.running]);
+      ctx.lockedNow?.add(n);
     }
     let attachments = [];
     try {

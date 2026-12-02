@@ -6,6 +6,9 @@ import { SHOTS_BRANCH, LOCK_MINUTES, ALIVE_MINUTES, LOCK_MAX_MINUTES, HANDOVER_M
 import { aliveAt } from '../../agent/scripts/alive.mjs';
 import { readRelaunch } from '../lib/relaunch.mjs';
 
+// The PR steps where no agent works: the checks run, the owner looks at the captures or tries the feature.
+const PR_HANDOVER = [L.checks, L.visualReview, L.acceptance];
+
 export function statePart(ctx) {
   const { gh, repo, now } = ctx;
   const takesPlace = (...a) => ctx.takesPlace(...a);
@@ -23,6 +26,10 @@ export function statePart(ctx) {
   // A place is taken only while the agent builds: once the card's PR is open (checks, captures, recette), the
   // next card can start (owner's rule). A blocked card has given up its place too, until the owner answers.
   const woken = new Set(); // cards wakeWaiters resumed during this relay run
+  // Cards the event being handled just locked (fireAgent): GitHub's event list can still miss the new `labeled` event,
+  // and the end-of-event pass over stale locks (issue #674) must never take the old one for the agent just launched.
+  // Emptied when the next event starts (events.mjs, handle).
+  const lockedNow = new Set();
   ctx.dequeues = 0; // queue checks made during this relay run (see refilling)
   // A blocked card's comments, read once per relay run while the card does not change (its `updated_at` moves with
   // every new comment): the queue is checked several times per run, and the alerts read the same cards.
@@ -56,6 +63,7 @@ export function statePart(ctx) {
 
   async function lockFresh(number, labels) {
     if (!labels.includes(L.running)) return false;
+    if (lockedNow.has(number)) return true;
     const start = await lockStart(number);
     if (start === null) return false;
     const age = now() - start;
@@ -80,7 +88,11 @@ export function statePart(ctx) {
   // the agent's last word since the lock was taken is its message for him (for questions and a spec, a published
   // round: it ends with the upstream proof line, which the early estimate does not carry), and nothing has moved since
   // for HANDOVER_MINUTES, neither a comment nor a sign of life.
+  // Issue #674: the same for a PR the agent handed back to its checks (then captures or recette), and for the building
+  // issue of such a PR (the lock taken on both cards by one run).
   async function handedOver(number, labels, start) {
+    if (PR_HANDOVER.some((l) => labels.includes(l))) return prHandedOver(number, labels, start);
+    if (labels.includes(L.building) && !labels.includes(L.blocked)) return issueHandedOver(number, start);
     const waits = labels.includes(L.blocked) || (!labels.includes(L.building) && !labels.includes(L.autoGo) && [L.grilling, L.specReview].some((l) => labels.includes(l)));
     if (!waits) return false;
     const owner = String(repo || '').split('/')[0];
@@ -93,6 +105,42 @@ export function statePart(ctx) {
     return now() - moved >= HANDOVER_MINUTES * 60_000;
   }
 
+  // The agent's last sign of life on these cards since `start` (ms), or 0.
+  async function lastAlive(numbers, start) {
+    const owner = String(repo || '').split('/')[0];
+    let last = 0;
+    for (const n of numbers.filter(Boolean)) {
+      const note = ((await gh.listComments(n)) || []).find((c) => (c.body || '').includes(SESSION_MARKER) && trustedAuthor(c, owner));
+      const at = aliveAt(note?.body);
+      if (at !== null && at >= start) last = Math.max(last, at);
+    }
+    return last;
+  }
 
-  return { outputs, liveLabels, postedCaptures, fromFork, woken, commentCache, cardComments, inFlight, lockStart, lockFresh, signOfLife, handedOver };
+  // A PR the agent put back on its checks since its lock was taken (the end of a build, a fix, a branch update), at a
+  // step where no agent works (checks, captures, recette; never `fixing`), and nothing has moved since for
+  // HANDOVER_MINUTES (no sign of life on the PR nor on its issue). An agent started on a remark (captures, recette)
+  // keeps its lock: the step's label predates it, and it never put the checks label since.
+  async function prHandedOver(number, labels, start) {
+    if (labels.includes(L.fixing) || labels.includes(L.blocked)) return false;
+    const events = (await gh.listEvents(number)) || [];
+    const handed = events.filter((e) => e.event === 'labeled' && e.label?.name === L.checks).map((e) => Date.parse(e.created_at)).filter((t) => t >= start).pop();
+    if (handed === undefined) return false;
+    const pr = await gh.getPr?.(number).catch(() => null);
+    const moved = Math.max(handed, await lastAlive([number, pr && !fromFork(pr) ? prIssue(pr) : null], start));
+    return now() - moved >= HANDOVER_MINUTES * 60_000;
+  }
+
+  // The building issue of a PR handed over (issue #674): the run locked both, the issue is free with its PR. Only a
+  // PR handed over since the issue's own lock was taken: an agent started later on the issue keeps it.
+  async function issueHandedOver(number, start) {
+    const pulls = ((await gh.listPulls?.().catch(() => null)) || []).filter((p) => !fromFork(p) && prIssue(p) === number);
+    for (const p of pulls) {
+      const labels = await liveLabels(p.number);
+      if (PR_HANDOVER.some((l) => labels.includes(l)) && (await prHandedOver(p.number, labels, start))) return true;
+    }
+    return false;
+  }
+
+  return { outputs, liveLabels, postedCaptures, fromFork, woken, commentCache, cardComments, inFlight, lockedNow, lockStart, lockFresh, signOfLife, handedOver, lastAlive, prHandedOver, issueHandedOver };
 }

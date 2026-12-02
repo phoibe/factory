@@ -236,3 +236,104 @@ test('a spec waiting for validation, nothing moved since: lock freed, no agent l
   assert.ok(lockRemoved(gh), JSON.stringify(gh.calls));
   assert.equal(sent.length, 0);
 });
+
+// Issue #674: the branch update agent put the PR back on its checks (10:08:37), then stopped without taking off its
+// lock. The checks passed and the recette waits for the owner (10:31), but the card stayed « Un agent travaille »:
+// the lock was only released at a tick, a few a day. Now every event of the relay frees such a lock.
+const AT = (hhmm) => Date.parse(`2026-12-02T${hhmm}Z`);
+const labeledAt = (name, iso) => ({ event: 'labeled', label: { name }, created_at: `2026-12-02T${iso}Z` });
+const aliveNote = (hhmmss) => ({ id: 9, user: { login: 'github-actions[bot]' }, created_at: '2026-12-02T09:40:00Z', body: `<!-- factory-session -->\n<!-- factory-agent -->\nDernier lancement de l'agent : **mise à jour de la branche**, à 10:40.${hhmmss ? `\n<!-- factory-alive 2026-12-02T${hhmmss}Z -->` : ''}` });
+// PR 570 « Closes #562 », in recette with the lock left behind on both cards. `prEvents`: the PR's label history.
+const recette = ({ prLabels = [L.acceptance, L.running], issueLabels = [L.feature, L.building, L.running], prEvents, alive = '10:08:00', pending = false, more = [] } = {}) => fakeGh({
+  issues: [
+    { number: 562, labels: issueLabels },
+    { number: 570, labels: [...prLabels, ...(pending ? [L.pending] : [])], pull_request: {} },
+    { number: 600, labels: [] },
+    ...more.map((p) => ({ number: p.number, labels: p.labels, pull_request: {} })),
+  ],
+  prs: [{ number: 570, state: 'open', body: 'Closes #562', head: { sha: 'abc', ref: 'claude/issue-562-x' }, labels: prLabels }, ...more],
+  events: {
+    562: [labeledAt(L.running, '09:40:00')],
+    570: prEvents || [labeledAt(L.running, '09:40:00'), labeledAt(L.checks, '10:08:37'), labeledAt(L.acceptance, '10:31:00')],
+  },
+  comments: { 570: [aliveNote(alive), ...(pending ? [{ id: 11, user: { login: 'phoibe' }, created_at: '2026-12-02T10:35:00Z', body: 'le bouton est trop petit' }] : [])] },
+});
+const removed = (gh, n) => gh.calls.some((c) => c[0] === 'remove' && c[1] === n && c[2] === L.running);
+const replays = (gh) => gh.calls.filter((c) => c[0] === 'dispatch').map((c) => JSON.parse(c[3]?.payload || '{}').replay).filter(Boolean);
+
+test('issue #674: a PR handed to the recette, its lock left behind, is freed by any owner event, without a tick', async () => {
+  const gh = recette();
+  const { relay, sent } = make(gh, [], { at: AT('10:40') });
+  await relay.handle(owner(600, 'une idée en passant', []), { ownerLogin: 'phoibe' });
+  assert.ok(removed(gh, 570), `PR lock: ${JSON.stringify(gh.calls)}`);
+  assert.ok(removed(gh, 562), `issue lock: ${JSON.stringify(gh.calls)}`);
+  assert.equal(sent.length, 0); // no agent: the card waits for the owner
+  assert.deepEqual(replays(gh).sort(), [562, 570]); // replayed in fresh runs: messages written meanwhile are handled
+});
+
+test('issue #674: the owner\'s « ok » on the stuck recette merges it instead of waiting', async () => {
+  const gh = recette();
+  const { relay } = make(gh, [], { at: AT('10:40') });
+  await relay.handle(owner(570, 'ok', [L.acceptance, L.running], 'pr'), { ownerLogin: 'phoibe' });
+  assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 570), JSON.stringify(gh.calls));
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.pending), JSON.stringify(gh.calls));
+});
+
+test('issue #674: the lock is kept while the agent may still be at work after handing the PR over', async () => {
+  for (const [name, at, alive] of [['12 min after the checks', '10:20', '10:08:00'], ['sign of life 5 min ago', '10:40', '10:35:00']]) {
+    const gh = recette({ alive });
+    const { relay, sent } = make(gh, [], { at: AT(at) });
+    await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
+    assert.ok(!removed(gh, 570) && !removed(gh, 562), `${name}: ${JSON.stringify(gh.calls)}`);
+    assert.equal(sent.length, 0, name);
+  }
+});
+
+test('issue #674: an agent at work on a recette remark keeps its lock, and the owner\'s message waits', async () => {
+  // Recette asked at 09:00, the owner's remark started the agent at 09:40; quiet for 28 min, no checks label since.
+  const gh = recette({ prEvents: [labeledAt(L.acceptance, '09:00:00'), labeledAt(L.running, '09:40:00')], alive: '10:12:00' });
+  const { relay, sent } = make(gh, [], { at: AT('10:40') });
+  await relay.handle(owner(570, 'et la couleur aussi', [L.acceptance, L.running], 'pr'), { ownerLogin: 'phoibe' });
+  assert.ok(!removed(gh, 570) && !removed(gh, 562), JSON.stringify(gh.calls));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 570 && c[2] === L.pending), JSON.stringify(gh.calls));
+  assert.equal(sent.length, 0);
+});
+
+test('issue #674: a PR being fixed keeps its lock until the time limit', async () => {
+  const fixing = [L.fixing, L.running];
+  for (const [at, freed] of [['10:40', false], ['12:09', false], ['12:11', true]]) {
+    const gh = recette({ prLabels: fixing, issueLabels: [L.feature, L.building], prEvents: [labeledAt(L.fixing, '09:39:00'), labeledAt(L.running, '09:40:00')], alive: '09:50:00' });
+    const { relay } = make(gh, [], { at: AT(at) });
+    await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
+    assert.equal(removed(gh, 570), freed, at);
+  }
+});
+
+test('issue #674: an event that launches an agent never frees the lock it just took', async () => {
+  // The fake keeps the old label history: the new lock only exists in this relay run.
+  const gh = recette({ prLabels: [L.acceptance, L.running], prEvents: [labeledAt(L.acceptance, '09:00:00'), labeledAt(L.running, '09:00:00'), labeledAt(L.checks, '09:01:00')], alive: null });
+  const { relay, sent } = make(gh, [], { at: AT('12:00') });
+  await relay.handle(owner(570, 'change la couleur du bouton', [L.acceptance, L.running], 'pr'), { ownerLogin: 'phoibe' });
+  assert.equal(payloadOf(sent[0].body).stage, 'acceptance-fix');
+  const live = await names(gh, 570);
+  assert.ok(live.includes(L.running), JSON.stringify(gh.calls));
+  assert.deepEqual(replays(gh), []);
+});
+
+test('issue #674: a checks event on one PR keeps its outputs; the stale lock of another is replayed in its own run', async () => {
+  const gh = recette({ more: [{ number: 580, state: 'open', mergeable_state: 'clean', body: 'Closes #590', head: { sha: 'def', ref: 'claude/issue-590-y' }, labels: [L.checks] }] });
+  const { relay } = make(gh, [], { cfg: { ...config, stages: { ...config.stages, checks: true } }, at: AT('10:40') });
+  const { outputs } = await relay.handle({ kind: 'pr', event: 'pull_request', action: 'labeled', addedLabel: L.checks, number: 580, labels: [L.checks], fromOwner: true }, { ownerLogin: 'phoibe' });
+  assert.equal(outputs.pr, '580');
+  assert.ok(removed(gh, 570), JSON.stringify(gh.calls));
+  assert.deepEqual(replays(gh).sort(), [562, 570]);
+});
+
+test('issue #674: the tick still frees the stuck recette and replays it in the same run', async () => {
+  const gh = recette({ pending: true });
+  const { relay } = make(gh, [], { at: AT('10:40') });
+  await relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(removed(gh, 570) && removed(gh, 562), JSON.stringify(gh.calls));
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 570 && c[2] === L.pending), JSON.stringify(gh.calls));
+  assert.deepEqual(replays(gh), []);
+});

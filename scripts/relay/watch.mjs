@@ -454,15 +454,20 @@ export function watchPart(ctx) {
     }
   }
 
-  // A lock older than the agent's time limit on any other card (grilling, PR fix…): the agent is gone. Released the
-  // way the agent would have, so messages written meanwhile are handled.
-  async function releaseStaleLocks(ownerLogin) {
+  // A lock older than the agent's time limit on any other card (grilling, PR fix…), or left behind by an agent that
+  // handed its card over (issues #658, #674): the agent is gone. Released the way the agent would have, so messages
+  // written meanwhile are handled: replayed here on the tick; after any other event, in a fresh run of the relay
+  // (`dispatch`), so that the event's own outputs (checks, agent job) are not overwritten by the replay's.
+  async function releaseStaleLocks(ownerLogin, { dispatch = false } = {}) {
     for (const item of (await gh.listIssues({ labels: L.running })) || []) {
       const labels = await liveLabels(item.number);
       if (!labels.includes(L.running) || (await lockFresh(item.number, labels))) continue;
       await gh.removeLabel(item.number, L.running);
       log(`guard: stale lock released on #${item.number}`);
-      await handle({ kind: 'replay', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: item.number, labels: [] }, { ownerLogin });
+      if (dispatch) {
+        const ref = (await gh.getRepo())?.default_branch || 'main';
+        await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ replay: item.number }) }).catch((e) => log(`replay of #${item.number} not started: ${e.message}`));
+      } else await handle({ kind: 'replay', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: item.number, labels: [] }, { ownerLogin });
     }
   }
 
