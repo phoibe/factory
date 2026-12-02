@@ -90,7 +90,31 @@ function responseFailed(res) {
   return FAILED_TEXT.test([res.stdout, res.stderr, res.output].filter(Boolean).join('\n'));
 }
 
-// One hook input -> one journal entry, or null when there is nothing worth keeping.
+// A Bash call -> its journal entries: the design declaration and/or the test run (one command may do both).
+// The exit status of a chained command cannot be told apart: when it also runs the tests, a failure is the
+// tests' (the red step of TDD) and the declaration is kept; a declaration alone that failed declares nothing.
+export function bashEntries(cmd, failed) {
+  const design = designEntry(cmd);
+  const test = isTestCommand(cmd);
+  return [
+    ...(design && (test || !failed) ? [design] : []),
+    ...(test ? [{ kind: 'test', cmd: shownCommand(cmd), ok: !failed }] : []),
+  ];
+}
+
+// One hook input -> its journal entries (usually one, none when there is nothing worth keeping).
+export function entriesFor(input, now = new Date()) {
+  const t = now.toISOString();
+  const ev = input.hook_event_name;
+  if (input.tool_name === 'Bash' && (ev === 'PostToolUse' || ev === 'PostToolUseFailure')) {
+    const failed = ev !== 'PostToolUse' || responseFailed(input.tool_response);
+    return bashEntries(String(input.tool_input?.command || ''), failed).map((e) => ({ t, ...e }));
+  }
+  const entry = entryFor(input, now);
+  return entry ? [entry] : [];
+}
+
+// One hook input -> its first journal entry, or null (entriesFor gives them all).
 export function entryFor(input, now = new Date()) {
   const t = now.toISOString();
   const ev = input.hook_event_name;
@@ -110,12 +134,7 @@ export function entryFor(input, now = new Date()) {
     if (agent) return { t, ...agent };
   }
   if (input.tool_name === 'Bash' && (ev === 'PostToolUse' || ev === 'PostToolUseFailure')) {
-    const cmd = String(input.tool_input?.command || '');
-    const design = designEntry(cmd);
-    if (design) return ev === 'PostToolUse' && !responseFailed(input.tool_response) ? { t, ...design } : null;
-    if (!isTestCommand(cmd)) return null;
-    const ok = ev === 'PostToolUse' && !responseFailed(input.tool_response);
-    return { t, kind: 'test', cmd: shownCommand(cmd), ok };
+    return entriesFor(input, now)[0] ?? null;
   }
   return null;
 }
@@ -123,8 +142,9 @@ export function entryFor(input, now = new Date()) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
-    const entry = entryFor(input);
-    if (entry) {
+    const entries = entriesFor(input);
+    if (entries.length) {
+      const entry = entries[0];
       const projectDir = process.env.CLAUDE_PROJECT_DIR || input.cwd || '.';
       const session = String(input.session_id || 'session').replace(/[^\w-]/g, '').slice(0, 36);
       let root;
@@ -137,7 +157,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       let seen = '';
       try { seen = readFileSync(file, 'utf8'); } catch { /* new file */ }
       const dup = id ? seen.includes(`"id":${JSON.stringify(id)}`) : entry.kind === 'run' && seen.split('\n').some((l) => l.includes('"kind":"run"') && l.includes(`"stage":${JSON.stringify(entry.stage)}`));
-      if (!dup) appendFileSync(file, JSON.stringify(id ? { ...entry, id } : entry) + '\n');
+      if (!dup) appendFileSync(file, entries.map((e) => JSON.stringify(id ? { ...e, id } : e) + '\n').join(''));
     }
     // The agent's sign of life on the card, so the factory does not take a long run for a dead one (alive.mjs).
     if (input.hook_event_name !== 'UserPromptSubmit') {

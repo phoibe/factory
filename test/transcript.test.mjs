@@ -132,3 +132,14 @@ test('a classification command that failed in the transcript records nothing (is
   const out = fromTranscript([prompt, use('d', 'Bash', { command: 'node .factory/scripts/design-scope.mjs retouche' }), failed].map((o) => JSON.stringify(o)));
   assert.deepEqual(out.filter((e) => e.kind === 'design'), []);
 });
+
+test('a classification chained with a red test run keeps the declaration and the red test (issue #679)', () => {
+  const failed = { type: 'user', timestamp: '3', message: { content: [{ type: 'tool_result', tool_use_id: 'd', is_error: true, content: '# fail 1' }] } };
+  const out = fromTranscript([prompt, use('d', 'Bash', { command: 'node .factory/scripts/design-scope.mjs retouche; npm test' }), failed].map((o) => JSON.stringify(o)));
+  assert.deepEqual(out.filter((e) => e.kind !== 'run').map((e) => [e.kind, e.scope ?? e.ok]), [['design', 'retouche'], ['test', false]]);
+});
+
+test('a classification chained with a green test run gives both entries (issue #679)', () => {
+  const out = fromTranscript([prompt, use('d', 'Bash', { command: 'node .factory/scripts/design-scope.mjs retouche && npm test' }), result('d', '# pass 3\n# fail 0')].map((o) => JSON.stringify(o)));
+  assert.deepEqual(out.filter((e) => e.kind !== 'run').map((e) => [e.kind, e.scope ?? e.ok]), [['design', 'retouche'], ['test', true]]);
+});

@@ -81,7 +81,9 @@ critique design », la critique a lieu ; s'il écrit « c'est une simple retouch
 **Déclare ton classement** une fois, avec une commande, depuis le dossier du projet :
 `node .factory/scripts/design-scope.mjs retouche` ou `node .factory/scripts/design-scope.mjs critique`. Une
 déclaration plus récente remplace la précédente (par exemple quand le propriétaire conteste ton classement dans un
-run suivant). Sans déclaration, le verrou réclame la critique design dès que l'interface change.
+run suivant). Sans déclaration, le verrou réclame la critique design dès que l'interface change. Lance cette
+commande seule, sans l'enchaîner à une autre (ni `&&`, ni `;`, surtout pas avec les tests) : le journal la lit
+mieux ainsi.
 
 **Dans ton message de fin** (celui qui donne le lien de la PR), écris le classement en une ligne, pour que le
 propriétaire puisse le contester : « Petite retouche : pas de critique design », ou « Critique design faite sur
@@ -132,7 +134,7 @@ toujours tous leurs écrans.
 7. **Score dans la demande** : le propriétaire doit voir le score sans ouvrir la PR. Seulement pour une feature
    (`build.md`), une amélioration UI (`ui-polish.md`), une review générale (`audit.md`)
    ou une correction de bug qui a eu sa critique design (`bugfix.md`) ; dans les autres étapes (correction après
-   recette, rattrapage, socle), n'ajoute aucune ligne de score à ton message de fin, ni de message à part pour le
+   recette, retouche des captures, rattrapage, socle), même si le propriétaire y a demandé la critique, n'ajoute aucune ligne de score à ton message de fin, ni de message à part pour le
    score.
    Le court message de fin que tu postes sur la demande (celui qui donne le lien de la PR) contient une ligne de
    score, avec les mêmes chiffres que la section « Design » de la PR :
