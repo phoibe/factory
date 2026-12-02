@@ -122,8 +122,11 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    sa consigne) : un problème ne bloque que s'il est prouvé, le reste est une simple remarque. Revues allégées
    allumées et petite feature : cette relecture finale reçoit l'effort `medium` au plus, comme le dit `.factory/AGENT.md`. Fais vérifier puis
    corriger les problèmes bloquants confirmés (skill `receiving-code-review`, même guide dans la consigne ; sous-agent
-   `[role:code] [kind:review-fix] …`), puis relance une revue neuve (`[role:review] [kind:review-round] Tour <n>`). Au plus {{maxLoops}} tours, comptés comme le dit le guide.
-   S'il reste un problème bloquant confirmé après le dernier tour : ouvre quand même la PR en brouillon, explique le
+   `[role:code] [kind:review-fix] …`), puis, seulement si le guide le demande (problème prouvé par une commande, ou
+   risque de sécurité ou de perte de données ; changement sensible ou ordres de bourse : règle d'avant), relance une
+   revue neuve (`[role:review] [kind:review-round] Tour <n>`), qui relit ce que dit le guide. Au plus {{maxLoops}} tours, comptés comme le dit le guide.
+   S'il reste après le dernier tour un problème bloquant confirmé qui lancerait un tour (un écart avec la spec ou une
+   règle écrite se corrige, sauf changement sensible ou ordres de bourse, comme le dit le guide) : ouvre quand même la PR en brouillon, explique le
    blocage au propriétaire en langage simple sur l'issue, en disant comment le problème a été démontré, mets
    `factory:blocked` et termine.
 5 bis. **Revue de sécurité**, seulement si la spec est **sensible** (connexion, codes, comptes, données

@@ -6,7 +6,7 @@ des skills manquants. Fais-les maintenant, sur la branche de la PR, avec l'outil
 1. **`requesting-code-review`** : fais relire le diff de la PR par un **sous-agent** neuf (rôle `review` : c'est la relecture finale) (skill
    `requesting-code-review`), contre la spec et les standards du dépôt, en suivant `.factory/stages/code-review.md`
    (mets-le dans sa consigne) : un problème ne bloque que s'il est prouvé. Fais vérifier puis corriger les problèmes
-   bloquants confirmés (skill `receiving-code-review`, même guide), puis une revue neuve. Au plus {{maxLoops}} tours.
+   bloquants confirmés (skill `receiving-code-review`, même guide), puis une revue neuve seulement si le guide le demande. Au plus {{maxLoops}} tours.
 2. **`impeccable`** : vérifie d'abord le classement de la demande (« Petite retouche ou critique design » dans
    `.factory/stages/design-pass.md`). Si c'est une petite retouche que le run a oublié de déclarer, déclare-la
    (`node .factory/scripts/design-scope.mjs retouche`) au lieu de lancer la critique. Sinon, suis `design-pass.md` sur

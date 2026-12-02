@@ -86,11 +86,49 @@ test('des réglages illisibles grisent la liste Mode, Se passer de Fable, les li
   }
 });
 
-// Re-critique of #643: « 2ᵉ » was left alone at the end of a line; « 2ᵉ et 3ᵉ relectures » never splits.
-test('la phrase de Revues allégées ne coupe jamais « 2ᵉ et 3ᵉ relectures »', async () => {
+const spaced = (s) => s.replace(/[\u00a0\u202f]/g, ' ').replace(/’/g, "'"); // typographic spaces and apostrophes
+
+// Issue #678: the box only caps the effort now; its sentence no longer speaks of rounds limited to the fixes.
+test('dans les réglages généraux, le texte sous la case Revues allégées est le nouveau et ne parle plus de relectures limitées aux corrections', async () => {
   await withPanel({}, async ({ page, url }) => {
     await openPage(page, url);
-    assert.match(await page.locator('#economy-help').textContent(), /2ᵉ\u00a0et\u00a03ᵉ\u00a0relectures/);
+    const help = spaced((await page.locator('#economy-help').textContent()).trim());
+    assert.equal(help, "Relecture finale d'une petite demande et relectures après correction à l'effort moyen au plus.");
+    assert.doesNotMatch(help, /limitées aux corrections|2ᵉ|3ᵉ/);
+  });
+});
+
+test('cocher ou décocher la case Revues allégées ne change rien d autre sur l écran : les modes et les réglages par rôle restent comme je les ai laissés', async () => {
+  await withPanel({ factoryFiles: { 'settings.json': { machine: 'dev-server', models: { code: 'sonnet' }, efforts: { review: 'low' } } } }, async ({ page, url }) => {
+    await openPage(page, url);
+    // Everything of the « Modèles » block except the box itself and the « unsaved » line.
+    const state = () => page.evaluate(() => ({
+      mode: document.querySelector('#mode option:checked').textContent.trim(),
+      lists: [...document.querySelectorAll('#general select')].map((s) => [s.id, s.value, s.disabled]),
+      fable: document.getElementById('without-fable').disabled,
+      help: document.getElementById('economy-help').textContent,
+      texts: [...document.querySelectorAll('#general fieldset p')].map((p) => p.textContent),
+    }));
+    const before = await state();
+    const box = page.getByRole('checkbox', { name: 'Revues allégées', exact: true });
+    await box.uncheck();
+    assert.deepEqual(await state(), before);
+    await box.check();
+    assert.deepEqual(await state(), before);
+  });
+});
+
+test('sur téléphone, la nouvelle phrase de Revues allégées ne fait pas déborder la page', async () => {
+  await withPanel({ viewport: { width: 390, height: 844 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Suivi' }).waitFor();
+    await page.getByText('Plus', { exact: true }).click();
+    await page.getByRole('button', { name: 'Réglages généraux' }).click();
+    await page.locator('#general:not([aria-busy])').waitFor();
+    const m = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth,
+      help: Math.round(document.getElementById('economy-help').getBoundingClientRect().right) }));
+    assert.ok(m.scroll <= 390, `horizontal scroll: ${m.scroll} > 390`);
+    assert.ok(m.help <= 390, `hint overflows: ${JSON.stringify(m)}`);
   });
 });
 

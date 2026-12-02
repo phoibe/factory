@@ -22,7 +22,7 @@ const grid = (page) => Promise.all(ROLES.map(async (r) => [await page.locator(`#
 const modeShown = async (page) => (await page.locator('#mode option:checked').textContent()).trim();
 const mode = (page) => page.getByRole('combobox', { name: 'Mode', exact: true });
 const ECONOME = [['opus', 'high'], ['sonnet', 'high'], ['opus', 'medium'], ['sonnet', 'high'], ['haiku', 'low']];
-const ECONOMY_HELP = 'Petites demandes : relecture finale en effort moyen au plus. 2ᵉ et 3ᵉ relectures limitées aux corrections.';
+const ECONOMY_HELP = "Relecture finale d'une petite demande et relectures après correction à l'effort moyen au plus.";
 const spaced = (s) => s.replace(/[\u00a0\u202f]/g, ' ').replace(/’/g, "'"); // typographic spaces and apostrophes
 
 test('le bloc Modèles commence par la liste Mode ; avec des réglages hors grille elle affiche Personnalisé', async () => {

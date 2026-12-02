@@ -24,6 +24,8 @@ Un problème n'est bloquant que s'il est **prouvé** par une commande que le rel
 problème bloquant, il donne trois choses : la commande exacte, ce qu'elle a affiché, et ce qu'elle aurait dû afficher.
 Une preuve fait tourner le code, les tests ou un contrôle du projet. Afficher un morceau de code (`cat`, `grep`,
 `git diff`) est une lecture, pas une preuve.
+Pour chaque problème bloquant, il dit aussi son genre : prouvé par une commande, sécurité ou perte de données, écart
+avec la spec, écart avec une règle écrite. C'est ce genre qui décide si une revue neuve repart (« Les tours »).
 
 Trois cas restent bloquants sans commande, parce qu'ils se constatent à la lecture :
 
@@ -60,17 +62,35 @@ dans la PR, sans suite.
 
 ## Les tours
 
-- Un tour ne compte que si au moins un problème bloquant a été confirmé puis corrigé : une revue neuve (un nouveau
-  sous-agent du rôle `review`) repart alors. Au plus {{maxLoops}} tours.
-- **Revues allégées** (`"economy": true` dans le payload) : la revue neuve d'un tour (`[kind:review-round]`) ne relit que
-  les corrections du tour et le code qu'elles touchent (appelants, tests, données lues ou écrites), avec `effort` =
-  `models.review.effort`, `medium` au plus (`high` ou `xhigh` devient `medium`, `low` reste `low`). Revues allégées
-  éteintes ou champ absent : chaque revue neuve relit tout le diff, à `models.review.effort`.
+- Après les corrections, une revue neuve (un nouveau sous-agent du rôle `review`, `[kind:review-round]`) ne repart que
+  si au moins un problème bloquant confirmé puis corrigé était **prouvé par une commande**, ou un problème de
+  **sécurité ou de perte de données** expliqué précisément. C'est un tour. Au plus {{maxLoops}} tours.
+- Un écart avec la spec ou avec une règle écrite, constaté à la lecture, reste bloquant : il est confirmé, corrigé, et
+  les tests sont relancés, mais il ne lance aucun tour. Une revue qui n'a que des problèmes de ce genre termine
+  l'étape une fois les corrections faites et les tests verts.
+- Plusieurs problèmes dans la même revue, dont un seul lance un tour : tous sont corrigés, puis une seule revue neuve
+  relit toutes les corrections de ce passage.
+- La revue neuve d'un tour est toujours courte : elle ne relit que les corrections du tour et le code qu'elles touchent
+  (appelants, tests, données lues ou écrites), jamais tout le changement, que les revues allégées soient allumées ou
+  non. Un défaut du code de départ que la première revue a manqué n'est plus cherché : il reste les tests, les
+  contrôles automatiques et la review générale.
+- **Revues allégées** (`"economy": true` dans le payload) : la revue neuve d'un tour reçoit `effort` =
+  `models.review.effort`, `medium` au plus (`high` ou `xhigh` devient `medium`, `low` reste `low`). Éteintes ou champ
+  absent : `models.review.effort`.
+- **Changement sensible ou ordres de bourse** (critères de l'étape 4 ter de `build.md` : connexion, codes, comptes,
+  données personnelles, argent, partage, suppression de données, ou ordres de bourse) : la règle d'avant, sans rien
+  changer. Un tour repart dès qu'au moins un problème bloquant a été confirmé puis corrigé, les trois cas constatés à
+  la lecture compris. Revues allégées allumées : la revue neuve ne relit que les corrections du tour et le code
+  qu'elles touchent, à l'effort `medium` au plus. Éteintes ou champ absent : elle relit tout le diff, à
+  `models.review.effort`.
 - Une revue sans problème bloquant confirmé termine l'étape, même s'il reste des remarques, y compris quand elle ne
   signale que des problèmes qui ne se reproduisent pas : aucun tour n'est compté.
-- Si la revue qui suit le tour {{maxLoops}} a encore un problème bloquant confirmé : ne le corrige pas, escalade comme
-  le dit l'étape (message simple sur l'issue, `factory:blocked`). Ce message dit en plus, en mots simples, comment le
-  problème a été démontré : ce qui a été essayé, ce qu'on a vu, ce qu'on attendait, sans commande ni code.
+- Si la revue qui suit le tour {{maxLoops}} a encore un problème bloquant confirmé qui lancerait un tour (prouvé par
+  une commande, ou sécurité ou perte de données ; changement sensible ou ordres de bourse : tout problème bloquant
+  confirmé) : ne le corrige pas, escalade comme le dit l'étape (message simple sur l'issue, `factory:blocked`). Ce
+  message dit en plus, en mots simples, comment le problème a été démontré : ce qui a été essayé, ce qu'on a vu, ce
+  qu'on attendait, sans commande ni code. Un écart avec la spec ou avec une règle écrite constaté à la lecture, hors
+  changement sensible ou ordres de bourse, est corrigé puis vérifié par les tests, sans escalade.
 
 ## Dans la PR
 
@@ -80,4 +100,5 @@ La partie technique (en anglais) a une section `Code review` :
   aurait dû afficher (pour un cas sans commande : le scénario, le critère de la spec, ou la règle citée et l'endroit),
   puis ce qui l'a corrigé ; `none` s'il n'y en avait pas ;
 - `Remarks` : chaque simple remarque, avec `fixed` ou `not fixed`, les problèmes non reproduits compris ; `none` s'il
-  n'y en avait pas.
+  n'y en avait pas ;
+- `Rounds` : le nombre de tours, et pour chacun le problème qui l'a lancé ; `none` si aucune revue neuve n'est repartie.

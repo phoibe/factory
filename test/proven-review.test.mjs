@@ -47,7 +47,7 @@ test('the fixer re-runs the command first; an unconfirmed problem becomes a rema
 
 test('a round counts only when a blocking problem was confirmed then fixed; the escalation says how it was shown', () => {
   const g = guide();
-  assert.match(g, /Un tour ne compte que si au moins un problème bloquant a été confirmé puis corrigé/);
+  assert.match(g, /ne repart que si au moins un problème bloquant confirmé puis corrigé était \*\*prouvé par une commande\*\*/);
   assert.match(g, /Au plus \{\{maxLoops\}\} tours/);
   assert.match(g, /Une revue sans problème bloquant confirmé termine l'étape, même s'il reste des remarques/);
   assert.match(g, /`factory:blocked`[^.]*\. Ce message dit en plus, en mots simples, comment le problème a été démontré/);

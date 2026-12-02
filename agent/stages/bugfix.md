@@ -32,7 +32,7 @@ Un bug signalé dans l'issue. Pas de grilling.
    l'issue et `factory:blocked`, comme à l'étape 4 ter : une correction de bug est fusionnée sans recette, elle ne part
    donc jamais sans son « ok ». Les autres corrections de bugs ne changent pas.
 3. Revue par un sous-agent neuf (rôle `review`, description `[role:review] [kind:final-review] …`, puis
-   `[role:review] [kind:review-round] Tour <n>` pour les tours suivants ; skill `requesting-code-review`, comme dans `build.md`, au plus {{maxLoops}} tours, en suivant `.factory/stages/code-review.md` : un problème ne bloque que s'il est prouvé). Si l'interface change :
+   `[role:review] [kind:review-round] Tour <n>` pour les tours suivants ; skill `requesting-code-review`, comme dans `build.md`, au plus {{maxLoops}} tours, en suivant `.factory/stages/code-review.md` : un problème ne bloque que s'il est prouvé, et une revue neuve repart seulement dans les cas où le guide la demande). Si l'interface change :
    classe la demande selon « Petite retouche ou critique design » de `design-pass.md` et déclare ce classement
    (`node .factory/scripts/design-scope.mjs retouche` ou `… critique`). Un bug d'affichage est une petite retouche :
    pas de passe design, déclare-la seulement. Sinon, passe design (`design-pass.md`). Puis vérifications locales.

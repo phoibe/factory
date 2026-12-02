@@ -1,6 +1,8 @@
 # 604 · Relecture du code : un problème ne bloque que s'il est prouvé
 
 > Demande [#604](https://github.com/phoibe/factory/issues/604) · 2026-11-25
+>
+> Modifiée par la demande n° [#678](https://github.com/phoibe/factory/issues/678)
 
 **En une phrase** : à la relecture du code, un problème ne bloque plus que si le relecteur le prouve par une commande qu'il a lancée (ou s'il fait partie de trois cas qui se constatent à la lecture) ; tout le reste devient une simple remarque, qui ne coûte ni tour de correction ni escalade vers vous.
 
