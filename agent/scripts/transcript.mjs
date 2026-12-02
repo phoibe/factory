@@ -5,14 +5,15 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { FAILED_TEXT, agentEntry, isTestCommand, runFromPrompt, shownCommand } from './journal.mjs';
+import { FAILED_TEXT, agentEntry, designEntry, isTestCommand, runFromPrompt, shownCommand } from './journal.mjs';
 
 const text = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (typeof b === 'string' ? b : b?.text || '')).join('\n') : '');
 
-// Transcript lines -> journal entries ({kind: run | skill | test | agent}), oldest first.
+// Transcript lines -> journal entries ({kind: run | skill | test | agent | design}), oldest first.
 export function fromTranscript(lines) {
   const out = [];
   const tests = new Map();
+  const designs = new Map();
   for (const line of lines) {
     let o;
     try { o = JSON.parse(line); } catch { continue; }
@@ -29,6 +30,13 @@ export function fromTranscript(lines) {
         if (name) out.push({ t, kind: 'skill', name: String(name), id: b.id });
       } else if (b?.type === 'tool_use' && agentEntry({ tool_name: b.name })) {
         out.push({ t, ...agentEntry({ tool_name: b.name, tool_input: b.input }), id: b.id });
+      } else if (b?.type === 'tool_use' && b.name === 'Bash' && designEntry(String(b.input?.command || ''))) {
+        const e = { t, ...designEntry(String(b.input.command)), id: b.id };
+        designs.set(b.id, e);
+        out.push(e);
+      } else if (b?.type === 'tool_result' && designs.has(b.tool_use_id)) {
+        // A declaration that failed declares nothing.
+        if (b.is_error === true) out.splice(out.indexOf(designs.get(b.tool_use_id)), 1);
       } else if (b?.type === 'tool_use' && b.name === 'Bash' && isTestCommand(String(b.input?.command || ''))) {
         const e = { t, kind: 'test', cmd: shownCommand(b.input.command), ok: false, id: b.id };
         tests.set(b.id, e);

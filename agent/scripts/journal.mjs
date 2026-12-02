@@ -14,14 +14,23 @@ const PREFIX = /^(?:cd\s+\S+|[A-Z_][A-Z0-9_]*=\S*|timeout\s+\S+|env|time|CI=\S+)
 // The journal is committed: values set before a command (a database address, a key) are never copied.
 export const shownCommand = (cmd) => String(cmd).replace(/(^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=(?:'[^']*'|"[^"]*"|\S+)/g, '$1$2=…').slice(0, 200);
 
+const withoutHeredocs = (cmd) => String(cmd).replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, '');
+
 export function isTestCommand(cmd = '') {
-  const code = String(cmd).replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, '');
+  const code = withoutHeredocs(cmd);
   return code.split(/&&|\|\||[;|\n()]/).some((part) => {
     let p = part.trim();
     for (let prev = null; prev !== p;) { prev = p; p = p.replace(PREFIX, ''); }
     return RUNNER.test(p);
   });
 }
+// Issue #679: the agent declares a « petite retouche » or a « critique » design by running design-scope.mjs;
+// a command that only mentions the script (cat, grep, a heredoc) declares nothing.
+export function designEntry(cmd = '') {
+  const m = withoutHeredocs(cmd).match(/(?:^|[\s;&|(])node\s+\S*design-scope\.mjs\s+(retouche|critique)(?=[\s;&|)]|$)/);
+  return m ? { kind: 'design', scope: m[1] } : null;
+}
+
 // Case matters: node --test prints « # fail 0 » on a green run.
 export const FAILED_TEXT = /(\b[1-9]\d* (?:failed|failing)\b|\bFAIL\b|Tests?:\s+[1-9]\d* failed|^not ok\b|^# fail [1-9]|\bERR!|exit code [1-9])/m;
 
@@ -102,6 +111,8 @@ export function entryFor(input, now = new Date()) {
   }
   if (input.tool_name === 'Bash' && (ev === 'PostToolUse' || ev === 'PostToolUseFailure')) {
     const cmd = String(input.tool_input?.command || '');
+    const design = designEntry(cmd);
+    if (design) return ev === 'PostToolUse' && !responseFailed(input.tool_response) ? { t, ...design } : null;
     if (!isTestCommand(cmd)) return null;
     const ok = ev === 'PostToolUse' && !responseFailed(input.tool_response);
     return { t, kind: 'test', cmd: shownCommand(cmd), ok };

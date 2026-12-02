@@ -121,3 +121,14 @@ test("the sub-agents' transcripts are merged into the rebuilt journal, in time o
   assert.deepEqual(got.filter((e) => e.kind === 'test').map((e) => e.ok), [false, true]);
   assert.deepEqual(got.filter((e) => e.kind === 'skill').map((e) => e.name), ['test-driven-development', 'requesting-code-review']);
 });
+
+test('the classification command read from the transcript gives the same design entry (issue #679)', () => {
+  const out = fromTranscript([prompt, use('d', 'Bash', { command: 'node .factory/scripts/design-scope.mjs retouche' })].map((o) => JSON.stringify(o)));
+  assert.deepEqual(out.filter((e) => e.kind === 'design').map((e) => [e.scope, e.id]), [['retouche', 'd']]);
+});
+
+test('a classification command that failed in the transcript records nothing (issue #679)', () => {
+  const failed = { type: 'user', timestamp: '3', message: { content: [{ type: 'tool_result', tool_use_id: 'd', is_error: true, content: 'usage' }] } };
+  const out = fromTranscript([prompt, use('d', 'Bash', { command: 'node .factory/scripts/design-scope.mjs retouche' }), failed].map((o) => JSON.stringify(o)));
+  assert.deepEqual(out.filter((e) => e.kind === 'design'), []);
+});
