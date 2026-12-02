@@ -1,0 +1,29 @@
+{
+ "id": "20261202-144104-amplm",
+ "title": "Je remarque que le contexte de l'agent qui pilote les demandes (et…",
+ "state": "open",
+ "created": "2026-12-02T14:41:31Z",
+ "updated": "2026-12-02T14:41:31Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Je remarque que le contexte de l'agent qui pilote les demandes (et peut-être parfois ceux qu'il crée ?) on un contexte qui grossit, parfois au-delà de 50%. Ne pourrait-il pas être utile de fixer une limite et de forcer un compactage, par exemple autour de 30% ?",
+   "images": [],
+   "at": "2026-12-02T14:41:31Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, l'idée se tient, et aujourd'hui rien n'est prévu pour ça. Les agents qui pilotent les demandes tournent avec une limite de durée (nombre d'étapes), mais pas avec un seuil de remplissage de leur mémoire. Quand celle-ci se remplit, le compactage se déclenche seulement tout seul, très tard. C'est ce que j'ai lu dans la configuration du projet. Je n'ai pas pu vérifier ce que vous observez côté chiffres.\n\nCe que ça changerait :\n- **Avantage :** un contexte plus léger donne un agent plus rapide, moins cher et moins sujet aux oublis ou aux dérives en fin de travail.\n- **Risque :** à 30 %, un compactage peut faire perdre des détails au milieu d'une tâche. Les consignes du projet prévoient déjà un journal d'avancement qui survit au compactage, ce qui limite ce risque. Je choisirais plutôt un seuil entre 40 et 50 %, à ajuster après essai.\n- **À vérifier :** il faut confirmer que l'outil qui lance les agents accepte un seuil réglable. Cette vérification fait partie de la fiche.\n\nLes agents créés par le pilote sont concernés aussi, dans la mesure où ils passent par le même lanceur.\n\nRelisez la carte ci-dessous et cliquez si elle vous convient. Vous pouvez aussi me dire ce qu'il faut changer, par exemple le seuil.",
+   "at": "2026-12-02T14:41:31Z",
+   "proposals": [
+    {
+     "id": "49118796-0",
+     "kind": "feature",
+     "title": "Compacter automatiquement le contexte des agents à un seuil fixé",
+     "body": "Demande du propriétaire : il remarque que le contexte de l'agent qui pilote les demandes (et peut-être parfois ceux qu'il crée) grossit, parfois au-delà de 50 %. Il suggère de fixer une limite et de forcer un compactage, par exemple vers 30 %.\n\nContexte trouvé : les agents sont lancés par le workflow de relais, avec seulement une limite de nombre d'étapes (300). Aucun seuil de remplissage du contexte n'est réglé : le compactage automatique n'intervient que très tard. Les consignes d'exécution parlent déjà d'un journal d'avancement qui survit au compactage.\n\nÀ faire : vérifier si le lanceur d'agents permet de fixer un seuil de compactage, choisir une valeur (30 % proposé, 40–50 % peut-être plus sûr pour ne pas perdre de détails en pleine tâche), l'appliquer à l'agent pilote et aux agents qu'il crée, puis observer l'effet sur la durée, le coût et la qualité.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
