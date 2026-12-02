@@ -26,11 +26,11 @@ test('ui-polish closing without anything to fix gives the score', () => {
 
 test('the score line is scoped: only build, ui-polish and audit, and only after a design pass', () => {
   const md = read('design-pass.md');
-  assert.match(md, /Seulement pour une feature\s+\(`build\.md`\), une amélioration UI \(`ui-polish\.md`\) ou une review générale \(`audit\.md`\)/);
+  assert.match(md, /Seulement pour une feature\s+\(`build\.md`\), une amélioration UI \(`ui-polish\.md`\), une review générale \(`audit\.md`\)\s+ou une correction de bug qui a eu sa critique design \(`bugfix\.md`\)/);
   assert.match(md, /Sans passe design[^]{0,60}pas de ligne/);
   assert.match(md, /Score design : 30\/40 \(corrigé, sans nouvelle critique\)/);
-  for (const f of ['build.md', 'audit.md']) assert.match(read(f), /s'il y a eu une passe design, la ligne/, f);
-  for (const f of ['bugfix.md', 'acceptance-fix.md', 'visual-fix.md', 'skills-fix.md', 'foundation.md']) {
+  for (const f of ['build.md', 'audit.md', 'bugfix.md']) assert.match(read(f), /s'il y a eu une passe design, la ligne/, f);
+  for (const f of ['acceptance-fix.md', 'visual-fix.md', 'skills-fix.md', 'foundation.md']) {
     assert.doesNotMatch(read(f), /Score design/, f);
   }
 });

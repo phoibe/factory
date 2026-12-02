@@ -7,8 +7,10 @@ Le propriétaire a commenté les captures de la PR sans les valider.
 2. **Spec rangée** : si la retouche change une règle écrite dans la spec rangée de la PR (`docs/specs/<n>-….md`),
    mets ce document à jour comme le dit l'étape 2 de `acceptance-fix.md`.
 3. Applique les retouches, revue rapide par un sous-agent neuf (rôle `code`), vérifications locales, push. Pas de nouvelle
-   passe design : elle a déjà eu lieu à la construction, et le propriétaire juge lui-même les nouvelles captures.
-4. Refais les captures (`screenshots.md`).
+   passe design : elle a déjà eu lieu à la construction (ou la demande était une petite retouche), et le propriétaire
+   juge lui-même les nouvelles captures. Seule exception : s'il demande quand même la critique design, déclare-la
+   (`node .factory/scripts/design-scope.mjs critique`) et suis `.factory/stages/design-pass.md`.
+4. Refais les captures (`screenshots.md`), seulement les écrans touchés par cette retouche.
    - **Plus aucun écran ne diffère de la version en ligne** (la sortie de l'outil contient `<!-- factory-shots-unchanged -->`) :
      il n'y a plus rien à valider. Commente avec la sortie de l'outil (sa phrase d'information, sans question) et une phrase
      qui explique pourquoi la retouche demandée ne se voit pas, comme le dit `screenshots.md`,
