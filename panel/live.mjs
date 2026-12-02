@@ -71,7 +71,8 @@ export function laneFor(item) {
 export const actionFor = (column) => ACTIONS[column] || null;
 
 // Issue #674: past this long without a sign of life, an agent whose card waits for the owner has stopped and only left
-// its lock behind (the relay frees it on its next event). Same delay as ALIVE_MINUTES in scripts/relay/shared.mjs (the
+// its lock behind (the relay frees it on a later event: early once the agent handed its PR to the checks, otherwise
+// when the lock is old, scripts/relay/state.mjs). Same delay as ALIVE_MINUTES in scripts/relay/shared.mjs (the
 // panel cannot import it): the sign of life beats every 10 minutes while the agent works.
 export const QUIET_MINUTES = 30;
 

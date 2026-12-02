@@ -38,3 +38,10 @@
 {"t":"2026-12-02T14:31:49.496Z","kind":"skill","name":"requesting-code-review","id":"toolu_01RPx2QDBx6HLvZnWJ5BsJwa"}
 {"t":"2026-12-02T14:32:01.811Z","kind":"agent","model":"fable","effort":"medium","role":"review","label":"Relecture finale #674","id":"toolu_01JsfNyVUvDEaHgmkeG2MFDC"}
 {"t":"2026-12-02T14:33:03.153Z","kind":"test","cmd":"(npm test 2>&1 | tail -25)","ok":true,"id":"toolu_01TTJ6Wk191bawBoxiizSoQp"}
+{"t":"2026-12-02T14:35:29.864Z","kind":"test","cmd":"grep -rn \"Un agent travaille\\|factory:running\" panel/*.mjs | grep -v \"^panel/live.mjs:2[0-9][0-9]\" | head -30; (timeout 170 node --test e2e/quiet-agent.e2e.mjs 2>&1 | tail -12)","ok":true,"id":"toolu_01Cpq4Wuf2xjWB5bce3B8oZP"}
+{"t":"2026-12-02T14:36:52.375Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Corrections après relecture #674","id":"toolu_01EKB1M9TJGBgeCr23wvNvnL"}
+{"t":"2026-12-02T14:36:55.661Z","kind":"skill","name":"receiving-code-review","id":"toolu_01TRqiXzN9k6jsPVe6seEWWN"}
+{"t":"2026-12-02T14:36:55.710Z","kind":"skill","name":"test-driven-development","id":"toolu_01QaQmqnteR44Hesmtd1mLdB"}
+{"t":"2026-12-02T14:38:26.080Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nstart=… the card\")\nend=… Issue #674, the other steps exposed\")\nnew=… the card waits for the owner or for the checks, with no agent at work', () => {\n  const rest = [\n    [{ s","ok":false,"id":"toolu_019iY5K9dbnfZbErMd8tkjA4"}
+{"t":"2026-12-02T14:38:48.949Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… A Stop is not always the end of the run (the agent may wait for helpers working in the background), so the lock is\n// kept while the card is still at a working step: a bu","ok":true,"id":"toolu_01DkzrkbMWWVpU5MjAdr4A6z"}
+{"t":"2026-12-02T14:39:59.935Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" | head; npm run lint 2>&1 | tail -5; npm run typecheck 2>&1 | tail -5","ok":true,"id":"toolu_01CZnb3784y5jdFEvMGfQ7aA"}
