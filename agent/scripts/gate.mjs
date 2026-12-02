@@ -4,6 +4,7 @@
 // was tried in real conditions (issue #385), and it is sent back once
 // when it tries to stop early. Installed by scripts/sync.mjs. After MAX_DENIALS refusals in one run it lets
 // the agent through (the relay's catch-up run and the PR alert remain), so a run can never be stuck.
+// When it lets the agent stop, it takes off the run's lock if the card is at rest (release.mjs, issue #674).
 // It also refuses, in every factory run and without limit, reading the messages of a thread other than through
 // thread.mjs (issue #565).
 import { execFileSync } from 'node:child_process';
@@ -201,12 +202,14 @@ export function decide(input, { files: givenFiles, read, stages: givenStages, se
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  let stopsHere = null; // the journal of a run the hook lets stop
   try {
     const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
     const session = String(input.session_id || 'session').replace(/[^\w-]/g, '').slice(0, 36);
     const root = sessionRoot(session, process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
     const sessionPath = join(root, '.factory/journal', `${session}.jsonl`);
     if (existsSync(sessionPath)) {
+      if (input.hook_event_name === 'Stop') stopsHere = sessionPath;
       const read = (f) => { try { return readFileSync(join(root, f), 'utf8'); } catch { return null; } };
       const cfg = join(root, '.factory/config.resolved.json');
       const stages = () => (existsSync(cfg) ? JSON.parse(readFileSync(cfg, 'utf8')).stages || {} : {});
@@ -220,8 +223,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         // journaled: it never counts toward MAX_DENIALS.
         if (!counted && !res.thread) appendFileSync(sessionPath, JSON.stringify({ t: new Date().toISOString(), kind: 'gate', event: input.hook_event_name, ...(id ? { id } : {}), ...(res.cause ? { cause: res.cause } : {}) }) + '\n');
         process.stdout.write(JSON.stringify(res.out));
+        if (res.out?.decision === 'block') stopsHere = null; // sent back to work: its lock stays
       }
     }
   } catch { /* never break the agent: on any error, let it through */ }
+  // Issue #674: the run ends here, its lock goes with it when the card is at rest (release.mjs), whatever the agent
+  // remembered. Loaded here, so a project whose copy lacks it still has its lock.
+  if (stopsHere) {
+    try { (await import('./release.mjs')).releaseAtStop(stopsHere); } catch { /* the relay frees it */ }
+  }
   process.exit(0);
 }

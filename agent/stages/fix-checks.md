@@ -20,3 +20,4 @@ Les contrôles automatiques ont échoué sur la PR.
 2. Reproduis l'échec localement, corrige la cause (jamais en désactivant un test ou un contrôle), vérifie, push.
 3. Labels de la PR : retire `factory:fixing`, ajoute `factory:checks`.
 4. Pas besoin de commenter si tout s'est bien passé.
+5. Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

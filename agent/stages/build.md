@@ -192,3 +192,5 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    **Portée non prouvée** (étape 4 ter) : pas de `factory:checks`, arrête-toi comme elle le dit.
 10. L'issue garde `factory:building`. Poste sur l'issue un court message avec le lien de la PR et, s'il y a eu une passe design, la ligne
    « Score design : … » (étape 7 de `design-pass.md`).
+
+Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).
