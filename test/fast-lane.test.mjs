@@ -112,6 +112,37 @@ test('the lock: a short check outside the fast lane does not replace a full revi
   assert.ok(alerts.includes("Relecture : les corrections n'ont eu qu'un contrôle court, hors voie rapide."));
 });
 
+const RULE4 = 'voie rapide : une demande avec un plan ne la prend jamais : lance `node .factory/scripts/journal-check.mjs lane exit files` et reprends le parcours habituel';
+const PLAN_ALERT = 'Voie rapide : gardée alors que la demande a un plan (demande moyenne ou grande).';
+test('the lock: a request with a plan never stays on the fast lane', () => {
+  for (const name of ['writing-plans', 'subagent-driven-development']) {
+    const plan = { t: '2026-12-01T10:00:10', kind: 'skill', name };
+    const fixes = [
+      { t: '2026-12-01T10:05', kind: 'agent', role: 'review', task: 'final-review', label: 'Relecture finale' },
+      { t: '2026-12-01T10:10', kind: 'agent', role: 'code', task: 'review-fix', label: 'Correction' },
+      shortCheck,
+    ];
+    const r = runs(build, plan, fast, ...proof, ...fixes);
+    assert.deepEqual(hows(laneCheck(r, { small: true })), [RULE4]);
+    assert.deepEqual(hows(laneCheck(r, { small: false })), [RULE4], 'one way out, not two');
+    const { body, alerts } = summarize(r, { stages, small: true });
+    assert.ok(alerts.includes(PLAN_ALERT));
+    assert.doesNotMatch(body, /Voie rapide\*\* : oui/);
+    assert.equal(laneLine(r), '**Voie rapide** : notée sur une demande avec un plan, à quitter');
+    // Once left, the full review round is required after the short check.
+    assert.deepEqual(hows(laneCheck(runs(build, plan, fast, ...proof, ...fixes, exit('files')), { small: true })), [RULE3]);
+  }
+  // A plan in a bug fix is not a build: nothing asked.
+  assert.deepEqual(laneCheck(runs(bugfix, fast, { t: '2026-12-01T10:00:40', kind: 'skill', name: 'writing-plans' }), { small: true }), []);
+});
+
+test('leaving the fast lane in a later run still counts', () => {
+  const later = { t: '2026-12-01T11:00', kind: 'run', stage: 'build' };
+  const r = runs(build, fast, ...proof, later, exit('files', '2026-12-01T11:01'));
+  assert.deepEqual(laneOf(r).exit, { reason: 'files', t: '2026-12-01T11:01' });
+  assert.deepEqual(laneCheck(r, { small: false }), []);
+});
+
 test('the consumption page knows the short check', () => {
   assert.ok(KINDS.review.includes('short-check'));
   assert.equal(kindOf({ role: 'review', label: '[kind:short-check] Contrôle court', stage: 'bugfix' }), 'short-check');
@@ -155,6 +186,13 @@ test('the fast lane is only noted for a build or a bugfix that has a journal', (
 test('the fast lane is noted once and never taken again once left', () => {
   assert.deepEqual(update(j(build, fast), ['lane', 'fast']), { done: 'Journal : voie rapide déjà notée.' });
   assert.deepEqual(update(j(build, fast, exit('files')), ['lane', 'fast']), { error: 'Voie rapide : déjà quittée, elle ne se reprend pas.' });
+});
+
+test('the fast lane is not noted once a plan is written', () => {
+  const error = { error: 'Voie rapide : cette demande a un plan, elle ne prend pas la voie rapide.' };
+  for (const name of ['writing-plans', 'subagent-driven-development']) {
+    assert.deepEqual(update(j(build, { t: '2026-12-01T10:00:10', kind: 'skill', name }), ['lane', 'fast']), error);
+  }
 });
 
 test('leaving a fast lane that is not there writes nothing', () => {
@@ -211,6 +249,12 @@ test('build.md: after the final review, one short check of the fixes, then out o
 test('build.md: the three other ways out', () => {
   const small = from(read('stages/build.md'), '- **petite** :', '- **moyenne**');
   has(small, ['lane exit files', 'size=medium', 'lane exit sensitive', '4 ter', '5 bis']);
+});
+
+test('build.md: leaving the fast lane for any reason publishes a new estimate', () => {
+  const small = from(read('stages/build.md'), '- **petite** :', '- **moyenne**');
+  has(small, ['Quelle que soit la raison de la sortie (`files`, `sensitive` ou `short-check`), publie une nouvelle estimation (même format) pour ce qu\'il reste à faire']);
+  has(from(read('stages/build.md'), 'lane exit short-check', 'Passe design'), ['nouvelle estimation']);
 });
 
 test('bugfix.md: the analysis says whether the bug is simple, and a simple bug takes the fast lane', () => {

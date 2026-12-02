@@ -195,10 +195,15 @@ export function laneOf(runs) {
 }
 
 const agentsOf = (runs, task) => runs.flatMap((r) => r.agents || []).filter((a) => a.task === task);
+// A build with a plan is a medium or large request: never on the fast lane (a small request that grows leaves it
+// with `lane exit files` before writing its plan).
+export const PLAN_SKILLS = ['writing-plans', 'subagent-driven-development'];
+export const planned = (runs) => runs.some((r) => r.stage === 'build' && PLAN_SKILLS.some((s) => used(r, s)));
 export function laneLine(runs) {
   const lane = laneOf(runs);
   if (!lane) return null;
   if (lane.exit) return `**Voie rapide** : quittée (${LANE_EXITS[lane.exit.reason]}), parcours habituel repris`;
+  if (planned(runs)) return '**Voie rapide** : notée sur une demande avec un plan, à quitter';
   const what = lane.kind === 'bug' ? 'bug simple' : 'petite demande';
   const check = agentsOf(runs, 'short-check').length ? ' puis un contrôle court des corrections' : '';
   return `**Voie rapide** : oui (${what}), une relecture finale complète${check}`;
@@ -211,7 +216,8 @@ export function laneCheck(runs, { small = false } = {}) {
   const out = [];
   const lane = laneOf(runs);
   if (lane && !lane.exit) {
-    if (!small) out.push({ alert: 'Voie rapide : la modification touche plus de 3 fichiers de code, sans que la voie rapide ait été quittée.', how: EXIT_HOW('files', 'la modification touche plus de 3 fichiers de code') });
+    if (planned(runs)) out.push({ alert: 'Voie rapide : gardée alors que la demande a un plan (demande moyenne ou grande).', how: EXIT_HOW('files', 'une demande avec un plan ne la prend jamais') });
+    else if (!small) out.push({ alert: 'Voie rapide : la modification touche plus de 3 fichiers de code, sans que la voie rapide ait été quittée.', how: EXIT_HOW('files', 'la modification touche plus de 3 fichiers de code') });
     const sensitive = runs.some((r) => used(r, 'security-review')) || agentsOf(runs, 'scope-check').length || agentsOf(runs, 'security').length;
     if (sensitive) out.push({ alert: 'Voie rapide : gardée alors que le changement touche à un sujet sensible.', how: EXIT_HOW('sensitive', 'un sujet sensible ou les ordres de bourse ne la prennent jamais') });
   }

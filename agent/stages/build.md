@@ -36,7 +36,7 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
      avant la PR (le verrou le demande) et publie une nouvelle estimation
      `size=medium` (même format), sans déranger le propriétaire. Un sujet sensible ou les ordres de bourse découverts
      en route : `node .factory/scripts/journal-check.mjs lane exit sensitive`, puis les étapes 4 ter et 5 bis et les
-     tours habituels ;
+     tours habituels. Quelle que soit la raison de la sortie (`files`, `sensitive` ou `short-check`), publie une nouvelle estimation (même format) pour ce qu'il reste à faire, pour que la carte l'affiche ;
    - **moyenne** (si l'étape plan est active) : un sous-agent du rôle `plan` (description `[role:plan] [kind:plan] Plan`)
      écrit le plan (skill `writing-plans`),
      court, enregistré dans `docs/plans/issue-<n>.md` ; puis **un seul** sous-agent du rôle `code` l'exécute
@@ -134,7 +134,7 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    **Sur la voie rapide** (étape 3), après les corrections de la relecture finale, pas de `review-round` : **un seul
    contrôle court** (`[role:review] [kind:short-check] Contrôle court`, voir « Voie rapide : le contrôle court » dans
    le guide). Rien de prouvé : l'étape est finie. Un problème prouvé et confirmé : lance
-   `node .factory/scripts/journal-check.mjs lane exit short-check`, fais-le corriger, puis les tours habituels
+   `node .factory/scripts/journal-check.mjs lane exit short-check`, publie une nouvelle estimation (même format, étape 0), fais-le corriger, puis les tours habituels
    (`[kind:review-round] Tour 2`…), {{maxLoops}} au plus **en comptant celui déjà fait**. Passe design et captures
    (étapes 6 et 9) inchangées.
    S'il reste un problème bloquant confirmé après le dernier tour : ouvre quand même la PR en brouillon, explique le

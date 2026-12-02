@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATCH_UP, LANE_EXITS, expectations, laneCheck, laneOf, missingSkills, parseJournal, redThenGreen, smallChange, uiChanged, upstreamCheck } from './fabrication.mjs';
+import { CATCH_UP, LANE_EXITS, expectations, planned, laneCheck, laneOf, missingSkills, parseJournal, redThenGreen, smallChange, uiChanged, upstreamCheck } from './fabrication.mjs';
 import { TEXT_PROOF, bugProof, latestRun, subagentRecord, upstreamEntry } from './upstream.mjs';
 import { defaultGh, repoFromRemote } from './specs.mjs';
 import { importTranscript } from './transcript.mjs';
@@ -160,9 +160,11 @@ export function laneUpdate(files, readFile, args = []) {
   if (what !== 'fast' && what !== 'exit') return { error: LANE_USAGE };
   const best = latestRun(files, readFile);
   if (!best) return { error: 'Voie rapide : aucun journal pour ce run, rien de noté.' };
-  const lane = laneOf(parseJournal(files.filter((f) => JOURNAL.test(f)).map(readFile).filter(Boolean)));
+  const runs = parseJournal(files.filter((f) => JOURNAL.test(f)).map(readFile).filter(Boolean));
+  const lane = laneOf(runs);
   if (what === 'fast') {
     if (!['build', 'bugfix'].includes(best.run.stage)) return { error: 'Voie rapide : seulement pour une construction ou une correction de bug.' };
+    if (!lane && planned(runs)) return { error: 'Voie rapide : cette demande a un plan, elle ne prend pas la voie rapide.' };
     if (lane?.exit) return { error: 'Voie rapide : déjà quittée, elle ne se reprend pas.' };
     if (lane) return { done: 'Journal : voie rapide déjà notée.' };
     return { file: best.file, entry: { kind: 'lane', lane: 'fast' }, done: 'Journal : voie rapide notée : committe `.factory/journal/`.' };

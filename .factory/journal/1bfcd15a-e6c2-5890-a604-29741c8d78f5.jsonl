@@ -22,3 +22,11 @@
 {"t":"2026-12-02T19:18:25.995Z","kind":"agent","model":"fable","effort":"medium","role":"review","label":"Relecture finale","id":"toolu_01SpHgxMCRDz7j8DUcFJzv8i"}
 {"t":"2026-12-02T19:20:08.679Z","kind":"test","cmd":"(npm test 2>&1 | tail -25)","ok":true,"id":"toolu_018WZYjbDUscgrNRo9NGFv3A"}
 {"t":"2026-12-02T19:20:29.441Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"fable","role":"plan"}]}
+{"t":"2026-12-02T19:22:57.876Z","kind":"skill","name":"receiving-code-review","id":"toolu_01C3a4Aq6iwA85UdqjkEY6gc"}
+{"t":"2026-12-02T19:23:08.199Z","kind":"agent","model":"opus","effort":"medium","role":"code","label":"Correction relecture","id":"toolu_01R3xZX3B3v7myTJjuyd3Xuz"}
+{"t":"2026-12-02T19:23:09.656Z","kind":"skill","name":"receiving-code-review","id":"toolu_012aPAuMUnLoPdQ6BWngt53p"}
+{"t":"2026-12-02T19:23:09.862Z","kind":"skill","name":"test-driven-development","id":"toolu_01T8wyH3UeuyRCKXa7MMjHJX"}
+{"t":"2026-12-02T19:23:47.061Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nanchor=…\nnew=…'const RULE4 = 'voie rapide : une demande avec un plan ne la prend jamais : lance `node .factory/scripts/journal-check.mjs lane exit files` et reprends le parco","ok":false,"id":"toolu_01CiFHwB4gxJL6yeaWCmHeEP"}
+{"t":"2026-12-02T19:23:57.866Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"const agentsOf = (runs, task) => runs.flatMap((r) => r.agents || []).filter((a) => a.task === task);\nexport function laneLine(runs) {\n  const lane = laneOf(runs);\n  if ","ok":true,"id":"toolu_01LXsAYMnDzQNkTmYgN6tygU"}
+{"t":"2026-12-02T19:24:11.103Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nanchor=…\nnew=…'test('build.md: leaving the fast lane for any reason publishes a new estimate', () => {\n  const small = from(read('stages/build.md'), '- **petite** :', '- **mo","ok":false,"id":"toolu_014je1tUuHygH9Njk8dejmVH"}
+{"t":"2026-12-02T19:25:15.904Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"     en route : `node .factory/scripts/journal-check.mjs lane exit sensitive`, puis les étapes 4 ter et 5 bis et les\n     tours habituels ;\"\"\"\nnew=…\"     en route : `no","ok":true,"id":"toolu_01LQ7uA4Cjx6tVP2CqMmEgeC"}
