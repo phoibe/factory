@@ -31,7 +31,8 @@ Pas de spec à valider.
    `code` (`[role:code] [kind:review-fix] …`, skill `receiving-code-review`) ; pour un bug, le test qui échoue s'écrit d'abord. Puis une revue
    neuve des corrections par un sous-agent du rôle `review`, au plus 3 tours, en suivant
    `.factory/stages/code-review.md` : un problème ne bloque que s'il est prouvé (cette revue des corrections
-   seulement, pas les relectures partie par partie ni leur synthèse).
+   seulement, pas les relectures partie par partie ni leur synthèse). Après cette revue, une autre repart seulement dans
+   les cas où le guide la demande.
 3 bis. **Architecture** : si `improve-codebase-architecture` est installé (le dossier
    `.claude/skills/improve-codebase-architecture/` existe), lis `.claude/skills/improve-codebase-architecture/SKILL.md`
    (outil Read) et suis sa partie « 1. Explore », en autonomie. Ne le charge jamais avec l'outil Skill : il est
