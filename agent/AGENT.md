@@ -111,7 +111,8 @@ La colonne `effort` donne l'effort par défaut de chaque rôle, quand le propri�
   `stages/code-review.md` (revue des corrections d'une review générale comprise). La case ne change que l'effort : ce
   guide dit quand un tour repart et ce qu'il relit (une relecture toujours courte, sauf pour un changement sensible ou
   des ordres de bourse quand la case est éteinte). La première relecture finale d'une feature moyenne ou grande et
-  celle d'un bug, la phase amont et la première lecture de tout le code d'une review générale gardent `models.<rôle>.effort`. Toujours {{maxLoops}} tours au plus.
+  celle d'un bug, la phase amont et la première lecture de tout le code d'une review générale gardent
+  `models.<rôle>.effort`. Toujours {{maxLoops}} tours au plus.
 - **Genre de tâche.** Juste après son rôle, la `description` dit aussi le genre de la tâche, pour la page
   « Consommation » : `[role:<rôle>] [kind:<id>] <libellé>` (après `[role:plan:amont]` aussi), par exemple
   `[role:review] [kind:review-round] Tour 2`. Un genre par rôle, parmi ceux-ci (`other` pour le reste) :
