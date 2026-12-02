@@ -91,7 +91,7 @@ Ce que le relecteur signale sans preuve, hors des trois cas qui se constatent à
 _À éviter_ : suggestion, avertissement, problème mineur
 
 **Tour de relecture** :
-Une relecture du code qui a trouvé au moins un problème bloquant, confirmé puis corrigé, après quoi un relecteur neuf repart. Il y en a 3 au plus ; s'il reste alors un problème bloquant, la demande est remontée au propriétaire.
+Une relecture du code qui a trouvé au moins un problème bloquant prouvé, ou un risque de sécurité ou de perte de données, confirmé puis corrigé, après quoi un relecteur neuf repart et ne relit que les corrections et ce qu'elles touchent. Un écart avec la spec ou une règle écrite non respectée sont corrigés sans ouvrir de tour. Il y en a 3 au plus ; s'il reste alors un problème bloquant, la demande est remontée au propriétaire. Un changement qui touche à un sujet sensible ou aux ordres de bourse garde l'ancienne règle : tout problème bloquant corrigé ouvre un tour.
 _À éviter_ : aller-retour, itération, boucle
 
 ## Vérification de portée
@@ -269,7 +269,7 @@ Tout ce que le propriétaire fait avec Claude en dehors des lancements de la fac
 _À éviter_ : usage personnel, usage externe, autres usages
 
 **Revues allégées** :
-La case unique des réglages généraux qui fait travailler la factory en consommant moins, au prix de relectures plus légères : la relecture finale d'une petite demande à l'effort moyen au plus, et les relectures 2 et 3 limitées aux corrections. Éteinte, rien ne change. Les modes n'y touchent pas.
+La case unique des réglages généraux qui fait travailler la factory en consommant moins, au prix de relectures plus légères : la relecture finale d'une petite demande et les relectures après correction se font à l'effort moyen au plus. Éteinte, chaque relecture garde l'effort réglé pour la revue. Les modes n'y touchent pas.
 _À éviter_ : mode économe (son ancien nom, qui se confondrait avec le mode Économe), mode éco, mode léger, économie de tokens
 
 **Limite du forfait atteinte** :
