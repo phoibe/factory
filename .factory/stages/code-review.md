@@ -9,8 +9,9 @@ relecture de chaque tâche d'un grand plan).
 
 Le relecteur reste un sous-agent neuf du rôle `review`, qui n'a pas écrit le code (description
 `[role:review] [kind:final-review] …` pour la première revue, `[role:review] [kind:review-round] Tour <n>` pour les
-suivantes ; `[role:code] [kind:task-review] …` pour la relecture d'une tâche d'un grand plan). Mets dans sa consigne qu'il lit ce
-fichier et suit « Ce que rend le relecteur » ; mets dans celle du sous-agent du rôle `code` qui corrige (`[role:code] [kind:review-fix] …`) qu'il suit
+suivantes, `[role:review] [kind:short-check] Contrôle court` pour le contrôle court de la voie rapide ;
+`[role:code] [kind:task-review] …` pour la relecture d'une tâche d'un grand plan). Mets dans sa consigne qu'il lit ce
+fichier et suit « Ce que rend le relecteur » (le contrôle court aussi) ; mets dans celle du sous-agent du rôle `code` qui corrige (`[role:code] [kind:review-fix] …`) qu'il suit
 « Avant de corriger » et « Les simples remarques ». Ce guide prime sur les skills `requesting-code-review` et
 `receiving-code-review` là où ils disent autre chose : leurs niveaux (Critical, Important, Minor) ne décident pas de
 ce qui bloque.
@@ -64,7 +65,8 @@ dans la PR, sans suite.
 
 - Après les corrections, une revue neuve (un nouveau sous-agent du rôle `review`, `[kind:review-round]`) ne repart que
   si au moins un problème bloquant confirmé puis corrigé était **prouvé par une commande**, ou un problème de
-  **sécurité ou de perte de données** expliqué précisément. C'est un tour. Au plus 3 tours.
+  **sécurité ou de perte de données** expliqué précisément. C'est un tour. Au plus 3 tours. Sur la voie rapide, le contrôle
+  court ci-dessous remplace cette revue neuve après la relecture finale.
 - Un écart avec la spec ou avec une règle écrite, constaté à la lecture, reste bloquant : il est confirmé, corrigé, et
   les tests sont relancés, mais il ne lance aucun tour. Une revue qui n'a que des problèmes de ce genre termine
   l'étape une fois les corrections faites et les tests verts.
@@ -91,6 +93,19 @@ dans la PR, sans suite.
   message dit en plus, en mots simples, comment le problème a été démontré : ce qui a été essayé, ce qu'on a vu, ce
   qu'on attendait, sans commande ni code. Un écart avec la spec ou avec une règle écrite constaté à la lecture, hors
   changement sensible ou ordres de bourse, est corrigé puis vérifié par les tests, sans escalade.
+
+## Voie rapide : le contrôle court
+
+Seulement sur la voie rapide (déclarée, voir `build.md` étape 3 et `bugfix.md` étape 1). Après les corrections de la
+relecture finale, un sous-agent neuf du rôle `review` (`model` = `models.review.model`, `effort` =
+`models.review.effort`) fait le contrôle court : il **ne relit que les corrections** de la relecture finale (les
+commits de correction) et le code qu'elles touchent, **une seule fois**. Un problème n'y bloque que s'il est
+**prouvé**, avec les mêmes deux listes que plus haut. L'agent qui corrige le vérifie comme dans « Avant de corriger »
+(non confirmé : une simple remarque, la voie rapide continue).
+
+- Rien de confirmé : l'étape est finie.
+- Un problème confirmé : lance `node .factory/scripts/journal-check.mjs lane exit short-check`, fais-le corriger,
+  puis suis « Les tours » à partir du tour 2 : 3 tours au plus en comptant celui déjà fait.
 
 ## Dans la PR
 
