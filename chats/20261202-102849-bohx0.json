@@ -23,7 +23,8 @@
      "kind": "bug",
      "title": "Des tâches du tableau s'affichent avec un titre en anglais",
      "body": "Le propriétaire écrit : « J'ai encore des tâches dont le titre se met en anglais ». Exemple sur le tableau, dans « Terminé » : « fix(screener): fetch Finnhub earnings once per run, cache it daily, retry 429… ».\n\nContexte : les demandes créées par les agents doivent déjà avoir un titre français, mais cette règle ne couvre que les nouvelles demandes. Quand une tâche n'a pas de demande d'origine, la carte reprend le titre technique de la modification, en anglais et avec son préfixe « fix(...) ». Résultat attendu : toute carte du tableau a un titre en français, sans préfixe technique. Si la carte n'a pas de demande d'origine, le titre vient d'une version française ou d'un libellé neutre. Il faut aussi regarder pourquoi des modifications sont lancées sans demande d'origine.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/671"
     }
    ]
   }
