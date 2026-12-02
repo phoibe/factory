@@ -1,9 +1,20 @@
 # Sous-étape : captures avant/après (clair et sombre, côte à côte)
 
-1. Liste **tous les écrans principaux** de l'appli (pas seulement ceux que la feature touche) : chaque page, et
-   l'état le plus parlant de chacune (connecté ou non). Une feature peut abîmer un écran qu'elle ne touche pas
-   (un en-tête partagé, un style commun) : c'est ce que cette capture complète attrape. L'outil ne montre au
-   propriétaire que les écrans qui ont changé, et liste les autres en une ligne.
+1. Liste **seulement les écrans touchés par la demande** : ceux qu'elle crée ou modifie, avec l'état le plus parlant
+   de chacun (connecté ou non). Ne balaie pas les autres écrans : un écran abîmé par ricochet, que la demande ne
+   devait pas toucher, est laissé aux tests et à la review générale (décision `docs/adr/0039`). L'outil ne montre au
+   propriétaire que les écrans capturés qui ont changé, et liste les autres en une ligne.
+   - **Élément commun** à plusieurs écrans (l'en-tête, le menu, un bouton ou une étiquette présents partout) :
+     capture au plus 3 écrans, les plus représentatifs. Nomme les autres, comme ils s'appellent à l'écran, avec
+     `--also "<écrans>"` sur la commande `publish` (étape 5) : l'outil écrit sous les captures la ligne
+     « Même élément aussi présent sur : … », et le propriétaire peut les réclamer.
+   - **Deux tailles** (toujours deux tailles, jamais trois) : le téléphone, plus l'ordinateur par défaut. Si
+     `PRODUCT.md` dit que l'appli sert surtout sur tablette, la deuxième taille est la tablette : ajoute
+     `--second tablet` aux commandes `capture` (avant comme après). Sans `PRODUCT.md`, ou s'il ne dit rien des
+     appareils : téléphone et ordinateur.
+   - **Retouche** (captures refaites après une remarque du propriétaire sur les captures ou en recette) : capture
+     seulement les écrans touchés par cette retouche, et dis dans ton commentaire que les écrans déjà montrés n'ont
+     pas bougé.
 2. **Thème sombre** : cherche dans le code si l'appli a un thème sombre.
    - Thème qui suit le réglage du navigateur (`prefers-color-scheme`) : rien à faire, l'outil le simule tout seul.
    - Thème activé par un bouton ou une option (classe ou attribut posé sur la page) : repère laquelle et ajoute
@@ -40,10 +51,12 @@
    sortie de la tâche qu'elle a bien démarré (pas d'erreur de port déjà pris), puis
    `node .factory/scripts/shots.mjs capture --base-url http://localhost:3000 --routes /,/autre --out /tmp/shots/after`
    (avec l'option de l'étape 2 si besoin).
-3 bis. **Capture de la présentation** (`README.md`, voir `.factory/stages/readme.md`) : si la page d'accueil a pu
-   changer d'apparence, ou que la présentation n'a pas encore sa capture, copie `/tmp/shots/after/accueil--desktop.png`
-   dans `docs/readme/accueil.png`, committe et pousse-la avec la PR. Pas pour la factory elle-même, ni pour une appli
-   sans page d'accueil.
+3 bis. **Capture de la présentation** (`README.md`, voir `.factory/stages/readme.md`) : si la page d'accueil fait
+   partie des écrans capturés, copie `/tmp/shots/after/accueil--desktop.png` (ou `accueil--tablet.png` sur un projet
+   tablette) dans `docs/readme/accueil.png`, committe et pousse-la avec la PR. Si la présentation n'a pas encore sa
+   capture et que la page d'accueil n'est pas touchée, prends-la à part avec la même commande `capture` et
+   `--routes / --out /tmp/shots/readme` (jamais publiée), puis copie-la de la même façon. Pas pour la factory
+   elle-même, ni pour une appli sans page d'accueil.
 4. **Avant** : `git worktree add /tmp/before origin/main`, `cd /tmp/before && npm ci`, puis
    `cd /tmp/before && node <outil> run -- sh -c 'npm run build && exec npm run start -- -p 3001'` (même `<outil>`
    qu'à l'étape 3 ; le `cd` dans la même commande, car il ne passe pas d'une commande à l'autre), attends qu'elle
@@ -54,8 +67,8 @@
    différence (aucune tolérance) : si un écran que tu n'as pas touché change quand même, vois l'étape 4 bis.
    L'heure ne s'écoule pas pendant la photo : si un écran paraît inachevé ou vide alors que l'appli réelle va bien,
    il attend sans doute que le temps passe ; dis-le aussi dans le commentaire.
-4 bis. **Le filet : écarter un écran sans changement visible.** Regarde les captures avant/après de chaque écran que
-   la demande ne devait pas toucher et qui a changé quand même (les images qui diffèrent entre `/tmp/shots/before` et
+4 bis. **Le filet : écarter un écran sans changement visible.** Regarde les captures avant/après de chaque écran
+   capturé qui a changé sans que la demande l'explique (les images qui diffèrent entre `/tmp/shots/before` et
    `/tmp/shots/after`, à ouvrir avec l'outil Read). Si la **seule** différence est une donnée qui change
    d'elle-même (une heure, une date, un tirage au hasard, une donnée venue d'internet), écarte-le : écris un fichier
    JSON `{"<écran>": "<raison>"}` (l'écran est le nom de la route dans les captures, comme `screener`, pour toutes ses
@@ -66,7 +79,8 @@
    parce que la demande la change volontairement, ni un écran où la différence touche autre chose (texte, mise en page,
    couleurs) : au moindre doute, l'écran est montré. La raison est écrite pour le propriétaire, en français simple.
 5. `node .factory/scripts/shots.mjs publish --pr <numéro> --before /tmp/shots/before --after /tmp/shots/after > /tmp/shots.md`
-   (sans `--before` s'il n'y en a pas ; avec `--set-aside <fichier>` si tu as écarté des écrans à l'étape 4 bis).
+   (sans `--before` s'il n'y en a pas ; avec `--set-aside <fichier>` si tu as écarté des écrans à l'étape 4 bis ;
+   avec `--also "<écrans>"` pour un élément commun, étape 1).
    Le script fabrique **une seule image par écran, taille et thème** (avant à gauche,
    après à droite). Chaque image avant/après porte des cadres rouges autour de ce qui a changé (aucun autour du
    contenu décalé, ni sur un nouvel écran ; quand presque tout diffère, la mention « tout l'écran a changé » les
@@ -78,8 +92,9 @@
    GitHub, issue #378). Ne recopie aucun lien d'image dans tes messages.
 6. **Aucun écran n'a changé** (ou tous ceux qui différaient ont été écartés à l'étape 4 bis) : la sortie de l'outil
    contient alors `<!-- factory-shots-unchanged -->` et la phrase
-   « J'ai comparé tous les écrans, en clair et en sombre : aucun n'a changé d'apparence. », suivie de la ligne des
-   écrans écartés s'il y en a (garde-la telle quelle dans ton commentaire).
+   « J'ai comparé les écrans touchés par la demande, en clair et en sombre : aucun n'a changé d'apparence. », suivie
+   de la ligne des écrans écartés et de la ligne « Même élément aussi présent sur : … » s'il y en a (garde-les telles
+   quelles dans ton commentaire).
    - Si la demande prévoyait justement un changement d'apparence, revérifie d'abord tes captures (bonne page, bon état
      d'écran, bonne option de thème sombre) et refais-les si l'une était mal prise.
    - Si c'est confirmé, commente la PR : `<!-- factory-agent -->`, puis la sortie de l'outil telle quelle (avec ses marques

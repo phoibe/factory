@@ -15,7 +15,7 @@ const HOW = {
   'test-driven-development': "charge le skill `test-driven-development` et fais échouer un test avec la commande de test du projet avant de coder",
   'systematic-debugging': 'charge le skill `systematic-debugging` pour trouver la cause',
   'requesting-code-review': 'charge le skill `requesting-code-review` et fais relire le diff par un sous-agent neuf (rôle `review`)',
-  impeccable: 'suis `.factory/stages/design-pass.md` (skill `impeccable`, commande `critique`, sur chaque écran modifié)',
+  impeccable: 'suis `.factory/stages/design-pass.md` (skill `impeccable`, commande `critique`, sur chaque écran modifié) ; si la demande est une petite retouche (« Petite retouche ou critique design » dans ce fichier), déclare-la à la place : `node .factory/scripts/design-scope.mjs retouche`',
 };
 
 // The branch's starting point: of origin/preprod (approval mode), origin/HEAD (the default branch) and origin/main,

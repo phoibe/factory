@@ -44,7 +44,9 @@ Un bug signalé dans l'issue. Pas de grilling.
    `[role:review] [kind:review-round] Tour <n>` pour les tours suivants ; skill `requesting-code-review`, comme dans `build.md`, au plus 3 tours, en suivant `.factory/stages/code-review.md` : un problème ne bloque que s'il est prouvé, et une revue neuve repart seulement dans les cas où le guide la demande). Sur la voie rapide : une relecture
    finale complète puis un seul contrôle court (`[role:review] [kind:short-check] Contrôle court`) au lieu des tours,
    comme à l'étape 5 de `build.md` ; sinon rien ne change. Si l'interface change :
-   passe design (`design-pass.md`). Puis vérifications locales.
+   classe la demande selon « Petite retouche ou critique design » de `design-pass.md` et déclare ce classement
+   (`node .factory/scripts/design-scope.mjs retouche` ou `… critique`). Un bug d'affichage est une petite retouche :
+   pas de passe design, déclare-la seulement. Sinon, passe design (`design-pass.md`). Puis vérifications locales.
    **Contrôle du journal** : lance `node .factory/scripts/journal-check.mjs`. S'il liste des étapes manquantes, fais-les maintenant (outil Skill), puis relance-le jusqu'à « rien ne manque ».
 3 bis. **Fiche stack** : si ta PR ajoute, retire ou change de version principale une techno, une bibliothèque ou un service, mets `STACK.md` à jour dans la même PR (format de `.factory/stages/stack.md`). Les contrôles automatiques refusent une PR qui change les bibliothèques sans toucher la fiche.
 3 ter. **Spec rangée** : seulement si l'issue contient une spec validée (commentaire `<!-- factory-spec -->`) :
@@ -60,10 +62,12 @@ Un bug signalé dans l'issue. Pas de grilling.
    langage simple), et un test qui aurait attrapé le problème dès la première livraison (le test qui reproduit
    le bug, nourri autant que possible de données réelles relevées pendant l'essai), cité dans le résumé.
 4. PR avec résumé en français et `Closes #<n>`, sa partie technique avec la section `Code review` décrite dans
-   `code-review.md`. Si l'interface change : captures
-   (`screenshots.md`) puis `factory:checks` (la factory publie les captures et pose elle-même `factory:visual-review`) ;
+   `code-review.md`. Si l'interface change : captures des
+   seuls écrans touchés (`screenshots.md`) puis `factory:checks` (la factory publie les captures et pose elle-même `factory:visual-review`) ;
    sinon `factory:checks`. La factory fusionne seule quand
    les contrôles passent : pas de recette pour un bug.
    **Portée non prouvée** (étape 2 bis) : pas de `factory:checks`.
+   Poste sur l'issue un court message de fin avec le lien de la PR ; si l'interface change, il porte la ligne de classement
+   (« Petite retouche : pas de critique design » ou « Critique design faite sur l'écran … ») et, s'il y a eu une passe design, la ligne « Score design : … » (étape 7 de `design-pass.md`).
 
 Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

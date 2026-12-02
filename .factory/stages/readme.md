@@ -58,8 +58,10 @@ déploiements ou la configuration d'hébergement ; ne l'invente jamais.
 
 **Capture d'écran** de la page d'accueil, sous l'adresse : une image du dépôt (`docs/readme/accueil.png`, lien
 relatif pour qu'elle s'affiche sur GitHub). Ne la prends pas à part : c'est la capture « après » de la page
-d'accueil (taille ordinateur, thème clair) que l'étape des captures copie pour toi (`screenshots.md`), donc prise
-après la passe design et refaite après chaque retouche demandée. Si l'étape des captures est désactivée, ou que
+d'accueil (taille ordinateur, ou tablette sur un projet qui sert surtout sur tablette, thème clair) que l'étape des
+captures copie pour toi (`screenshots.md`, étape 3 bis), donc prise après la passe design et refaite après chaque
+retouche demandée. Seul cas où elle est prise à part : la présentation n'a pas encore de capture et la demande ne
+touche pas la page d'accueil (étape 3 bis de `screenshots.md`). Si l'étape des captures est désactivée, ou que
 l'appli n'a pas de page d'accueil (outil sans interface), pas de capture.
 
 ## Quand la mettre à jour

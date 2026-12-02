@@ -29,9 +29,11 @@ Le propriétaire a testé la preview et signale un problème.
    s'applique pas.
 3. Corrige (TDD si actif), revue par un sous-agent neuf (rôle `code`, description
    `[role:code] [kind:task-review] …`), passe design (`design-pass.md`) si l'interface
-   change, vérifications locales, push.
+   change et que ce n'est pas une petite retouche (« Petite retouche ou critique design » dans `design-pass.md`) ;
+   si le propriétaire demande quand même la critique design, déclare-la
+   (`node .factory/scripts/design-scope.mjs critique`) et fais-la. Puis vérifications locales, push.
 4. Labels de la PR, **seulement si tu as poussé du code** : retire `factory:acceptance`. Si l'apparence a
-   changé et que les captures sont actives, refais les captures (voir `screenshots.md`) ; dans tous les cas mets
+   changé et que les captures sont actives, refais les captures (voir `screenshots.md`), seulement les écrans touchés par cette retouche ; dans tous les cas mets
    `factory:checks` (la factory publie les captures et pose elle-même `factory:visual-review` s'il y en a). Si tu n'as rien poussé (une question, un réglage à faire de son côté comme une variable
    chez l'hébergeur) : ne touche pas aux labels. La PR reste en recette, et son « ok » la mettra en ligne. N'ajoute
    pas `factory:blocked` : le tableau lui dit déjà que c'est à lui de tester.

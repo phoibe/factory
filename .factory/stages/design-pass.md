@@ -1,7 +1,7 @@
 # Passe design : critique puis correction des écrans
 
-À suivre depuis les autres étapes quand un écran est créé ou modifié (et si l'étape « passe design » est
-active). But : qu'`impeccable` critique **chaque** écran créé ou modifié et que **tout** ce qu'il trouve
+À suivre depuis les autres étapes quand un écran est créé ou modifié et que la demande n'est pas une petite
+retouche (voir « Petite retouche ou critique design » ci-dessous), et si l'étape « passe design » est active. But : qu'`impeccable` critique **chaque** écran créé ou modifié et que **tout** ce qu'il trouve
 soit corrigé avant les captures.
 
 ## Textes à l'écran
@@ -62,11 +62,41 @@ Règles :
   demande, ajoute en tête de `DESIGN.md` la ligne « Design repris de <projet> (`<dépôt>`) » et recopie la partie
   comme ci-dessus.
 
+## Petite retouche ou critique design
+
+La critique design est proportionnée à ce que la demande change à l'écran. Classe la demande dès ta première
+lecture, dans l'une de ces deux catégories :
+
+- **Petite retouche, sans critique design** : tous les bugs d'affichage, et les retouches d'un écran existant (un
+  texte, une couleur, un espacement, un élément déplacé, agrandi ou retiré). La correction suit simplement
+  `DESIGN.md` et la règle « Textes à l'écran » ci-dessus : pas de critique, ni score, ni section « Design » dans la
+  PR.
+- **Avec critique design** : un nouvel écran, la refonte d'un écran, ou l'ajout d'un nouveau bloc important sur un
+  écran existant (une fenêtre, un panneau, un formulaire). Pour un nouveau bloc important, la critique ne porte que
+  sur cet écran, celui qui le reçoit.
+
+Les mots du propriétaire passent avant ton classement, à n'importe quelle étape : s'il écrit « fais quand même la
+critique design », la critique a lieu ; s'il écrit « c'est une simple retouche », elle n'a pas lieu.
+
+**Déclare ton classement** une fois, avec une commande, depuis le dossier du projet :
+`node .factory/scripts/design-scope.mjs retouche` ou `node .factory/scripts/design-scope.mjs critique`. Une
+déclaration plus récente remplace la précédente (par exemple quand le propriétaire conteste ton classement dans un
+run suivant). Sans déclaration, le verrou réclame la critique design dès que l'interface change. Lance cette
+commande seule, sans l'enchaîner à une autre (ni `&&`, ni `;`, surtout pas avec les tests) : le journal la lit
+mieux ainsi.
+
+**Dans ton message de fin** (celui qui donne le lien de la PR), écris le classement en une ligne, pour que le
+propriétaire puisse le contester : « Petite retouche : pas de critique design », ou « Critique design faite sur
+l'écran … » (l'écran nommé comme à l'écran, plusieurs séparés par des virgules).
+
+La review générale (`audit.md`) et l'« Amélioration UI » (`ui-polish.md`) ne sont pas classées : elles critiquent
+toujours tous leurs écrans.
+
 ## Étapes
 
 1. **Liste les écrans** créés ou modifiés par la branche (pages, routes, composants visibles), d'après le
-   diff avec `main`. Lance l'appli en local et ouvre chaque écran dans le navigateur (Playwright), sur
-   téléphone et sur ordinateur.
+   diff avec `main`. Lance l'appli en local et ouvre chaque écran dans le navigateur (Playwright), dans les deux
+   tailles des captures (`screenshots.md` : téléphone et ordinateur, ou téléphone et tablette).
 2. **Critique** : pour chaque écran, skill `impeccable`, commande `critique`
    (`reference/critique.md`), avec ses deux évaluations indépendantes en sous-agents (rôle `code`, description
    `[role:code] [kind:design-critique] …`) et le détecteur.
@@ -102,13 +132,14 @@ Règles :
    retiré »), pour que le propriétaire puisse le réclamer s'il lui manque.
 6. Les rapports écrits dans `.impeccable/critique/` font partie de la PR.
 7. **Score dans la demande** : le propriétaire doit voir le score sans ouvrir la PR. Seulement pour une feature
-   (`build.md`), une amélioration UI (`ui-polish.md`) ou une review générale (`audit.md`) ; dans les autres étapes
-   (correction de bug, correction après recette, rattrapage, socle), n'ajoute aucune ligne de score à ton
-   message de fin, ni de message à part pour le score.
+   (`build.md`), une amélioration UI (`ui-polish.md`), une review générale (`audit.md`)
+   ou une correction de bug qui a eu sa critique design (`bugfix.md`) ; dans les autres étapes (correction après
+   recette, retouche des captures, rattrapage, socle), même si le propriétaire y a demandé la critique, n'ajoute aucune ligne de score à ton message de fin, ni de message à part pour le
+   score.
    Le court message de fin que tu postes sur la demande (celui qui donne le lien de la PR) contient une ligne de
    score, avec les mêmes chiffres que la section « Design » de la PR :
    - première et dernière critique : « Score design : 24/40 → 32/40 » (une seule critique, suivie de
      corrections : « Score design : 30/40 (corrigé, sans nouvelle critique) ») ;
    - critique qui n'a rien trouvé à corriger : « Score design : 34/40, rien à corriger ».
-   Un seul message, à la fin (pas un par tour de critique). Sans passe design (aucun écran touché), pas de ligne
-   de score. Le score n'est pas recalculé lors des retouches demandées sur les captures (pas de nouvelle critique).
+   Un seul message, à la fin (pas un par tour de critique). Sans passe design (aucun écran touché, ou petite retouche),
+   pas de ligne de score. Le score n'est pas recalculé lors des retouches demandées sur les captures (pas de nouvelle critique).
