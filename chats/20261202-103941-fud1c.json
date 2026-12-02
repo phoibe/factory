@@ -3,7 +3,7 @@
  "title": "L'agent qui pilote consomme beaucoup. Est-il possible de réduire…",
  "state": "open",
  "created": "2026-12-02T10:40:03Z",
- "updated": "2026-12-02T10:40:03Z",
+ "updated": "2026-12-02T10:43:32Z",
  "messages": [
   {
    "who": "me",
@@ -17,6 +17,17 @@
    "who": "agent",
    "text": "Oui, c'est possible, mais le levier principal ne se règle pas dans la factory.\n\n**Ce que montre votre capture** : l'agent qui pilote a coûté environ 69 $ sur 294 $, soit 3,3 % de la semaine tous moteurs. Il est sur Opus, effort moyen. Presque tout vient de la « construction » (54 $, 13 tâches, environ 4 $ chacune). Les questions et fiches coûtent peu (14 $ pour 16 tâches). L'écriture du code (117 $) pèse presque deux fois plus que le pilote.\n\n**Ce que vous pouvez faire** :\n- **Passer le pilote sur Sonnet, ou baisser son effort.** Ce réglage se fait dans la routine sur claude.ai. Les fiches de la factory le confirment : le moteur du pilote n'est pas dans les Réglages généraux. Le pilote surtout orchestre pendant la construction, donc cette baisse devrait peu toucher la qualité du code. C'est mon avis, rien ne le mesure aujourd'hui.\n- **Le mode « Économe » des Réglages généraux** (prévu dans la fiche sur les modes de réglage). Il ne touche pas le pilote. Il met l'écriture du code sur Sonnet et les plans sur Opus. Comme l'écriture du code est le plus gros poste, c'est là que l'économie serait la plus forte, mais le risque sur la qualité y est aussi le plus grand.\n- **Les revues allégées**, qui limitent l'effort des relectures sur les petites demandes. Cette case existe déjà.\n\n⚠️ Je ne peux pas vous garantir « sans effet sur la qualité » : rien dans le projet ne mesure la qualité des développements selon le moteur. Le plus prudent est de changer un seul réglage à la fois (le pilote d'abord) et de regarder sur la page Consommation si le coût baisse et si les relectures renvoient plus de corrections.\n\nCertitude : les chiffres viennent de votre capture. Le fait que le pilote se règle sur claude.ai vient des fiches du projet, pas d'un test.\n\nAucune carte à créer : le mode Économe existe déjà et le réglage du pilote est hors de la factory.",
    "at": "2026-12-02T10:40:03Z"
+  },
+  {
+   "who": "me",
+   "text": "Quel est le modèle et le niveau d'effort le plus pertinent pour le pilote ?",
+   "images": [],
+   "at": "2026-12-02T10:43:32Z"
+  },
+  {
+   "who": "agent",
+   "text": "Mon avis : **Sonnet avec un effort moyen**, à essayer en premier. Je n'ai aucune mesure pour l'appuyer.\n\nPourquoi Sonnet convient ici : d'après votre capture, le pilote sert surtout à orchestrer. Il lance les tâches, suit leur avancement et répond aux questions. Le code est écrit et relu par d'autres moteurs, réglés à part. Opus coûte nettement plus cher sans apporter grand-chose à ce rôle.\n\n- **Effort moyen** : c'est déjà votre réglage actuel, et il me paraît adapté. Le baisser davantage économiserait peu, car le pilote ne « réfléchit » pas beaucoup. Il risquerait en revanche de laisser passer des erreurs d'orchestration, comme une tâche mal lancée ou un suivi raté.\n- **Quand garder Opus** : si vous constatez que le pilote se trompe, par exemple en lançant les mauvaises tâches, en perdant le fil d'une demande ou en rédigeant des fiches imprécises. Dans ce cas, la qualité compte plus que les 69 $.\n\nPour tester : passez le pilote sur Sonnet pendant une semaine, puis comparez sur la page Consommation le coût et le nombre de corrections demandées par les relectures. Si rien ne se dégrade, gardez ce réglage.\n\nLe moteur du pilote se change dans la routine sur claude.ai, pas dans les Réglages généraux de la factory.\n\nCertitude : le fait que ce réglage se trouve sur claude.ai vient des fiches du projet. Le choix Sonnet avec effort moyen est mon jugement et n'a pas été testé.",
+   "at": "2026-12-02T10:43:32Z"
   }
  ]
 }
