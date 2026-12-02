@@ -52,6 +52,14 @@ _À éviter_ : version endpoint, fichier de version
 Le classement d'une demande en petite, moyenne ou grande, fait par l'agent dès sa première lecture et affiché sur sa carte (« petite demande #12 ») ; le propriétaire peut le corriger en l'écrivant dans la demande. Il choisit le parcours : une petite demande claire passe sans questions et se construit sans plan, une moyenne suit un plan exécuté d'une traite, une grande un plan exécuté tâche par tâche ; la relecture finale, les tests, les contrôles et les captures restent les mêmes.
 _À éviter_ : complexité, story points
 
+**Voie rapide** :
+Le parcours court d'une petite demande ou d'un bug simple : un seul agent écrit le test, le code et fait l'essai d'une traite à partir de ce qui a déjà été trouvé, puis une relecture finale complète est suivie, s'il y a eu des corrections, d'un seul contrôle court. Un sujet sensible ou un changement qui touche aux ordres de bourse ne la prend jamais ; une demande qui s'avère plus grosse en cours de route la quitte et reprend le parcours habituel.
+_À éviter_ : mode rapide, fast track, parcours express, revues allégées (la case des réglages généraux, qui est autre chose)
+
+**Bug simple** :
+Un bug dont l'analyse donne une cause claire, à corriger dans 3 fichiers de code au plus. Il prend la voie rapide ; si la cause s'avère différente de celle annoncée, ou la correction plus large, il ne l'est plus.
+_À éviter_ : petit bug, bug facile
+
 **Tâche parallélisable** :
 Une tâche du plan d'une grande demande qui ne dépend d'aucune autre tâche encore à faire et ne touche pas les mêmes fichiers ni les mêmes tests qu'elles ; elle peut être construite en même temps que d'autres, au plus trois à la fois. Les autres sont des **tâches séquentielles**, construites après la tâche dont elles dépendent.
 _À éviter_ : tâche indépendante, tâche concurrente
@@ -91,8 +99,12 @@ Ce que le relecteur signale sans preuve, hors des trois cas qui se constatent à
 _À éviter_ : suggestion, avertissement, problème mineur
 
 **Tour de relecture** :
-Une relecture du code qui a trouvé au moins un problème bloquant, confirmé puis corrigé, après quoi un relecteur neuf repart. Il y en a 3 au plus ; s'il reste alors un problème bloquant, la demande est remontée au propriétaire.
+Une relecture du code qui a trouvé au moins un problème bloquant, confirmé puis corrigé, après quoi un relecteur neuf repart. Il y en a 3 au plus (sur la voie rapide, un contrôle court les remplace) ; s'il reste alors un problème bloquant, la demande est remontée au propriétaire.
 _À éviter_ : aller-retour, itération, boucle
+
+**Contrôle court** :
+Sur la voie rapide, la relecture qui suit les corrections de la relecture finale : elle ne relit que ces corrections, une seule fois. Si elle trouve encore un problème bloquant, la demande quitte la voie rapide et reprend ses tours de relecture habituels.
+_À éviter_ : tour de relecture (qui relit tout le changement), mini-revue, relecture légère
 
 ## Vérification de portée
 
@@ -151,6 +163,14 @@ _À éviter_ : surlignage, encadré, zone de différence
 **Contenu décalé** :
 Ce qui a seulement changé de place sur un écran, poussé vers le bas ou remonté par un changement situé plus haut, sans avoir changé lui-même. Il ne reçoit pas de cadre rouge.
 _À éviter_ : contenu déplacé, glissement
+
+**Écran touché** :
+Un écran que la demande modifie ou crée. Un élément commun à plusieurs écrans (l'en-tête, le menu, un bouton présent partout) touche tous les écrans où il apparaît. Seuls les écrans touchés sont capturés avant et après ; un écran qui change sans que la demande le vise n'en fait pas partie.
+_À éviter_ : écran concerné, écran impacté, écran modifié
+
+**Petite retouche** :
+Un bug d'affichage, ou un changement limité sur un écran existant : un texte, une couleur, un espacement, un élément déplacé, agrandi ou retiré. Elle suit le design validé sans critique design. Un nouvel écran, une refonte ou un nouveau bloc important sur un écran existant (une fenêtre, un panneau, un formulaire) n'en est pas une et garde la critique design. C'est l'agent qui classe la demande à sa première lecture ; le propriétaire peut le corriger en l'écrivant dans la demande.
+_À éviter_ : petite demande (qui parle de la taille, pas de l'apparence), correction mineure, ajustement
 
 ## Projets publics
 
