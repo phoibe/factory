@@ -1,0 +1,3 @@
+{"t":"2026-12-02T18:38:30.549Z","kind":"run","stage":"build","issue":678,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"}}
+{"t":"2026-12-02T18:39:07.623Z","kind":"agent","model":"fable","effort":"medium","role":"plan","label":"Plan","id":"toolu_01QjS5k4vLWFpLZ1eiUqjWyM"}
+{"t":"2026-12-02T18:39:09.195Z","kind":"skill","name":"writing-plans","id":"toolu_017XRBVqosWFLhTEVUi7ge1p"}
