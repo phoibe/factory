@@ -29,6 +29,14 @@ export const smallChange = (files) => files
   .map((f) => (typeof f === 'string' ? f : f.filename))
   .filter((f) => !NOT_SOURCE.test(f) && !TEST_FILE.test(f)).length <= SMALL_FILES;
 
+// Issue #679: the agent declares whether the request is a « petite retouche » (no design critique) or needs the
+// « critique » (node .factory/scripts/design-scope.mjs). The latest declaration of the whole PR wins.
+const DESIGN_SCOPES = ['retouche', 'critique'];
+export function designScope(runs) {
+  const latest = runs.map((r) => r.design).filter(Boolean).sort((a, b) => String(a.t).localeCompare(String(b.t))).at(-1);
+  return latest ? latest.scope : null;
+}
+
 export function parseJournal(files) {
   const runs = [];
   for (const text of files) {
@@ -38,13 +46,14 @@ export function parseJournal(files) {
       try { e = JSON.parse(line); } catch { continue; }
       if (e.kind === 'run' || !run) {
         const isRun = e.kind === 'run';
-        run = { stage: isRun ? e.stage : null, t: e.t, issue: isRun ? e.issue ?? null : null, models: isRun && e.models ? e.models : null, upstream: null, skills: [], tests: [], agents: [] };
+        run = { stage: isRun ? e.stage : null, t: e.t, issue: isRun ? e.issue ?? null : null, models: isRun && e.models ? e.models : null, upstream: null, design: null, skills: [], tests: [], agents: [] };
         runs.push(run);
       }
       if (e.kind === 'skill') run.skills.push(e.name);
       if (e.kind === 'upstream') run.upstream = e;
       if (e.kind === 'test') run.tests.push(e);
       if (e.kind === 'agent') run.agents.push(e);
+      if (e.kind === 'design' && DESIGN_SCOPES.includes(e.scope)) run.design = { scope: e.scope, t: e.t };
     }
   }
   return runs.sort((a, b) => String(a.t).localeCompare(String(b.t)));
@@ -58,7 +67,7 @@ export const redThenGreen = (run) => {
 };
 
 // What each stage must show, given the stages the owner turned on.
-export function expectations(stage, stages, ui, { small = false } = {}) {
+export function expectations(stage, stages, ui, { small = false, retouche = false } = {}) {
   const on = (k) => stages[k] !== false;
   const out = [];
   if (stage === 'build') {
@@ -72,7 +81,7 @@ export function expectations(stage, stages, ui, { small = false } = {}) {
   if (stage === 'ui-polish') return [{ skill: 'impeccable', label: 'passe design' }];
   if (['build', 'bugfix', 'foundation'].includes(stage)) {
     if (on('review')) out.push({ skill: 'requesting-code-review', label: 'revue de code' });
-    if (on('designPass') && ui) out.push({ skill: 'impeccable', label: 'passe design' });
+    if (on('designPass') && ui && !retouche) out.push({ skill: 'impeccable', label: 'passe design' });
   }
   return out;
 }
@@ -83,8 +92,9 @@ export const CATCH_UP = ['requesting-code-review', 'impeccable'];
 // What the whole PR is missing: a skill counts when any run of the PR used it (a catch-up run fills the gap).
 export function missingSkills(runs, { stages = {}, ui = false, small = false } = {}) {
   const out = [];
+  const retouche = designScope(runs) === 'retouche';
   for (const run of runs) {
-    for (const exp of expectations(run.stage, stages, ui, { small })) {
+    for (const exp of expectations(run.stage, stages, ui, { small, retouche })) {
       if (!runs.some((r) => used(r, exp.skill)) && !out.some((o) => o.skill === exp.skill)) out.push({ ...exp, stage: run.stage });
     }
   }

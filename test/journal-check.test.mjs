@@ -71,3 +71,10 @@ test('the lock covers « Amélioration UI » runs (issue #462)', async () => {
   const { GATED } = await import('../agent/scripts/journal-check.mjs');
   assert.ok(GATED.includes('ui-polish'));
 });
+
+test('the lock no longer asks for the design pass on a declared petite retouche, and says how to declare it (issue #679)', () => {
+  const files = ['app/page.tsx', '.factory/journal/s1.jsonl'];
+  const done = [{ t: '1', kind: 'run', stage: 'build' }, ...['test-driven-development', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name }))];
+  assert.match(report(files, () => j(...done), stages), /passe design : suis `.factory\/stages\/design-pass.md`[^\n]*design-scope\.mjs retouche/);
+  assert.match(report(files, () => j(...done, { t: '9', kind: 'design', scope: 'retouche' }), stages), /rien ne manque/);
+});

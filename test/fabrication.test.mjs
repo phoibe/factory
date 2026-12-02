@@ -112,3 +112,28 @@ test('an « Amélioration UI » run must show the design pass, whatever the togg
   const { expectations } = await import('../scripts/lib/fabrication.mjs');
   assert.deepEqual(expectations('ui-polish', { designPass: false }, false).map((e) => e.skill), ['impeccable']);
 });
+
+test('a petite retouche needs no design pass; the latest declaration wins (issue #679)', async () => {
+  const { designScope, missingSkills } = await import('../scripts/lib/fabrication.mjs');
+  const base = [{ t: '1', kind: 'run', stage: 'bugfix' }, { t: '2', kind: 'skill', name: 'systematic-debugging' }, { t: '3', kind: 'skill', name: 'requesting-code-review' }];
+  const retouche = parseJournal([j(...base, { t: '4', kind: 'design', scope: 'retouche' })]);
+  assert.equal(designScope(retouche), 'retouche');
+  assert.deepEqual(missingSkills(retouche, { stages, ui: true }), []);
+  assert.ok(!summarize(retouche, { stages, ui: true }).missing.includes('impeccable'));
+  // no declaration: demanded as today
+  assert.deepEqual(missingSkills(parseJournal([j(...base)]), { stages, ui: true }).map((m) => m.skill), ['impeccable']);
+  // the owner contests in a later run
+  const later = parseJournal([j(...base, { t: '4', kind: 'design', scope: 'retouche' }), j({ t: '5', kind: 'run', stage: 'visual-fix' }, { t: '6', kind: 'design', scope: 'critique' })]);
+  assert.equal(designScope(later), 'critique');
+  assert.deepEqual(missingSkills(later, { stages, ui: true }).map((m) => m.skill), ['impeccable']);
+  // an unknown scope is ignored
+  assert.equal(designScope(parseJournal([j(...base, { t: '4', kind: 'design', scope: 'nimporte' })])), null);
+});
+
+test('general review and « Amélioration UI » keep their design pass even with a retouche entry (issue #679)', async () => {
+  const { missingSkills } = await import('../scripts/lib/fabrication.mjs');
+  for (const stage of ['audit', 'ui-polish']) {
+    const runs = parseJournal([j({ t: '1', kind: 'run', stage }, { t: '2', kind: 'design', scope: 'retouche' })]);
+    assert.ok(missingSkills(runs, { stages, ui: true }).some((m) => m.skill === 'impeccable'), stage);
+  }
+});
