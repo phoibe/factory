@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stepsFor, progress, laneFor, actionFor, moves, agoText, statusText, pollDelay, timeLine, isIdle, cardChanges, yoursList, offersYesToAll, yesToAllRound, relaunchWaits, planLimitWaits } from '../panel/live.mjs';
+import { stepsFor, progress, laneFor, actionFor, moves, agoText, statusText, pollDelay, timeLine, isIdle, cardChanges, yoursList, offersYesToAll, yesToAllRound, relaunchWaits, planLimitWaits, agentQuiet, lastSign, QUIET_MINUTES } from '../panel/live.mjs';
 import { writeRelaunch } from '../panel/relaunch.mjs';
 import { all } from './panel-source.mjs';
 
@@ -283,4 +283,34 @@ test('issue #620: the factory\'s session note and a lone estimate are not a new 
   // An agent message with an estimate and a new question is a new message too.
   const asks = { id: 12, body: `${AGENT}\n<!-- factory-estimate size=small min=10 max=20 -->\nUne dernière question : quelle couleur ?`, user: { login: 'o' } };
   assert.equal(yesToAllRound([round, asks]), null);
+});
+
+// Issue #674: an agent that handed its card to the owner and stopped without taking off its lock. Past QUIET_MINUTES
+// without a sign of life, the board shows the owner's turn instead of « Un agent travaille ».
+import { ALIVE_MINUTES } from '../scripts/relay/shared.mjs';
+const at = (hhmm) => Date.parse(`2026-12-02T${hhmm}:00Z`);
+const recette = { number: 570, column: 'acceptance', labels: ['factory:acceptance', 'factory:running'] };
+
+test('agentQuiet: a card waiting for the owner whose agent went quiet for 30 min (issue #674)', () => {
+  assert.equal(agentQuiet(recette, at('10:08'), at('10:40')), true);
+  assert.equal(agentQuiet(recette, at('10:08'), at('10:30')), false);
+  for (const [column, label] of [['grilling', 'factory:grilling'], ['spec', 'factory:spec-review'], ['visual', 'factory:visual-review']]) {
+    assert.equal(agentQuiet({ column, labels: [label, 'factory:running'] }, at('10:08'), at('10:40')), true, column);
+  }
+  assert.equal(agentQuiet({ column: 'building', labels: ['factory:building', 'factory:running'] }, at('10:08'), at('10:40')), false, 'a build');
+  assert.equal(agentQuiet({ column: 'checks', labels: ['factory:fixing', 'factory:running'] }, at('10:08'), at('10:40')), false, 'a fix');
+  assert.equal(agentQuiet(recette, null, at('10:40')), false, 'no sign known: as before');
+  assert.equal(agentQuiet({ ...recette, labels: ['factory:acceptance'] }, at('10:08'), at('10:40')), false, 'no lock');
+  assert.equal(QUIET_MINUTES, ALIVE_MINUTES, 'the board and the relay wait as long for a sign of life');
+});
+
+test('lastSign: the later of the sign of life and the lock, only when the card has a sign of life (issue #674)', () => {
+  const events = [
+    { issue: { number: 570 }, event: 'labeled', label: { name: 'factory:running' }, created_at: '2026-12-02T09:40:00Z' },
+    { issue: { number: 571 }, event: 'labeled', label: { name: 'factory:running' }, created_at: '2026-12-02T10:39:00Z' },
+  ];
+  assert.equal(lastSign(at('10:08'), events, 570), at('10:08'));
+  assert.equal(lastSign(at('09:00'), events, 571), at('10:39'), 'a new run started after an old note');
+  assert.equal(lastSign(null, events, 570), null);
+  assert.equal(lastSign(at('10:08'), [], 570), at('10:08'));
 });

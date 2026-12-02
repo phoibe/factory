@@ -54,3 +54,5 @@ Un bug signalé dans l'issue. Pas de grilling.
    sinon `factory:checks`. La factory fusionne seule quand
    les contrôles passent : pas de recette pour un bug.
    **Portée non prouvée** (étape 2 bis) : pas de `factory:checks`.
+
+Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

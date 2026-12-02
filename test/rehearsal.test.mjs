@@ -208,3 +208,23 @@ test('rehearsal: an idea the owner keeps starts at once when a place is free, wi
   assert.deepEqual(w.stages(), ['bugfix'], 'kept: it takes the free place right away');
   healthy(w);
 });
+
+// Issue #674: the agent hands its PR back to the checks, then stops without taking off its lock (on the PR and its
+// issue). The recette is asked for; with no tick for half an hour, the owner's « ok » still goes live at once.
+test('rehearsal: an agent that forgot its lock after handing the PR over does not hold the « ok » back, with no tick', async () => {
+  const w = createWorld({ config: base, previews: true, agent: { build: (r, api) => {
+    api.behaviours.build(r);
+    const pr = w.prOf(r.issue);
+    api.addLabels('agent', pr, [L.running]); // the run held both cards, like a branch update
+    return 'die'; // gone without its last action
+  } } });
+  const n = await w.owner.openIssue({ title: 'Imprimer la liste', labels: [L.feature] });
+  await w.owner.say(n, 'go');
+  const pr = w.prOf(n);
+  assert.ok(w.labels(pr).includes(L.acceptance), 'the recette is asked for');
+  assert.ok(w.labels(pr).includes(L.running), 'the lock was left behind');
+  w.idle(30);
+  await w.owner.say(pr, 'ok');
+  assert.ok(w.get(pr).merged_at, w.log.slice(-30).join('\n'));
+  healthy(w);
+});

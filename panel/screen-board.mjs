@@ -1,8 +1,8 @@
-import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFrom, focusComment, openIssueCount, issuesLinkText, sessionFrom, tabTitle, ideaItems, ideasToShow, deliveredIssue, releaseOutcome, releaseList, siteLink, changeTitle } from './lib.mjs';
+import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFrom, focusComment, openIssueCount, issuesLinkText, sessionFrom, aliveFrom, tabTitle, ideaItems, ideasToShow, deliveredIssue, releaseOutcome, releaseList, siteLink, changeTitle } from './lib.mjs';
 import { answerForPr } from './answer.mjs';
 import { stageMinutes, estimate, humanMinutes, parseEstimate, buildingMinutes, kindParts } from './eta.mjs';
 import { noteClick, noteReturn, pendingNow, untakenAnswer, heldCards, holdLine, goLabel, sentLine } from './pending.mjs';
-import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsText, waitsEta, stillWaited, relaunchWaits, planLimitWaits, yesToAllRound } from './live.mjs';
+import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsText, waitsEta, stillWaited, relaunchWaits, planLimitWaits, yesToAllRound, agentQuiet, lastSign } from './live.mjs';
 import { waitedFor } from './waits.mjs';
 import { readRelaunch, relaunchLine, planLimitLine } from './relaunch.mjs';
 import { trustNotes } from './trust.mjs';
@@ -18,12 +18,12 @@ provide('stopLive', stopLive);
 // ---- Live board -------------------------------------------------------------------------------
 // The board polls GitHub every 8 s while the owner is active (30 s after 2 minutes of calm). Requests carry the last ETag, so an unchanged
 // answer is a 304 that GitHub does not count against the hourly limit.
-const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
+const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 
 // Each project's board, kept while this tab stays open (issue #327; never in localStorage: a reload starts over).
 const boards = new Map();
-const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'plans', 'releases', 'waits', 'answered', 'read', 'unreadable', 'answering', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
-const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
+const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'plans', 'releases', 'waits', 'answered', 'read', 'unreadable', 'answering', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
+const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
 // The open requests the project list already read in the background for its dot (all pages, or nothing).
 function knownIssues(repo) {
   const issues = [];
@@ -172,6 +172,12 @@ async function refresh() {
       const session = sessionFrom(thread);
       if (live.sessions.get(c.number) !== session) {
         live.sessions.set(c.number, session);
+        previewsChanged = true;
+      }
+      // The agent's last sign of life: a card waiting for the owner whose agent went quiet shows his turn (issue #674).
+      const alive = aliveFrom(thread);
+      if ((live.alive.get(c.number) ?? null) !== alive) {
+        live.alive.set(c.number, alive);
         previewsChanged = true;
       }
       // A blocked card that only waits for other requests' merge (issue #298).
@@ -730,7 +736,10 @@ function drawBoard() {
   const cards = boardItems(live.issues).map((c) => {
     const waits = c.column === 'blocked' ? live.waits.get(c.number) || [] : [];
     const left = stillWaited(waits, live.done);
-    const item = live.yesToAll.has(c.number) ? { ...c, offersAll: live.yesToAll.get(c.number) } : c; // issue #620
+    const display = agentQuiet(c, lastSign(live.alive.get(c.number) ?? null, live.events, c.number), now)
+      ? { ...c, labels: c.labels.filter((l) => l !== 'factory:running') } // issue #674: its agent left its lock behind
+      : c;
+    const item = live.yesToAll.has(c.number) ? { ...display, offersAll: live.yesToAll.get(c.number) } : display; // issue #620
     return waits.length ? { ...item, waits: left.length ? left : waits, waitsMerged: !left.length } : item;
   });
   const moved = moves(live.prev, cards);

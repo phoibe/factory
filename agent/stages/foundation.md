@@ -118,3 +118,5 @@ Sinon (premier cadrage d'un projet vide), suis les étapes ci-dessous.
    ou d'elles-mêmes quand une place est libre si la prise automatique est active.
 10. L'issue garde `factory:building`. Poste sur l'issue un court message : le lien de la PR, et la liste des
    issues créées en disant qu'il pourra lancer chacune en y écrivant « go » quand les fondations seront en ligne.
+
+Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

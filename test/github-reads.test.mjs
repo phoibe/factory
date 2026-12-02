@@ -69,7 +69,9 @@ test('the counted reads of each typical passage stay within their measured budge
   // 135 → 70 (several relay runs: each reads the open lists once), tick with a PR waiting 25 → 6.
   // #490 (keep an answer through a GitHub outage) then added 2 reads to « go »: 140 calls → 72 counted.
   // #633 (plan limit) then added 1 read to « go »: the end of the agent's run reads its « Dernier lancement » note.
+  // #674 (stale locks freed after every event, not only on the tick) then added 1 read to « go »: the open cards
+  // carrying factory:running, looked at once at the end of each event.
   // A change that reads more must raise these on purpose, with its reason.
-  const budget = { idle: 6, message: 73, waiting: 6 };
+  const budget = { idle: 6, message: 74, waiting: 6 };
   for (const [name, max] of Object.entries(budget)) assert.ok(p[name].counted <= max, `${name}: ${p[name].counted} counted reads, budget ${max} (${p[name].calls} calls)`);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenFromHash, phoneLink, previewFrom, focusComment, projectCandidates, sessionFrom, issuesUrl, chatServerUrl, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
+import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenFromHash, phoneLink, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, issuesUrl, chatServerUrl, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
 
 test('columnFor picks the most urgent state', () => {
   assert.equal(columnFor(['factory:feature', 'factory:grilling']), 'grilling');
@@ -454,4 +454,16 @@ test('the panel cleans a change title with the same rule as the relay', async ()
   for (const t of ['feat : réserve', '[WIP] fix(menu) : menu', 'Style : nouvelles couleurs', 'docs(readme): x', 'fix(a)!: b (#3)', 'Réparer (#12)', 'fix(a):', '', null, 'Test: la page', 'refactor: x']) {
     assert.equal(plainTitle(t), relay.plainTitle(t), `${t}`);
   }
+});
+
+// Issue #674: the agent's last sign of life, from the factory's « Dernier lancement » comment: its factory-alive note or,
+// when later, the comment's own last edit (the factory rewrites it at each launch).
+test('aliveFrom reads the last sign of life of the agent from the factory comment', () => {
+  const note = (alive, updated) => ({ user: { login: 'github-actions[bot]' }, updated_at: updated, body: `<!-- factory-session -->\nDernier lancement de l'agent${alive ? `\n<!-- factory-alive ${alive} -->` : ''}` });
+  assert.equal(aliveFrom([{ body: 'ok' }, note('2026-12-02T10:08:00Z', '2026-12-02T10:08:05Z')]), Date.parse('2026-12-02T10:08:05Z'));
+  assert.equal(aliveFrom([note('2026-12-02T10:30:00Z', '2026-12-02T09:40:00Z')]), Date.parse('2026-12-02T10:30:00Z'));
+  assert.equal(aliveFrom([note(null, '2026-12-02T09:40:00Z')]), Date.parse('2026-12-02T09:40:00Z'));
+  assert.equal(aliveFrom([{ ...note('2026-12-02T10:30:00Z', '2026-12-02T10:30:00Z'), user: { login: 'stranger' } }]), null);
+  assert.equal(aliveFrom([]), null);
+  assert.equal(aliveFrom(undefined), null);
 });

@@ -277,6 +277,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
         await settle();
       }
     },
+    // Time passes with no tick at all: GitHub's schedule runs only a few times a day (issue #674).
+    idle: (minutes) => { now += minutes * MIN; },
     // An idea the agent files during a build or a general review: it waits for the owner's sorting.
     agentIdea: async (o) => { const n = openIssue('agent', { ...o, body: `${AGENT_MARKER}\n${o.body || ''}` }); await settle(); return n; },
     settle,

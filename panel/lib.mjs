@@ -210,6 +210,15 @@ export function sessionFrom(comments) {
   return /\((https:\/\/claude\.ai\/[^)\s]+)\)/.exec(note?.body || '')?.[1] || null;
 }
 
+// Issue #674: the agent's last sign of life on the card (ms), from the same comment: its factory-alive note
+// (agent/scripts/alive.mjs) or the comment's last edit (rewritten at each launch), whichever is later. Null without it.
+export function aliveFrom(comments) {
+  const note = (comments || []).find((c) => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- factory-session -->'));
+  if (!note) return null;
+  const times = [Date.parse(/<!-- factory-alive (\S+) -->/.exec(note.body)?.[1] || ''), Date.parse(note.updated_at || note.created_at || '')].filter(Number.isFinite);
+  return times.length ? Math.max(...times) : null;
+}
+
 // The chat server's address comes from a file published with the panel, and the GitHub token is sent to it:
 // only a Modal address (or a local one, for development) is accepted. Modal may add its region to the address
 // (« …-web.us-east.modal.run », issue #642).

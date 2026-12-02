@@ -9,3 +9,4 @@ La factory n'a pas pu fusionner la PR : la branche est en retard ou en conflit a
    version, puis lance `node .factory/scripts/specs.mjs index`, qui le reconstruit à partir des specs des deux côtés.
 3. Vérifications locales (`typecheck`, `lint`, `test`, `build`), push.
 4. Labels de la PR : retire `factory:fixing`, ajoute `factory:checks`.
+5. Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

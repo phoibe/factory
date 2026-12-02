@@ -111,7 +111,8 @@ export function deliveryPart(ctx) {
     }
     await redoAfterRevert(pr).catch((e) => log(`redo after revert: ${e.message}`));
     if (!held && !manual) await gh.comment(prNumber, say("C'est fusionné ✅. La version en ligne se met à jour automatiquement dans quelques minutes."));
-    if (issue) for (const l of [L.building, L.blocked]) await gh.removeLabel(issue, l);
+    // Issue #674: a lock the last agent left on the issue goes with the delivery (the PR's went above).
+    if (issue) for (const l of [L.building, L.blocked, L.running]) await gh.removeLabel(issue, l);
     // A merge made with the workflow's token does not close the issues the PR names (« Closes #n »): close it here.
     if (issue) await gh.closeIssue(issue).catch((e) => log(`close #${issue}: ${e.message}`));
     await dequeue({ freed: issue });

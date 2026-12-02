@@ -108,6 +108,7 @@ export function eventsPart(ctx) {
   const syncIfBehind = (...a) => ctx.syncIfBehind(...a);
   const outageBlockedPr = (...a) => ctx.outageBlockedPr(...a);
   const repairLabels = (...a) => ctx.repairLabels(...a);
+  const releaseStaleLocks = (...a) => ctx.releaseStaleLocks(...a);
   const closeMerged = (...a) => ctx.closeMerged(...a);
   const deferredMessage = (...a) => ctx.deferredMessage(...a);
   const notifyWaiting = (...a) => ctx.notifyWaiting(...a);
@@ -246,10 +247,23 @@ export function eventsPart(ctx) {
     return check.url || previewUrl(check.sha, check.pr);
   }
 
-  async function handle(ev, { ownerLogin } = {}) {
+  let depth = 0; // handle() calls itself for replays (stale locks, drops): only the outermost call looks around
+  async function handle(ev, opts = {}) {
+    if (depth === 0) ctx.lockedNow?.clear();
+    depth += 1;
+    try { return await handleOne(ev, opts, depth === 1); } finally { depth -= 1; }
+  }
+
+  async function handleOne(ev, { ownerLogin } = {}, outermost = true) {
     if (strangerMessage(ev)) return { action: { type: 'ignore', reason: "message de quelqu'un d'autre que le propriétaire" }, outputs };
     if (!['dispatch', 'preview-check', 'prod-check'].includes(ev.kind)) await repairLabels().catch((e) => log(`labels: ${e.message}`));
     const result = await handleEvent(ev, { ownerLogin });
+    // Issue #674: an agent that stopped without taking off its lock left its card « Un agent travaille » until the next
+    // tick (a few a day), the owner's « ok » waiting behind it. Every event now looks for such locks (the tick does it
+    // in its guard), after the event itself so that a lock it just took is known.
+    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'tick'].includes(ev.kind)) {
+      await releaseStaleLocks(ownerLogin, { dispatch: true }).catch((e) => log(`stale locks: ${e.message}`));
+    }
     // A PR in conflict with main gets no pull_request event at all, and GitHub's scheduled tick is too rare to
     // count on (a few runs a day): every event the relay sees looks for a PR stuck that way.
     const own = ['dispatch', 'preview-check', 'prod-check'].includes(ev.kind); // the factory's own runs: nothing else to look at
@@ -772,5 +786,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleEvent, fabrication, report, onOutage, blockOnRed, release, retrySoon, relaunchSoon, refilling, refill };
+  return { postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, onOutage, blockOnRed, release, retrySoon, relaunchSoon, refilling, refill };
 }
