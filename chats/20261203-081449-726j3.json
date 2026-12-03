@@ -21,7 +21,8 @@
      "kind": "bug",
      "title": "Nom du projet trop coupé sur mobile",
      "body": "Le propriétaire dit : « Sur mobile, la liste qui contient notamment le nom du projet en cours est trop courte. On affiche que quelques caractères, puis des points de suspension. »\n\nContexte trouvé : sur écran étroit (900 px et moins), le nom du projet en cours s'affiche dans un bouton avec une flèche, qui ouvre la liste des projets. Ce nom est forcé sur une seule ligne et coupé par « … » quand il manque de place. Le bloc qui contient ce bouton, en haut de la page projet, n'a pas de largeur imposée dans une ligne qui peut passer à la ligne. Il se réduit donc peut-être à presque rien. Cause non confirmée : à vérifier sur un écran d'environ 390 px de large.\n\nComportement attendu : le nom du projet occupe toute la largeur disponible à côté de la flèche, et n'est coupé que s'il est vraiment trop long pour l'écran. Aucun test ne vérifie aujourd'hui la largeur de ce nom sur mobile.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/692"
     }
    ]
   }
