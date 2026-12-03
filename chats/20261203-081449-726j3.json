@@ -1,0 +1,29 @@
+{
+ "id": "20261203-081449-726j3",
+ "title": "Sur mobile, la liste qui contient notamment le nom du projet en…",
+ "state": "open",
+ "created": "2026-12-03T08:15:22Z",
+ "updated": "2026-12-03T08:15:22Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Sur mobile, la liste qui contient notamment le nom du projet en cours est trop courte. On affiche que quelques caractères, puis des points de suspension.",
+   "images": [],
+   "at": "2026-12-03T08:15:22Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, je vois le défaut. Je n'ai pas pu l'afficher sur un vrai téléphone, donc je n'ai pas vérifié la cause exacte.\n\nSur mobile, le nom du projet est dans un bouton à côté d'une petite flèche, et c'est ce bouton qui ouvre la liste des projets. Le code force ce nom sur une seule ligne et le coupe avec « … » dès que la place manque. Le bloc qui contient ce bouton n'a pas de largeur imposée, donc il semble se réduire au lieu d'occuper la largeur de l'écran. C'est probablement pour ça qu'il ne reste que quelques caractères.\n\nLa coupure en elle-même est voulue, par exemple dans la liste des projets, où le nom est coupé avant le nombre de réponses. Ici, elle intervient trop tôt.\n\nCe que j'ai lu dans le code ne me permet pas d'affirmer que la cause est celle-là. Aucun test ne couvre la largeur de ce nom sur mobile.\n\n\n\n➡️ Relisez la carte et cliquez sur « Créer cette demande » si elle vous convient. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-12-03T08:15:22Z",
+   "proposals": [
+    {
+     "id": "1e23a7c6-0",
+     "kind": "bug",
+     "title": "Nom du projet trop coupé sur mobile",
+     "body": "Le propriétaire dit : « Sur mobile, la liste qui contient notamment le nom du projet en cours est trop courte. On affiche que quelques caractères, puis des points de suspension. »\n\nContexte trouvé : sur écran étroit (900 px et moins), le nom du projet en cours s'affiche dans un bouton avec une flèche, qui ouvre la liste des projets. Ce nom est forcé sur une seule ligne et coupé par « … » quand il manque de place. Le bloc qui contient ce bouton, en haut de la page projet, n'a pas de largeur imposée dans une ligne qui peut passer à la ligne. Il se réduit donc peut-être à presque rien. Cause non confirmée : à vérifier sur un écran d'environ 390 px de large.\n\nComportement attendu : le nom du projet occupe toute la largeur disponible à côté de la flèche, et n'est coupé que s'il est vraiment trop long pour l'écran. Aucun test ne vérifie aujourd'hui la largeur de ce nom sur mobile.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
