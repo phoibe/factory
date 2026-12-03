@@ -715,7 +715,10 @@ dialog#release-dialog::backdrop, dialog#gap-dialog::backdrop { background: rgb(0
 @media (max-width: 900px) {
   .projects { display: none; }
   body.has-projects #project-name { display: none; }
-  body.has-projects .project-switch { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; color: inherit; text-align: left; }
+  /* Issue #692: the button's -8px margin made its block 8px narrower than the name (« Pulsarwh… »);
+     the block may also shrink, so a very long name ends with « … » instead of pushing the page sideways. */
+  body.has-projects .project-head > div:first-child { min-width: 0; max-width: 100%; }
+  body.has-projects .project-switch { display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% + 8px); min-height: 44px; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; color: inherit; text-align: left; }
   .project-switch:hover { background: var(--surface-2); }
   #project-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
   .switch-icon { position: relative; display: inline-flex; flex: none; color: var(--muted); }
