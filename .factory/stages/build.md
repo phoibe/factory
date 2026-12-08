@@ -179,7 +179,7 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    quelque chose de visible (une possibilité, la page d'accueil, l'adresse du site, la façon de lancer), au modèle de
    `.factory/stages/readme.md` (en français, courte, capture de la page d'accueil, jamais de licence ajoutée). Une
    présentation pas encore au modèle est remise à niveau d'un coup. Cela ne bloque jamais la PR. Pas pour la factory elle-même
-   (quand `repo` et `factory` du payload sont le même dépôt).
+   (quand `repo` et `factory` du payload sont le même dépôt). Si la PR ajoute une ligne au CHANGELOG du projet, applique la règle « Entrée du CHANGELOG » de `.factory/AGENT.md` (« Code et Git »).
 7. **Vérifie** localement : `npm run typecheck`, `lint`, `test`, `build` (et `test:e2e`) doivent passer
    (skill `verification-before-completion`). Ne termine pas sur du rouge.
    **Contrôle du journal** : lance `node .factory/scripts/journal-check.mjs`. S'il liste des étapes manquantes, fais-les maintenant (outil Skill), puis relance-le jusqu'à « rien ne manque ».

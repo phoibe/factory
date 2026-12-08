@@ -310,6 +310,15 @@ est oublié et tu reprends normalement.
   suivi de `factory:checks` : `git fetch origin main && git merge origin/main` (pas de
   rebase), résous les conflits, relance les tests, puis pousse. Une PR en conflit ne déclenche aucun contrôle et
   reste bloquée jusqu'à ce que la factory s'en aperçoive.
+- **Entrée du CHANGELOG** : si le projet est en mise en production « sur mon accord » (sa branche de départ est alors
+  `preprod` ; ici : `main`) et que son CHANGELOG (`docs/CHANGELOG.md`, sinon `CHANGELOG.md`) a une section
+  `## [Non publié]` ou `## [Unreleased]`, ne touche pas au CHANGELOG : écris l'entrée de la demande dans son fichier
+  d'entrée, `changelog.d/<numéro de l'issue>.md`, dans le dossier `changelog.d` à côté du CHANGELOG (crée le dossier
+  s'il manque). Même forme que dans le CHANGELOG du projet : le sous-titre (`### Ajouté`, `### Corrigé`…) puis les
+  lignes. Le fichier contient seulement des sous-titres (`###`) et des lignes, jamais de ligne `## [`. Une autre PR de la même demande complète ce même fichier ; s'il a déjà été rassemblé dans une version,
+  recrée-le. La factory rassemble ces fichiers dans la section de la version à la « Mise en production », puis les
+  retire. Dans tout autre projet, écris dans le CHANGELOG comme aujourd'hui, si le projet le demande. Les règles du
+  projet (son `CLAUDE.md`) passent toujours avant celle-ci.
 - **Tests navigateur dans le cloud** : le Chromium de la session est `/opt/pw-browsers/chromium`. Lance `test:a11y`
   (et tout test Playwright) avec `CHROMIUM_PATH=/opt/pw-browsers/chromium` et un `timeout 300` : sans lui, un
   Chromium introuvable peut bloquer le test plusieurs minutes. Ne lance pas `playwright install`.

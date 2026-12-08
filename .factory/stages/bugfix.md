@@ -26,6 +26,7 @@ Un bug signalé dans l'issue. Pas de grilling.
    comme d'habitude). Plus de 3 fichiers de code : `node .factory/scripts/journal-check.mjs lane exit files`.
    Si le bug se voit dans un navigateur et que le projet a
    `test:e2e`, ce test est un parcours dans `e2e/` : il protège ensuite chaque livraison.
+   Si la PR ajoute une ligne au CHANGELOG du projet, applique la règle « Entrée du CHANGELOG » de `.factory/AGENT.md` (« Code et Git »).
    **Livraison retirée par la factory** (la description contient `<!-- factory-prod-check -->`) : la version en
    ligne ne marchait plus après une mise en ligne, et la factory l'a retirée. Suis la description : reprends les
    changements indiqués, trouve pourquoi ils cassaient le site en ligne (souvent une variable d'environnement, une
