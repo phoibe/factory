@@ -4,6 +4,11 @@ export const MACHINES = ['dev-server', 'github'];
 export const DEFAULT_LABELS = ['self-hosted'];
 // The variable each workflow's `runs-on` reads in the project (relay.yml, sync.yml). Absent = GitHub's machines.
 export const RUNS_ON_VAR = 'FACTORY_RUNS_ON';
+// The light runner: registered without the default labels (scripts/dev-server.sh), so it never takes a test suite.
+// The short jobs of relay.yml (decide, report, the final merge…) read LIGHT_VAR first: set by the 15-minute check
+// only while a runner carrying LIGHT_LABEL is online, so that they never wait behind a 25-minute suite.
+export const LIGHT_LABEL = 'factory-leger';
+export const LIGHT_VAR = 'FACTORY_RUNS_ON_LIGHT';
 // Where the factory keeps the general setting and the last check (a branch of the factory, never main).
 export const STATUS_BRANCH = 'factory-runners';
 export const EXPIRY_WARN_MS = 7 * 24 * 3600_000;
@@ -43,8 +48,13 @@ export function stuckJobs(jobs, labels = DEFAULT_LABELS) {
   return (jobs || []).filter((j) => {
     if (!['queued', 'in_progress', 'waiting', 'pending'].includes(j.status)) return false;
     const has = (j.labels || []).map(lower);
-    return has.includes('self-hosted') || want.every((w) => has.includes(w));
+    return has.includes('self-hosted') || has.includes(LIGHT_LABEL) || want.every((w) => has.includes(w));
   });
+}
+
+// Jobs of a run still waiting for (or held by) the light runner: cancelled and re-run when it goes offline.
+export function lightStuckJobs(jobs) {
+  return (jobs || []).filter((j) => ['queued', 'in_progress', 'waiting', 'pending'].includes(j.status) && (j.labels || []).map(lower).includes(LIGHT_LABEL));
 }
 
 // The phone alerts between two checks: a project losing or getting back its server, a key lost or about to expire.

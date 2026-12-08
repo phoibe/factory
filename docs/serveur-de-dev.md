@@ -92,6 +92,19 @@ Au plus tard 15 minutes après, le panneau (onglet « Paramètres », section «
   manquante ». Une clé qui expire alors qu'un projet est sur le serveur ne peut plus le remettre sur GitHub : d'où
   l'alerte une semaine avant l'expiration.
 
+## Un runner léger, quand les étapes attendent
+
+Quand plusieurs demandes passent leurs contrôles en même temps, les deux runners sont pris par les suites de tests
+(20 minutes et plus chacune). Les petites étapes de la factory (prendre en compte votre réponse, publier le rapport,
+mettre en ligne) ne durent que quelques secondes, mais attendent derrière. Un troisième runner, léger, s'en charge :
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) mon-appli --leger
+```
+
+Il ne prend jamais de suite de tests et ne consomme presque rien. La factory y envoie les petites étapes dans le
+quart d'heure qui suit, et les renvoie vers les deux autres runners s'il s'arrête.
+
 ## Questions fréquentes
 
 **Le projet avait déjà un runner sur le serveur.** Il est gardé tel quel et réutilisé. La commande lui ajoute
@@ -132,3 +145,8 @@ même commande.
   (`settings.json`, `status.json`). Les projets y sont désignés par une empreinte, jamais par leur nom.
 - Les étiquettes demandées aux runners se changent dans `settings.json` (`"labels": ["self-hosted", "…"]`). La
   commande d'installation donne à chaque runner l'étiquette `factory-dev`.
+- Le runner léger (`--leger`) est enregistré sans les étiquettes par défaut, avec la seule étiquette
+  `factory-leger` : aucun travail qui demande `self-hosted` ne peut y tomber. Tant qu'il est en ligne, la
+  vérification du quart d'heure pose la variable `FACTORY_RUNS_ON_LIGHT` (`["factory-leger"]`), lue d'abord par les
+  tâches courtes de `relay.yml` (decide, relaunch-soon, release, report, preview, production-step, production). Hors
+  ligne, la variable est retirée et ses tâches en attente sont annulées puis relancées ailleurs.

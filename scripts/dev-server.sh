@@ -4,6 +4,9 @@
 #
 #   bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) mon-appli
 #
+# Avec « --leger » après le nom du projet, il ajoute aussi un runner léger : il ne prend que les petites étapes de la
+# factory (quelques secondes chacune), qui n'attendent alors plus derrière une suite de tests.
+#
 # Sans nom de projet, le script liste vos projets privés de la factory et vous fait choisir.
 # La première fois, il installe ce qu'il faut (GitHub CLI, Node.js, logiciels des contrôles avec navigateur).
 # Il peut être relancé autant de fois que voulu : il n'ajoute que ce qui manque, sans doublon.
@@ -15,6 +18,9 @@ shopt -s inherit_errexit
 # The label every factory workflow targets on the dev server (see docs/adr/0001-serveur-de-dev-avec-secours-github.md).
 LABEL=factory-dev
 WANTED=2
+# The light runner's only label (scripts/lib/runners.mjs, LIGHT_LABEL): registered without the default labels, so no
+# job asking for « self-hosted » (a test suite) ever lands on it; only the short relay jobs ask for it.
+LIGHT_LABEL=factory-leger
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1
@@ -278,14 +284,17 @@ runner_dependencies() {
   root rm -rf "$tmp"
 }
 
+# Registers runner $1 in folder $2. Its labels: the factory label, or the flags given after (the light runner).
 add_runner() {
   local name=$1 dir=$2 archive token
+  shift 2
+  [ $# -gt 0 ] || set -- --labels "$LABEL"
   archive=$(runner_archive)
   runner_dependencies "$archive"
   token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
   as_runner mkdir -p "$dir"
   as_runner tar -xzf "$archive" -C "$dir"
-  in_dir_as_runner "$dir" ./config.sh --unattended --url "https://github.com/$REPO" --token "$token" --name "$name" --labels "$LABEL" --replace >/dev/null
+  in_dir_as_runner "$dir" ./config.sh --unattended --url "https://github.com/$REPO" --token "$token" --name "$name" "$@" --replace >/dev/null
   ok "Runner $name ajouté"
 }
 
@@ -378,6 +387,8 @@ ensure_runners() {
   # The list comes on fd 3: the commands inside the loop keep the terminal as their input.
   while read -r id name labels status busy <&3; do
     [ -n "$id" ] || continue
+    # The light runner is not one of the two: never counted, never given the factory label (ensure_light_runner).
+    case ",$labels," in *",$LIGHT_LABEL,"*) continue ;; esac
     dir=$(local_dir "$name")
     if [ -z "$dir" ]; then
       if [ "$status" = online ]; then status="en ligne"; else status="hors ligne"; fi
@@ -432,16 +443,46 @@ EOF
   if [ "$CHANGED" -eq 0 ]; then ok "Rien à ajouter : le projet a déjà ses $WANTED runners"; fi
 }
 
+# The light runner of the project on this server (« <host>-<project>-leger »): added once, then kept and started on boot.
+ensure_light_runner() {
+  say "Runner léger de $REPO"
+  local name="${PREFIX}leger" dir="$RUNNER_HOME/$SLUG-leger" here
+  here=$(local_dir "$name")
+  if on_github "$name" && [ -n "$here" ]; then
+    ok "Runner léger $name déjà là, je le garde"
+    start_on_boot "$here"
+    return 0
+  fi
+  if on_github "$name"; then
+    warn "Un runner $name existe chez GitHub mais pas sur ce serveur : je n'y touche pas"
+    return 0
+  fi
+  # A folder left by an install cut halfway: no runner on GitHub uses it.
+  if exists "$dir"; then remove_unit "$dir"; root rm -rf "$dir"; fi
+  add_runner "$name" "$dir" --no-default-labels --labels "$LIGHT_LABEL"
+  start_on_boot "$dir"
+  echo "  La factory y envoie les petites étapes dans le quart d'heure (vérification automatique des runners)."
+}
+
 main() {
   check_machine
   need_gh
-  REPO=${1:-}
+  local light=0 arg
+  REPO=""
+  for arg in "$@"; do
+    case "$arg" in
+      --leger) light=1 ;;
+      -*) die "Option inconnue : $arg (la seule possible est --leger)" ;;
+      *) REPO=$arg ;;
+    esac
+  done
   if [ -z "$REPO" ]; then choose_project; else case "$REPO" in */*) ;; *) REPO="$OWNER_LOGIN/$REPO" ;; esac; fi
   check_project
   pick_user
   ensure_user
   install_software
   ensure_runners
+  if [ "$light" = 1 ]; then ensure_light_runner; fi
   say "C'est prêt 🎉 $WANTED runners prêts pour ${REPO#*/}"
   echo "  Ils apparaissent « Idle » (connectés) dans les réglages du projet : https://github.com/$REPO/settings/actions/runners"
   echo "  Ils redémarrent tout seuls avec le serveur. Pour un autre projet privé, relancez la même commande avec son nom."
