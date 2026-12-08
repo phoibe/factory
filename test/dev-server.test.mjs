@@ -83,12 +83,14 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.match(r.out, /2 runners prêts/);
   });
 
-  test('with --leger, a light runner is added without the default labels, so no test suite lands on it', async () => {
+  test('with --leger, two light runners are added without the default labels, so no test suite lands on them', async () => {
     const r = await run(['phoibe/prive', '--leger']);
     assert.equal(r.code, 0, r.out);
     assert.equal(factoryDev(r.runners).length, 2, 'still the two main runners');
     assert.match(r.log, /config\.sh --unattended --url https:\/\/github\.com\/phoibe\/prive --token REGTOKEN --name devbox-prive-leger --no-default-labels --labels factory-leger --replace/);
     assert.match(r.runners, /^\d+ devbox-prive-leger factory-leger online$/m);
+    assert.match(r.runners, /^\d+ devbox-prive-leger-2 factory-leger online$/m);
+    assert.match(r.log, /--name devbox-prive-leger-2 --no-default-labels --labels factory-leger --replace/);
     const unit = readFileSync(join(r.fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-leger.service'), 'utf8');
     assert.match(unit, /^User=factory-runner$/m);
   });
@@ -100,7 +102,18 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.doesNotMatch(r.log, /^config\.sh /m);
     assert.doesNotMatch(r.log, /runners\/\d+\/labels/);
     assert.match(r.out, /Runner léger devbox-prive-leger déjà là/);
-    assert.equal(r.runners.trim().split('\n').length, 3);
+    assert.match(r.out, /Runner léger devbox-prive-leger-2 déjà là/);
+    assert.equal(r.runners.trim().split('\n').length, 4);
+  });
+
+  test('a server that has the first light runner only gets the second one', async () => {
+    const first = await run(['phoibe/prive', '--leger']);
+    writeFileSync(join(first.fake, 'runners.txt'), first.runners.split('\n').filter((l) => !/leger-2 /.test(l)).join('\n'));
+    rmSync(join(first.fake, 'runners', 'phoibe-prive-leger-2'), { recursive: true, force: true });
+    const r = await run(['phoibe/prive', '--leger'], { fake: first.fake });
+    assert.equal(r.code, 0, r.out);
+    assert.equal((r.log.match(/^config\.sh /gm) || []).length, 1);
+    assert.match(r.log, /--name devbox-prive-leger-2 /);
   });
 
   test('without --leger, no light runner', async () => {
