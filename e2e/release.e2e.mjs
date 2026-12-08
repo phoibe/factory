@@ -232,6 +232,49 @@ test('un numéro absent ou inférieur à la dernière version n\'envoie rien, et
   });
 });
 
+// Issue #701: each request writes its entry in docs/changelog.d/<n>.md; the window counts those files.
+const emptyLog = { 'docs/CHANGELOG.md': '# Changelog\n\n## [Non publié]\n\n## [0.17.0] - 2026-11-01\n\n- Avant\n' };
+
+test('« Non publié » vide et un fichier d\'entrée : la fenêtre accepte le numéro et la demande part', async () => {
+  await withPanel({ config: approval, awaiting: pending, files: { ...emptyLog, 'docs/changelog.d': ['12.md', 'README.md'] } }, async ({ page, url, writes }) => {
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Mise en production (2)' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: 'Numéro de version' }).fill('0.18.0');
+    await dialog.getByRole('button', { name: 'Confirmer' }).click();
+    await page.getByText(/Mise en production lancée/).waitFor();
+    const sent = writes.filter((w) => w.method === 'POST' && w.path === '/repos/o/r/issues');
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].body.body, /^Version : 0\.18\.0$/m);
+  });
+});
+
+test('« Non publié » vide et aucun fichier d\'entrée : la fenêtre refuse, rien à publier', async () => {
+  for (const files of [{ ...emptyLog, 'docs/changelog.d': ['README.md'] }, emptyLog]) {
+    await withPanel({ config: approval, awaiting: pending, files }, async ({ page, url, writes }) => {
+      await page.goto(url);
+      await page.getByRole('button', { name: 'Mise en production (2)' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('textbox', { name: 'Numéro de version' }).fill('0.18.0');
+      await dialog.getByRole('button', { name: 'Confirmer' }).click();
+      await dialog.getByRole('alert').filter({ hasText: 'rien à publier' }).waitFor();
+      assert.equal(writes.length, 0);
+    });
+  }
+});
+
+test('un numéro inférieur à la dernière version est refusé même avec des fichiers d\'entrée', async () => {
+  await withPanel({ config: approval, awaiting: pending, files: { ...changelog, 'docs/changelog.d': ['12.md'] } }, async ({ page, url, writes }) => {
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Mise en production (2)' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: 'Numéro de version' }).fill('0.16.0');
+    await dialog.getByRole('button', { name: 'Confirmer' }).click();
+    await dialog.getByRole('alert').filter({ hasText: 'pas supérieur à la dernière version (0.17.0)' }).waitFor();
+    assert.equal(writes.length, 0);
+  });
+});
+
 test('un projet sans CHANGELOG versionné : pas de numéro demandé', async () => {
   await withPanel({ config: approval, awaiting: pending }, async ({ page, url }) => {
     await page.goto(url);
