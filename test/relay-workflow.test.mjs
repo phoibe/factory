@@ -17,18 +17,23 @@ test('new check results never cut a merge in progress: they wait for it, then ar
   assert.doesNotMatch(report, /cancel-in-progress: true/);
 });
 
-test('the preview job waits for the preview outside the queue lock, before opening it', () => {
-  // Waiting and opening run in the read-only job; the report runs in the job that writes.
+test('the preview job waits for the preview outside the queue lock, then opens it only if there is one', () => {
+  // Waiting and opening run in read-only jobs; the report runs in the job that writes.
+  const wait = job('preview-wait');
+  assert.match(wait, /relay\.mjs preview-url/);
+  assert.match(wait, /url: \$\{\{ steps\.wait\.outputs\.url \}\}/);
+  assert.doesNotMatch(wait, /: write/);
+  assert.doesNotMatch(wait, /smoke\.mjs/);
   const open = job('preview-open');
-  const wait = open.indexOf('relay.mjs preview-url');
-  const smoke = open.indexOf('smoke.mjs');
-  assert.ok(wait > 0 && wait < smoke, 'waits first, then opens');
-  assert.match(open.slice(smoke - 300, smoke), /if: steps\.wait\.outputs\.url != ''/);
-  assert.match(open, /url: \$\{\{ steps\.wait\.outputs\.url \}\}/);
+  assert.match(open, /needs: \[decide, preview-wait\]/);
+  assert.match(open, /if: needs\.preview-wait\.outputs\.url != ''/);
+  assert.match(open, /smoke\.mjs --url "\$PREVIEW_URL"/);
+  assert.match(open, /PREVIEW_URL: \$\{\{ needs\.preview-wait\.outputs\.url \}\}/);
   assert.doesNotMatch(open, /: write/);
   const preview = job('preview');
+  assert.match(preview, /needs: \[decide, preview-wait, preview-open\]/);
   assert.match(preview, /preview-report[^\n]*--url "\$PREVIEW_URL"/);
-  assert.match(preview, /PREVIEW_URL: \$\{\{ needs\.preview-open\.outputs\.url \}\}/);
+  assert.match(preview, /PREVIEW_URL: \$\{\{ needs\.preview-wait\.outputs\.url \}\}/);
 });
 
 // Issue #271: a private project's jobs run on its dev server when the factory set FACTORY_RUNS_ON, else on GitHub.
@@ -46,7 +51,7 @@ test('every job of the project workflows runs on the machine the factory chose f
 // The short jobs go to the light runner when the project has one, never behind a test suite; the long ones never do.
 test('only the short relay jobs may run on the light runner', () => {
   const runsOn = (name) => /\n    runs-on: ([^\n]+)/.exec(job(name))[1];
-  for (const name of ['decide', 'relaunch-soon', 'release', 'report', 'preview', 'production-step', 'production']) {
+  for (const name of ['decide', 'relaunch-soon', 'release', 'report', 'preview-wait', 'preview', 'production-step', 'production']) {
     assert.match(runsOn(name), /^\$\{\{ vars\.FACTORY_RUNS_ON_LIGHT && fromJSON\(vars\.FACTORY_RUNS_ON_LIGHT\) \|\| vars\.FACTORY_RUNS_ON/, name);
   }
   for (const name of ['agent', 'checks', 'preview-open', 'production-open', 'production-smoke']) {

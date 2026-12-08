@@ -271,12 +271,14 @@ jobs:
   # scripts/smoke.mjs). A broken or empty preview goes back to the agent; then the report goes on as usual.
   # Opening it runs the project's own dependencies (Playwright from its node_modules): that job may only read, with
   # no credentials left behind; the result travels as an artifact to the job that writes.
-  preview-open:
+  # The wait for the preview: a few API reads, on the light runner. Split from its opening (issue of 08/12 on Pulsar
+  # Wheel: the wait queued 30 to 50 min behind test suites, for a preview that was not there and opened nothing).
+  preview-wait:
     needs: decide
     if: needs.decide.outputs.preview != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
-    # The wait for the preview (5 min), then its opening (12).
-    timeout-minutes: 20
+    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    # The wait for the preview (5 min).
+    timeout-minutes: 8
     permissions:
       contents: read
       deployments: read
@@ -285,11 +287,6 @@ jobs:
     outputs:
       url: ${{ steps.wait.outputs.url }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.decide.outputs.previewSha }}
-          path: project
-          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: phoibe/factory
@@ -306,12 +303,36 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CHECK: ${{ needs.decide.outputs.preview }}
+
+  # Its opening in a browser, on the main machine, only when there is a preview to open.
+  preview-open:
+    needs: [decide, preview-wait]
+    if: needs.preview-wait.outputs.url != ''
+    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    # The opening (12).
+    timeout-minutes: 14
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.decide.outputs.previewSha }}
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Open the preview
-        if: steps.wait.outputs.url != ''
         continue-on-error: true
         timeout-minutes: 12
         env:
-          PREVIEW_URL: ${{ steps.wait.outputs.url }}
+          PREVIEW_URL: ${{ needs.preview-wait.outputs.url }}
         run: node .factory-src/scripts/smoke.mjs --url "$PREVIEW_URL" --dir project --out "$RUNNER_TEMP/smoke/smoke.json"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -323,7 +344,7 @@ jobs:
           overwrite: true
 
   preview:
-    needs: [decide, preview-open]
+    needs: [decide, preview-wait, preview-open]
     if: always() && needs.decide.outputs.preview != ''
     runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     # The report and the alert, each waiting its turn on the queue lock (13 at worst, seconds in practice).
@@ -351,7 +372,7 @@ jobs:
       - name: Report
         run: node .factory-src/scripts/relay.mjs preview-report --result-file "$RUNNER_TEMP/smoke/smoke.json" --url "$PREVIEW_URL"
         env:
-          PREVIEW_URL: ${{ needs.preview-open.outputs.url }}
+          PREVIEW_URL: ${{ needs.preview-wait.outputs.url }}
           GITHUB_TOKEN: ${{ github.token }}
           CHECK: ${{ needs.decide.outputs.preview }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}

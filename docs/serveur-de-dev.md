@@ -148,5 +148,5 @@ même commande.
 - Le runner léger (`--leger`) est enregistré sans les étiquettes par défaut, avec la seule étiquette
   `factory-leger` : aucun travail qui demande `self-hosted` ne peut y tomber. Tant qu'il est en ligne, la
   vérification du quart d'heure pose la variable `FACTORY_RUNS_ON_LIGHT` (`["factory-leger"]`), lue d'abord par les
-  tâches courtes de `relay.yml` (decide, relaunch-soon, release, report, preview, production-step, production). Hors
+  tâches courtes de `relay.yml` (decide, relaunch-soon, release, report, preview-wait, preview, production-step, production). Hors
   ligne, la variable est retirée et ses tâches en attente sont annulées puis relancées ailleurs.
