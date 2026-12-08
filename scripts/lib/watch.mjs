@@ -18,7 +18,7 @@ export function writeWatch(body, state) {
 }
 
 // How long a check may take before it counts as lost: its jobs' time limits in relay.yml, plus the wait for runners.
-// Preview: decide (15 min), preview-open (20), preview (30) = 65. Live site: decide (15), production-open (35),
+// Preview: decide (15 min), preview-wait (8), preview-open (14), preview (30) = 67. Live site: decide (15), production-open (35),
 // production-smoke (35), production (15) = 100. A late report after a restart is dropped by the relay anyway.
 export const WATCH_LOST_MS = { preview: 90 * MIN, production: 2 * 60 * MIN };
 // Checks started again before the factory gives up on one and goes on without it.
