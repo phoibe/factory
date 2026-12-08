@@ -4,7 +4,7 @@
 #
 #   bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) mon-appli
 #
-# Avec « --leger » après le nom du projet, il ajoute aussi un runner léger : il ne prend que les petites étapes de la
+# Avec « --leger » après le nom du projet, il ajoute aussi deux runners légers : ils ne prennent que les petites étapes de la
 # factory (quelques secondes chacune), qui n'attendent alors plus derrière une suite de tests.
 #
 # Sans nom de projet, le script liste vos projets privés de la factory et vous fait choisir.
@@ -21,6 +21,7 @@ WANTED=2
 # The light runner's only label (scripts/lib/runners.mjs, LIGHT_LABEL): registered without the default labels, so no
 # job asking for « self-hosted » (a test suite) ever lands on it; only the short relay jobs ask for it.
 LIGHT_LABEL=factory-leger
+WANTED_LIGHT=2
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1
@@ -443,24 +444,29 @@ EOF
   if [ "$CHANGED" -eq 0 ]; then ok "Rien à ajouter : le projet a déjà ses $WANTED runners"; fi
 }
 
-# The light runner of the project on this server (« <host>-<project>-leger »): added once, then kept and started on boot.
+# The light runners of the project on this server (« <host>-<project>-leger », then « …-leger-2 »): added once, then kept
+# and started on boot. Two, so that a short job waiting for something (the queue lock, a preview) never holds them all.
 ensure_light_runner() {
-  say "Runner léger de $REPO"
-  local name="${PREFIX}leger" dir="$RUNNER_HOME/$SLUG-leger" here
-  here=$(local_dir "$name")
-  if on_github "$name" && [ -n "$here" ]; then
-    ok "Runner léger $name déjà là, je le garde"
-    start_on_boot "$here"
-    return 0
-  fi
-  if on_github "$name"; then
-    warn "Un runner $name existe chez GitHub mais pas sur ce serveur : je n'y touche pas"
-    return 0
-  fi
-  # A folder left by an install cut halfway: no runner on GitHub uses it.
-  if exists "$dir"; then remove_unit "$dir"; root rm -rf "$dir"; fi
-  add_runner "$name" "$dir" --no-default-labels --labels "$LIGHT_LABEL"
-  start_on_boot "$dir"
+  say "Runners légers de $REPO"
+  local n name dir here
+  for n in $(seq 1 "$WANTED_LIGHT"); do
+    if [ "$n" = 1 ]; then name="${PREFIX}leger"; dir="$RUNNER_HOME/$SLUG-leger"
+    else name="${PREFIX}leger-$n"; dir="$RUNNER_HOME/$SLUG-leger-$n"; fi
+    here=$(local_dir "$name")
+    if on_github "$name" && [ -n "$here" ]; then
+      ok "Runner léger $name déjà là, je le garde"
+      start_on_boot "$here"
+      continue
+    fi
+    if on_github "$name"; then
+      warn "Un runner $name existe chez GitHub mais pas sur ce serveur : je n'y touche pas"
+      continue
+    fi
+    # A folder left by an install cut halfway: no runner on GitHub uses it.
+    if exists "$dir"; then remove_unit "$dir"; root rm -rf "$dir"; fi
+    add_runner "$name" "$dir" --no-default-labels --labels "$LIGHT_LABEL"
+    start_on_boot "$dir"
+  done
   echo "  La factory y envoie les petites étapes dans le quart d'heure (vérification automatique des runners)."
 }
 
