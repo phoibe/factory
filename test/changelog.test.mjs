@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readChangelog, versionProblem, cutVersion, sectionOf, semverGreater, versionOf, versionLine } from '../panel/changelog.mjs';
+import { readChangelog, versionProblem, cutVersion, sectionOf, semverGreater, versionOf, versionLine, entriesDir, isEntryFile, sortEntryFiles, hasEntry, gatherEntries } from '../panel/changelog.mjs';
 
 const LOG = ['# Changelog', '', '## [Non publié]', '', '- Ajout du mode sombre', '- Correction du menu', '', '## [0.9.0] - 2026-11-01', '', '- Première version', ''].join('\n');
 
@@ -75,4 +75,51 @@ test('text on the same line as a comment, before or after it, still counts (#540
   assert.equal(at('<!--\ncaché\n--> - A'), true);
   assert.equal(at('<!-- x --> - A'), true);
   assert.equal(at('<!--\nh\n--> <!-- encore\n- caché\n-->'), false);
+});
+
+// Issue #701: one changelog entry file per request, gathered at « Mise en production ».
+const BASE = ['# Changelog', '', '## [Non publié]', '', '- Ligne déjà là', '', '## [1.3.0] - 2026-11-01', '', '- Avant', ''].join('\n');
+const EMPTY = BASE.replace('- Ligne déjà là\n\n', '');
+const f = (name, text) => ({ name, text });
+
+test('the entry files folder sits beside the changelog', () => {
+  assert.equal(entriesDir('docs/CHANGELOG.md'), 'docs/changelog.d');
+  assert.equal(entriesDir('CHANGELOG.md'), 'changelog.d');
+});
+test('an entry file is a visible .md file other than the README', () => {
+  assert.deepEqual(['12.md', 'note.md', 'README.md', 'readme.md', '.gitkeep', '.x.md', 'notes.txt', '12.md.bak'].filter(isEntryFile), ['12.md', 'note.md']);
+});
+test('entry files go by request number, then the unnumbered ones in alphabetical order', () => {
+  assert.deepEqual(sortEntryFiles(['zeta.md', '20.md', '9.md', 'alpha.md', '100.md']), ['9.md', '20.md', '100.md', 'alpha.md', 'zeta.md']);
+});
+test('criterion 1: three files and a line already there give one « Ajouté » (12 then 20) and one « Corrigé » (15) under the version', () => {
+  const out = cutVersion(BASE, '1.4.0', '2026-12-08', [f('20.md', '### Ajouté\n\n- Vingt\n'), f('15.md', '### Corrigé\n\n- Quinze\n'), f('12.md', '### Ajouté\n\n- Douze\n')]);
+  assert.equal(out, ['# Changelog', '', '## [Non publié]', '', '## [1.4.0] - 2026-12-08', '', '- Ligne déjà là', '', '### Ajouté', '', '- Douze', '- Vingt', '', '### Corrigé', '', '- Quinze', '', '## [1.3.0] - 2026-11-01', '', '- Avant', ''].join('\n'));
+  assert.equal(readChangelog(out).entries, 0);
+  assert.equal(sectionOf(out, '1.4.0'), '- Ligne déjà là\n\n### Ajouté\n\n- Douze\n- Vingt\n\n### Corrigé\n\n- Quinze');
+});
+test('headings of « Non publié » keep their order and their entries first; new headings follow; lines without heading come before', () => {
+  const text = BASE.replace('- Ligne déjà là', '### Fixed\n- old fix\n\n### Added\n\n- old add');
+  const out = gatherEntries(text, [f('7.md', 'Free line\n\n### Changed\n\n- c7\n\n### Added\n\n- a7\n  second line\n'), f('3.md', '### Fixed  \r\n\r\n- f3\r\n')]);
+  assert.match(out, /## \[Non publié\]\n\nFree line\n\n### Fixed\n- old fix\n- f3\r?\n\n### Added\n\n- old add\n- a7\n  second line\n\n### Changed\n\n- c7\n\n## \[1\.3\.0\]/);
+  assert.equal(out.match(/### Fixed/g).length, 1);
+});
+test('without any file the changelog is cut exactly as before', () => {
+  assert.equal(gatherEntries(BASE, []), BASE);
+  assert.equal(cutVersion(BASE, '1.4.0', '2026-12-08', []), cutVersion(BASE, '1.4.0', '2026-12-08'));
+});
+test('a version is accepted with an empty « Non publié » and one file, refused with neither', () => {
+  assert.equal(versionProblem(EMPTY, '1.4.0', 1), null);
+  assert.match(versionProblem(EMPTY, '1.4.0', 0), /rien à publier/);
+  assert.match(versionProblem(EMPTY, '1.4.0'), /rien à publier/);
+  assert.match(versionProblem(EMPTY, '1.2.0', 1), /pas supérieur à la dernière version \(1\.3\.0\)/);
+});
+test('a blank or comment-only file holds no entry', () => {
+  assert.equal(hasEntry('\n<!-- à remplir -->\n\n'), false);
+  assert.equal(hasEntry('### Ajouté\n\n- x\n'), true);
+  assert.equal(readChangelog(gatherEntries(EMPTY, [f('4.md', '\n\n')])).entries, 0);
+});
+test('a version already cut is left alone, whatever files are given', () => {
+  const cut = cutVersion(BASE, '1.4.0', '2026-12-08');
+  assert.equal(cutVersion(cut, '1.4.0', '2026-12-09', [f('30.md', '- plus tard\n')]), cut);
 });
