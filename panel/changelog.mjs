@@ -93,14 +93,19 @@ function trimBlank(lines) {
 }
 const FENCE = /^ {0,3}(```|~~~)/;
 // An inline code span: a backtick run closed by a run of the same length (its `<!--` is text, not a comment).
-const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
-// Whether an HTML comment is still open after `line`, given whether one was open before it.
+const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/;
+// Whether an HTML comment is still open after `line`, given whether one was open before it. Read left to right:
+// outside a comment, a code span that starts before the next `<!--` is skipped; inside one, backticks are plain text.
 function commentOpenAfter(line, open) {
   let rest = line;
   for (;;) {
-    if (!open) rest = rest.replace(CODE_SPAN, ''); // outside a comment only: inside one, backticks are plain text
     const i = rest.indexOf(open ? '-->' : '<!--');
     if (i < 0) return open;
+    const span = open ? null : CODE_SPAN.exec(rest);
+    if (span && span.index < i) {
+      rest = rest.slice(span.index + span[0].length);
+      continue;
+    }
     rest = rest.slice(i + (open ? 3 : 4));
     open = !open;
   }

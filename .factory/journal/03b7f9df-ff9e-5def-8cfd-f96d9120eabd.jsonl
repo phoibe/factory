@@ -1,0 +1,6 @@
+{"t":"2026-12-08T19:35:48.052Z","kind":"run","stage":"resume","issue":701,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"},"economy":true}
+{"t":"2026-12-08T19:36:17.611Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"review-fix","label":"Fix comment/code-span scan","id":"toolu_013FW3FHvxSHsQL3NNipTUXN"}
+{"t":"2026-12-08T19:36:18.562Z","kind":"skill","name":"receiving-code-review","id":"toolu_014UGTvXcHAMzn6k5VkXbYw3"}
+{"t":"2026-12-08T19:36:18.754Z","kind":"skill","name":"test-driven-development","id":"toolu_01WkEjaCggsu7tBMQSvDPrdK"}
+{"t":"2026-12-08T19:36:44.611Z","kind":"test","cmd":"cat >> test/changelog.test.mjs <<'EOF'\ntest('a backtick inside an HTML comment of an entry file is plain text: its « --> » closes the comment', () => {\n  const text = OWN.replace('### Ajouté\\n- own\\n\\","ok":false,"id":"toolu_018QZJN5NDamE42wxPDtkmSW"}
+{"t":"2026-12-08T19:38:05.531Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…'// An inline code span: a backtick run closed by a run of the same length (its `<!--` is text, not a comment).\nconst CODE_SPAN = /(?<!`)(`+)(?!`)[\\\\s\\\\S]*?(?<!`)\\\\1(?!`","ok":true,"id":"toolu_01TSE8aWz7xU1bMHe5C5wVC6"}

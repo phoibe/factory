@@ -143,3 +143,8 @@ test('a « <!-- » inside an inline code span of « Non publié » opens no comm
   const out = cutVersion(text, '1.4.0', '2026-12-08', [f('12.md', '### Corrigé\n- c12\n')]);
   assert.equal(sectionOf(out, '1.4.0'), '### Ajouté\n- la balise ``<!--`` est acceptée\n\n### Corrigé\n- ownfix\n- c12');
 });
+test('a backtick inside an HTML comment of an entry file is plain text: its « --> » closes the comment', () => {
+  const text = OWN.replace('### Ajouté\n- own\n\n', '');
+  const out = cutVersion(text, '1.4.0', '2026-12-08', [f('12.md', '<!-- note `-->` fin\n### Corrigé\n- c12\n')]);
+  assert.equal(sectionOf(out, '1.4.0'), '<!-- note `-->` fin\n\n### Corrigé\n- ownfix\n- c12');
+});
