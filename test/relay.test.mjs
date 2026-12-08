@@ -15,12 +15,23 @@ const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: tru
 
 // ---- « Mise en production » with a version number (Pulsar alignment) ----
 const CHANGELOG = ['# Changelog', '', '## [Non publié]', '', '- Ajout du mode sombre', '', '## [0.17.0] - 2026-11-01', '', '- Avant', ''].join('\n');
-function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = [] } = {}) {
+function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = [], entries = {} } = {}) {
   const awaiting = [{ number: 11, title: 'Ajout du mode sombre', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
   const made = prodGh({ awaiting, branches: { main: 'm1', preprod: 'p1' }, issues: [{ number: 50, labels: [L.production], body }] });
   const { gh } = made;
   const files = { preprod: changelog };
-  gh.getContent = async (path, ref) => (path === 'docs/CHANGELOG.md' && files[ref] ? { content: Buffer.from(files[ref]).toString('base64') } : null);
+  // Reads by branch name or by that branch's sha; `entries` (name → text, null for a sub-folder) is docs/changelog.d on preprod.
+  const dir = 'docs/changelog.d';
+  gh.getContent = async (path, ref) => {
+    gh.calls.push(['getContent', path, ref]);
+    const on = files[ref] !== undefined ? ref : Object.keys(gh.branches).find((b) => gh.branches[b] === ref);
+    if (on !== 'preprod' && on !== 'main') return null;
+    if (path === 'docs/CHANGELOG.md') return files[on] ? { content: Buffer.from(files[on]).toString('base64') } : null;
+    if (on !== 'preprod') return null;
+    if (path === dir) return Object.keys(entries).length ? Object.entries(entries).map(([name, t]) => ({ name, path: `${dir}/${name}`, type: t === null ? 'dir' : 'file' })) : null;
+    const name = path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : null;
+    return typeof entries[name] === 'string' ? { content: Buffer.from(entries[name]).toString('base64') } : null;
+  };
   gh.getCommit = async (sha) => ({ sha, tree: { sha: `tree-${sha}` } });
   gh.createTree = async (base, tree) => { gh.calls.push(['createTree', base, tree]); return { sha: 't2' }; };
   gh.createGitCommit = async (msg, tree, parents) => { gh.calls.push(['createGitCommit', msg, tree, parents]); files.cut = gh.calls.at(-2)[2][0].content; return { sha: 'p2' }; };
@@ -73,6 +84,93 @@ test('without a version line, « Mise en production » touches no CHANGELOG and 
   await askRelease(relay);
   assert.ok(gh.calls.some((c) => c[0] === 'mergeBranches'));
   assert.ok(!gh.calls.some((c) => ['createTree', 'tag', 'release'].includes(c[0])));
+});
+
+// ---- Issue #701: changelog entry files gathered at « Mise en production » ----
+const EMPTY_LOG = CHANGELOG.replace('- Ajout du mode sombre\n\n', '');
+const removed = (gh) => gh.calls.find((c) => c[0] === 'createTree')[2].slice(1);
+const gone = (name) => ({ path: `docs/changelog.d/${name}`, mode: '100644', type: 'blob', sha: null });
+const readsEntries = (gh) => gh.calls.filter((c) => c[0] === 'getContent' && c[1].startsWith('docs/changelog.d'));
+
+test('« Mise en production » with a version gathers the entry files under the version and removes them in the same commit', async () => {
+  const { gh, relay, files } = versionGh({ entries: { '20.md': '### Ajouté\n\n- Vingt\n', '15.md': '### Corrigé\n\n- Quinze\n', '12.md': '### Ajouté\n\n- Douze\n' } });
+  await askRelease(relay);
+  assert.match(files.cut, /## \[Non publié\]\n\n## \[0\.18\.0\] - \d{4}-\d\d-\d\d\n\n- Ajout du mode sombre\n\n### Ajouté\n\n- Douze\n- Vingt\n\n### Corrigé\n\n- Quinze\n\n## \[0\.17\.0\]/);
+  assert.deepEqual(removed(gh), [gone('12.md'), gone('15.md'), gone('20.md')]);
+  assert.equal(gh.calls.filter((c) => c[0] === 'createTree').length, 1);
+  assert.equal(gh.calls.filter((c) => c[0] === 'createGitCommit').length, 1);
+  assert.equal(gh.calls.find((c) => c[0] === 'createTree')[1], 'tree-p1');
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'release'), ['release', 'v0.18.0', '- Ajout du mode sombre\n\n### Ajouté\n\n- Douze\n- Vingt\n\n### Corrigé\n\n- Quinze']);
+});
+
+test('an empty « Non publié » with one entry file is released', async () => {
+  const { gh, relay, files } = versionGh({ changelog: EMPTY_LOG, entries: { '12.md': '- Douze\n' } });
+  await askRelease(relay);
+  assert.ok(gh.calls.some((c) => c[0] === 'mergeBranches'));
+  assert.match(files.cut, /## \[0\.18\.0\] - [\d-]+\n\n- Douze\n\n## \[0\.17\.0\]/);
+  assert.deepEqual(removed(gh), [gone('12.md')]);
+});
+
+test('an empty « Non publié » and no entry file: refused, nothing to publish', async () => {
+  for (const opts of [{ changelog: EMPTY_LOG }, { changelog: EMPTY_LOG, entries: { '4.md': '\n<!-- vide -->\n' } }]) {
+    const { gh, relay } = versionGh(opts);
+    await askRelease(relay);
+    assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /rien à publier/, JSON.stringify(opts));
+    assert.ok(!gh.calls.some((c) => ['createTree', 'mergeBranches', 'tag', 'remove'].includes(c[0])), JSON.stringify(opts));
+  }
+});
+
+test('a refused version number leaves the entry files where they are', async () => {
+  for (const opts of [{ body: 'Version : 0.16.0' }, { tags: ['v0.18.0'] }]) {
+    const { gh, relay } = versionGh({ ...opts, entries: { '12.md': '- Douze\n' } });
+    await askRelease(relay);
+    assert.ok(!gh.calls.some((c) => ['createTree', 'updateRef'].includes(c[0])), JSON.stringify(opts));
+  }
+});
+
+test('without a version line, the entry files are not even read', async () => {
+  const { gh, relay } = versionGh({ body: 'Demandé depuis le tableau de bord.', entries: { '12.md': '- Douze\n' } });
+  await askRelease(relay);
+  assert.ok(gh.calls.some((c) => c[0] === 'mergeBranches'));
+  assert.ok(!gh.calls.some((c) => c[0] === 'createTree'));
+  assert.deepEqual(readsEntries(gh), []);
+});
+
+test('no entry file: the cut commit holds the CHANGELOG alone', async () => {
+  const { gh, relay } = versionGh();
+  await askRelease(relay);
+  assert.equal(gh.calls.find((c) => c[0] === 'createTree')[2].length, 1);
+});
+
+test('the folder’s README, hidden files, other files and sub-folders are neither gathered nor removed; unnumbered entries follow the numbered ones', async () => {
+  const { gh, relay, files } = versionGh({ entries: { 'README.md': '# Mode d’emploi', '.gitkeep': '', 'notes.txt': 'x', vieux: null, 'zeta.md': '- Z\n', 'alpha.md': '- A\n', '9.md': '- Neuf\n' } });
+  await askRelease(relay);
+  assert.deepEqual(removed(gh), [gone('9.md'), gone('alpha.md'), gone('zeta.md')]);
+  assert.match(files.cut, /- Ajout du mode sombre\n- Neuf\n- A\n- Z\n/);
+  assert.ok(!gh.calls.some((c) => c[0] === 'getContent' && c[1] === 'docs/changelog.d/README.md'));
+});
+
+test('a file holding a « ## [ » heading is left out and left in place', async () => {
+  const { gh, relay, files } = versionGh({ entries: { '5.md': '## [9.9.9]\n\n- piège\n', '6.md': '- Six\n' } });
+  await askRelease(relay);
+  assert.deepEqual(removed(gh), [gone('6.md')]);
+  assert.doesNotMatch(files.cut, /piège/);
+});
+
+test('the same version asked again after a cut: a file merged since stays for the next version', async () => {
+  const { gh, relay } = versionGh({ changelog: CHANGELOG.replace('## [Non publié]\n', '## [Non publié]\n\n## [0.18.0] - 2026-11-10\n'), entries: { '30.md': '- Trente\n' } });
+  await askRelease(relay);
+  assert.ok(!gh.calls.some((c) => c[0] === 'createTree'));
+  assert.ok(gh.calls.some((c) => c[0] === 'mergeBranches'));
+});
+
+test('the CHANGELOG and the files are read at the commit the cut is built on', async () => {
+  const { gh, relay } = versionGh({ entries: { '12.md': '- Douze\n' } });
+  await askRelease(relay);
+  const before = gh.calls.slice(0, gh.calls.findIndex((c) => c[0] === 'updateRef'));
+  const reads = before.filter((c) => c[0] === 'getContent' && (c[1] === 'docs/CHANGELOG.md' || c[1].startsWith('docs/changelog.d')));
+  assert.ok(reads.some((c) => c[1] === 'docs/changelog.d/12.md'));
+  assert.ok(reads.every((c) => c[2] === 'p1'), JSON.stringify(reads));
 });
 
 function fakeGh(state) {

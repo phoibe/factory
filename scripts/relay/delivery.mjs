@@ -7,7 +7,7 @@ import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
 import { deliveryOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
-import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf } from '../../panel/changelog.mjs';
+import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink } from '../../panel/lib.mjs';
 import { PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile } from './shared.mjs';
@@ -197,20 +197,46 @@ export function deliveryPart(ctx) {
     }
     return null;
   }
-  // Cuts « Non publié » into « [version] - date » on the branch that goes live (preprod, else the default branch).
-  // Returns why it cannot (a sentence for the owner), or null once the cut is committed (or was already).
+  // The changelog entry files (#701) beside the CHANGELOG at `ref`, in gathering order: { name, path, text }. A file
+  // that cannot be read is skipped (it stays for the next version), and so is one holding a « ## [ » line, which the
+  // cut would read as a version section.
+  async function readEntryFiles(changelogPath, ref) {
+    const list = await gh.getContent(entriesDir(changelogPath), ref).catch(() => null);
+    if (!Array.isArray(list)) return [];
+    const byName = new Map(list.filter((f) => f?.type === 'file' && isEntryFile(f.name)).map((f) => [f.name, f]));
+    const out = [];
+    for (const name of sortEntryFiles([...byName.keys()])) {
+      const { path } = byName.get(name);
+      const c = await gh.getContent(path, ref).catch(() => null);
+      if (typeof c?.content !== 'string') continue;
+      const text = Buffer.from(c.content, 'base64').toString('utf8');
+      if (/^## \[/m.test(text)) { log(`release: ${path} left out (it holds a « ## [ » heading)`); continue; }
+      out.push({ name, path, text });
+    }
+    return out;
+  }
+  // Cuts « Non publié » into « [version] - date » on the branch that goes live (preprod, else the default branch),
+  // gathering the changelog entry files into it and removing them, in one commit. The CHANGELOG and the files are read
+  // at the branch's commit, which is the cut commit's parent: a change merged meanwhile makes the (unforced) ref update
+  // fail rather than being half-taken. Returns why it cannot (a sentence for the owner), or null once the cut is
+  // committed (or was already).
   async function cutChangelog(version, ref) {
     const branch = (await gh.getBranch(PREPROD_BRANCH).catch(() => null)) ? PREPROD_BRANCH : ref;
-    const cl = await findChangelog(branch);
+    const parent = (await gh.getBranch(branch))?.object?.sha;
+    const cl = await findChangelog(parent);
     if (!cl) return `le numéro de version ${version} a été donné, mais le projet n'a pas de CHANGELOG avec une section « Non publié ».`;
-    const problem = versionProblem(cl.text, version);
+    // Already cut by an earlier attempt: files present now arrived after it, they wait for the next version.
+    const files = readChangelog(cl.text).last === version ? [] : await readEntryFiles(cl.path, parent);
+    const problem = versionProblem(cl.text, version, files.filter((f) => hasEntry(f.text)).length);
     if (problem) return `le numéro de version ne convient pas : ${problem}`;
     if (await gh.getTagRef(`v${version}`).catch(() => null)) return `le tag v${version} existe déjà.`;
     const date = new Date(now()).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
-    const text = cutVersion(cl.text, version, date);
+    const text = cutVersion(cl.text, version, date, files);
     if (text === cl.text) return null;
-    const parent = (await gh.getBranch(branch))?.object?.sha;
-    const tree = await gh.createTree((await gh.getCommit(parent))?.tree?.sha, [{ path: cl.path, mode: '100644', type: 'blob', content: text }]);
+    const tree = await gh.createTree((await gh.getCommit(parent))?.tree?.sha, [
+      { path: cl.path, mode: '100644', type: 'blob', content: text },
+      ...files.map((f) => ({ path: f.path, mode: '100644', type: 'blob', sha: null })),
+    ]);
     const commit = await gh.createGitCommit(`chore(release): v${version}`, tree.sha, [parent]);
     await gh.updateRef(branch, commit.sha);
     return null;
@@ -774,5 +800,5 @@ export function deliveryPart(ctx) {
   }
 
 
-  return { mergeDocsPr, mergePr, readDelivery, afterMerge, moveProduction, followMain, holdForApproval, ensurePreprod, syncPreprod, findChangelog, cutChangelog, tagRelease, releaseList, mergedAt, releaseToProduction, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine, unstickRedos, startUndoneRedo, recheckedRedo };
+  return { mergeDocsPr, mergePr, readDelivery, afterMerge, moveProduction, followMain, holdForApproval, ensurePreprod, syncPreprod, findChangelog, readEntryFiles, cutChangelog, tagRelease, releaseList, mergedAt, releaseToProduction, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine, unstickRedos, startUndoneRedo, recheckedRedo };
 }
