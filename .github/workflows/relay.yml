@@ -17,11 +17,15 @@ on:
       NTFY_TOPIC:
         required: false
 
+# Two kinds of jobs. The short ones (a few seconds of relay work: decide, report, the final merge…) run on the light
+# runner when the project has one (FACTORY_RUNS_ON_LIGHT, set by scripts/runners.mjs only while it is online), else
+# where the others run: they never wait behind a test suite. The others (checks, agent, previews and their browser
+# checks) run on the project's main machine (FACTORY_RUNS_ON), else on GitHub.
 jobs:
   decide:
     # No `concurrency` here: GitHub keeps one waiting run per group and cancels the others, which lost events.
     # Runs queue up on a repository-wide lock instead (scripts/lib/lock.mjs), one decision at a time.
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: write
@@ -67,7 +71,7 @@ jobs:
   relaunch-soon:
     needs: decide
     if: needs.decide.outputs.relaunchInMs != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       actions: write
@@ -128,7 +132,7 @@ jobs:
   release:
     needs: [decide, agent]
     if: always() && needs.decide.outputs.agent == 'true'
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     # Waits for the queue lock (up to 13 min, scripts/lib/lock.mjs) since it may start a queued card (issue #384).
     timeout-minutes: 15
     permissions:
@@ -229,7 +233,7 @@ jobs:
     concurrency:
       group: factory-report-${{ github.repository }}-${{ needs.decide.outputs.pr }}
       cancel-in-progress: false
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: write
@@ -321,7 +325,7 @@ jobs:
   preview:
     needs: [decide, preview-open]
     if: always() && needs.decide.outputs.preview != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     # The report and the alert, each waiting its turn on the queue lock (13 at worst, seconds in practice).
     timeout-minutes: 30
     permissions:
@@ -430,7 +434,7 @@ jobs:
   production-step:
     needs: [decide, production-open]
     if: always() && needs.decide.outputs.releaseIssue != '' && needs.production-open.outputs.url != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       issues: write
@@ -455,7 +459,7 @@ jobs:
   production:
     needs: [decide, production-open, production-smoke]
     if: always() && needs.decide.outputs.production != '' && (needs.production-open.outputs.url != '' || needs.production-open.outputs.deployFailed == 'true' || needs.decide.outputs.releaseIssue != '')
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     # Waits for the queue lock (up to 13 min, scripts/lib/lock.mjs).
     timeout-minutes: 15
     permissions:

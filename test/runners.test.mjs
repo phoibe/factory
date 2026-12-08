@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, decideMachine, runsOnValue, stuckJobs, alertsFor, repoKey, DEFAULT_LABELS } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, decideMachine, runsOnValue, stuckJobs, lightStuckJobs, alertsFor, repoKey, DEFAULT_LABELS } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
@@ -47,6 +47,16 @@ test('stuck jobs are the unfinished ones waiting for a self-hosted runner', () =
   ];
   assert.deepEqual(stuckJobs(jobs).map((j) => j.id), [1, 2, 5]);
   assert.deepEqual(stuckJobs([{ id: 6, status: 'queued', labels: ['Factory', 'linux'] }, { id: 7, status: 'queued', labels: ['linux'] }], ['factory', 'linux']).map((j) => j.id), [6]);
+});
+
+test('the light runner\'s jobs move too when the whole server goes, and alone when only it goes', () => {
+  const jobs = [
+    { id: 1, status: 'queued', labels: ['factory-leger'] },
+    { id: 2, status: 'queued', labels: ['self-hosted'] },
+    { id: 3, status: 'completed', labels: ['factory-leger'] },
+  ];
+  assert.deepEqual(stuckJobs(jobs).map((j) => j.id), [1, 2]);
+  assert.deepEqual(lightStuckJobs(jobs).map((j) => j.id), [1]);
 });
 
 test('alerts only on a switch between online and offline, never at the first check', () => {

@@ -37,7 +37,20 @@ test('every job of the project workflows runs on the machine the factory chose f
     const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8');
     const lines = text.split('\n').filter((l) => /^\s+runs-on:/.test(l));
     assert.ok(lines.length > 0, file);
-    for (const l of lines) assert.equal(l.trim(), `runs-on: \${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || '${image}' }}`, `${file}: ${l.trim()}`);
+    const main = `runs-on: \${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || '${image}' }}`;
+    const light = `runs-on: \${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || '${image}' }}`;
+    for (const l of lines) assert.ok([main, light].includes(l.trim()), `${file}: ${l.trim()}`);
+  }
+});
+
+// The short jobs go to the light runner when the project has one, never behind a test suite; the long ones never do.
+test('only the short relay jobs may run on the light runner', () => {
+  const runsOn = (name) => /\n    runs-on: ([^\n]+)/.exec(job(name))[1];
+  for (const name of ['decide', 'relaunch-soon', 'release', 'report', 'preview', 'production-step', 'production']) {
+    assert.match(runsOn(name), /^\$\{\{ vars\.FACTORY_RUNS_ON_LIGHT && fromJSON\(vars\.FACTORY_RUNS_ON_LIGHT\) \|\| vars\.FACTORY_RUNS_ON/, name);
+  }
+  for (const name of ['agent', 'checks', 'preview-open', 'production-open', 'production-smoke']) {
+    assert.doesNotMatch(runsOn(name), /FACTORY_RUNS_ON_LIGHT/, name);
   }
 });
 

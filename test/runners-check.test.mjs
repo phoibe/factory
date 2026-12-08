@@ -18,12 +18,15 @@ function account({ repos, runners = {}, vars = {}, runs = {}, jobs = {}, refused
       return r?.config === undefined ? null : { content: b64(r.config) };
     }
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/actions\/runners/.exec(path))) return { runners: runners[m[1]] || [] };
-    if ((m = /^\/repos\/([^/]+\/[^/]+)\/actions\/variables\/FACTORY_RUNS_ON$/.exec(path))) {
-      if (method === 'GET') return state.vars[m[1]] ? { name: 'FACTORY_RUNS_ON', value: state.vars[m[1]] } : null;
-      if (method === 'PATCH') { state.vars[m[1]] = body.value; return null; }
-      if (method === 'DELETE') { delete state.vars[m[1]]; return null; }
+    // FACTORY_RUNS_ON is kept under the repository's name, any other variable under « repo:NAME ».
+    const varKey = (repo, name) => (name === 'FACTORY_RUNS_ON' ? repo : `${repo}:${name}`);
+    if ((m = /^\/repos\/([^/]+\/[^/]+)\/actions\/variables\/(\w+)$/.exec(path))) {
+      const key = varKey(m[1], m[2]);
+      if (method === 'GET') return state.vars[key] ? { name: m[2], value: state.vars[key] } : null;
+      if (method === 'PATCH') { state.vars[key] = body.value; return null; }
+      if (method === 'DELETE') { delete state.vars[key]; return null; }
     }
-    if ((m = /^\/repos\/([^/]+\/[^/]+)\/actions\/variables$/.exec(path)) && method === 'POST') { state.vars[m[1]] = body.value; return null; }
+    if ((m = /^\/repos\/([^/]+\/[^/]+)\/actions\/variables$/.exec(path)) && method === 'POST') { state.vars[varKey(m[1], body.name)] = body.value; return null; }
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/actions\/runs\?status=(\w+)/.exec(path))) {
       return { workflow_runs: (state.runs[m[1]] || []).filter((r) => r.status === m[2]) };
     }
@@ -137,6 +140,54 @@ test('server down: the variable goes, the stuck runs are cancelled and re-run on
   assert.equal(sent.length, 1);
   assert.match(sent[0].message, /hors ligne pour app/);
   assert.equal(res.status.projects[key].reason, 'offline');
+});
+
+// The light runner (scripts/dev-server.sh): the short jobs go to it only while it is online.
+const light = [{ status: 'online', labels: [{ name: 'factory-leger' }] }];
+
+test('a light runner online gets the short jobs its own variable', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...light] } });
+  const res = await run({ keyApi: a.keyApi, store: store() });
+  assert.equal(a.state.vars['pierre/app'], '["self-hosted"]', 'the light runner is not counted as a main runner');
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], '["factory-leger"]');
+  assert.equal(res.status.projects[await repoKey('101')].light, true);
+});
+
+test('a light runner alone does not keep the project on the server', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': light } });
+  const res = await run({ keyApi: a.keyApi, store: store() });
+  assert.equal(a.state.vars['pierre/app'], undefined);
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
+  assert.equal(res.status.projects[await repoKey('101')].reason, 'offline');
+});
+
+test('light runner down: its variable goes and only its stuck runs are cancelled and re-run', async () => {
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': online },
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_LIGHT': '["factory-leger"]' },
+    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }, { id: 8, status: 'in_progress', event: 'pull_request' }] },
+    jobs: { 7: [{ status: 'queued', labels: ['factory-leger'] }], 8: [{ status: 'in_progress', labels: ['self-hosted'] }] },
+  });
+  await run({ keyApi: a.keyApi, store: store() });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
+  assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
+  const paths = a.calls.map(([m, p]) => `${m} ${p}`);
+  assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/cancel'));
+  assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
+  assert.ok(!paths.some((p) => p.includes('/runs/8/')), 'a test suite running on a main runner is never cut');
+});
+
+test('server down: the light variable goes too, and the light runner\'s jobs are moved with the others', async () => {
+  const a = account({
+    repos: [priv('app')],
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_LIGHT': '["factory-leger"]' },
+    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }] },
+    jobs: { 7: [{ status: 'queued', labels: ['factory-leger'] }] },
+  });
+  await run({ keyApi: a.keyApi, store: store({ 'status.json': { key: 'ok', projects: {} } }) });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
+  assert.ok(a.calls.some(([m, p]) => m === 'POST' && p === '/repos/pierre/app/actions/runs/7/cancel'));
 });
 
 test('a run that will not stop yet is re-run at the next check', async () => {

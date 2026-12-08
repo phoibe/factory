@@ -83,6 +83,31 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.match(r.out, /2 runners prêts/);
   });
 
+  test('with --leger, a light runner is added without the default labels, so no test suite lands on it', async () => {
+    const r = await run(['phoibe/prive', '--leger']);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(factoryDev(r.runners).length, 2, 'still the two main runners');
+    assert.match(r.log, /config\.sh --unattended --url https:\/\/github\.com\/phoibe\/prive --token REGTOKEN --name devbox-prive-leger --no-default-labels --labels factory-leger --replace/);
+    assert.match(r.runners, /^\d+ devbox-prive-leger factory-leger online$/m);
+    const unit = readFileSync(join(r.fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-leger.service'), 'utf8');
+    assert.match(unit, /^User=factory-runner$/m);
+  });
+
+  test('running --leger again keeps the light runner, never counted among the two nor relabelled', async () => {
+    const first = await run(['phoibe/prive', '--leger']);
+    const r = await run(['phoibe/prive', '--leger'], { fake: first.fake });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, /^config\.sh /m);
+    assert.doesNotMatch(r.log, /runners\/\d+\/labels/);
+    assert.match(r.out, /Runner léger devbox-prive-leger déjà là/);
+    assert.equal(r.runners.trim().split('\n').length, 3);
+  });
+
+  test('without --leger, no light runner', async () => {
+    const r = await run(['phoibe/prive']);
+    assert.doesNotMatch(r.runners, /leger/);
+  });
+
   test('the jobs never run under the owner\'s own account: a dedicated user is created', async () => {
     const r = await run(['phoibe/prive']);
     assert.match(r.log, /useradd .*factory-runner/);

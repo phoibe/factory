@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
-import { readSettings, onlineRunners, decideMachine, runsOnValue, stuckJobs, alertsFor, repoKey, RUNS_ON_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
+import { readSettings, onlineRunners, decideMachine, runsOnValue, stuckJobs, lightStuckJobs, alertsFor, repoKey, RUNS_ON_VAR, LIGHT_LABEL, LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -20,14 +20,15 @@ const STOP_POLLS = 6; // 6 × 10 s for a cancelled run to stop, then force-cance
 const status = (e) => (e?.rateLimited || /rate limit/i.test(String(e?.message)) ? 'rate-limit' : /-> (\d{3})/.exec(String(e?.message || e))?.[1] || 'network');
 
 // Cancels the runs of a project whose jobs wait for (or are held by) one of its self-hosted runners. Returns their ids.
-async function cancelStuck(api, repo, labels, tag, log) {
+// `pick`: the jobs of a run that make it stuck (stuckJobs by default).
+async function cancelStuck(api, repo, labels, tag, log, pick = (jobs) => stuckJobs(jobs, labels)) {
   const found = new Map();
   for (const st of ['queued', 'in_progress', 'waiting', 'pending']) {
     const runs = (await api('GET', `/repos/${repo}/actions/runs?status=${st}&per_page=100`))?.workflow_runs || [];
     for (const run of runs) {
       if (found.has(run.id)) continue; // moved from queued to in progress between two lists
       const jobs = (await api('GET', `/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`))?.jobs || [];
-      if (!stuckJobs(jobs, labels).length) continue;
+      if (!pick(jobs).length) continue;
       await api('POST', `/repos/${repo}/actions/runs/${run.id}/cancel`);
       found.set(run.id, { id: run.id, event: run.event });
       log(`${tag}: run ${run.id} cancelled (stuck on the dev server)`);
@@ -107,8 +108,13 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
       names[k] = repo.name;
       const project = parseRawConfig(file.content ? Buffer.from(file.content, 'base64').toString('utf8') : null).raw.machine || 'default';
       let online = 0;
+      let lightOnline = 0;
       if (repo.private) {
-        try { online = onlineRunners((await api('GET', `/repos/${r}/actions/runners?per_page=100`))?.runners, settings.labels); }
+        try {
+          const runners = (await api('GET', `/repos/${r}/actions/runners?per_page=100`))?.runners;
+          online = onlineRunners(runners, settings.labels);
+          lightOnline = onlineRunners(runners, [LIGHT_LABEL]);
+        }
         catch (e) {
           // GitHub having a hiccup says nothing about the server: switching would cancel the work running on it.
           const code = status(e);
@@ -121,7 +127,7 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
         }
       }
       const { machine, reason } = decideMachine({ isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok', online });
-      const entry = { machine, reason, online, since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
+      const entry = { machine, reason, online, light: machine === 'dev-server' && lightOnline > 0, since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
       let rerun = was.rerun || [];
       try {
         const current = (await api('GET', `/repos/${r}/actions/variables/${RUNS_ON_VAR}`))?.value ?? null;
@@ -136,6 +142,21 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
           const cancelled = await cancelStuck(api, r, (current && parseLabels(current)) || settings.labels, k, log);
           const known = new Set(rerun.map((x) => x.id));
           rerun = [...rerun, ...cancelled.filter((c) => !known.has(c.id)).map((c) => ({ ...c, since: now() }))];
+        }
+        // The light runner: its short jobs go to it while it is online, and back to the main runners when it is not.
+        const light = (await api('GET', `/repos/${r}/actions/variables/${LIGHT_VAR}`))?.value ?? null;
+        if (machine === 'dev-server' && lightOnline > 0) {
+          const value = runsOnValue([LIGHT_LABEL]);
+          if (light === null) await api('POST', `/repos/${r}/actions/variables`, { name: LIGHT_VAR, value });
+          else if (light !== value) await api('PATCH', `/repos/${r}/actions/variables/${LIGHT_VAR}`, { name: LIGHT_VAR, value });
+        } else if (light !== null) {
+          await api('DELETE', `/repos/${r}/actions/variables/${LIGHT_VAR}`);
+          log(`${k}: light runner off`);
+          if (machine === 'dev-server') {
+            const cancelled = await cancelStuck(api, r, [LIGHT_LABEL], k, log, lightStuckJobs);
+            const known = new Set(rerun.map((x) => x.id));
+            rerun = [...rerun, ...cancelled.filter((c) => !known.has(c.id)).map((c) => ({ ...c, since: now() }))];
+          }
         }
         if (rerun.length) rerun = await rerunStopped(api, r, rerun, { sleep, now, log, budget, tag: k });
       } catch (e) {
