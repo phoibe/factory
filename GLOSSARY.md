@@ -46,6 +46,18 @@ _À éviter_ : retard de déploiement, diff de prod
 La petite indication, invisible pour les visiteurs, qu'un site publie avec lui-même pour dire quelle modification il contient ; le tableau de bord la lit quand l'hébergeur ne prévient pas de la fin de ses publications.
 _À éviter_ : version endpoint, fichier de version
 
+**CHANGELOG versionné** :
+Le journal des nouveautés d'un projet, rangé par numéro de version, avec en tête une section « Non publié » ; c'est sa présence qui fait demander un numéro de version à la mise en production.
+_À éviter_ : historique, release notes, journal des versions
+
+**Non publié** :
+La section en tête d'un CHANGELOG versionné, qui reçoit les nouveautés pas encore sorties dans une version ; à la mise en production avec numéro de version, son contenu devient la section de cette version.
+_À éviter_ : Unreleased, à paraître, en cours
+
+**Fichier d'entrée du CHANGELOG** :
+Le petit fichier, un par demande et à son numéro, où une modification écrit ce qu'elle apporte au lieu de toucher au CHANGELOG ; à la mise en production avec numéro de version, la factory rassemble ces fichiers dans la section de la version puis les retire.
+_À éviter_ : fragment, changelog.d (le nom du dossier, pas de la chose), note de version
+
 ## Demandes
 
 **Taille d'une demande** :
