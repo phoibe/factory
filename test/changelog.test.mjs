@@ -133,3 +133,13 @@ test('« ### » lines inside an HTML comment or a fenced code block of an entry 
   const out = gatherEntries(EMPTY, [f('12.md', '<!--\n### Corrigé\n-->\n### Ajouté\n\n- Douze\n'), f('13.md', '### Ajouté\n\n- Treize :\n\n```md\n### Titre\n```\n')]);
   assert.match(out, /## \[Non publié\]\n\n<!--\n### Corrigé\n-->\n\n### Ajouté\n\n- Douze\n- Treize :\n\n```md\n### Titre\n```\n\n## \[1\.3\.0\]/);
 });
+const OWN = ['# Changelog', '', '## [Non publié]', '', '### Ajouté', '- own', '', '### Corrigé', '- ownfix', '', '## [1.3.0] - 2026-11-01', '', '- Avant', ''].join('\n');
+test('a « <!-- » inside an inline code span of an entry file opens no comment: later subheadings still merge', () => {
+  const out = cutVersion(OWN, '1.4.0', '2026-12-08', [f('12.md', '### Ajouté\n- la balise `<!--` est acceptée\n\n### Corrigé\n- c12\n')]);
+  assert.equal(sectionOf(out, '1.4.0'), '### Ajouté\n- own\n- la balise `<!--` est acceptée\n\n### Corrigé\n- ownfix\n- c12');
+});
+test('a « <!-- » inside an inline code span of « Non publié » opens no comment: later subheadings still merge', () => {
+  const text = OWN.replace('- own\n', '- la balise ``<!--`` est acceptée\n');
+  const out = cutVersion(text, '1.4.0', '2026-12-08', [f('12.md', '### Corrigé\n- c12\n')]);
+  assert.equal(sectionOf(out, '1.4.0'), '### Ajouté\n- la balise ``<!--`` est acceptée\n\n### Corrigé\n- ownfix\n- c12');
+});
