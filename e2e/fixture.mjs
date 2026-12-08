@@ -252,6 +252,8 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       // `refFiles`: the files of other branches (ref → path → text); without it a read on any branch gets `files`.
       const onRef = refFiles && new URL(req.url()).searchParams.get('ref');
       if (file && onRef) return file in (refFiles[onRef] || {}) ? json({ content: Buffer.from(refFiles[onRef][file]).toString('base64'), encoding: 'base64', sha: `s-${onRef}` }) : json({ message: 'Not Found' }, 404);
+      // A `files` value that is an array of names is a folder (issue #701: docs/changelog.d).
+      if (file && Array.isArray(files[file])) return json(files[file].map((name) => ({ name, path: `${file}/${name}`, type: 'file', sha: 's' })));
       if (file && file in files) return json({ content: Buffer.from(files[file]).toString('base64'), encoding: 'base64', sha: 's' });
       if (file && !path.endsWith('factory.config.json')) return json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/commits') {

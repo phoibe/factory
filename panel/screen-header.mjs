@@ -4,7 +4,7 @@ import { effectiveProduction } from './config-core.mjs';
 import { errorText } from './errors.mjs';
 import { parisMidnight, runsToday, runsText } from './runs.mjs';
 import { parseStack, inlineParts, stackDate, frenchSpaces, deliveryOf, STACK_FILE } from './stack.mjs';
-import { CHANGELOG_PATHS, readChangelog, versionProblem } from './changelog.mjs';
+import { CHANGELOG_PATHS, readChangelog, versionProblem, entriesDir, isEntryFile } from './changelog.mjs';
 import { FACTORY_REPO, $, app, el, toast, onReset, onView, shown, selectTab, boardFirst, provide, call } from './common.mjs';
 import { api, cachedGet, mapLimit } from './github.mjs';
 
@@ -218,7 +218,7 @@ const AWAITING = 'factory:awaiting-production';
 // `sent`: changes already asked for (key → time), hidden from the count until the relay takes their label off. Forgotten
 // after 5 minutes, so that a release the relay could not do shows its changes again.
 const SENT_MS = 5 * 60_000;
-// `changelog`: the project's versioned CHANGELOG as preprod holds it ({ text, last }), or null: then the dialog asks for
+// `changelog`: the project's versioned CHANGELOG as preprod holds it ({ text, last, files: its entry files' count }), or null: then the dialog asks for
 // a version number, which the relay writes into it and tags (Pulsar alignment).
 const release = { repo: null, pending: [], sent: new Map(), changelog: null };
 const wasSent = (key) => Date.now() - (release.sent.get(key) || 0) < SENT_MS;
@@ -243,9 +243,15 @@ async function versionedChangelog(repo) {
     const res = await cachedGet(`/repos/${repo}/contents/${path}?ref=preprod`).catch(() => null);
     const text = res?.data?.content ? fromBase64(res.data.content) : null;
     const log = readChangelog(text);
-    if (log) return { text, last: log.last };
+    if (log) return { text, last: log.last, files: await entryFileCount(repo, path) };
   }
   return null;
+}
+// Issue #701: the changelog entry files waiting beside the CHANGELOG on preprod, counted by name (none read), so that
+// an empty « Non publié » with an entry file is accepted here as the relay will.
+async function entryFileCount(repo, path) {
+  const res = await cachedGet(`/repos/${repo}/contents/${entriesDir(path)}?ref=preprod`).catch(() => null);
+  return Array.isArray(res?.data) ? res.data.filter((f) => f?.type === 'file' && isEntryFile(f.name)).length : 0;
 }
 export function drawRelease() {
   const btn = $('release');
@@ -290,7 +296,7 @@ $('release-confirm').addEventListener('click', async () => {
   const log = $('release-version').hidden ? null : release.changelog;
   // A phone keyboard may only offer the comma: « 0,18,0 » reads as « 0.18.0 ».
   const version = log ? $('release-version-input').value.trim().replace(/,/g, '.') : null;
-  const problem = log ? (version ? versionProblem(log.text, version) : 'Indiquez le numéro de version.') : null;
+  const problem = log ? (version ? versionProblem(log.text, version, log.files) : 'Indiquez le numéro de version.') : null;
   if (problem) {
     $('release-error').textContent = problem.charAt(0).toUpperCase() + problem.slice(1);
     $('release-error').hidden = false;
