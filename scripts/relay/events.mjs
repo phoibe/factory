@@ -12,6 +12,8 @@ import { forwardedAnswer } from '../lib/answer.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
 import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview } from './shared.mjs';
 
+// A deployment status after which no preview will come on that deployment.
+const PREVIEW_ENDED = new Set(['failure', 'error', 'inactive']);
 const CLOSED_TOLD = "Cette demande est déjà terminée et en ligne, donc je ne relance rien ici. Si votre message demande un changement, ouvrez une nouvelle demande depuis le tableau : elle partira de la version actuelle.";
 
 // Normalises a GitHub webhook payload into the shape decide() expects.
@@ -232,10 +234,17 @@ export function eventsPart(ctx) {
 
   async function previewUrl(sha, prNumber, { attempts = 15, delayMs = 20_000 } = {}) {
     for (let i = 0; i < attempts; i++) {
-      for (const d of (await gh.deployments(sha).catch(() => [])) || []) {
-        const ok = ((await gh.deploymentStatuses(d.id)) || []).find((s) => s.state === 'success');
+      const deployments = (await gh.deployments(sha).catch(() => [])) || [];
+      let ended = 0;
+      for (const d of deployments) {
+        const statuses = (await gh.deploymentStatuses(d.id)) || [];
+        const ok = statuses.find((s) => s.state === 'success');
         if (ok) return ok.environment_url || ok.target_url;
+        // Newest first: a deployment whose last word is a failure will bring no preview (Pulsar Wheel's own
+        // previews say « aperçu indisponible » that way).
+        if (PREVIEW_ENDED.has(statuses[0]?.state)) ended += 1;
       }
+      if (deployments.length && ended === deployments.length) return null;
       // Vercel's GitHub app often reports only a commit status plus a comment it keeps up to date.
       const fromComment = vercelPreview((await gh.listComments(prNumber)) || []);
       if (fromComment) return fromComment;

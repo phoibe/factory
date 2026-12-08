@@ -406,6 +406,30 @@ test('« nothing to test » is ignored when a screen changed', async () => {
   assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
 });
 
+// Pulsar Wheel publishes its own previews as GitHub deployments; one whose last word is a failure (« aperçu
+// indisponible ») will never turn into a preview: the job no longer waits its full 5 minutes for it.
+test('a preview deployment that ended in failure stops the wait at once', async () => {
+  for (const ended of ['failure', 'error', 'inactive']) {
+    const gh = fakeGh({ issues: [], prs: [{ number: 10, body: '', head: { sha: 'abc' } }] });
+    gh.deploymentStatuses = async () => [{ state: ended, description: 'aperçu indisponible' }, { state: 'in_progress' }];
+    let waited = 0;
+    const relay = createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => { waited++; } });
+    assert.equal(await relay.previewWait({ pr: 10, sha: 'abc' }), null, ended);
+    assert.equal(waited, 0, `${ended}: no wait`);
+  }
+});
+
+test('a deployment still starting, or a failed one beside another in progress, is still waited for', async () => {
+  const gh = fakeGh({ issues: [], prs: [{ number: 10, body: '', head: { sha: 'abc' } }] });
+  let polls = 0;
+  gh.deployments = async () => [{ id: 1 }, { id: 2 }];
+  gh.deploymentStatuses = async (id) => (id === 1 ? [{ state: 'failure' }] : ++polls < 3 ? [{ state: 'in_progress' }] : [{ state: 'success', environment_url: 'https://late.example' }]);
+  let waited = 0;
+  const relay = createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => { waited++; } });
+  assert.equal(await relay.previewWait({ pr: 10, sha: 'abc' }), 'https://late.example');
+  assert.ok(waited >= 2);
+});
+
 test('when no preview shows up, the acceptance message names no host in particular', async () => {
   const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }] });
   gh.deploymentStatuses = async () => [{ state: 'pending' }];
