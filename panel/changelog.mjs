@@ -91,13 +91,30 @@ function trimBlank(lines) {
   while (b > a && blank(lines[b - 1])) b--;
   return lines.slice(a, b);
 }
-// Lines before the first subheading, then each subheading with its lines (keyed by the trimmed heading).
+const FENCE = /^ {0,3}(```|~~~)/;
+// Whether an HTML comment is still open after `line`, given whether one was open before it.
+function commentOpenAfter(line, open) {
+  let rest = line;
+  for (;;) {
+    const i = rest.indexOf(open ? '-->' : '<!--');
+    if (i < 0) return open;
+    rest = rest.slice(i + (open ? 3 : 4));
+    open = !open;
+  }
+}
+// Lines before the first subheading, then each subheading with its lines (keyed by the trimmed heading). A « ### »
+// line inside an HTML comment (a template's placeholder) or a fenced code block is text, not a subheading.
 function splitSubheads(lines) {
   const free = [];
   const parts = [];
+  let comment = false;
+  let fence = false;
   for (const l of lines) {
-    if (SUBHEAD.test(l)) parts.push({ key: l.trim(), head: l, lines: [] });
+    if (!comment && !fence && SUBHEAD.test(l)) parts.push({ key: l.trim(), head: l, lines: [] });
     else (parts.length ? parts[parts.length - 1].lines : free).push(l);
+    if (fence) fence = !FENCE.test(l);
+    else if (!comment && FENCE.test(l)) fence = true;
+    else comment = commentOpenAfter(l, comment);
   }
   return { free, parts };
 }

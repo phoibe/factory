@@ -123,3 +123,13 @@ test('a version already cut is left alone, whatever files are given', () => {
   const cut = cutVersion(BASE, '1.4.0', '2026-12-08');
   assert.equal(cutVersion(cut, '1.4.0', '2026-12-09', [f('30.md', '- plus tard\n')]), cut);
 });
+test('« ### » lines inside an HTML comment of « Non publié » are free text: the files land under a visible heading', () => {
+  const text = BASE.replace('- Ligne déjà là', '<!--\n### Ajouté\n- exemple\n### Corrigé\n- exemple\n-->');
+  const out = cutVersion(text, '1.4.0', '2026-12-08', [f('12.md', '### Ajouté\n\n- Douze\n')]);
+  assert.equal(sectionOf(out, '1.4.0'), '<!--\n### Ajouté\n- exemple\n### Corrigé\n- exemple\n-->\n\n### Ajouté\n\n- Douze');
+  assert.equal(hasEntry(sectionOf(out, '1.4.0')), true);
+});
+test('« ### » lines inside an HTML comment or a fenced code block of an entry file are not subheadings', () => {
+  const out = gatherEntries(EMPTY, [f('12.md', '<!--\n### Corrigé\n-->\n### Ajouté\n\n- Douze\n'), f('13.md', '### Ajouté\n\n- Treize :\n\n```md\n### Titre\n```\n')]);
+  assert.match(out, /## \[Non publié\]\n\n<!--\n### Corrigé\n-->\n\n### Ajouté\n\n- Douze\n- Treize :\n\n```md\n### Titre\n```\n\n## \[1\.3\.0\]/);
+});

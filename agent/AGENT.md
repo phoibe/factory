@@ -315,7 +315,7 @@ est oublié et tu reprends normalement.
   `## [Non publié]` ou `## [Unreleased]`, ne touche pas au CHANGELOG : écris l'entrée de la demande dans son fichier
   d'entrée, `changelog.d/<numéro de l'issue>.md`, dans le dossier `changelog.d` à côté du CHANGELOG (crée le dossier
   s'il manque). Même forme que dans le CHANGELOG du projet : le sous-titre (`### Ajouté`, `### Corrigé`…) puis les
-  lignes. Une autre PR de la même demande complète ce même fichier ; s'il a déjà été rassemblé dans une version,
+  lignes. Le fichier contient seulement des sous-titres (`###`) et des lignes, jamais de ligne `## [`. Une autre PR de la même demande complète ce même fichier ; s'il a déjà été rassemblé dans une version,
   recrée-le. La factory rassemble ces fichiers dans la section de la version à la « Mise en production », puis les
   retire. Dans tout autre projet, écris dans le CHANGELOG comme aujourd'hui, si le projet le demande. Les règles du
   projet (son `CLAUDE.md`) passent toujours avant celle-ci.

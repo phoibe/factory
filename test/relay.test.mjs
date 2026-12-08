@@ -30,7 +30,7 @@ function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = []
     if (on !== 'preprod') return null;
     if (path === dir) return Object.keys(entries).length ? Object.entries(entries).map(([name, t]) => ({ name, path: `${dir}/${name}`, type: t === null ? 'dir' : 'file' })) : null;
     const name = path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : null;
-    return typeof entries[name] === 'string' ? { content: Buffer.from(entries[name]).toString('base64') } : null;
+    return typeof entries[name] === 'string' ? { content: Buffer.from(entries[name]).toString('base64'), encoding: 'base64' } : null;
   };
   gh.getCommit = async (sha) => ({ sha, tree: { sha: `tree-${sha}` } });
   gh.createTree = async (base, tree) => { gh.calls.push(['createTree', base, tree]); return { sha: 't2' }; };
@@ -155,6 +155,15 @@ test('a file holding a « ## [ » heading is left out and left in place', async 
   await askRelease(relay);
   assert.deepEqual(removed(gh), [gone('6.md')]);
   assert.doesNotMatch(files.cut, /piège/);
+});
+
+test('a file the contents API does not give in base64 (too big: « encoding: none ») is neither gathered nor removed', async () => {
+  const { gh, relay, files } = versionGh({ entries: { '7.md': '- Sept\n', '8.md': '- Huit\n' } });
+  const read = gh.getContent;
+  gh.getContent = async (path, ref) => (path.endsWith('/7.md') ? { ...(await read(path, ref)), encoding: 'none' } : read(path, ref));
+  await askRelease(relay);
+  assert.deepEqual(removed(gh), [gone('8.md')]);
+  assert.doesNotMatch(files.cut, /Sept/);
 });
 
 test('the same version asked again after a cut: a file merged since stays for the next version', async () => {

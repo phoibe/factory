@@ -208,7 +208,7 @@ export function deliveryPart(ctx) {
     for (const name of sortEntryFiles([...byName.keys()])) {
       const { path } = byName.get(name);
       const c = await gh.getContent(path, ref).catch(() => null);
-      if (typeof c?.content !== 'string') continue;
+      if (c?.encoding !== 'base64' || typeof c.content !== 'string') continue;
       const text = Buffer.from(c.content, 'base64').toString('utf8');
       if (/^## \[/m.test(text)) { log(`release: ${path} left out (it holds a « ## [ » heading)`); continue; }
       out.push({ name, path, text });

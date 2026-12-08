@@ -14,6 +14,9 @@ test('the agent writes the request\'s entry in its own file and leaves the CHANG
   assert.match(r, /complète ce même fichier/);
   assert.match(r, /recrée-le/);
 });
+test('the entry file holds only subheadings and entries, never a « ## [ » line', () => {
+  assert.match(rule().replace(/\s+/g, ' '), /seulement des sous-titres \(`###`\) et des lignes, jamais de ligne `## \[`/);
+});
 test('the rule only applies on approval with a « Non publié » / Unreleased section, and project rules come first', () => {
   const r = rule().replace(/\s+/g, ' ');
   assert.match(r, /`## \[Non publié\]` ou `## \[Unreleased\]`/);
