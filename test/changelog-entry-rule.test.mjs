@@ -1,0 +1,26 @@
+// Issue #701: on a project released on approval with a versioned CHANGELOG, a request writes its own entry file.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { render } from '../scripts/sync.mjs';
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const rule = () => read('agent/AGENT.md').split('\n- ').find((b) => b.startsWith('**Entrée du CHANGELOG**')) || '';
+
+test('the agent writes the request\'s entry in its own file and leaves the CHANGELOG alone (criterion 8)', () => {
+  const r = rule().replace(/\s+/g, ' ');
+  assert.match(r, /`changelog\.d\/<numéro de l'issue>\.md`/);
+  assert.match(r, /à côté du CHANGELOG/);
+  assert.match(r, /ne touche pas au CHANGELOG/);
+  assert.match(r, /complète ce même fichier/);
+  assert.match(r, /recrée-le/);
+});
+test('the rule only applies on approval with a « Non publié » / Unreleased section, and project rules come first', () => {
+  const r = rule().replace(/\s+/g, ' ');
+  assert.match(r, /`## \[Non publié\]` ou `## \[Unreleased\]`/);
+  assert.match(render(r, { base: 'preprod' }), /sur mon accord[^.]*`preprod`/);
+  assert.match(r, /Dans tout autre projet[^.]*comme aujourd'hui/);
+  assert.match(r, /règles du projet.{0,40}passent toujours avant/);
+});
+test('the build and bugfix stages point to the rule', () => {
+  for (const f of ['agent/stages/build.md', 'agent/stages/bugfix.md']) assert.match(read(f), /« Entrée du CHANGELOG »/, f);
+});
