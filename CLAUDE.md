@@ -13,3 +13,4 @@ The owner writes in French and does not read code: talk to them in plain French.
 Erreurs que les agents ont déjà faites ici, ou failles déjà trouvées. Respecte chaque règle.
 
 - **Dans une action asynchrone du panneau, garde le projet (ou la session) dans une variable avant le premier `await` et vérifie qu'il est toujours celui à l'écran après, au lieu de relire `chat.*` ou `app.current` : le propriétaire a pu changer de projet ou se déconnecter entre-temps.** Tenue par : le test test/panel-after-await.test.mjs. Cas : #581, #576, #596, #428, #414, #669, #536, #664.
+- **Toute mémoire ajoutée au panneau (un `let`, une `Map`, un `Set` ou un objet modifié au niveau du module dans `panel/*.mjs`) est vidée dans le bloc `onReset(() => { … })` de son fichier, ou écrite dans `SURVIVES` avec la raison pour laquelle elle doit survivre à une déconnexion.** Tenue par : le test test/panel-session.test.mjs. Cas : #431, #414, #546, #496, #436.

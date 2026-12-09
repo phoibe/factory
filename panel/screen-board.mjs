@@ -920,7 +920,8 @@ function stopLive() { clearTimeout(live.timer); clearInterval(live.tick); live.t
 $('tab-board').addEventListener('click', () => { selectTab('board'); renderBoard(); });
 
 onReset(() => {
-  openReleases.clear(); doneHeight.clear(); boards.clear();
+  openReleases.clear(); doneHeight.clear(); boards.clear(); slid.clear();
+  sentGo.clear(); sendingGo.clear(); sortingIdeas.clear(); refusedIdeas.clear(); announceIdea.clear(); ideaFocus = null;
   clearTimeout(live.timer); clearInterval(live.tick); live.tick = null;
   Object.assign(live, { repo: null, issues: null, drawn: false, busy: null });
 });

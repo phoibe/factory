@@ -41,7 +41,8 @@ function checkbox(id, checked, onchange) {
 
 // ---- Machine of the factory jobs (issue #271) -------------------------------------------------------------------------
 // `held`: a status read while the focus was in « Paramètres », shown when it leaves; `shown`: the line on screen.
-const machine = { settings: null, sha: null, general: 'dev-server', status: null, hash: null, repo: null, held: null, shown: null };
+const MACHINE_START = { settings: null, sha: null, general: 'dev-server', status: null, hash: null, repo: null, held: null, shown: null };
+const machine = { ...MACHINE_START };
 
 // One read of the runner files, past the browser cache (review #556): see machine.mjs.
 const runnersFile = (path) => readRunnersFile(api, path);
@@ -370,6 +371,7 @@ export async function updateTrigger(repo) {
 onReset(() => {
   triggers.done.clear(); triggers.fresh.clear();
   forgotten = new Set(); clearTimeout(runnerTimer); $('runner-alert').hidden = true;
+  Object.assign(machine, MACHINE_START); runnersReading = null;
 });
 onUnsaved('settings', () => app.current && JSON.stringify(app.current.config) !== app.current.saved);
 

@@ -53,3 +53,99 @@ test('après un retour à la connexion, le projet qui s\'ouvre montre toujours �
   assert.match(open, /const switched = !app\.current \|\| app\.current\.repo\.full_name !== next\.repo\.full_name;/);
   assert.match(open, /if \(switched\) selectTab\('board'\);/);
 });
+
+// ---- Memory kept across a sign-out (#431, #414, #546, #496, #436) -----------------------------------------------------
+// Every module-level binding the panel changes at run time (a `let`, a `new Map`/`new Set`, an array or an object the code
+// writes into) is session state unless said otherwise: a sign-out (or an expired token) must clear it, or the next session
+// starts with the previous one's folds, timers, pauses, settings or project data.
+// A name that really must outlive a sign-out is written here, one line each, with its reason.
+const SURVIVES = {
+  'app.mjs': {
+    refusalTimer: 'the new-version strip\'s sentence, about this page\'s unsaved work, not about an account',
+    watching: 'the new-version watcher is started once per page load, whoever signs in',
+    retryTimer: 'the connection retry checks that the session that planned it is still the one signed in before it runs',
+  },
+  'common.mjs': {
+    toastPlacers: 'registered once at load by the screens, not session data',
+    holders: 'registered once at load by the screens, not session data',
+    watchers: 'registered once at load by the screens, not session data',
+    actions: 'registered once at load by the screens, not session data',
+    boardGate: 'held again at every project open, and opens by itself after BOARD_FIRST_MS at most',
+    gateOpener: 'held again at every project open, and opens by itself after BOARD_FIRST_MS at most',
+  },
+  'screen-chat.mjs': {
+    decidingAnywhere: 'a creation still on its way, removed by its own finally: clearing it earlier would offer a second creation',
+    streaming: 'an answer still arriving, removed by its own finally: clearing it earlier would let a redraw cut the stream',
+  },
+  'screen-general.mjs': {
+    savingGeneral: 'a save still on its way, set back by its own finally: clearing it earlier would let a second tap send it twice',
+  },
+  'screen-projects.mjs': {
+    saves: 'a counter that only grows: a check started before the sign-out compares it, a reset could hide a save',
+    dotsBusy: 'a round still on its way, set back by its own finally (which drops the old session\'s answers): never two rounds at once',
+  },
+  'screen-rules.mjs': {
+    runnerRound: 'a counter that only grows: a round still on its way must never pass for a newer one',
+    savingRules: 'a save still on its way, set back by its own finally: clearing it earlier would let a second tap send it twice',
+  },
+};
+
+const escape = (s) => s.replace(/\$/g, '\\$');
+const word = (name) => new RegExp(`(?<![\\w$])${escape(name)}(?![\\w$])`);
+const capitals = (name) => /^[A-Z][A-Z0-9_]*$/.test(name);
+// Drops comments, strings and everything inside brackets, so only the top-level `a = …, b = …` of a `let` line are left.
+const strip = (s) => {
+  let t = s.replace(/\/\/.*$/, '').replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '""');
+  for (let prev; prev !== t;) { prev = t; t = t.replace(/\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}/g, '0'); }
+  return t.replace(/[([{].*$/, '');
+};
+
+// Every module-level mutable binding of the panel: each name of a top-level `let` line, each top-level `const x = new
+// Map(`/`new Set(`, and each top-level `const x = […]`/`{…}` the code writes into. Names in capitals are constants.
+function sessionState(sources) {
+  const code = Object.values(sources).join('\n');
+  const found = [];
+  for (const [file, src] of Object.entries(sources)) {
+    src.split('\n').forEach((text, i) => {
+      const declared = text.match(/^(?:export )?let (.*)$/);
+      if (declared) {
+        for (const part of strip(declared[1]).split(',')) {
+          const name = part.match(/^\s*([\w$]+)/)?.[1];
+          if (name && !capitals(name)) found.push({ file, line: i + 1, name });
+        }
+        return;
+      }
+      const c = text.match(/^(?:export )?const ([\w$]+) = (new (?:Map|Set|WeakMap|WeakSet)\(|\[|\{)/);
+      if (!c || capitals(c[1])) return;
+      const n = escape(c[1]);
+      const lead = '(?<![\\w$.])';
+      const written = c[2].startsWith('new') || new RegExp([
+        `${lead}${n}(?:\\.[\\w$]+)+ (?:=|\\+=|-=|\\|\\|=|\\?\\?=)(?!=)`, // x.y = …
+        `${lead}${n}\\[[^\\]]+\\] (?:=|\\+=|-=)(?!=)`, // x[k] = …
+        `Object\\.assign\\(${n}\\b`,
+        `${lead}${n}(?:\\.[\\w$]+)*\\.(?:set|add|push|unshift|splice|pop|shift|clear|delete)\\(`, // x.push(…), x.y.set(…)
+        `(?:\\+\\+|--)${n}\\.|${lead}${n}(?:\\.[\\w$]+)+(?:\\+\\+|--)`,
+      ].join('|')).test(code);
+      if (written) found.push({ file, line: i + 1, name: c[1] });
+    });
+  }
+  return found;
+}
+
+test('chaque mémoire du panneau est vidée à la déconnexion, ou dit pourquoi elle survit (#431, #414, #546, #496, #436)', () => {
+  // The reset path: resetSession, every onReset block, and the functions they call.
+  let path = fn('resetSession') + resets.join('\n');
+  for (const called of new Set([...path.matchAll(/(?<![\w$.])([a-zA-Z_$][\w$]*)\(/g)].map((m) => m[1]))) path += fn(escape(called));
+  const state = sessionState(files);
+  const problems = [];
+  for (const { file, line, name } of state) {
+    if (Object.hasOwn(SURVIVES[file] || {}, name) || word(name).test(path)) continue;
+    problems.push(`panel/${file}:${line} "${name}" is state kept in memory that a sign-out never clears: the next session would start with it. Clear it in this file's onReset(() => { … }) block (resetSession in panel/common.mjs runs every one); or, if it really must outlive a sign-out (registered once at load, not account or project data), add it to SURVIVES in test/panel-session.test.mjs with the reason.`);
+  }
+  for (const [file, names] of Object.entries(SURVIVES)) for (const name of Object.keys(names)) {
+    if (!state.some((s) => s.file === file && s.name === name)) problems.push(`SURVIVES in test/panel-session.test.mjs lists "${name}" for panel/${file}, which no longer holds it: remove that line.`);
+  }
+  assert.deepEqual(problems, []);
+  // retryTimer survives only because its retry is dropped after a sign-out:
+  assert.match(files['app.mjs'], /const owner = app\.token;[^\n]*\n\s*retryTimer = setTimeout\(\(\) => \{ if \(app\.token === owner\) start\(\)/);
+});

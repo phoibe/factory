@@ -154,7 +154,8 @@ async function start() {
     if (err.status !== 401) {
       toast('Connexion impossible pour l\'instant. Nouvel essai dans 15 s.');
       clearTimeout(retryTimer);
-      retryTimer = setTimeout(() => start().catch(() => {}), 15_000);
+      const owner = app.token; // a sign-out (or another account) meanwhile: this retry belongs to the previous session
+      retryTimer = setTimeout(() => { if (app.token === owner) start().catch(() => {}); }, 15_000);
       return;
     }
     resetSession();

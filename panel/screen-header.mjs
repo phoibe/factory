@@ -571,5 +571,8 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMore(
 
 onReset(() => {
   for (const m of [gap.at, gap.busy, gap.again, gap.views]) m.clear();
+  clearTimeout(runsTimer); runsTimer = null;
+  Object.assign(release, { repo: null, pending: [], changelog: null }); release.sent.clear();
+  stableChanges = []; stackCache.clear();
 });
 onView((e) => { if (e.what === 'screen') placeMenu(); });

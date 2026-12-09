@@ -1517,6 +1517,7 @@ $('tab-chat').addEventListener('click', (e) => selectTab('chat', e.isTrusted));
 
 onReset(() => {
   clearTimeout(chat.timer);
+  stepSaid = null; announced = { id: null, count: 0 };
 });
 onView((e) => {
   if (e.what === 'screen' && e.screen !== 'project-view' && document.body.classList.contains('chat-fullscreen')) setChatFull(false);
