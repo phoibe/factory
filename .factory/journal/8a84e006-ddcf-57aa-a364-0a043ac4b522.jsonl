@@ -139,3 +139,5 @@
 {"t":"2026-12-09T19:46:55.753Z","kind":"test","cmd":"git add panel/screen-board.mjs docs/notes/740.md .factory/journal && git commit -q -m \"Merge origin/main into claude/issue-740-machine-lock\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nCla","ok":true,"id":"toolu_01FkawD195c3uXkQ98tDkLq3"}
 {"t":"2026-12-09T19:47:08.455Z","kind":"merge-guard","id":"toolu_01XkBj73Nf86G8qg2sNW61HC","checks":["files"],"files":["docs/notes/740.md"]}
 {"t":"2026-12-09T19:47:14.978Z","kind":"merge-guard","id":"toolu_01VYJre9AdEoYUAbwV94bMHR","checks":["files"],"files":["docs/notes/740.md"]}
+{"t":"2026-12-09T19:49:01.198Z","kind":"test","cmd":"git push -q 2>&1|tail -2; git status --short | grep -v worktrees; npm test 2>&1 | grep -E \"^# (pass|fail)\"","ok":true,"id":"toolu_01TL91oCKiDku1DHoGV7A6sh"}
+{"t":"2026-12-09T19:49:49.051Z","kind":"agent","model":"sonnet","effort":"low","role":"simple","task":"screenshots","label":"Captures","id":"toolu_01TMrPy1bcekbFRPXzBYX4vH"}
