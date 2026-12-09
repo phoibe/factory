@@ -171,7 +171,7 @@ export function decide(input, { files: givenFiles, read, stages: givenStages, se
     return { thread: true, out: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: THREAD_REFUSAL } } };
   }
   // Issue #731: its own count, so it neither reads nor spends the MAX_DENIALS. A broken guard lets the push through.
-  if (ev === 'PreToolUse' && input.tool_name === 'Bash' && mergeGuard && pushes(commandOf(input.tool_input))) {
+  if (ev === 'PreToolUse' && input.tool_name === 'Bash' && mergeGuard && pushes(commandOf(input.tool_input), input.cwd || cwd)) {
     let guarded = null;
     try { guarded = guardDecision(sessionText, mergeGuard); } catch { /* never break a run */ }
     if (guarded) {

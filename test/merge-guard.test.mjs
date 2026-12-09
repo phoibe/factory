@@ -8,15 +8,31 @@ const moveBase = (r) => r.git('update-ref', 'refs/remotes/origin/main', 'base');
 
 test('pushes() spots a git push, chained or with git options', () => {
   for (const cmd of ['git push', 'git push -u origin HEAD', 'git add . && git commit -m x && git push origin claude/issue-1-x',
-    'git -C repo push', 'git -c http.x=y push', 'cd repo; git push -u origin HEAD']) assert.equal(pushes(cmd), true, cmd);
+    'git -c http.x=y push']) assert.equal(pushes(cmd), true, cmd);
   for (const cmd of ['git status', 'git stash push', 'echo "git push"', 'gh pr create --title x', 'git push origin --delete old',
     'git push origin :old', 'git commit -m "then git push"']) assert.equal(pushes(cmd), false, cmd);
+});
+
+test('pushes() does not judge a rehearsal, a tags push or a push from another directory', () => {
+  for (const cmd of ['git push --dry-run', 'git push -n origin HEAD', 'git push --tags', 'git push origin --tags',
+    'git -C ../other push', 'cd ../other && git push', 'cd /elsewhere; git push -u origin HEAD']) assert.equal(pushes(cmd, '/repo'), false, cmd);
+});
+
+test('pushes() still judges a push from the run\'s own directory named with cd or -C', () => {
+  for (const cmd of ['cd /repo && git push', 'git -C /repo push', 'cd . && git push']) assert.equal(pushes(cmd, '/repo'), true, cmd);
 });
 
 test('announcesMerge() recognises a subject that announces an update with the base', () => {
   for (const s of ['fusionne preprod', "Merge remote-tracking branch 'origin/preprod' into claude/issue-1-x", "Merge branch 'main' into x",
     'met à jour avec preprod']) assert.equal(announcesMerge(s), true, s);
   for (const s of ['fix: merge two lists in main menu', 'Merge pull request #12 from o/claude/issue-3-x']) assert.equal(announcesMerge(s), false, s);
+});
+
+test('announcesMerge() ignores the base name used as an ordinary word or a file name', () => {
+  for (const s of ['feat: sync main menu state with the router', 'fix: merge main and admin layouts', 'style: met à jour main.css',
+    'fix: update with main thread result', 'refactor: merged main.js helpers']) assert.equal(announcesMerge(s), false, s);
+  for (const s of ['Merge origin/main', 'merge main into claude/issue-1-x', 'fusionne preprod dans la branche', 'sync with main.',
+    "Merge branch 'preprod' of github.com:o/r into x"]) assert.equal(announcesMerge(s), true, s);
 });
 
 test('no update: nothing to reproach, even when the base moved', () => {
@@ -46,6 +62,14 @@ test('an imitated update (one parent, announced as a merge) is reported', () => 
   const f = findings(r);
   assert.equal(f.fake.length, 1);
   assert.ok(f.fake[0].subject.includes('fusionne'));
+});
+
+test('a subject that announces a merge is not an imitation when the base is already in the branch', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-edit', 'origin/main');
+  r.write('feature.js', 'export const feature = 3;\n');
+  r.commit('fusionne main');
+  assert.equal(findings(r), null);
 });
 
 test('an imitated update redone for real passes', () => {
@@ -239,4 +263,55 @@ test('a glossary term removed by the merge is still a loss', () => {
     merged: ['# Glossaire', run, '- **Carte** : une demande sur le tableau.', ...FILLER],
   });
   assert.ok(f?.lines.some((l) => l.line.includes('Verrou')));
+});
+
+// Review (#731): a request that renames a file the base changed.
+function renamed({ deleteInstead = false } = {}) {
+  const r = repo();
+  r.write('old.js', text(FILLER));
+  r.commit('init');
+  r.git('branch', 'base');
+  if (deleteInstead) r.git('rm', '-q', 'old.js');
+  else r.git('mv', 'old.js', 'new.js');
+  r.write('feature.js', 'export const feature = 1;\n');
+  r.commit('refactor: the request');
+  r.git('checkout', '-q', 'base');
+  r.write('old.js', text([...FILLER, 'export const fromBase = 42;']));
+  r.commit('feat: another request');
+  r.git('update-ref', 'refs/remotes/origin/main', 'base');
+  r.git('checkout', '-q', 'work');
+  return r;
+}
+
+test('a base line carried into the file the request renamed is not a loss', () => {
+  const r = renamed();
+  r.git('merge', '-q', '--no-edit', 'origin/main');
+  assert.ok(r.git('show', 'HEAD:new.js').includes('fromBase'));
+  assert.equal(findings(r), null);
+});
+
+test('a base line dropped from the file the request renamed is still a loss', () => {
+  const r = renamed();
+  r.git('merge', '-q', '--no-commit', 'origin/main');
+  r.write('new.js', text(FILLER));
+  r.commit("Merge branch 'main' into work");
+  assert.ok(findings(r)?.lines.some((l) => l.line.includes('fromBase')));
+});
+
+test('a file the request deleted is the request\'s scope, not a loss', () => {
+  const r = renamed({ deleteInstead: true });
+  try { r.git('merge', '-q', '--no-commit', 'origin/main'); } catch { /* modify/delete conflict */ }
+  try { r.git('rm', '-q', 'old.js'); } catch { /* already gone */ }
+  r.commit("Merge branch 'main' into work");
+  assert.equal(findings(r), null);
+});
+
+// Review (#731): a one-line built file changed on both sides must not hold the push for minutes.
+test('a huge one-line file changed on both sides is settled quickly, as carried', () => {
+  // A rebuilt bundle: the same names everywhere, other numbers (about 120 000 characters).
+  const line = (seed) => Array.from({ length: 12000 }, (_, i) => `v${i}=${(i * seed * 7919) % 1000003}`).join(';');
+  const t = Date.now();
+  const f = bothSides({ start: [line(3)], work: [line(5)], base: [line(7)], merged: [line(11)] });
+  assert.ok(f === null, 'the bundle line counts as carried');
+  assert.ok(Date.now() - t < 5000);
 });

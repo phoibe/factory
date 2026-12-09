@@ -4,6 +4,7 @@
 // It compares commits only, never the working tree, and never fetches: it reads the local origin/<base> ref.
 
 import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
 
 export const MERGE_GUARD_MAX = 3;
 // Files the factory rebuilds itself after an update: never counted as a loss.
@@ -14,25 +15,40 @@ const ignored = (f) => REGENERATED.includes(f) || f.startsWith('.factory/journal
 // Quoted strings are text, not commands (`echo "git push"`, `git commit -m "then git push"`).
 const QUOTED = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
 
-// Does this command (heredocs removed, continuation lines joined) run `git push`, other than to delete a branch?
-export function pushes(command) {
+// Pushes the guard does not judge: a deletion, a rehearsal, tags only.
+const NOT_JUDGED = new Set(['--delete', '-d', '--dry-run', '-n', '--tags']);
+// Is `dir` the run's own directory? Only a plain path is compared; anything else (~, $VAR) is another directory.
+const sameDir = (dir, here) => Boolean(here) && /^[\w./-]+$/.test(dir)
+  && resolve(here, dir) === resolve(here);
+
+// Does this command (heredocs removed, continuation lines joined) run `git push` of the run's branch, in `here` (the
+// run's directory)? When unsure, no: a deletion, a rehearsal, tags, or a push from another directory (`git -C <dir>`, a
+// `cd <dir>` before it) are not judged.
+export function pushes(command, here) {
   const segments = String(command || '').replace(QUOTED, 'Q').split(/&&|\|\||[;|&\n()`]|\$\(/);
+  let elsewhere = false;
   return segments.some((segment) => {
     const words = segment.trim().split(/\s+/).filter(Boolean);
     while (words.length && /^\w+=/.test(words[0])) words.shift(); // VAR=value git push
+    if (words[0] === 'cd' || words[0] === 'pushd') { elsewhere ||= !sameDir(words[1] || '~', here); return false; }
     if (words.shift() !== 'git') return false;
+    let away = elsewhere;
     while (words.length && words[0].startsWith('-')) {
       const opt = words.shift();
-      if (opt === '-C' || opt === '-c') words.shift();
+      if (opt === '-C') away ||= !sameDir(words.shift() || '', here);
+      else if (opt === '-c') words.shift();
     }
-    if (words.shift() !== 'push') return false;
-    return !words.some((w) => w === '--delete' || w === '-d' || /^\+?:./.test(w));
+    if (words.shift() !== 'push' || away) return false;
+    return !words.some((w) => NOT_JUDGED.has(w) || /^\+?:./.test(w));
   });
 }
 
 const VERB = String.raw`(?:merge[sd]?|fusion\p{L}*|sync\p{L}*|update[sd]?\s+(?:with|from)|(?:mise|met|mets|mettre)\s+à\s+jour)`;
 const CONNECT = String.raw`(?:\s+|['"«»\x60]|origin\/|remote-tracking\b|branche?\b|la\b|avec\b|with\b|from\b|de\b|depuis\b)*`;
-const ANNOUNCES = new RegExp(String.raw`(?<![\p{L}\w])${VERB}${CONNECT}(?:preprod|main|master)(?![\p{L}\w/-])`, 'iu');
+// After the base name: the end, a quote or other punctuation, or « into / dans … »; never a file name (`main.css`) or
+// a plain word (`main menu`).
+const AFTER = String.raw`(?=['"«»\x60]|\.?\s*$|[^\p{L}\w\s./-]|\s+(?:into|in|onto|to|of|dans|sur|vers|de)\b|\s+[^\p{L}\w\s])`;
+const ANNOUNCES = new RegExp(String.raw`(?<![\p{L}\w])${VERB}${CONNECT}(?:preprod|main|master)${AFTER}`, 'iu');
 
 // Does a commit subject announce an update with the base (« fusionne preprod », « Merge branch 'main' into x ») ?
 export const announcesMerge = (subject) => ANNOUNCES.test(String(subject || ''));
@@ -40,19 +56,22 @@ export const announcesMerge = (subject) => ANNOUNCES.test(String(subject || ''))
 // A base line is kept when the merged file still carries it: the same text, a line holding all its words (an import list
 // the branch extended), or a line close to it whose only missing words are numbers or still in the file (a cache-bust
 // `?v=88` bumped to `?v=89`). A name gone from the whole file is a loss. Comparing costs at most COMPARE_BUDGET cells
-// per file: beyond it, the line counts as carried (the guard never blocks on a doubt it could not settle).
+// per file, and a line longer than LONG (a built bundle) is not compared: beyond, the line counts as carried (the guard
+// never blocks on a doubt it could not settle).
 const SIMILAR = 0.8;
 const COMPARE_BUDGET = 20_000_000;
+const LONG = 4000;
 const tokens = (line) => line.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
 function carrier(mergedLines) {
   const exact = new Set(mergedLines);
   const sets = mergedLines.map((l) => new Set(tokens(l)));
   const inFile = new Set(sets.flatMap((s) => [...s]));
   let budget = COMPARE_BUDGET;
-  // Edit distance, given up past `max` (null): only distances ≤ max matter.
+  // Edit distance, given up past `max` (null): only distances ≤ max matter. Out of budget: 0, carried.
   const distance = (a, b, max) => {
     let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
     for (let i = 1; i <= a.length; i++) {
+      if (budget <= 0) return 0;
       const cur = [i];
       let best = i;
       for (let k = 1; k <= b.length; k++) {
@@ -66,14 +85,14 @@ function carrier(mergedLines) {
     return prev[b.length] <= max ? prev[b.length] : null;
   };
   return (line) => {
-    if (exact.has(line)) return true;
+    if (exact.has(line) || line.length > LONG) return true;
     const words = [...new Set(tokens(line))];
     if (!words.length) return true; // punctuation only: nothing to lose
     for (let i = 0; i < mergedLines.length; i++) {
       if (words.every((w) => sets[i].has(w))) return true;
       const other = mergedLines[i];
       const max = Math.floor((1 - SIMILAR) * Math.max(line.length, other.length));
-      if (Math.abs(line.length - other.length) > max) continue;
+      if (Math.abs(line.length - other.length) > max || other.length > LONG) continue;
       if (!words.every((w) => sets[i].has(w) || /^\d+$/.test(w) || inFile.has(w))) continue;
       if (budget <= 0) return true;
       if (distance(line, other, max) !== null) return true;
@@ -110,7 +129,8 @@ export function mergeFindings(git, baseRef) {
     if (fromBase.length === 1) merges.push({ ...c, before: c.parents.find((p) => p !== fromBase[0]) });
   }
   const short = (ref) => out(['rev-parse', '--short', ref]);
-  const fake = commits.filter((c) => c.parents.length === 1 && announcesMerge(c.subject)
+  // The base already in the branch: a subject that announces a merge is only words.
+  const fake = isAncestor(baseRef, 'HEAD') ? [] : commits.filter((c) => c.parents.length === 1 && announcesMerge(c.subject)
     && !merges.some((m) => isAncestor(c.sha, m.sha))).map((c) => ({ sha: short(c.sha), subject: c.subject }));
   let files = [];
   const lines = [];
@@ -125,14 +145,22 @@ export function mergeFindings(git, baseRef) {
         ...list(git(['log', '--no-merges', '--name-only', '--format=', 'HEAD', '--not', baseRef, before]))]);
       files = list(git(['diff', '--name-only', '--no-renames', p, 'HEAD'])).filter((f) => !request.has(f) && !ignored(f));
       const bothSides = list(git(['diff', '--name-only', '--no-renames', old, p])).filter((f) => request.has(f) && !ignored(f));
+      // The request's renames, old name → new name: the base lines of the old name are looked for in the new one.
+      const renamed = new Map(list(git(['diff', '--name-status', '-M', '--diff-filter=R', old, before]))
+        .map((l) => l.split('\t')).map(([, from, to]) => [from, to]));
+      const has = (rev, f) => { try { git(['cat-file', '-e', `${rev}:${f}`]); return true; } catch { return false; } };
       for (const file of bothSides) {
         const added = [...new Set(String(git(['diff', '-U0', '--no-renames', old, p, '--', file])).split('\n')
           .filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1).trim()).filter(Boolean))];
         if (!added.length) continue;
+        // Gone before the merge: the request renamed it (its lines are looked for under the new name) or deleted it
+        // (the request's own scope, nothing lost).
+        const target = has(before, file) ? file : renamed.get(file);
+        if (!target) continue;
         let merged = [];
-        try { merged = String(git(['show', `HEAD:${file}`])).split('\n').map((l) => l.trim()).filter(Boolean); } catch { /* gone in HEAD */ }
+        try { merged = String(git(['show', `HEAD:${target}`])).split('\n').map((l) => l.trim()).filter(Boolean); } catch { /* gone in HEAD */ }
         const carried = carrier(merged);
-        for (const line of added) if (!carried(line)) lines.push({ file, line });
+        for (const line of added) if (!carried(line)) lines.push({ file: target, line });
       }
     }
   }

@@ -222,6 +222,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MERGE_GUARD_MAX } from '../agent/scripts/merge-guard.mjs';
 
 test('the hook refuses a thread read even when git fails, and journals nothing for it', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gate-nogit-')); // not a git repository: reading the branch throws
@@ -317,6 +318,13 @@ test('the merge guard reads git only for a push of a factory run, and a broken g
   assert.equal(decide(bash('git push'), guardEnv(j(run('build')), () => { throw new Error('git broke'); })), null);
 });
 
+test('the merge guard judges a push from the run\'s directory, not one from another directory', () => {
+  const inDir = (command) => ({ ...bash(command), cwd: '/work/repo' });
+  assert.ok(denied(decide(inDir('cd /work/repo && git push'), guardEnv(j(run('build')), () => GUARD_FINDINGS))));
+  const res = decide(inDir('cd /work/other && git push'), guardEnv(j(run('build')), () => GUARD_FINDINGS));
+  assert.equal(res?.guard, undefined);
+});
+
 test('the merge guard and the journal lock count their refusals apart', () => {
   const gates = Array.from({ length: MAX_DENIALS }, () => ({ t: '3', kind: 'gate' }));
   assert.ok(denied(decide(bash('git push'), guardEnv(j(run('build'), ...gates), () => GUARD_FINDINGS))));
@@ -365,14 +373,14 @@ test('the hook refuses a push that undid an untouched file, journals it once per
   assert.equal(jr.guards().length, 1);
 });
 
-test(`the hook lets the push through after ${MAX_DENIALS} refusals of the merge guard`, () => {
+test(`the hook lets the push through after ${MERGE_GUARD_MAX} refusals of the merge guard`, () => {
   const r = undoneFile();
   const jr = startJournal(r.cwd);
-  for (const id of ['a', 'b', 'c']) assert.equal(JSON.parse(hookRun(r.cwd, jr.session, 'git push', id).stdout || '{}').hookSpecificOutput?.permissionDecision, 'deny');
-  const fourth = hookRun(r.cwd, jr.session, 'git push', 'd');
-  assert.equal(fourth.status, 0);
-  assert.equal(fourth.stdout, '');
-  assert.equal(jr.guards().length, 3);
+  for (let i = 0; i < MERGE_GUARD_MAX; i++) assert.equal(JSON.parse(hookRun(r.cwd, jr.session, 'git push', `id${i}`).stdout || '{}').hookSpecificOutput?.permissionDecision, 'deny');
+  const next = hookRun(r.cwd, jr.session, 'git push', 'last');
+  assert.equal(next.status, 0);
+  assert.equal(next.stdout, '');
+  assert.equal(jr.guards().length, MERGE_GUARD_MAX);
 });
 
 test('the hook lets a correct update through and journals nothing', () => {
