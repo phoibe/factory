@@ -4,6 +4,13 @@ Les contrôles automatiques ont échoué sur la PR.
 
 1. Le payload contient `checksRun`, l'identifiant du run en échec : `gh run view <checksRun> --log-failed`.
    (Le dernier commentaire `factory-checks-failed` de la PR contient aussi le lien : `node .factory/scripts/thread.mjs <n>`.)
+   **Relance** : si le journal montre deux passages (le second groupe titré « (relance) »), la factory a relancé une
+   fois le contrôle rouge, sur le même commit, et il a échoué deux fois : traite-le comme un vrai échec, pas comme un
+   contrôle instable. Sinon il n'a tourné qu'une fois (temps limite dépassé, panne, script absent, fiche de stack :
+   jamais relancés) : lis l'échec tel quel.
+   **Mélange** : les contrôles ont tourné sur le mélange de la PR avec `main`, pas sur la PR seule. Pour
+   reproduire, lance d'abord `git fetch origin main && git merge origin/main`. Si l'échec n'apparaît que sur
+   le mélange, corrige-le dans la PR après ce merge.
    **Preview cassée** : si le payload contient `preview` (son adresse) et `previewProblem`, les contrôles étaient verts
    mais la factory a ouvert la preview de la PR comme un visiteur et elle ne marche pas (page vide, erreur dans la
    page, serveur en erreur 500…). Ouvre-la toi-même (skill `webapp-testing` s'il est installé), trouve la cause : souvent

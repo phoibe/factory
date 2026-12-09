@@ -21,7 +21,7 @@ import { watchPart } from './relay/watch.mjs';
 import { eventsPart } from './relay/events.mjs';
 import { takeoverPart } from './relay/takeover.mjs';
 import { pausePart } from './relay/pause.mjs';
-import { ROOT, rateLimitHandled, checksEndedAt } from './relay/shared.mjs';
+import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes } from './relay/shared.mjs';
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
 export { LOCK_MINUTES, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BRANCH_UPDATES, branchUpdates, IDLE_MINUTES, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, rateLimitHandled, redoOf, isLiveEnv, linkedIssue, vercelPreview, isDocFile } from './relay/shared.mjs';
@@ -39,6 +39,11 @@ export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now
 function readResult(file) {
   try { const r = JSON.parse(readFileSync(file, 'utf8')); if (['passed', 'failed', 'skipped'].includes(r.result)) return r; } catch { /* below */ }
   return { result: 'skipped', detail: "la vérification n'a pas pu tourner" };
+}
+
+// The unstable checks the checks job found (its « flaky » output, a JSON list in hex): an unreadable value is none.
+function readFlaky(value) {
+  try { const list = JSON.parse(fromJobOutput(value) || '[]'); return Array.isArray(list) ? list.map(String) : []; } catch { return []; }
 }
 
 // The check a dispatch asked for (decide's preview or production output, see lib/job-output.mjs).
@@ -91,7 +96,8 @@ async function main() {
     // A report may merge and then dequeue: same lock as the decisions. The checks' duration is measured up to the end
     // of the checks job (else now), never after the wait for a runner or for the lock (see report: a cancelled run is a hung test only when it reached the time limit).
     const reportAt = checksEndedAt(await gh.runJobs(process.env.GITHUB_RUN_ID).catch(() => [])) ?? Date.now();
-    await withLock(gh.queueLock, () => relay.report({ now: reportAt, result: arg('result'), pr: Number(arg('pr')), runId: process.env.GITHUB_RUN_ID, sha: arg('sha'), started: Number(arg('started')) || null, transient: arg('transient') === 'server' ? 'server' : arg('transient') === 'true' }));
+    await withLock(gh.queueLock, () => relay.report({ now: reportAt, result: arg('result'), pr: Number(arg('pr')), runId: process.env.GITHUB_RUN_ID, sha: arg('sha'), started: Number(arg('started')) || null, transient: arg('transient') === 'server' ? 'server' : arg('transient') === 'true',
+      flaky: readFlaky(arg('flaky')), timedOut: arg('timed-out') === 'true', base: arg('base') || null, conflict: arg('conflict') === 'true' }));
     await relay.retrySoon(Number(arg('pr'))); // first retry after an outage, outside the lock
     await relay.relaunchSoon(); // a fix whose launch failed for a passing reason: first relaunch, outside the lock
     await withLock(gh.queueLock, () => relay.notifyWaiting()); // the recette may just have started waiting for the owner
@@ -156,7 +162,7 @@ async function main() {
   } else {
     throw new Error(`unknown command ${command}`);
   }
-  writeOutputs({ checks: 'false', agent: 'false', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', checksMinutes: String(config.checksMinutes || 30), ...relay.outputs });
+  writeOutputs({ checks: 'false', agent: 'false', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', checksMinutes: String(config.checksMinutes || 30), checksJobMinutes: String(checksJobMinutes(config.checksMinutes)), ...relay.outputs });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

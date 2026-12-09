@@ -1,12 +1,20 @@
 #!/usr/bin/env node
 // Runs the automated checks enabled in factory.config.json inside a project checkout.
-// Usage: node scripts/checks.mjs <projectDir> [--config <path>]
+// Usage: node scripts/checks.mjs <projectDir> [--config <path>] [--base <ref>] [--head <ref>] [--results <file>]
+//        node scripts/checks.mjs <projectDir> [--config <path>] --retry <file>
 // The rules come from --config (the default branch's copy, so a PR cannot switch its own checks off).
+// --base/--head: the stack sheet check compares the PR's own head (default HEAD) with where it started.
+// --results <file>: first pass of the relay. Every result is saved to the file; when a check that runs something is
+// red, `retry=true` goes to GITHUB_OUTPUT, no summary is written and the process ends green, so that the next step
+// (--retry) re-runs only those checks once (« relance ») on the same commit. Green on the relance = « instable ».
+// Without --results (stable.yml, test.yml): a single pass, as before. Whenever the process ends by itself,
+// `done=true` goes to GITHUB_OUTPUT (its absence tells the relay the step hit its time limit).
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveConfig } from './lib/config.mjs';
+import { toJobOutput } from './lib/job-output.mjs';
 import { isNetworkFailure, CANT_RUN_HERE } from './lib/outage.mjs';
 import { isManifest, stackVerdict, STACK_FILE } from './lib/stack.mjs';
 
@@ -40,8 +48,8 @@ export function planExtraChecks(config) {
 }
 
 export function summary(results) {
-  const icon = { pass: '✅', fail: '❌', missing: '⚠️', skipped: '➖', elsewhere: '⏸️' };
-  const note = { missing: (r) => `script npm « ${r.script} » absent`, skipped: () => 'pas encore de tests (ajoutés à la prochaine construction)', elsewhere: () => 'serveur du projet déconnecté, relancé quand il revient' };
+  const icon = { pass: '✅', fail: '❌', missing: '⚠️', skipped: '➖', elsewhere: '⏸️', flaky: '🔁' };
+  const note = { missing: (r) => `script npm « ${r.script} » absent`, skipped: () => 'pas encore de tests (ajoutés à la prochaine construction)', elsewhere: () => 'serveur du projet déconnecté, relancé quand il revient', flaky: () => 'instable : a échoué, puis est passé à la relance' };
   const rows = results.map((r) => `| ${r.label} | ${icon[r.status]} ${r.note || note[r.status]?.(r) || ''} |`);
   return ['### Contrôles automatiques', '', '| Contrôle | Résultat |', '| --- | --- |', ...rows].join('\n');
 }
@@ -70,15 +78,34 @@ export const isOutage = (step, status, output) => status !== 0 && DOWNLOADS.incl
 // A check that ends with CANT_RUN_HERE says it can only run on the project's own machine (its server, away right now):
 // not the code's fault, the relay retries once that machine is back. Only when nothing else is red: a real failure
 // still goes to the agent.
+// An unstable check (« instable »: red, then green on the relance) counts as green.
 export function verdict(results) {
-  if (results.every((r) => r.status === 'pass' || r.status === 'skipped')) return 'pass';
-  return results.every((r) => r.status === 'pass' || r.status === 'skipped' || r.status === 'elsewhere') ? 'server' : 'fail';
+  const green = (r) => r.status === 'pass' || r.status === 'skipped' || r.status === 'flaky';
+  if (results.every(green)) return 'pass';
+  return results.every((r) => green(r) || r.status === 'elsewhere') ? 'server' : 'fail';
 }
+
+// The relance: only a red check that runs something is re-run (never the stack sheet, a missing script, a check
+// waiting for the project's server, nor an outage, which has already ended the process).
+export const retryable = (results) => results.map((r, i) => (r.status === 'fail' && r.run ? i : -1)).filter((i) => i >= 0);
+
+// Re-runs each retryable check once with `runOne(result)` ('pass' | 'fail' | 'elsewhere'); green this time = 'flaky'.
+export function retryPass(results, runOne) {
+  const again = new Set(retryable(results));
+  return results.map((r, i) => {
+    if (!again.has(i)) return r;
+    const status = runOne(r);
+    return { ...r, status: status === 'pass' ? 'flaky' : status };
+  });
+}
+
+export const flakyLabels = (results) => results.filter((r) => r.status === 'flaky').map((r) => r.label);
 const statusOf = (code) => (code === 0 ? 'pass' : code === CANT_RUN_HERE ? 'elsewhere' : 'fail');
 
 // The stack sheet check (issue #242): the PR's manifests and STACK.md against where it started (`baseRef`, its merge base, fetched
-// by relay.yml). Without that branch at hand the check is skipped, never red.
-export function stackFromGit(dir, baseRef) {
+// by relay.yml). Without that branch at hand the check is skipped, never red. `headRef` is the PR's own head: once the
+// target branch is merged into the checkout (the « mélange »), HEAD also holds the libraries added by others.
+export function stackFromGit(dir, baseRef, headRef = 'HEAD') {
   const git = (...a) => spawnSync('git', a, { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const side = (ref) => {
     const list = git('ls-tree', '-r', '--name-only', ref);
@@ -89,7 +116,7 @@ export function stackFromGit(dir, baseRef) {
     return { files, sheet: paths.includes(STACK_FILE) ? show(STACK_FILE) : null };
   };
   const base = baseRef ? side(baseRef) : null;
-  const head = side('HEAD');
+  const head = side(headRef);
   if (!base || !head) return { status: 'skip', added: [], removed: [] };
   return stackVerdict({ base, head });
 }
@@ -109,46 +136,91 @@ export function isFactoryRepo(dir) {
 
 function main() {
   const args = process.argv.slice(2);
-  const ci = args.indexOf('--config');
-  const bi = args.indexOf('--base');
-  const projectDir = resolve(args.find((a, i) => !a.startsWith('--') && !['--config', '--base'].includes(args[i - 1])) || '.');
-  // Always on, whatever the rules: the sheet must follow the libraries (issue #242).
-  const stack = stackFromGit(projectDir, bi >= 0 ? args[bi + 1] : null);
-  const stackResult = { label: 'Fiche stack', status: stack.status === 'fail' ? 'fail' : stack.status === 'skip' ? 'skipped' : 'pass', note: stack.status === 'skip' ? 'pas de fiche à comparer' : '' };
-  if (stack.status === 'fail') console.log(`::error::${stackMessage(stack)}`);
-  const catalog = JSON.parse(readFileSync(join(ROOT, 'packs/catalog.json'), 'utf8'));
-  const cfgPath = ci >= 0 ? args[ci + 1] : join(projectDir, 'factory.config.json');
-  let raw = {};
-  try { raw = JSON.parse(readFileSync(cfgPath, 'utf8')); } catch { console.log('::warning::Règles illisibles, valeurs par défaut utilisées.'); }
-  const { config } = resolveConfig(raw, catalog);
-  const pkgPath = join(projectDir, 'package.json');
-  if (!existsSync(pkgPath) && isFactoryRepo(projectDir)) {
-    // The factory itself has no app: its own check is its Node test suite.
-    console.log('::group::Tests');
-    const status = spawnSync('node', ['--test'], { cwd: projectDir, stdio: 'inherit', env: { ...process.env, CI: 'true' } }).status;
-    console.log('::endgroup::');
-    if (status !== 0) console.log('::error::Tests : échec');
-    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary([{ label: 'Tests', status: status === 0 ? 'pass' : 'fail' }, stackResult]) + '\n');
-    process.exit(status === 0 && stackResult.status !== 'fail' ? 0 : 1);
-  }
-  if (!existsSync(pkgPath)) {
-    console.log("::error::Pas de package.json : aucun script ne lance les contrôles de ce projet (typecheck, lint, test, build, test:a11y). Un projet sans npm les branche par un package.json sans dépendance qui lance ses propres outils (voir l'étape « fiche stack »).");
-    process.exit(1);
-  }
-  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-  const run = (cmd) => spawnSync(cmd[0], cmd.slice(1), { cwd: projectDir, stdio: 'inherit', env: { ...process.env, CI: 'true' } }).status;
+  const VALUED = ['--config', '--base', '--head', '--results', '--retry'];
+  const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
+  const projectDir = resolve(args.find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1])) || '.');
+  const resultsFile = opt('--results');
+  const retryFile = opt('--retry');
+  const output = (line) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`); };
+  // Ended by itself (green, red or outage): a step without it was stopped by its time limit.
+  process.on('exit', () => output('done=true'));
+  const env = { ...process.env, CI: 'true' };
+  const run = (cmd) => spawnSync(cmd[0], cmd.slice(1), { cwd: projectDir, stdio: 'inherit', env }).status;
   // A download step: its output is kept to tell an outage from a real error (then shown as usual).
   const fetchStep = (cmd) => {
-    const r = spawnSync(cmd[0], cmd.slice(1), { cwd: projectDir, stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, CI: 'true' }, maxBuffer: 256 * 1024 * 1024 });
+    const r = spawnSync(cmd[0], cmd.slice(1), { cwd: projectDir, stdio: ['inherit', 'pipe', 'pipe'], env, maxBuffer: 256 * 1024 * 1024 });
     process.stdout.write(r.stdout || '');
     process.stderr.write(r.stderr || '');
     return { status: r.status ?? 1, output: `${r.stdout || ''}\n${r.stderr || ''}${r.error ? `\n${r.error.message}` : ''}` };
   };
   const outage = (what) => {
     console.log(`::error::${what} : GitHub ou le réseau n'a pas répondu (panne passagère, pas un problème de code).`);
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'transient=true\n');
+    output('transient=true');
     process.exit(1);
   };
+  // One check in its own log group. The relance runs it the same way, in a group titled « <label> (relance) ».
+  const runCheck = (c, retry = false) => {
+    const extra = c.id === 'extra';
+    console.log(`::group::${c.label}${retry ? ' (relance)' : extra ? ' (contrôle supplémentaire)' : ''}`);
+    if (extra) console.log(`$ ${c.run[2]}`);
+    let status;
+    if (c.id === 'audit') {
+      const r = fetchStep(c.run);
+      if (isOutage('audit', r.status, r.output)) { console.log('::endgroup::'); outage('La vérification des failles'); }
+      status = r.status === 0 ? 'pass' : 'fail';
+    } else status = statusOf(run(c.run));
+    console.log('::endgroup::');
+    if (status === 'fail') console.log(`::error::${c.label} : échec${extra ? ' (contrôle supplémentaire du projet)' : ''}${retry ? ' à la relance aussi' : ''}`);
+    if (status === 'elsewhere') console.log(`::error::${c.label} : ne tourne que sur le serveur du projet, déconnecté en ce moment (je relance quand il revient)`);
+    if (retry && status === 'pass') console.log(`::warning::${c.label} : a échoué puis est passé à la relance, contrôle instable`);
+    return status;
+  };
+  const finish = (results) => {
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary(results) + '\n');
+    const flaky = flakyLabels(results);
+    if (flaky.length) output(`flaky=${toJobOutput(JSON.stringify(flaky))}`);
+    const end = verdict(results);
+    if (end === 'server') output('transient=server');
+    process.exit(end === 'pass' ? 0 : 1);
+  };
+  // End of the first pass. With --results, a red check that can be re-run waits for the relance step.
+  const firstPassDone = (results) => {
+    if (resultsFile) {
+      writeFileSync(resultsFile, JSON.stringify({ results }));
+      if (retryable(results).length) {
+        output('retry=true');
+        process.exit(0);
+      }
+    }
+    finish(results);
+  };
+
+  if (retryFile) {
+    // The relance: same checkout, already installed; only the red checks of the first pass run again.
+    const { results } = JSON.parse(readFileSync(retryFile, 'utf8'));
+    finish(retryPass(results, (c) => runCheck(c, true)));
+  }
+
+  // Always on, whatever the rules: the sheet must follow the libraries (issue #242).
+  const stack = stackFromGit(projectDir, opt('--base'), opt('--head') || 'HEAD');
+  const stackResult = { label: 'Fiche stack', status: stack.status === 'fail' ? 'fail' : stack.status === 'skip' ? 'skipped' : 'pass', note: stack.status === 'skip' ? 'pas de fiche à comparer' : '' };
+  if (stack.status === 'fail') console.log(`::error::${stackMessage(stack)}`);
+  const catalog = JSON.parse(readFileSync(join(ROOT, 'packs/catalog.json'), 'utf8'));
+  const cfgPath = opt('--config') || join(projectDir, 'factory.config.json');
+  let raw = {};
+  try { raw = JSON.parse(readFileSync(cfgPath, 'utf8')); } catch { console.log('::warning::Règles illisibles, valeurs par défaut utilisées.'); }
+  const { config } = resolveConfig(raw, catalog);
+  const pkgPath = join(projectDir, 'package.json');
+  if (!existsSync(pkgPath) && isFactoryRepo(projectDir)) {
+    // The factory itself has no app: its own check is its Node test suite.
+    const c = { id: 'test', label: 'Tests', run: ['node', '--test'] };
+    firstPassDone([{ ...c, status: runCheck(c) }, stackResult]);
+  }
+  if (!existsSync(pkgPath)) {
+    console.log("::error::Pas de package.json : aucun script ne lance les contrôles de ce projet (typecheck, lint, test, build, test:a11y). Un projet sans npm les branche par un package.json sans dépendance qui lance ses propres outils (voir l'étape « fiche stack »).");
+    process.exit(1);
+  }
+  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
   const install = fetchStep(existsSync(join(projectDir, 'package-lock.json')) ? ['npm', 'ci'] : ['npm', 'install']);
   if (isOutage('install', install.status, install.output)) outage("L'installation des dépendances");
   if (install.status !== 0) {
@@ -168,31 +240,10 @@ function main() {
   for (const c of planChecks(config.checks, pkg)) {
     if (c.skipped) { results.push({ ...c, status: 'skipped' }); console.log(`::notice::Script npm « ${c.script} » absent : pas encore de ${c.label.toLowerCase()} à rejouer.`); continue; }
     if (c.missing) { results.push({ ...c, status: 'missing' }); console.log(`::error::Script npm « ${c.script} » absent.`); continue; }
-    console.log(`::group::${c.label}`);
-    let status;
-    if (c.id === 'audit') {
-      const r = fetchStep(c.run);
-      if (isOutage('audit', r.status, r.output)) { console.log('::endgroup::'); outage('La vérification des failles'); }
-      status = r.status === 0 ? 'pass' : 'fail';
-    } else status = statusOf(run(c.run));
-    console.log('::endgroup::');
-    if (status === 'fail') console.log(`::error::${c.label} : échec`);
-    if (status === 'elsewhere') console.log(`::error::${c.label} : ne tourne que sur le serveur du projet, déconnecté en ce moment (je relance quand il revient)`);
-    results.push({ ...c, status });
+    results.push({ ...c, status: runCheck(c) });
   }
-  for (const c of planExtraChecks(config)) {
-    console.log(`::group::${c.label} (contrôle supplémentaire)`);
-    console.log(`$ ${c.run[2]}`);
-    const status = statusOf(run(c.run));
-    console.log('::endgroup::');
-    if (status === 'fail') console.log(`::error::${c.label} : échec (contrôle supplémentaire du projet)`);
-    if (status === 'elsewhere') console.log(`::error::${c.label} : ne tourne que sur le serveur du projet, déconnecté en ce moment (je relance quand il revient)`);
-    results.push({ ...c, status });
-  }
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary(results) + '\n');
-  const end = verdict(results);
-  if (end === 'server' && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'transient=server\n');
-  process.exit(end === 'pass' ? 0 : 1);
+  for (const c of planExtraChecks(config)) results.push({ ...c, status: runCheck(c) });
+  firstPassDone(results);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();
