@@ -1,0 +1,125 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { announcesMerge, mergeFindings, pushes } from '../agent/scripts/merge-guard.mjs';
+import { scenario, text } from './fixtures/git-repo.mjs';
+
+const findings = (r) => mergeFindings(r.g, 'origin/main');
+const moveBase = (r) => r.git('update-ref', 'refs/remotes/origin/main', 'base');
+
+test('pushes() spots a git push, chained or with git options', () => {
+  for (const cmd of ['git push', 'git push -u origin HEAD', 'git add . && git commit -m x && git push origin claude/issue-1-x',
+    'git -C repo push', 'git -c http.x=y push', 'cd repo; git push -u origin HEAD']) assert.equal(pushes(cmd), true, cmd);
+  for (const cmd of ['git status', 'git stash push', 'echo "git push"', 'gh pr create --title x', 'git push origin --delete old',
+    'git push origin :old', 'git commit -m "then git push"']) assert.equal(pushes(cmd), false, cmd);
+});
+
+test('announcesMerge() recognises a subject that announces an update with the base', () => {
+  for (const s of ['fusionne preprod', "Merge remote-tracking branch 'origin/preprod' into claude/issue-1-x", "Merge branch 'main' into x",
+    'met à jour avec preprod']) assert.equal(announcesMerge(s), true, s);
+  for (const s of ['fix: merge two lists in main menu', 'Merge pull request #12 from o/claude/issue-3-x']) assert.equal(announcesMerge(s), false, s);
+});
+
+test('no update: nothing to reproach, even when the base moved', () => {
+  const r = scenario();
+  assert.equal(findings(r), null);
+});
+
+test('a correct merge without conflict passes', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-edit', 'origin/main');
+  assert.equal(findings(r), null);
+});
+
+test('a correct merge with a conflict, the base line re-indented, passes', () => {
+  const r = scenario({ conflict: true });
+  assert.throws(() => r.git('merge', '-q', '--no-edit', 'origin/main'));
+  const resolved = r.workShared.flatMap((l, i) => (i === 1 ? [l, "  const a2 = 'base';"] : [l]));
+  r.write('shared.js', text([...resolved, 'const fromBase = 1;']));
+  r.commit("Merge branch 'main' into work");
+  assert.equal(findings(r), null);
+});
+
+test('an imitated update (one parent, announced as a merge) is reported', () => {
+  const r = scenario();
+  r.write('other.js', 'o1\nfromBaseOther\n');
+  r.commit('fusionne main');
+  const f = findings(r);
+  assert.equal(f.fake.length, 1);
+  assert.ok(f.fake[0].subject.includes('fusionne'));
+});
+
+test('an imitated update redone for real passes', () => {
+  const r = scenario();
+  r.write('other.js', 'o1\nfromBaseOther\n');
+  r.commit('fusionne main');
+  r.git('merge', '-q', '--no-edit', 'origin/main');
+  assert.equal(findings(r), null);
+});
+
+test('a file the request did not touch, undone by the merge, is reported', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-commit', 'origin/main');
+  r.git('checkout', 'HEAD', '--', 'other.js');
+  r.commit('fusionne main');
+  const f = findings(r);
+  assert.deepEqual(f.files, ['other.js']);
+  assert.deepEqual(f.lines, []);
+});
+
+test('a base line lost in a file changed on both sides is reported', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-commit', 'origin/main');
+  r.write('shared.js', text(r.workShared));
+  r.commit('fusionne main');
+  const f = findings(r);
+  assert.ok(f.lines.some((l) => l.file === 'shared.js' && l.line === 'const fromBase = 1;'));
+  assert.deepEqual(f.files, []);
+});
+
+test('the specs index rebuilt by the factory is not a loss', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-commit', 'origin/main');
+  r.git('checkout', 'HEAD', '--', 'docs/specs/README.md');
+  r.commit('fusionne main');
+  assert.equal(findings(r), null);
+});
+
+test('the base moving after a correct merge does not count', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-edit', 'origin/main');
+  r.git('checkout', '-q', 'base');
+  r.write('other.js', 'o1\nfromBaseOther\nlater\n');
+  r.commit('feat: later');
+  moveBase(r);
+  r.git('checkout', '-q', 'work');
+  assert.equal(findings(r), null);
+});
+
+test('a fix commit after the merge on a file the base changed is not an untouched file', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-edit', 'origin/main');
+  r.write('other.js', 'o1\nfromBaseOther\nfix\n');
+  r.commit('fix: after the tests');
+  assert.equal(findings(r), null);
+});
+
+test('a fix commit that removes a base line is reported as a lost line, not as a file', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-edit', 'origin/main');
+  r.write('other.js', 'o1\nfix\n');
+  r.commit('fix: after the tests');
+  const f = findings(r);
+  assert.deepEqual(f.files, []);
+  assert.ok(f.lines.some((l) => l.file === 'other.js' && l.line === 'fromBaseOther'));
+});
+
+test('what was already pushed is not judged again', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-commit', 'origin/main');
+  r.git('checkout', 'HEAD', '--', 'other.js');
+  r.commit('fusionne main');
+  r.git('update-ref', 'refs/remotes/origin/work', 'HEAD');
+  r.write('feature.js', 'export const feature = 2;\n');
+  r.commit('feat: more');
+  assert.equal(findings(r), null);
+});
