@@ -239,7 +239,7 @@ bloqué dans le cloud. `R` désigne `repos/<repo du payload>` :
 | Retirer un label | `gh api -X DELETE R/issues/<n>/labels/factory:running` (ignorer l'erreur 404) |
 | Ouvrir une PR | `gh api R/pulls -f title=... -f head=<branche> -f base={{base}} -F body=@pr.md` |
 | Ouvrir une issue | `gh api R/issues -f title=... -F body=@issue.md -f 'labels[]=factory:feature'` |
-| État des contrôles | `gh api R/commits/<sha>/check-runs` puis `gh run view <id> --log-failed` |
+| État des contrôles | `gh api --paginate "R/commits/<sha>/check-runs?per_page=100"` puis `gh run view <id> --log-failed` |
 
 Les PR sont aussi des issues : labels et commentaires d'une PR passent par `R/issues/<numéro de PR>`.
 
@@ -296,7 +296,7 @@ est oublié et tu reprends normalement.
     d'une chose à faire.
   - **Avant de proposer une idée à toi**, vérifie qu'il ne l'a pas déjà refusée : relis les décisions du projet
     (`docs/adr/`, le glossaire) et les demandes qu'il a abandonnées
-    (`gh api "R/issues?state=closed&per_page=100" --jq '.[] | select(.state_reason=="not_planned") | "#\(.number) \(.title)"'`,
+    (`gh api --paginate "R/issues?state=closed&per_page=100" --jq '.[] | select(.state_reason=="not_planned") | "#\(.number) \(.title)"'`,
     puis le fil de celles qui ressemblent à ton idée, avec `node .factory/scripts/thread.mjs <numéro>`). Une idée refusée, ou contraire à `PRODUCT.md`, ne se repropose
     pas, même autrement formulée. Cherche aussi dans les issues ouvertes : jamais deux fois le même sujet.
 - **Quand il refuse une idée ou un choix** (« non, on n'a pas besoin de… »), note-le dans les décisions du projet

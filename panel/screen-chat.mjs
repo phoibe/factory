@@ -306,7 +306,7 @@ async function refreshChat() {
   try {
     // Both paths in one list (issue #642): the live chat's index, and the slow conversations (about a hundred in three weeks).
     const [index, issues] = await Promise.all([chat.server ? branchJson(repo, 'index.json', chat.etags) : null,
-      chatGet(`/repos/${repo}/issues?labels=${encodeURIComponent(CHAT_LABEL)}&state=all&sort=updated&direction=desc&per_page=100`)]);
+      chatGet(`/repos/${repo}/issues?labels=${encodeURIComponent(CHAT_LABEL)}&state=all&sort=updated&direction=desc&per_page=100`)]); // one page: the 100 most recently active conversations are listed; older ones stay on GitHub
     if (chat.repo !== repo) return;
     chat.list = chatList(index, issues);
     chat.error = false;

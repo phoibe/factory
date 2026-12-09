@@ -28,8 +28,8 @@ Une seule fois par projet, **au début** de ton run `grilling`, `build` ou `bugf
 
 1. **Seulement si** `GLOSSARY.md` n'existe pas sur `{{base}}` **et** que le projet a de quoi écrire (`PRODUCT.md` ou
    `docs/PRODUCT.md`, ou au moins une spec dans `docs/specs/`). Jamais pour la factory elle-même (quand `repo` et
-   `factory` du payload sont le même dépôt). Regarde aussi les PR ouvertes (`gh api "R/pulls?state=open"`, puis
-   `gh api R/pulls/<numéro>/files` pour celles sur une branche `claude/docs-*`) : si l'une apporte déjà `GLOSSARY.md`,
+   `factory` du payload sont le même dépôt). Regarde aussi les PR ouvertes (`gh api --paginate "R/pulls?state=open&per_page=100"`, puis
+   `gh api --paginate "R/pulls/<numéro>/files?per_page=100"` pour celles sur une branche `claude/docs-*`) : si l'une apporte déjà `GLOSSARY.md`,
    ouverte depuis moins d'un jour et sans le message « Je n'ai pas pu fusionner » de la factory, elle va être fusionnée :
    ne refais rien. Plus ancienne ou en échec, elle est coincée : si c'est celle de cette issue (`claude/docs-<n>`),
    refais le rattrapage par-dessus (sa branche, étape 2 de la petite PR plus bas, la factory retente alors la fusion) ; si c'est celle

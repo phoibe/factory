@@ -24,10 +24,10 @@ const status = (e) => (e?.rateLimited || /rate limit/i.test(String(e?.message)) 
 async function cancelStuck(api, repo, labels, tag, log, pick = (jobs) => stuckJobs(jobs, labels)) {
   const found = new Map();
   for (const st of ['queued', 'in_progress', 'waiting', 'pending']) {
-    const runs = (await api('GET', `/repos/${repo}/actions/runs?status=${st}&per_page=100`))?.workflow_runs || [];
+    const runs = (await api('GET', `/repos/${repo}/actions/runs?status=${st}&per_page=100`))?.workflow_runs || []; // one page: a project has a few runs queued or running at once
     for (const run of runs) {
       if (found.has(run.id)) continue; // moved from queued to in progress between two lists
-      const jobs = (await api('GET', `/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`))?.jobs || [];
+      const jobs = (await api('GET', `/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`))?.jobs || []; // one page: a factory run has a handful of jobs
       if (!pick(jobs).length) continue;
       await api('POST', `/repos/${repo}/actions/runs/${run.id}/cancel`);
       found.set(run.id, { id: run.id, event: run.event });
@@ -111,7 +111,7 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
       let lightOnline = 0;
       if (repo.private) {
         try {
-          const runners = (await api('GET', `/repos/${r}/actions/runners?per_page=100`))?.runners;
+          const runners = (await api('GET', `/repos/${r}/actions/runners?per_page=100`))?.runners; // one page: a project has one or two self-hosted runners
           online = onlineRunners(runners, settings.labels);
           lightOnline = onlineRunners(runners, [LIGHT_LABEL]);
         }

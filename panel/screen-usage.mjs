@@ -297,7 +297,13 @@ async function readQualityProject(full, from, notes) {
     if (list.length < 100 || !(oldest >= from)) break;
     if (page === PULL_PAGES) coveredFrom = oldest;
   }
-  const bugs = await cachedGet(`/repos/${full}/issues?labels=factory%3Abug&state=all&since=${from.toISOString()}&per_page=100`);
+  // Every page of the bug requests of the period: a busy project may have more than 100. Stops on an empty page only.
+  const bugList = [];
+  for (let page = 1; ; page++) {
+    const { data } = await cachedGet(`/repos/${full}/issues?labels=factory%3Abug&state=all&since=${from.toISOString()}&per_page=100&page=${page}`);
+    if (!Array.isArray(data) || !data.length) break;
+    bugList.push(...data);
+  }
   const folder = await cachedGet(`/repos/${full}/contents/docs/notes`).then((r) => r.data, (e) => { if (e?.status === 404) return []; throw e; });
   const shas = new Map((Array.isArray(folder) ? folder : []).filter((f) => f?.type === 'file').map((f) => [f.name, f.sha]));
   const delivered = deliveries(pulls, full).filter((d) => d.at >= from);
@@ -314,7 +320,7 @@ async function readQualityProject(full, from, notes) {
     }
     d.rounds = typeof notes[sha] === 'number' ? notes[sha] : null;
   });
-  return { deliveries: delivered, bugs: bugsOpened(Array.isArray(bugs.data) ? bugs.data : []), rules: returnedRules(pulls), coveredFrom };
+  return { deliveries: delivered, bugs: bugsOpened(bugList), rules: returnedRules(pulls), coveredFrom };
 }
 
 // Reads every project of the page, then redraws the block if it is still shown. Never awaited by the page.

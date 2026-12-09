@@ -44,7 +44,7 @@ et ouvre-les avec Read avant de répondre (dans la conversation : `<!-- factory-
    Les boutons du chat (« Créez une issue … à partir de cette conversation ») et une demande explicite de fiche
    (« crée une feature pour… », « fais-moi une fiche bug ») donnent aussi une carte, qui résume toute la conversation.
    Avant chaque carte, vérifie qu'aucune issue ouverte ne traite déjà le sujet
-   (`gh api "repos/<repo>/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "factory:question") | not) | "#\(.number) \(.title)"'`,
+   (`gh api --paginate "repos/<repo>/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "factory:question") | not) | "#\(.number) \(.title)"'`,
    sans les PR ni les conversations `factory:question`, dont celle-ci) : si c'est le cas,
    dis-lui qu'elle est déjà prévue, avec son titre, au lieu de proposer une carte. **Propose**-la sans jamais la
    créer toi-même (ni `gh api …/issues`, ni `gh issue create`, ni autre moyen) : écris à la toute fin de ta réponse,

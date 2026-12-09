@@ -101,14 +101,14 @@ async function refresh() {
     // « Terminé » (two lists of about 1 to 2 MB at their first read): on a board's first read the open cards come
     // first, alone, and these lists follow once they are drawn; afterwards (cheap unchanged answers) they go together.
     const readDone = () => Promise.all([
-      cachedGet(`/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100`).catch(soft({ data: null, changed: false })),
-      cachedGet(`/repos/${repo}/issues?state=closed&sort=updated&direction=desc&per_page=100`).catch(soft({ data: null, changed: false })),
+      cachedGet(`/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100`).catch(soft({ data: null, changed: false })), // one page: « Terminé » shows the 100 most recently closed, not the whole history
+      cachedGet(`/repos/${repo}/issues?state=closed&sort=updated&direction=desc&per_page=100`).catch(soft({ data: null, changed: false })), // one page: « Terminé » shows the 100 most recently closed, not the whole history
     ]);
     const early = live.doneLoaded ? readDone() : null;
     early?.catch(() => {}); // its failure is read below, after the open cards
     const [issues, ev] = await Promise.all([
       openIssues(),
-      cachedGet(`/repos/${repo}/issues/events?per_page=100&page=1`).catch(soft({ data: [], changed: false })),
+      cachedGet(`/repos/${repo}/issues/events?per_page=100&page=1`).catch(soft({ data: [], changed: false })), // one page: the first page; deepEvents below reads pages 2 and 3 once per project, and the older steps stay unread
     ]);
     if (!same()) return; // the owner switched project meanwhile
     // More than a page of events while away: the older pages are read again, so that no step is missing.
@@ -229,7 +229,7 @@ async function refresh() {
       const need = (live.done || []).filter((d) => d.release && !live.releases.has(d.number));
       await mapLimit(need, 6, async (d) => {
         if (!same()) return;
-        const res = await cachedGet(`/repos/${repo}/issues/${d.number}/comments?per_page=100`).catch(quiet);
+        const res = await cachedGet(`/repos/${repo}/issues/${d.number}/comments?per_page=100`).catch(quiet); // one page: a release card has a few comments: the request and the relay's notes
         if (!res || !same()) return;
         live.releases.set(d.number, releaseOutcome(res.data));
         previewsChanged = true;

@@ -267,7 +267,7 @@ export function saveWork(git) {
 function noteCard(gh, repo, n, note) {
   const owner = String(repo).split('/')[0];
   try {
-    const comments = JSON.parse(gh(['api', `repos/${repo}/issues/${n}/comments?per_page=100`]) || '[]');
+    const comments = JSON.parse(gh(['api', `repos/${repo}/issues/${n}/comments?per_page=100`]) || '[]'); // one page: the relay posts this comment at the card's first launch, so it is among the first 100
     const mine = comments.find((c) => String(c.body || '').includes(SESSION_MARKER) && trusted(c, owner));
     if (mine) gh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${mine.id}`, '-f', `body=${markPlanLimit(mine.body, note)}`]);
     else gh(['api', '-X', 'POST', `repos/${repo}/issues/${n}/comments`, '-f', `body=${markPlanLimit(`${SESSION_MARKER}\n<!-- factory-agent -->`, note)}`]);

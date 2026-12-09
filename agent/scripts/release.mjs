@@ -118,7 +118,7 @@ const labelsOf = (gh, repo, n) => {
 // The open PR that delivers this issue (its branch or its « Closes #n »), not from a fork, or null.
 function prOf(gh, repo, issue) {
   try {
-    const pulls = JSON.parse(gh(['api', `repos/${repo}/pulls?state=open&per_page=100`]) || '[]');
+    const pulls = JSON.parse(gh(['api', `repos/${repo}/pulls?state=open&per_page=100`]) || '[]'); // one page: the factory keeps a few PRs open at once (maxParallel)
     const own = pulls.find((p) => p.head?.repo?.full_name === repo && (new RegExp(`^claude/issue-${issue}-`).test(p.head?.ref || '') || new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\\s+#${issue}\\b`, 'i').test(p.body || '')));
     return own?.number ?? null;
   } catch { return null; }
