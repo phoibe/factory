@@ -47,12 +47,12 @@ jobs:
       checksJobMinutes: ${{ steps.relay.outputs.checksJobMinutes }}
       relaunchInMs: ${{ steps.relay.outputs.relaunchInMs }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - id: relay
@@ -77,12 +77,12 @@ jobs:
     permissions:
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: node .factory-src/scripts/relay.mjs relaunch-soon --ms "$MS"
@@ -103,7 +103,7 @@ jobs:
       id-token: write
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       # The run description comes in hex (scripts/lib/job-output.mjs): read back here, in bash (any runner that has it, macOS too).
@@ -117,7 +117,7 @@ jobs:
             *) json=$PAYLOAD ;;
           esac
           { echo 'json<<FACTORY_EOF'; printf '%s\n' "$json"; echo 'FACTORY_EOF'; } >> "$GITHUB_OUTPUT"
-      - uses: anthropics/claude-code-action@v1
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: '*'
@@ -142,12 +142,12 @@ jobs:
       pull-requests: write
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - id: release
@@ -192,7 +192,7 @@ jobs:
       base: ${{ steps.mix.outputs.base }}
       conflict: ${{ steps.mix.outputs.conflict }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/pull/${{ needs.decide.outputs.pr }}/head
           # The whole history: the target branch is merged into the PR below.
@@ -253,12 +253,12 @@ jobs:
             echo "::error::La modification est en conflit avec la version du moment : le mélange est impossible."
             echo "conflict=true" >> "$GITHUB_OUTPUT"; exit 1
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       # First pass: what could be re-run is saved, and the step ends green so that the re-run below takes its turn.
@@ -300,12 +300,12 @@ jobs:
       deployments: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - id: report
@@ -349,13 +349,13 @@ jobs:
     outputs:
       url: ${{ steps.wait.outputs.url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       # The host can take minutes to publish the preview: waited for here, outside the queue lock (issue #212).
@@ -376,18 +376,18 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.decide.outputs.previewSha }}
           path: project
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Open the preview
@@ -396,7 +396,7 @@ jobs:
         env:
           PREVIEW_URL: ${{ needs.preview-wait.outputs.url }}
         run: node .factory-src/scripts/smoke.mjs --url "$PREVIEW_URL" --dir project --out "$RUNNER_TEMP/smoke/smoke.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: smoke-preview
@@ -418,15 +418,15 @@ jobs:
       deployments: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: smoke-preview
@@ -457,13 +457,13 @@ jobs:
       deployFailed: ${{ steps.live.outputs.deployFailed }}
       deployFailure: ${{ steps.live.outputs.deployFailure }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - id: live
@@ -483,16 +483,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.decide.outputs.productionSha }}
           path: project
@@ -503,7 +503,7 @@ jobs:
         env:
           URL: ${{ needs.production-open.outputs.url }}
         run: node .factory-src/scripts/smoke.mjs --url "$URL" --dir project --out "$RUNNER_TEMP/smoke/smoke.json" --retry-minutes 5
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: smoke-production
@@ -522,13 +522,13 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Move the release card to the live-site check
@@ -552,21 +552,21 @@ jobs:
       deployments: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       # The project is checked out here only for git (an undo commit), never to run its code.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.decide.outputs.productionSha }}
           path: project
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: smoke-production
