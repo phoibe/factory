@@ -1,0 +1,4 @@
+{"t":"2026-12-09T11:43:45.201Z","kind":"run","stage":"resume","issue":711,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"},"economy":true}
+{"t":"2026-12-09T11:44:17.366Z","kind":"design","scope":"critique","id":"toolu_015zrrgCnCXG3CvEoT5ezxn7"}
+{"t":"2026-12-09T11:44:35.794Z","kind":"agent","model":"fable","effort":"medium","role":"plan","task":"plan","label":"Plan","id":"toolu_011WQhwZr472rDC5f1gsqLSB"}
+{"t":"2026-12-09T11:44:36.904Z","kind":"skill","name":"writing-plans","id":"toolu_01Aiptpn351eAXaQuSsGmKyq"}
