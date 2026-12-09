@@ -312,6 +312,7 @@ const STAGE_NAMES = {
   build: 'Construction', bugfix: 'Correction du bug', foundation: 'Fondations', 'fix-checks': 'Correction des contrôles',
   'visual-fix': 'Retouche visuelle', 'acceptance-fix': 'Correction après recette', 'update-branch': 'Mise à jour de la branche',
   'skills-fix': 'Rattrapage des étapes', audit: 'Review générale', 'ui-polish': 'Amélioration UI', stack: 'Fiche stack technique',
+  hunt: 'Chasse aux erreurs répétées',
 };
 
 export function summarize(runs, { stages = {}, ui = false, small = false } = {}) {
@@ -336,7 +337,7 @@ export function summarize(runs, { stages = {}, ui = false, small = false } = {})
   for (const m of upstream.missing) if (m.alert) alerts.push(m.alert);
   for (const m of laneCheck(runs, { small })) alerts.push(m.alert);
   // No journal proves nothing either way: a discreet note, never an alert (no red card for it).
-  const note = runs.some((r) => ['build', 'bugfix', 'foundation', 'audit', 'ui-polish'].includes(r.stage))
+  const note = runs.some((r) => ['build', 'bugfix', 'foundation', 'audit', 'ui-polish', 'hunt'].includes(r.stage))
     ? null : "_Pas de journal de construction dans cette PR : les skills utilisés n'ont pas pu être vérifiés._";
   const tdd = runs.filter((r) => expectations(r.stage, stages, ui).some((e) => e.tdd));
   const proof = tdd.length && tdd.every(redThenGreen) ? 'oui ✅ (un test a d\'abord échoué, puis est passé)' : tdd.length ? 'non ⚠️' : '—';

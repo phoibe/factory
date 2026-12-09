@@ -31,7 +31,9 @@ Le propriétaire a testé la preview et signale un problème.
    `[role:code] [kind:task-review] …`), passe design (`design-pass.md`) si l'interface
    change et que ce n'est pas une petite retouche (« Petite retouche ou critique design » dans `design-pass.md`) ;
    si le propriétaire demande quand même la critique design, déclare-la
-   (`node .factory/scripts/design-scope.mjs critique`) et fais-la. Puis vérifications locales, push.
+   (`node .factory/scripts/design-scope.mjs critique`) et fais-la. Puis vérifications locales, push. Dans ce même
+  commit, ajoute à `docs/notes/<n>.md` la remarque du propriétaire à la recette, en une ligne (« Note de fin de demande »
+  dans AGENT.md ; crée le fichier s'il manque).
 4. Labels de la PR, **seulement si tu as poussé du code** : retire `factory:acceptance`. Si l'apparence a
    changé et que les captures sont actives, refais les captures (voir `screenshots.md`), seulement les écrans touchés par cette retouche ; dans tous les cas mets
    `factory:checks` (la factory publie les captures et pose elle-même `factory:visual-review` s'il y en a). Si tu n'as rien poussé (une question, un réglage à faire de son côté comme une variable

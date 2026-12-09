@@ -25,6 +25,7 @@ Les contrôles automatiques ont échoué sur la PR.
    qu'il signale ; ne retouche jamais sa commande ni `factory.config.json` (seul le propriétaire les règle).
    Un contrôle qui sort en 75 dit « je ne tourne que sur la machine du projet » : ne change jamais ce code de sortie.
 2. Reproduis l'échec localement, corrige la cause (jamais en désactivant un test ou un contrôle), vérifie, push.
+   Dans ce même commit, ajoute à `docs/notes/<n>.md` la ligne du contrôle resté rouge et sa cause (« Note de fin de demande » dans AGENT.md ; crée le fichier s'il manque).
    **Test fragile** : si le contrôle échoue seulement parce qu'un test attendait une ancienne phrase ou un délai trop
    court, réécris ce test selon la règle « Tests robustes » (étape 4 de `.factory/stages/build.md`) au lieu de recopier la nouvelle phrase ou d'allonger un peu le délai.
 3. Labels de la PR : retire `factory:fixing`, ajoute `factory:checks`.
