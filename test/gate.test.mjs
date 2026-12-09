@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decide, handsOver, MAX_DENIALS, readsThread, THREAD_REFUSAL } from '../agent/scripts/gate.mjs';
+import { scenario } from './fixtures/git-repo.mjs';
 
 const j = (...entries) => entries.map((e) => JSON.stringify(e)).join('\n');
 const stages = { plan: true, tdd: true, review: true, designPass: true };
@@ -221,6 +222,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MERGE_GUARD_MAX } from '../agent/scripts/merge-guard.mjs';
 
 // A spawned gate leaves its witness in tmpdir()/factory-runs (#733): each spawn gets a temp dir of its own.
 const ownTmp = () => mkdtempSync(join(tmpdir(), 'gate-tmp-'));
@@ -324,4 +326,118 @@ test('a hook input without session_id leaves no witness at all (fail closed)', (
   assert.equal(res.stdout, '');
   const runs = join(tmp, 'factory-runs');
   assert.deepEqual(existsSync(runs) ? readdirSync(runs).filter((f) => f.endsWith('.gate')) : [], []);
+});
+
+// Issue #731: the merge guard.
+const GUARD_FINDINGS = { base: 'abc1234', fake: [], files: ['other.js'], lines: [] };
+const guardEnv = (sessionText, mergeGuard) => ({ ...env(sessionText), mergeGuard });
+const denied = (res) => res?.out?.hookSpecificOutput?.permissionDecision === 'deny';
+
+test('a push whose update lost base changes is refused in any factory run', () => {
+  const res = decide(bash('git add . && git commit -m x && git push -u origin HEAD'), guardEnv(j(run('fix-checks')), () => GUARD_FINDINGS));
+  assert.ok(denied(res));
+  assert.ok(res.guard.checks.includes('files'));
+  assert.ok(res.out.hookSpecificOutput.permissionDecisionReason.includes('other.js'));
+});
+
+test('the merge guard reads git only for a push of a factory run, and a broken guard lets it through', () => {
+  let called = 0;
+  const spy = () => { called++; return GUARD_FINDINGS; };
+  assert.equal(decide(bash('git push'), guardEnv('', spy)), null);
+  assert.equal(decide(bash('git status'), guardEnv(j(run('build')), spy)), null);
+  assert.equal(decide(bash("cat > f <<'EOF'\ngit push\nEOF"), guardEnv(j(run('build')), spy)), null);
+  assert.equal(called, 0);
+  assert.equal(decide(bash('git push'), guardEnv(j(run('build')), () => { throw new Error('git broke'); })), null);
+});
+
+test('the merge guard judges a push from the run\'s directory, not one from another directory', () => {
+  const inDir = (command) => ({ ...bash(command), cwd: '/work/repo' });
+  assert.ok(denied(decide(inDir('cd /work/repo && git push'), guardEnv(j(run('build')), () => GUARD_FINDINGS))));
+  const res = decide(inDir('cd /work/other && git push'), guardEnv(j(run('build')), () => GUARD_FINDINGS));
+  assert.equal(res?.guard, undefined);
+});
+
+test('the merge guard judges a push back to the run\'s root from a subdirectory session (issue #731, round 3)', () => {
+  const inWeb = (command) => ({ ...bash(command), cwd: '/work/repo/web' });
+  const rooted = { ...guardEnv(j(run('build')), () => GUARD_FINDINGS), root: '/work/repo' };
+  for (const cmd of ['cd .. && git push', 'git -C /work/repo push', 'cd /work/repo && git push']) assert.ok(denied(decide(inWeb(cmd), rooted)), cmd);
+  assert.equal(decide(inWeb('cd /work/other && git push'), rooted)?.guard, undefined);
+});
+
+test('the merge guard and the journal lock count their refusals apart', () => {
+  const gates = Array.from({ length: MAX_DENIALS }, () => ({ t: '3', kind: 'gate' }));
+  assert.ok(denied(decide(bash('git push'), guardEnv(j(run('build'), ...gates), () => GUARD_FINDINGS))));
+  const guards = Array.from({ length: 3 }, () => ({ t: '3', kind: 'merge-guard', checks: ['files'], files: ['other.js'] }));
+  const res = decide(bash('gh pr create --fill'), guardEnv(j(run('build'), ...guards), () => GUARD_FINDINGS));
+  assert.ok(denied(res));
+  assert.equal(res.guard, undefined);
+});
+
+test('a clean push chained with opening the PR still meets the journal lock', () => {
+  const res = decide(bash('git push && gh pr create --fill'), guardEnv(j(run('build')), () => null));
+  assert.ok(denied(res));
+  assert.equal(res.gate, true);
+});
+
+// End to end, through the hook's command line, on a real git repository.
+const hookRun = (cwd, session, command, id, extraEnv = {}) => spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
+  input: JSON.stringify({ ...bash(command), session_id: session, tool_use_id: id, cwd }), encoding: 'utf8',
+  env: { ...process.env, CLAUDE_PROJECT_DIR: cwd, ...extraEnv } });
+const startJournal = (cwd) => {
+  const session = `mg${process.pid}${Math.random().toString(36).slice(2, 10)}`;
+  mkdirSync(join(cwd, '.factory/journal'), { recursive: true });
+  const path = join(cwd, '.factory/journal', `${session}.jsonl`);
+  writeFileSync(path, `${JSON.stringify(run('build'))}\n`);
+  return { session, path, guards: () => readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind === 'merge-guard') };
+};
+const undoneFile = () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-commit', 'origin/main');
+  r.git('checkout', 'HEAD', '--', 'other.js');
+  r.commit('fusionne main');
+  return r;
+};
+
+test('the hook refuses a push that undid an untouched file, journals it once per tool call', () => {
+  const r = undoneFile();
+  const jr = startJournal(r.cwd);
+  const res = hookRun(r.cwd, jr.session, 'git push -u origin HEAD', 'tu1');
+  assert.equal(res.status, 0);
+  const out = JSON.parse(res.stdout || '{}').hookSpecificOutput;
+  assert.equal(out?.permissionDecision, 'deny', res.stdout + res.stderr);
+  assert.ok(out.permissionDecisionReason.includes('other.js'));
+  assert.equal(jr.guards().length, 1);
+  assert.ok(jr.guards()[0].files.includes('other.js'));
+  hookRun(r.cwd, jr.session, 'git push -u origin HEAD', 'tu1');
+  assert.equal(jr.guards().length, 1);
+});
+
+test(`the hook lets the push through after ${MERGE_GUARD_MAX} refusals of the merge guard`, () => {
+  const r = undoneFile();
+  const jr = startJournal(r.cwd);
+  for (let i = 0; i < MERGE_GUARD_MAX; i++) assert.equal(JSON.parse(hookRun(r.cwd, jr.session, 'git push', `id${i}`).stdout || '{}').hookSpecificOutput?.permissionDecision, 'deny');
+  const next = hookRun(r.cwd, jr.session, 'git push', 'last');
+  assert.equal(next.status, 0);
+  assert.equal(next.stdout, '');
+  assert.equal(jr.guards().length, MERGE_GUARD_MAX);
+});
+
+test('the hook lets a correct update through and journals nothing', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-edit', 'origin/main');
+  const jr = startJournal(r.cwd);
+  const before = readFileSync(jr.path, 'utf8');
+  const res = hookRun(r.cwd, jr.session, 'git push', 'tu1');
+  assert.equal(res.status, 0);
+  assert.equal(res.stdout, '');
+  assert.equal(readFileSync(jr.path, 'utf8'), before);
+});
+
+test('the hook lets a push through when the guard cannot read git', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-guard-nogit-'));
+  const jr = startJournal(dir);
+  const res = hookRun(dir, jr.session, 'git push', 'tu1', { GIT_CEILING_DIRECTORIES: tmpdir() });
+  assert.equal(res.status, 0);
+  assert.equal(res.stdout, '');
+  assert.equal(jr.guards().length, 0);
 });

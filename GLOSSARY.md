@@ -24,6 +24,30 @@ _À éviter_ : jeton Claude (un jeton, ici, est toujours GitHub), clé API, toke
 La clé personnelle, limitée aux projets du propriétaire, qui permet à la factory de voir si le serveur de dev est connecté et de basculer les projets.
 _À éviter_ : token, jeton
 
+**Tâche à clés** :
+Une tâche automatique de la factory qui porte une de ses clés (celle qui lance les agents, la clé Claude, le sujet des notifications) ou le droit de modifier le projet. Elle ne fait jamais tourner le code d'un projet.
+_À éviter_ : petite étape, tâche légère, tâche sensible
+
+**Tâche de code** :
+Une tâche automatique qui fait tourner le code d'un projet : les contrôles, la vérification de l'aperçu et celle de la mise en ligne. Elle ne porte aucune clé de la factory et ne peut que lire le projet.
+_À éviter_ : tâche lourde, suite de tests (une tâche de code n'en est pas toujours une)
+
+**Compte du code** :
+Le compte du serveur de dev sous lequel tournent les tâches de code des projets privés. Il n'a accès ni à la connexion GitHub du propriétaire, ni à l'administrateur, ni à Docker, ni à rien de ce qui appartient au compte des clés.
+_À éviter_ : compte des runners, compte à part (il y en a deux)
+
+**Compte des clés** :
+Le second compte du serveur de dev, fermé au compte du code, sous lequel tournent les tâches à clés des projets privés.
+_À éviter_ : compte léger, compte de la factory
+
+**Runner des clés** :
+L'un des deux runners qu'un projet privé a sur le serveur de dev, sous le compte des clés, pour ses tâches à clés. Il ne prend jamais une tâche de code. Il remplace l'ancien « runner léger », qui était une option et tournait sous le compte du code.
+_À éviter_ : runner léger
+
+**Projet à sécuriser** :
+Un projet privé installé sur le serveur de dev qui n'a pas encore ses runners des clés. Ses tâches à clés tournent sur les machines GitHub jusqu'à ce que le propriétaire relance la commande d'installation sur le serveur.
+_À éviter_ : projet non migré, projet à risque
+
 ## Mise en production
 
 **Mise en production automatique** :
@@ -135,6 +159,26 @@ _À éviter_ : contrôle instable (qui vient d'un test du projet), erreur résea
 **Mélange** :
 La modification d'une demande réunie avec la version du moment du projet, c'est-à-dire avec tout ce qui a été intégré depuis qu'elle a été écrite ; c'est lui que les contrôles automatiques vérifient et qui est intégré.
 _À éviter_ : résultat de la fusion, merge, branche à jour
+
+**Passage de contrôles** :
+L'ensemble des contrôles automatiques d'une modification menés d'une traite, de la première étape jusqu'à la relance des rouges comprise.
+_À éviter_ : run, job, tour de contrôles
+
+**Réservation de la machine** :
+Le fait, pour un passage de contrôles qui tourne sur le serveur de dev, de garder ce serveur pour lui seul du début à la fin ; un seul passage la tient à la fois, tous projets confondus. Sur les machines GitHub, rien n'est réservé.
+_À éviter_ : verrou, lock, sémaphore
+
+**Attente de la machine** :
+L'état d'une modification dont le passage de contrôles n'a pas encore commencé parce qu'un autre tient le serveur de dev. Ce n'est ni un contrôle rouge ni une panne passagère, et ce temps ne compte pas dans la durée maximale des contrôles.
+_À éviter_ : file d'attente (qui désigne les demandes en attente d'une place), attente dépassée, timeout
+
+**Suite de branche** :
+Les tests qu'un projet lance lui-même sur une de ses branches (`main`, `preprod`), en dehors de toute modification en cours. Sur le serveur de dev, elle passe après les modifications qui attendent la machine, sauf la nuit.
+_À éviter_ : suite de main, contrôles de branche
+
+**Nuit** :
+La plage horaire, de 22 h à 7 h heure de Paris sauf réglage contraire, pendant laquelle une suite de branche prend la machine à son tour, dans l'ordre d'arrivée, sans laisser passer les modifications.
+_À éviter_ : heures creuses
 
 ## Vérification de portée
 
