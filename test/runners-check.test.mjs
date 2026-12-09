@@ -58,7 +58,9 @@ const ids = { app: 101, 'secret-app': 102, site: 103, tool: 104, notes: 105 };
 const priv = (name, config = {}) => ({ id: ids[name], full_name: `pierre/${name}`, name, private: true, config });
 const online = [{ status: 'online', labels: [{ name: 'self-hosted' }] }];
 // No real phone alert from a test: a check that has something to announce gets a fake ntfy by default.
-const run = (deps) => checkRunners({ now: () => NOW, sleep: async () => {}, log: () => {}, topic: 'topic', fetchImpl: async () => ({ ok: true }), ...deps });
+// The install script of the stable branch (what the owner's install command downloads): able to install key runners.
+const STABLE_READY = async () => 'register factory-cles runners';
+const run = (deps) => checkRunners({ now: () => NOW, sleep: async () => {}, log: () => {}, topic: 'topic', fetchImpl: async () => ({ ok: true }), stableScript: STABLE_READY, ...deps });
 
 test('without the key, nothing is touched and the status says the key is missing', async () => {
   const s = store();
@@ -280,6 +282,83 @@ test('no project to secure: no notification, and nothing is marked as sent', asy
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...keys] } });
   const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => assert.fail('nothing to announce') });
   assert.equal(res.status.secureNotified, undefined);
+});
+
+// Right after a merge, the install command still downloads the old script (stable is promoted later): no project is
+// flagged and the one-time alert is kept until that script can install key runners.
+for (const [why, stableScript] of [
+  ['an old install script', async () => 'register self-hosted runners only'],
+  ['an unreadable install script', async () => { throw new Error('GET stable -> 502'); }],
+  ['a missing install script', async () => null],
+]) {
+  test(`stable branch with ${why}: no project to secure, no alert, nothing marked as sent`, async () => {
+    const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+    const res = await run({ keyApi: a.keyApi, store: store(), stableScript, fetchImpl: async () => assert.fail('nothing to announce') });
+    const entry = res.status.projects[await repoKey('101')];
+    assert.equal('toSecure' in entry, false);
+    assert.equal(entry.keys, false);
+    assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
+    assert.equal(res.status.secureNotified, undefined);
+  });
+}
+
+test('stable branch not ready: an alert already sent stays marked as sent', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  const s = store({ 'status.json': { key: 'ok', secureNotified: true, projects: {} } });
+  const res = await run({ keyApi: a.keyApi, store: s, stableScript: async () => 'old', fetchImpl: async () => assert.fail('nothing to announce') });
+  assert.equal(res.status.secureNotified, true);
+});
+
+test('stable branch ready: the project is to secure and the alert is sent', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  let sent = 0;
+  const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => { sent++; return { ok: true }; } });
+  assert.equal(res.status.projects[await repoKey('101')].toSecure, true);
+  assert.equal(sent, 1);
+  assert.equal(res.status.secureNotified, true);
+});
+
+test('key runners gone and the cleanup cut halfway: the key runs are cancelled again at the next check', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': online },
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_KEYS': '["factory-cles"]' },
+    runs: { 'pierre/app': [{ id: 21, status: 'queued', event: 'issue_comment' }] },
+    jobs: { 21: [{ status: 'queued', labels: ['factory-cles'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1, keys: true } } } });
+  const request = a.keyApi.request;
+  const flaky = { ...a.keyApi, request: async (m, p, b) => {
+    if (m === 'POST' && p.endsWith('/runs/21/cancel')) throw new Error(`${m} ${p} -> 502`);
+    return request(m, p, b);
+  } };
+  const first = await run({ keyApi: flaky, store: s });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
+  assert.equal(first.status.projects[key].error, true);
+  await run({ keyApi: a.keyApi, store: s });
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/21/cancel'));
+});
+
+test('old light variable removed and the cleanup cut halfway: what waited on them is cancelled again at the next check', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': [...online, ...keys] },
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_LIGHT': '["factory-leger"]' },
+    runs: { 'pierre/app': [{ id: 22, status: 'queued', event: 'issue_comment' }] },
+    jobs: { 22: [{ status: 'queued', labels: ['factory-leger'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1, keys: true } } } });
+  const request = a.keyApi.request;
+  const flaky = { ...a.keyApi, request: async (m, p, b) => {
+    if (m === 'POST' && p.endsWith('/runs/22/cancel')) throw new Error(`${m} ${p} -> 502`);
+    return request(m, p, b);
+  } };
+  await run({ keyApi: flaky, store: s });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
+  await run({ keyApi: a.keyApi, store: s });
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/22/cancel'));
 });
 
 test('a notification that could not be sent is tried again at the next check', async () => {

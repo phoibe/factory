@@ -80,7 +80,10 @@ const parseLabels = (value) => { try { const l = JSON.parse(value); return Array
 // `keyApi`: null without the key, else { repos() -> { ok, status, repos, expires }, request(method, path, body) }.
 // `store`: the status branch ({ read(path), write(path, json) }). Returns { status, alerts }; status null when GitHub
 // did not answer (nothing is changed then: the next check tries again).
-export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
+// `stableScript`: reads scripts/dev-server.sh on the factory's stable branch (what the owner's install command
+// downloads; text, or null when missing). A project is « à sécuriser », and the one-time alert sent, only once that
+// script can install key runners: right after a merge it cannot yet. Any doubt (unreadable, missing) = not ready.
+export async function checkRunners({ keyApi, store, topic, stableScript = async () => null, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
   const settings = readSettings(await store.read('settings.json'));
   const prev = await store.read('status.json');
   const next = { checkedAt: new Date(now()).toISOString(), key: 'missing', general: settings.machine, labels: settings.labels, projects: {} };
@@ -96,6 +99,8 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
     if (listed.expires) next.keyExpires = listed.expires;
     if (!listed.ok) log(`key refused by GitHub (${listed.status})`);
     const api = keyApi.request;
+    let keysInstallable;
+    const canInstallKeys = () => (keysInstallable ??= Promise.resolve().then(stableScript).then((t) => typeof t === 'string' && t.includes(KEY_LABEL), () => false));
     for (const repo of listed.ok ? listed.repos : []) {
       const r = repo.full_name;
       const k = await repoKey(String(repo.id));
@@ -133,7 +138,8 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
         isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok',
         codeRegistered: registeredRunners(runners, settings.labels), keysRegistered: registeredRunners(runners, [KEY_LABEL]), keysOnline: onlineRunners(runners, [KEY_LABEL]),
       });
-      const entry = { machine, reason, online, keys: onServer, ...(toSecure ? { toSecure: true } : {}), since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
+      const flagged = toSecure && (await canInstallKeys());
+      const entry = { machine, reason, online, keys: onServer, ...(flagged ? { toSecure: true } : {}), since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
       let rerun = was.rerun || [];
       const moveStuck = async (labels, pick) => {
         const cancelled = await cancelStuck(api, r, labels, k, log, pick);
@@ -158,16 +164,19 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
           const value = runsOnValue([KEY_LABEL]);
           if (keysVar === null) await api('POST', `/repos/${r}/actions/variables`, { name: KEYS_VAR, value });
           else if (keysVar !== value) await api('PATCH', `/repos/${r}/actions/variables/${KEYS_VAR}`, { name: KEYS_VAR, value });
-        } else if (keysVar !== null) {
-          await api('DELETE', `/repos/${r}/actions/variables/${KEYS_VAR}`);
-          log(`${k}: key jobs now on GitHub's machines`);
+        } else if (keysVar !== null || was.keys || was.error) {
+          // Also when the last check stopped halfway through: the runs waiting on the key runners are looked for again.
+          if (keysVar !== null) await api('DELETE', `/repos/${r}/actions/variables/${KEYS_VAR}`);
+          if (keysVar !== null || was.keys) log(`${k}: key jobs now on GitHub's machines`);
           await moveStuck([KEY_LABEL], (jobs) => labelStuckJobs(jobs, KEY_LABEL));
         }
         // The old light runners ran under the code account: their variable goes, and what waited on them is re-run.
         const legacy = (await api('GET', `/repos/${r}/actions/variables/${LEGACY_LIGHT_VAR}`))?.value ?? null;
-        if (legacy !== null) {
-          await api('DELETE', `/repos/${r}/actions/variables/${LEGACY_LIGHT_VAR}`);
-          log(`${k}: old light runner variable removed`);
+        if (legacy !== null || was.error) {
+          if (legacy !== null) {
+            await api('DELETE', `/repos/${r}/actions/variables/${LEGACY_LIGHT_VAR}`);
+            log(`${k}: old light runner variable removed`);
+          }
           await moveStuck([LEGACY_LIGHT_LABEL], (jobs) => labelStuckJobs(jobs, LEGACY_LIGHT_LABEL));
         }
         if (rerun.length) rerun = await rerunStopped(api, r, rerun, { sleep, now, log, budget, tag: k });
@@ -261,7 +270,11 @@ export function branchStore(gh) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const key = (process.env.FACTORY_RUNNERS_TOKEN || '').trim();
   const gh = github({ token: process.env.GITHUB_TOKEN, repo: process.env.GITHUB_REPOSITORY });
-  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), topic: (process.env.NTFY_TOPIC || '').trim() })
+  const stableScript = async () => {
+    const file = await gh.getContent('scripts/dev-server.sh', 'stable');
+    return file?.content ? Buffer.from(file.content, 'base64').toString('utf8') : null;
+  };
+  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), stableScript, topic: (process.env.NTFY_TOPIC || '').trim() })
     .then(({ status: s }) => console.log(s ? `key: ${s.key}; projects: ${Object.values(s.projects).map((p) => `${p.machine}/${p.reason}${p.keys ? '+keys' : ''}${p.toSecure ? '/to-secure' : ''}`).join(', ') || 'none'}` : 'not checked'))
     .catch((e) => { console.error(e); process.exit(1); });
 }
