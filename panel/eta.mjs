@@ -118,8 +118,11 @@ export function situationStart(item, events, now, { handedBackAt = null, pausedA
     return open ? open.start : stay?.start ?? null;
   }
   if (col === 'checks' || col === 'queued') return stay?.start ?? null;
-  const lastEnd = runs.findLast((r) => !r.open)?.end;
+  const lastRun = runs.findLast((r) => !r.open);
   const yours = COLUMNS.find((c) => c.id === col)?.yours;
+  // A lock freed late (the relay's handover) after the agent already handed back within that run is not news.
+  const handedInRun = yours && typeof handedBackAt === 'number' && lastRun && lastRun.start <= handedBackAt && handedBackAt <= lastRun.end;
+  const lastEnd = handedInRun ? null : lastRun?.end;
   const times = [stay?.start, lastEnd, pausedAt, yours ? handedBackAt : null]
     .filter((t) => typeof t === 'number' && Number.isFinite(t) && t <= now);
   return times.length ? Math.max(...times) : null;

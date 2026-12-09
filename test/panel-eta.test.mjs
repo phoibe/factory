@@ -297,3 +297,12 @@ test('a release card keeps counting from its column stay, even while running', (
   const evs = [ev(9, 'labeled', 'factory:production', 0), ev(9, 'labeled', 'factory:running', 30)];
   assert.equal(sinceOf('release', ['factory:production', 'factory:running'], evs, 40), 40);
 });
+
+test('a lock freed after the agent handed back does not restart « depuis »', () => {
+  // The agent asks its question at 10 but leaves « running » on; the relay frees the lock at 60.
+  const evs = [ev(9, 'labeled', 'factory:grilling', 0), ev(9, 'labeled', 'factory:running', 0), ev(9, 'unlabeled', 'factory:running', 60)];
+  assert.equal(sinceOf('grilling', ['factory:grilling'], evs, 65, { handedBackAt: mark(10) }), 55);
+  // A run that ended without a newer agent message still counts.
+  const later = [...evs, ev(9, 'labeled', 'factory:running', 70), ev(9, 'unlabeled', 'factory:running', 80)];
+  assert.equal(sinceOf('grilling', ['factory:grilling'], later, 90, { handedBackAt: mark(10) }), 10);
+});
