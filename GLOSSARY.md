@@ -24,6 +24,30 @@ _À éviter_ : jeton Claude (un jeton, ici, est toujours GitHub), clé API, toke
 La clé personnelle, limitée aux projets du propriétaire, qui permet à la factory de voir si le serveur de dev est connecté et de basculer les projets.
 _À éviter_ : token, jeton
 
+**Tâche à clés** :
+Une tâche automatique de la factory qui porte une de ses clés (celle qui lance les agents, la clé Claude, le sujet des notifications) ou le droit de modifier le projet. Elle ne fait jamais tourner le code d'un projet.
+_À éviter_ : petite étape, tâche légère, tâche sensible
+
+**Tâche de code** :
+Une tâche automatique qui fait tourner le code d'un projet : les contrôles, la vérification de l'aperçu et celle de la mise en ligne. Elle ne porte aucune clé de la factory et ne peut que lire le projet.
+_À éviter_ : tâche lourde, suite de tests (une tâche de code n'en est pas toujours une)
+
+**Compte du code** :
+Le compte du serveur de dev sous lequel tournent les tâches de code des projets privés. Il n'a accès ni à la connexion GitHub du propriétaire, ni à l'administrateur, ni à Docker, ni à rien de ce qui appartient au compte des clés.
+_À éviter_ : compte des runners, compte à part (il y en a deux)
+
+**Compte des clés** :
+Le second compte du serveur de dev, fermé au compte du code, sous lequel tournent les tâches à clés des projets privés.
+_À éviter_ : compte léger, compte de la factory
+
+**Runner des clés** :
+L'un des deux runners qu'un projet privé a sur le serveur de dev, sous le compte des clés, pour ses tâches à clés. Il ne prend jamais une tâche de code. Il remplace l'ancien « runner léger », qui était une option et tournait sous le compte du code.
+_À éviter_ : runner léger
+
+**Projet à sécuriser** :
+Un projet privé installé sur le serveur de dev qui n'a pas encore ses runners des clés. Ses tâches à clés tournent sur les machines GitHub jusqu'à ce que le propriétaire relance la commande d'installation sur le serveur.
+_À éviter_ : projet non migré, projet à risque
+
 ## Mise en production
 
 **Mise en production automatique** :
