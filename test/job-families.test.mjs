@@ -113,9 +113,12 @@ test('jobs that only call another workflow are not runner jobs', () => {
 });
 
 test('the fallback agent always runs on GitHub\'s machines', () => {
-  const agent = workflowJobs(read('relay.yml')).find((j) => j.name === 'agent');
-  assert.ok(agent);
-  assert.equal(agent.runsOn, 'ubuntu-24.04');
+  // One job per rights level (issue #735).
+  for (const name of ['agent-answer', 'agent-prepare', 'agent-build']) {
+    const agent = workflowJobs(read('relay.yml')).find((j) => j.name === name);
+    assert.ok(agent, name);
+    assert.equal(agent.runsOn, 'ubuntu-24.04', name);
+  }
 });
 
 test("no workflow reads the light runners' variable any more", () => {

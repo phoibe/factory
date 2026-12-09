@@ -8,6 +8,9 @@ import { L, AGENT_MARKER } from '../../scripts/lib/labels.mjs';
 import { fromJobOutput } from '../../scripts/lib/job-output.mjs';
 import { syncFingerprint } from '../../scripts/lib/fingerprint.mjs';
 import { ROOT } from '../../scripts/relay/shared.mjs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // The factory's version the project is synced with, read from disk once (the long sweeps play thousands of ticks).
 let synced = null;
@@ -291,6 +294,29 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       });
     }
     if (outputs.production) liveChecks.push(JSON.parse(fromJobOutput(outputs.production)));
+    // The « GitHub Actions » engine (issue #735): the agent job of this same run, at the level decide chose, then the
+    // release job with what decide noted of the card's PRs and whether the agent job failed.
+    // While agents are paused, the agent job and the release wait together (an owner writes during the run).
+    if (outputs.agent === 'true') {
+      const payload = JSON.parse(fromJobOutput(outputs.payload));
+      fires.push({ ...payload, level: outputs.agentLevel });
+      let heads = null;
+      try { heads = outputs.heads ? JSON.parse(outputs.heads) : null; } catch { heads = null; }
+      const agentJob = async () => {
+        // At the Répondre level the agent writes nothing on GitHub: its answer is posted by the answer-save job.
+        const answer = { text: null };
+        const res = await playRun(payload, { level: outputs.agentLevel, answer });
+        if (!['build', 'prepare'].includes(outputs.agentLevel)) {
+          const dir = mkdtempSync(join(tmpdir(), 'sim-answer-'));
+          if (answer.text !== null) writeFileSync(join(dir, 'answer.md'), answer.text);
+          await job(run, 'answer-save', 'answer-save', () => relayFor().answerSave({ dir, issue: Number(payload.issue) }));
+          rmSync(dir, { recursive: true, force: true });
+        }
+        await job(run, 'release', 'release', () => relayFor().release(payload, { heads, agentFailed: res === 'fail' }));
+        await relayFor().refill();
+      };
+      if (paused) pendingRuns.push(agentJob); else await agentJob();
+    }
     if (run && run.conclusion === null) run.conclusion = 'success';
   }
 
@@ -309,41 +335,60 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
 
   // A well-behaved agent, as AGENT.md describes it. `agent[stage]` replaces a stage's behaviour in a scenario.
   const prOf = (issue) => [...items.values()].find((i) => i.pr && i.open && i.body.includes(`Closes #${issue}`))?.number;
+  // Who the agent writes as: the owner's account on Cloud Claude, the workflow's token on the « GitHub Actions » engine
+  // (issue #735), whose writes start no workflow.
+  const AG = config?.runner === 'github-actions' ? 'bot' : 'agent';
   const behaviours = {
-    grilling: (r) => { comment('agent', r.issue, `${AGENT_MARKER}\n<!-- factory-spec -->\nSpec`); removeLabel('agent', r.issue, L.grilling); addLabels('agent', r.issue, [L.specReview]); },
+    grilling: (r) => { comment(AG, r.issue, `${AGENT_MARKER}\n<!-- factory-spec -->\nSpec`); removeLabel(AG, r.issue, L.grilling); addLabels(AG, r.issue, [L.specReview]); },
     spec: (r) => behaviours.grilling(r),
     build: (r) => {
       const ui = Boolean(agent.ui);
       const files = [journal(r.stage, [...SKILLS[r.stage], ...(ui ? ['impeccable'] : [])], [false, true]), { path: ui ? 'src/App.tsx' : 'src/app.js', content: 'x' }];
-      const pr = prOf(r.issue) || openPr('agent', { issue: r.issue, files });
+      const pr = prOf(r.issue) || openPr(AG, { issue: r.issue, files });
       if (agent.conflicts) get(pr).conflictsWith = agent.conflicts(r.issue, pr);
       if (ui) {
-        comment('agent', pr, `${AGENT_MARKER}\nCaptures https://x/claude/factory-assets/a.png`);
+        comment(AG, pr, `${AGENT_MARKER}\nCaptures https://x/claude/factory-assets/a.png`);
         // The checks run while the owner looks at the captures.
-        addLabels('agent', pr, agent.serialChecks ? [L.visualReview] : [L.visualReview, L.checks]);
-      } else addLabels('agent', pr, [L.checks]);
-      comment('agent', r.issue, `${AGENT_MARKER}\nPR #${pr}`);
+        addLabels(AG, pr, agent.serialChecks ? [L.visualReview] : [L.visualReview, L.checks]);
+      } else addLabels(AG, pr, [L.checks]);
+      comment(AG, r.issue, `${AGENT_MARKER}\nPR #${pr}`);
     },
     bugfix: (r) => behaviours.build(r),
     foundation: (r) => behaviours.build(r),
     audit: (r) => behaviours.build(r),
     hunt: (r) => behaviours.build(r), // its protections come as one PR
     resume: (r) => (r.pr ? behaviours['fix-checks'](r) : behaviours.build(r)),
-    feedback: (r) => { comment('agent', r.pr || r.issue, `${AGENT_MARKER}\nRéponse`); },
-    'visual-fix': (r) => { push('agent', r.pr); comment('agent', r.pr, `${AGENT_MARKER}\nNouvelles captures https://x/claude/factory-assets/b.png`); if (!agent.serialChecks) addLabels('agent', r.pr, [L.checks]); },
-    'acceptance-fix': (r) => { push('agent', r.pr); addLabels('agent', r.pr, [L.checks]); },
-    'fix-checks': (r) => { push('agent', r.pr); addLabels('agent', r.pr, [L.checks]); },
-    'skills-fix': (r) => { push('agent', r.pr, [journal('skills-fix', r.missing || [])]); addLabels('agent', r.pr, [L.checks]); },
-    'update-branch': (r) => { removeLabel('agent', r.pr, L.fixing); push('agent', r.pr); addLabels('agent', r.pr, [L.checks]); },
-    question: (r) => { comment('agent', r.issue, `${AGENT_MARKER}\nRéponse`); },
+    feedback: (r, { answer, as }) => (answer ? answer(`${AGENT_MARKER}\nRéponse`) : comment(as, r.pr || r.issue, `${AGENT_MARKER}\nRéponse`)),
+    'visual-fix': (r) => { push(AG, r.pr); comment(AG, r.pr, `${AGENT_MARKER}\nNouvelles captures https://x/claude/factory-assets/b.png`); if (!agent.serialChecks) addLabels(AG, r.pr, [L.checks]); },
+    'acceptance-fix': (r) => { push(AG, r.pr); addLabels(AG, r.pr, [L.checks]); },
+    'fix-checks': (r) => { push(AG, r.pr); addLabels(AG, r.pr, [L.checks]); },
+    'skills-fix': (r) => { push(AG, r.pr, [journal('skills-fix', r.missing || [])]); addLabels(AG, r.pr, [L.checks]); },
+    'update-branch': (r) => { removeLabel(AG, r.pr, L.fixing); push(AG, r.pr); addLabels(AG, r.pr, [L.checks]); },
+    question: (r, { answer, as }) => (answer ? answer(`${AGENT_MARKER}\nRéponse`) : comment(as, r.issue, `${AGENT_MARKER}\nRéponse`)),
   };
 
-  async function playRun(r) {
+  // `level`: the rights level of a run of the « GitHub Actions » engine. At the Répondre level (issue #735, review) the
+  // job's token can write nothing: every write is refused like GitHub does (403), and the agent's answer goes to
+  // `answer.text`, posted by the factory's answer-save job.
+  async function playRun(r, { level = null, answer = null } = {}) {
     const b = agent[r.stage] ?? behaviours[r.stage];
-    const res = typeof b === 'function' ? await b(r, { comment, addLabels, removeLabel, push, openPr, get, behaviours }) : b;
-    if (res === 'die') return; // the session vanished: no label is ever removed
-    // Last action of every run: release the lock (AGENT.md).
-    for (const n of [r.issue, r.pr].filter(Boolean)) removeLabel('agent', n, L.running);
+    const readOnly = Boolean(level) && !['build', 'prepare'].includes(level);
+    const refuse = () => { throw Object.assign(new Error('Resource not accessible by integration'), { status: 403 }); };
+    const writes = readOnly
+      ? { comment: refuse, addLabels: refuse, removeLabel: refuse, push: refuse, openPr: refuse, answer: (text) => { answer.text = text; } }
+      : { comment, addLabels, removeLabel, push, openPr, answer: null };
+    let res;
+    try {
+      res = typeof b === 'function' ? await b(r, { ...writes, get, behaviours, as: AG }) : b;
+    } catch (e) {
+      if (!readOnly || e.status !== 403) throw e;
+      res = 'fail'; // a refusal the agent did not handle: its job fails
+    }
+    // The session vanished, or its job failed (« fail »): no label is ever removed.
+    if (res === 'die' || res === 'fail') return res;
+    // Last action of every run: release the lock (AGENT.md); refused at the Répondre level, the release job does it.
+    if (readOnly) return res;
+    for (const n of [r.issue, r.pr].filter(Boolean)) removeLabel(AG, n, L.running);
   }
 
   // Runs relays and agents until nothing moves. An agent run plays only once the relay run that fired it is over.
@@ -351,7 +396,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     for (let k = 0; k < max; k++) {
       now += 1000;
       if (events.length) { await relayRun(events.shift()); continue; }
-      if (pendingRuns.length && !paused) { await playRun(pendingRuns.shift()); continue; }
+      if (pendingRuns.length && !paused) { const next = pendingRuns.shift(); await (typeof next === 'function' ? next() : playRun(next)); continue; }
       return;
     }
     throw new Error(`the factory never settles (loop?)\n${log.slice(-30).join('\n')}`);

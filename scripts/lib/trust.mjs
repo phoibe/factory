@@ -25,7 +25,7 @@ export function trustedCard(issue, owner) {
 }
 
 // Taken out until none is left: removing one note must not join the text around it into another.
-function stripNotes(body) {
+export function stripNotes(body) {
   let clean = body;
   for (let prev = null; prev !== clean;) { prev = clean; clean = clean.replace(NOTE, ''); }
   return clean;

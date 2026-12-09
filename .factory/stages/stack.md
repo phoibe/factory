@@ -93,4 +93,8 @@ pas de spec : tu l'établis en lisant le projet.
 6. **PR** (API REST, voir AGENT.md) : résumé en français (« La fiche stack technique du projet : vous la verrez avec
    le bouton « Stack technique » du panneau »), le marqueur `<!-- factory-nothing-to-test -->` sur une ligne (rien ne
    change dans l'appli), `Closes #<n>`, puis les détails en anglais. Mets `factory:checks` sur la PR.
+   **Agent de secours au niveau Préparer** : ne pousse pas, n'ouvre pas de PR et ne poste pas l'étape 7. Laisse ton
+   commit (`STACK.md` et le journal seulement) sur la branche locale `claude/issue-<n>-stack` : à la fin du run, la
+   factory l'enregistre, ouvre la PR et poste son lien. Si le branchement de l'étape 4 (du code) est nécessaire, ne
+   l'écris pas : dis sur l'issue que cette étape demande le moteur « Cloud Claude » (Paramètres) et mets `factory:blocked`.
 7. L'issue garde `factory:building`. Poste sur l'issue un court message avec le lien de la PR.
