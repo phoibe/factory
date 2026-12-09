@@ -48,6 +48,7 @@ export function watchPart(ctx) {
   const report = (...a) => ctx.report(...a);
   const previewUrl = (...a) => ctx.previewUrl(...a);
   const prodReport = (...a) => ctx.prodReport(...a);
+  const frozenStages = (...a) => ctx.frozenStages(...a);
 
   // GitHub runs no pull_request workflow for a PR in conflict with main: a PR waiting for its checks would
   // wait forever. Checked right after every merge (that is when a PR falls into conflict) and on every event.
@@ -181,10 +182,13 @@ export function watchPart(ctx) {
     await closeMerged(closed);
     await relaunchIdle(closed, ownerLogin);
     await releaseStaleLocks(ownerLogin);
-    await reportLost();
+    // An error in one repair no longer skips the rest of the guard; a rate limit or a lost turn still ends it.
+    const goOn = (what) => (e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`${what}: ${e.message}`); };
+    await reportLost().catch(goOn('lost reports'));
     await closeAsked(ownerLogin);
-    await retryOutages();
-    await retryLostChecks();
+    await retryOutages().catch(goOn('outage retries'));
+    await retryLostChecks().catch(goOn('lost checks'));
+    await frozenStages(ownerLogin); // issue #754: machine stages announced while nothing runs
     await unstickRedos().catch((e) => log(`stuck redo cards: ${e.message}`));
     await syncIfBehind();
     await ensureStackSheet().catch((e) => log(`stack sheet: ${e.message}`));

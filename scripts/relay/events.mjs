@@ -121,6 +121,7 @@ export function eventsPart(ctx) {
   const heal = (...a) => ctx.heal(...a);
   const syncIfBehind = (...a) => ctx.syncIfBehind(...a);
   const outageBlockedPr = (...a) => ctx.outageBlockedPr(...a);
+  const clearFrozen = (...a) => ctx.clearFrozen(...a);
   const repairLabels = (...a) => ctx.repairLabels(...a);
   const releaseStaleLocks = (...a) => ctx.releaseStaleLocks(...a);
   const closeMerged = (...a) => ctx.closeMerged(...a);
@@ -681,7 +682,9 @@ export function eventsPart(ctx) {
       const waitedMs = started && queued && started > queued ? (started - queued) * 1000 : 0;
       return onOutage(pr, nowMs, transient, { fromTick, waitedMs });
     }
-    // Any other result ends the outage: a later one starts a new schedule.
+    // Any other result ends the outage: a later one starts a new schedule. And the stage gave a result: not frozen
+    // any more (issue #754), the card's « Relancée automatiquement » line goes.
+    pr = await clearFrozen(pr);
     if (readOutage(pr.body)) {
       pr = { ...pr, body: writeOutage(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });
@@ -812,6 +815,7 @@ export function eventsPart(ctx) {
   // Issue #740: waiting for the machine is never outage time. A give-up's note is not an outage (a later outage starts
   // its own schedule), and the time a retried pass waited for the machine (`waitedMs`) moves the outage's start forward.
   async function onOutage(pr, nowMs, cause, { fromTick = false, waitedMs = 0 } = {}) {
+    pr = await clearFrozen(pr); // a result, even a passing outage's: the stage is not frozen (issue #754)
     const noted = readOutage(pr.body);
     const known = noted?.machine ? null : noted && waitedMs && noted.sha === pr.head.sha ? { ...noted, since: noted.since + waitedMs } : noted;
     // GitHub refused the workflow a right it needs (issue #726): retrying will not help, the owner must fix the
