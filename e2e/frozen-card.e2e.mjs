@@ -27,12 +27,17 @@ test('une carte de contrôles relancée dit « Relancée automatiquement à … 
 });
 
 test('après un nouveau commit, l\'ancienne relance n\'est plus affichée', async () => {
-  await withPanel({ issues: [checksPr('b'.repeat(40))] }, async ({ page, url }) => {
+  const pr = checksPr(HEAD);
+  await withPanel({ issues: [pr] }, async ({ page, url }) => {
     await page.goto(url);
+    const line = page.locator('.ticket[data-number="12"] .eta', { hasText: 'Relancée automatiquement' });
+    await line.waitFor();
+    // A new commit on the PR: its head moves (and the card with it), the note still names the old commit.
+    pr.head = { sha: 'b'.repeat(40) };
+    pr.updated_at = new Date(Date.now() + 1000).toISOString();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await line.waitFor({ state: 'detached', timeout: 30_000 });
     await page.locator('.ticket[data-number="12"] .eta').waitFor();
-    // The head was read: the card is drawn with what it says.
-    await page.waitForFunction(() => performance.getEntriesByType('resource').some((r) => /\/pulls\/12$/.test(r.name)));
-    await page.locator('.ticket[data-number="12"]').waitFor();
     assert.doesNotMatch(await page.locator('.ticket[data-number="12"]').textContent(), /Relancée automatiquement/);
   });
 });
