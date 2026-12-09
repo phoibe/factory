@@ -2,7 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,6 +136,21 @@ test('reserve takes a free machine and keeps it after the command has ended', NE
   assert.match(r.output, /^started=\d+$/m);
   assert.match(r.env, /^FACTORY_MACHINE_RESERVED=1$/m);
   assert.ok(r.holder);
+  await m.release(r);
+});
+
+test('the state folders are open to every account, even when an earlier run stopped half-way', NEEDS_FLOCK, async () => {
+  const m = machine();
+  // An earlier run created the state folder and the queue at the account's default mode, then died.
+  mkdirSync(join(`${m.lock}.d`, 'queue'), { recursive: true, mode: 0o755 });
+  chmodSync(`${m.lock}.d`, 0o755);
+  chmodSync(join(`${m.lock}.d`, 'queue'), 0o755);
+  const r = await m.reserve('PR 1').done;
+  assert.equal(r.code, 0);
+  assert.match(r.output, /^reserved=true$/m);
+  for (const dir of ['', 'queue', 'holder']) {
+    assert.equal(statSync(join(`${m.lock}.d`, dir)).mode & 0o7777, 0o1777, dir || '.d');
+  }
   await m.release(r);
 });
 

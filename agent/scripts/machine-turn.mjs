@@ -88,13 +88,15 @@ function paths(lock) {
   return { lock, state, queue: join(state, 'queue'), holder: join(state, 'holder') };
 }
 
+// Every account must be able to add its files: each state folder is 1777, set again when it already exists (an
+// account that died between mkdir and chmod must not lock the others out). Another account's folder cannot be changed.
 function makeDir(dir) {
-  if (existsSync(dir)) return;
-  mkdirSync(dir, { recursive: true });
+  try { mkdirSync(dir); } catch (e) { if (e.code !== 'EEXIST') throw e; }
   try { chmodSync(dir, 0o1777); } catch { /* another account's folder */ }
 }
 
 function prepare(p) {
+  makeDir(p.state);
   makeDir(p.queue);
   makeDir(p.holder);
   if (!existsSync(p.lock)) closeSync(openSync(p.lock, 'a', 0o644));
