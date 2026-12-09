@@ -152,7 +152,7 @@ test('quand une demande d\'un autre projet change d\'état, son point se met à 
   });
 });
 
-test('un autre projet dont la demande attend seulement la fusion d\'une autre (« Attend #… ») a un point gris', async () => {
+test('un autre projet dont la demande attend seulement la fusion d\'une autre (« En attente de la n° … ») a un point gris', async () => {
   const waiting = { 'o/delta': [issue(4, 'Attend', ['factory:feature', 'factory:building', 'factory:blocked'], { comments: 1 })] };
   const repoComments = { 'o/delta': { 4: [{ id: 1, body: '<!-- factory-agent -->\nJ\'attends.\n<!-- factory-waits-for #12 -->', user: { login: 'o' }, created_at: new Date().toISOString(), html_url: 'https://github.com/o/delta/issues/4#issuecomment-1' }] } };
   await withPanel({ repos, repoIssues: { ...repoIssues, ...waiting }, repoComments, viewport: { width: 1280, height: 800 } }, async ({ page, url }) => {

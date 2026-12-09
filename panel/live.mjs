@@ -93,11 +93,22 @@ export function agentQuiet(card, sign, now) {
   return now - sign > QUIET_MINUTES * 60_000;
 }
 
-// « Attend #12 · Ajouter un compte » (a single request whose title is known) or « Attend #12, #15 ».
-export function waitsText(waits, titles = new Map()) {
-  const title = waits.length === 1 ? titles.get(waits[0]) : null;
-  return `Attend ${waits.map((n) => `#${n}`).join(', ')}${title ? ` · ${title}` : ''}`;
+// Issue #722: « En attente de la n° 12 · Ajouter un compte » (one request, its title when known), « En attente des n° 12
+// et 15 », « En attente des n° 12, 15 et 18 » (no titles), in pieces: strings and the links { number, text } to the
+// awaited requests (« n° 12 » alone, each number alone from two on). Joined, the texts give the label.
+export function waitsParts(waits, titles = new Map()) {
+  if (waits.length === 1) {
+    const title = titles.get(waits[0]);
+    return ['En attente de la ', { number: waits[0], text: `n° ${waits[0]}` }, ...(title ? [` · ${title}`] : [])];
+  }
+  const parts = ['En attente des n° '];
+  waits.forEach((n, i) => {
+    if (i) parts.push(i === waits.length - 1 ? ' et ' : ', ');
+    parts.push({ number: n, text: String(n) });
+  });
+  return parts;
 }
+export const waitsText = (waits, titles = new Map()) => waitsParts(waits, titles).map((p) => (typeof p === 'string' ? p : p.text)).join('');
 
 // The card's time line. `waitsMerged`: all its requests are in « Terminé », the factory is about to resume it.
 export const waitsEta = (c) => (c.waitsMerged ? 'Reprise imminente' : `Repart seule dès ${c.waits.length > 1 ? 'leur' : 'sa'} fusion`);
@@ -194,6 +205,14 @@ export function yesToAllRound(comments) {
   return last && YES_TO_ALL.test(String(last.body)) ? String(last.id ?? last.created_at ?? 'round') : null;
 }
 export const offersYesToAll = (comments) => yesToAllRound(comments) != null;
+
+// Issue #722: when the agent last handed the card back to the owner (ms): its last real message (a question, the spec,
+// its captures…), under the same rules as yesToAllRound. Null when there is none.
+export function handedBackAt(comments) {
+  const last = [...(comments || [])].reverse().find((c) => !c?.untrusted && String(c?.body || '').includes(AGENT) && !notAMessage(String(c.body)));
+  const t = last ? Date.parse(last.created_at) : NaN;
+  return Number.isFinite(t) ? t : null;
+}
 
 // A card slides only when it moved by a real distance. A text that changes length ("il y a 2 min" → "il y a 3 min")
 // shifts the cards below by a few pixels: that must not animate.

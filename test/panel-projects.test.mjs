@@ -40,7 +40,7 @@ test('une demande bloquée sur laquelle un agent travaille compte en gris', () =
   assert.equal(projectDot([issue(2, ['factory:feature', 'factory:blocked', 'factory:running'])]), 'working');
 });
 
-test('une demande qui attend seulement la fusion d\'une autre (« Attend #… ») compte en gris', () => {
+test('une demande qui attend seulement la fusion d\'une autre (« En attente de la n° … ») compte en gris', () => {
   assert.equal(projectDot([issue(2, ['factory:feature', 'factory:blocked'])], new Map([[2, [12]]])), 'working');
 });
 

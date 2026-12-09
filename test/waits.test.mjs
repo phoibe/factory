@@ -69,3 +69,13 @@ test('requestState counts a closed issue as merged only when a merged PR closes 
   assert.equal(requestState(closed, new Set([12])), 'merged');
   assert.equal(requestState(closed, new Set()), 'abandoned');
 });
+
+// Issue #722: the agent's blocking message uses the board's words.
+test("the agent announces a wait with the board's words", async () => {
+  const { readFileSync } = await import('node:fs');
+  const text = readFileSync(new URL('../agent/AGENT.md', import.meta.url), 'utf8');
+  assert.ok(text.includes('En attente de la n° 12'));
+  assert.ok(text.includes('En attente des n° 12 et 15'));
+  assert.ok(text.includes('<!-- factory-waits-for #12 -->'));
+  assert.ok(!text.includes('Attend #12'));
+});
