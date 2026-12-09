@@ -985,3 +985,6 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .gauges-status.warn { color: var(--danger); }
 .gauges-status.muted { color: var(--muted); }
 .gauges-status a { white-space: nowrap; }
+/* Issue #740: « De 22 à 7 heure de Paris » on one line, the grey hint level with the fields. */
+.night-row { align-items: flex-end; }
+.night-row > span { padding-bottom: 12px; }

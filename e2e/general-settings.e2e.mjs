@@ -59,7 +59,7 @@ test('un modèle changé est enregistré avec la machine et les autres réglages
     const puts = writes.filter((w) => w.method === 'PUT' && w.path === '/repos/phoibe/factory/contents/settings.json');
     assert.equal(puts.length, 1);
     assert.equal(puts[0].body.branch, 'factory-runners');
-    assert.deepEqual(decode(puts[0]), { machine: 'github', labels: ['self-hosted'], models: { code: 'sonnet' }, efforts: {}, economy: true });
+    assert.deepEqual(decode(puts[0]), { machine: 'github', labels: ['self-hosted'], models: { code: 'sonnet' }, efforts: {}, economy: true, night: { from: 22, to: 7 } });
     assert.ok(writes.some((w) => w.method === 'POST' && w.path === '/repos/phoibe/factory/actions/workflows/runners.yml/dispatches'));
     assert.ok(!writes.some((w) => w.path === '/repos/o/r/contents/factory.config.json'), 'the project rules did not change');
   });
@@ -254,7 +254,7 @@ test('Fable choisi pour les relectures est enregistré seul, gardé après recha
     await page.getByRole('combobox', { name: 'Relectures d’une review générale', exact: true }).selectOption('fable');
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Réglages généraux enregistrés', { exact: false }).waitFor({ timeout: 5000 });
-    assert.deepEqual(JSON.parse(file.text), { machine: 'dev-server', models: { code: 'sonnet', audit: 'fable' }, efforts: {}, economy: true });
+    assert.deepEqual(JSON.parse(file.text), { machine: 'dev-server', models: { code: 'sonnet', audit: 'fable' }, efforts: {}, economy: true, night: { from: 22, to: 7 } });
     assert.ok(!writes.some((w) => w.path.endsWith('/runners.yml/dispatches')));
     await openPage(page, url);
     assert.deepEqual(await chosen(page), ['fable', 'sonnet', 'fable', 'fable', 'sonnet'].map(labelOf));
