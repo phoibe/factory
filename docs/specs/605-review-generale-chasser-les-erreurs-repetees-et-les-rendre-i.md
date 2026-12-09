@@ -1,6 +1,8 @@
 # 605 · Review générale : chasser les erreurs répétées et les rendre impossibles
 
 > Demande [#605](https://github.com/phoibe/factory/issues/605) · 2026-11-25
+>
+> Modifiée par la demande n° [#708](https://github.com/phoibe/factory/issues/708)
 
 **En une phrase** : chaque review générale relit aussi l'historique récent du projet, repère les erreurs que les agents ont refaites au moins deux fois, et pose pour chacune une protection prouvée sur un vrai cas passé, suivie dans une liste « Pièges connus ».
 
