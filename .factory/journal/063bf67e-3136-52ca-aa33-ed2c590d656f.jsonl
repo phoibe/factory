@@ -88,3 +88,6 @@
 {"t":"2026-12-09T23:29:07.272Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 9","id":"toolu_0144YPBuERK26nRnFHcUDewQ"}
 {"t":"2026-12-09T23:29:31.611Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 8","id":"toolu_0183Nr7R13LX5p9S5zM4cy3Y"}
 {"t":"2026-12-09T23:29:54.071Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 2","id":"toolu_018jm2dwx5G8tVutoVygwdxd"}
+{"t":"2026-12-09T23:30:09.167Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ns=… FACTORY_REPO = 'phoibe/factory';\\nimport { frenchSpaces } from './stack.mjs';\\n\",\"const FACTORY_REPO = 'phoibe/factory';\\n\")\ns=… FACTORY_REPO of common.mjs\",\"import { fr","ok":false,"id":"toolu_013rDF9mgqinFngyKYCwn46J"}
+{"t":"2026-12-09T23:30:17.216Z","kind":"test","cmd":"git stash drop stash@{0} && node --test test/panel-wake.test.mjs test/panel-session.test.mjs test/panel-after-await.test.mjs test/panel-imports.test.mjs test/panel-lib.test.mjs test/github-lists.test.","ok":true,"id":"toolu_01Vty9CyuA6ZFYMxPBLqAv1C"}
+{"t":"2026-12-09T23:31:02.105Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/phone-widths.e2e.mjs e2e/general-settings.e2e.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)\"","ok":true,"id":"toolu_01Q9kRFtbKKmxnfNLmqQTqvA"}
