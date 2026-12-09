@@ -222,6 +222,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// A spawned gate leaves its witness in tmpdir()/factory-runs (#733): each spawn gets a temp dir of its own.
+const ownTmp = () => mkdtempSync(join(tmpdir(), 'gate-tmp-'));
+
 test('the hook refuses a thread read even when git fails, and journals nothing for it', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gate-nogit-')); // not a git repository: reading the branch throws
   const session = `t${Date.now()}`;
@@ -230,7 +233,7 @@ test('the hook refuses a thread read even when git fails, and journals nothing f
   writeFileSync(journal, `${JSON.stringify(run('build'))}\n`);
   const input = { ...bash('gh api repos/o/r/issues/5/comments'), session_id: session, tool_use_id: 'tu1', cwd: dir };
   const res = spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
-    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, TMPDIR: ownTmp(), CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
   assert.equal(res.status, 0);
   assert.equal(JSON.parse(res.stdout || '{}').hookSpecificOutput?.permissionDecision, 'deny', res.stdout + res.stderr);
   assert.equal(readFileSync(journal, 'utf8'), `${JSON.stringify(run('build'))}\n`);
@@ -276,7 +279,7 @@ test('a corrupt configuration does not let a thread read through', () => {
   writeFileSync(join(dir, '.factory/config.resolved.json'), '{ not json');
   const input = { ...bash('gh api repos/o/r/issues/5/comments'), session_id: session, tool_use_id: 'tu1', cwd: dir };
   const res = spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
-    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, TMPDIR: ownTmp(), CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
   assert.equal(JSON.parse(res.stdout || '{}').hookSpecificOutput?.permissionDecision, 'deny', res.stdout + res.stderr);
 });
 
