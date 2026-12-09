@@ -74,3 +74,4 @@
 {"t":"2026-12-09T12:58:28.806Z","kind":"test","cmd":"npm run typecheck >/dev/null 2>&1; echo tc=… npm run lint >/dev/null 2>&1; echo lint=… npm run build >/dev/null 2>&1; echo build=… CHROMIUM_PATH=… timeout 300 npm run test:a11y 2>&1 | grep -E \"^# (pas","ok":true,"id":"toolu_01AMe1TBqa8jjKnNjKPE5Kxs"}
 {"t":"2026-12-09T12:58:55.504Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"review-round","label":"Tour 3","id":"toolu_01JWa6cf2abH9niYiHY6dPYd"}
 {"t":"2026-12-09T12:59:11.146Z","kind":"test","cmd":"node --test test/panel-quality.test.mjs 2>&1 | tail -15; CHROMIUM_PATH=… timeout 300 node --test e2e/quality.e2e.mjs 2>&1 | tail -25","ok":true,"id":"toolu_01QQ2LTLczUEtnWhxbpro3p1"}
+{"t":"2026-12-09T12:59:48.001Z","kind":"skill","name":"verification-before-completion","id":"toolu_015HostMCqXfwSq6RBt9UZrM"}
