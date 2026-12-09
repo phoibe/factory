@@ -197,6 +197,13 @@ jobs:
             [ -n "$(git rev-list -n 1 "$base..refs/heads/$b")" ] || continue
             git bundle create "$RUNNER_TEMP/save/${b//\//__}.bundle" "$base..refs/heads/$b" || true
           done
+          # The prototype variants of the questions (shots.mjs publish --local): only the commits the remote lacks.
+          a=claude/factory-assets
+          if git rev-parse -q --verify "refs/heads/$a" >/dev/null; then
+            range="refs/heads/$a"
+            if git rev-parse -q --verify "refs/remotes/origin/$a" >/dev/null; then range="refs/remotes/origin/$a..refs/heads/$a"; fi
+            if [ -n "$(git rev-list -n 1 "$range")" ]; then git bundle create "$RUNNER_TEMP/save/${a//\//__}.bundle" "$range" || true; fi
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -275,12 +282,15 @@ jobs:
           path: ${{ runner.temp }}/save
       - id: save
         shell: bash
+        # Each bundle on its own: one that fails (the documents) does not keep the others (the variants' images) back.
         run: |
+          status=0
           for f in "$RUNNER_TEMP"/save/*.bundle; do
             [ -f "$f" ] || continue
             b=$(basename "$f" .bundle)
-            node .factory-src/scripts/relay.mjs docs-save --bundle "$f" --branch "${b//__//}"
+            node .factory-src/scripts/relay.mjs docs-save --bundle "$f" --branch "${b//__//}" || status=1
           done
+          exit $status
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PAYLOAD: ${{ needs.decide.outputs.payload }}

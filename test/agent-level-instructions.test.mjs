@@ -40,3 +40,17 @@ test('the documents and stack stages keep their commit local at the Préparer le
 test('a question says a refused action in its answer', () => {
   assert.match(read('agent/stages/question.md'), /refus[ée]+[^.]*dans ta réponse|dans ta réponse[^.]*refus/);
 });
+
+// Scope check of #735: the prototype variants of the questions are published with a push the Préparer level may not
+// make. The agent commits them locally (publish --local) and posts the links the tool prints: the factory pushes the
+// images to those very paths at the end of the run. The Cloud Claude text of the step is unchanged.
+test('the questions publish their variants locally at the Préparer level, and post the links as printed', () => {
+  const grilling = read('agent/stages/grilling.md');
+  const p = paragraph(grilling, '**Agent de secours au niveau Préparer**');
+  assert.ok(grilling.indexOf('3 bis.') < grilling.indexOf('**Agent de secours au niveau Préparer**'));
+  assert.ok(grilling.indexOf('**Agent de secours au niveau Préparer**') < grilling.indexOf('3 ter.'));
+  assert.match(p, /shots\.mjs publish --local/);
+  assert.match(p, /fin du run/);
+  assert.match(p, /tels? qu/);
+  assert.match(grilling, /publiées avec `shots\.mjs publish --pr <numéro de l'issue>` \(sans `--before`\)/);
+});

@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { L, NOTHING_TO_TEST_MARKER } from '../lib/labels.mjs';
 import { workBranch } from '../lib/config-core.mjs';
 import { visibleText } from '../lib/trust.mjs';
-import { saveKind, saveProblems } from '../lib/docs-save.mjs';
-import { PROJECT_WORKFLOW, say, inPlace } from './shared.mjs';
+import { saveKind, saveProblems, assetProblems, isImageBytes } from '../lib/docs-save.mjs';
+import { PROJECT_WORKFLOW, SHOTS_BRANCH, say, inPlace } from './shared.mjs';
 
 const BOT = ['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', '-c', 'commit.gpgsign=false'];
 const SAFE = ['-c', 'transfer.fsckObjects=true', '-c', 'core.hooksPath=/dev/null'];
@@ -27,6 +27,13 @@ export function refusalText(paths) {
     + "ou passez le « Moteur des agents » sur « Cloud Claude » dans Paramètres si cette étape doit vraiment toucher au code.";
 }
 
+export function assetsRefusalText(paths) {
+  const list = paths.length ? paths.slice(0, 5).map((p) => `\`${shownPath(p)}\``).join(', ') + (paths.length > 5 ? '…' : '') : 'enregistrement illisible';
+  return "Je n'ai pas publié les images des variantes : sur le moteur « GitHub Actions », je ne publie à cette étape que des images "
+    + `de cette demande, et l'enregistrement contenait autre chose (${list}). Leurs liens ne s'afficheront pas : `
+    + 'répondez en choisissant d\'après leur description, ou demandez-moi de les décrire en mots.';
+}
+
 export function docsSavePart(ctx) {
   const { gh, config, log, sleep } = ctx;
   const mergeDocsPr = (...a) => ctx.mergeDocsPr(...a);
@@ -36,6 +43,7 @@ export function docsSavePart(ctx) {
   // `stage`: the run's stage, from the payload the factory wrote. A stack sheet comes only from the stack stage (its PR
   // closes the issue), documents only from the other ones.
   async function docsSave({ bundlePath, branch, issue, stage, origin, workDir, gitEnv = {} }) {
+    if (branch === SHOTS_BRANCH) return assetsSave({ bundlePath, issue, origin, workDir, gitEnv });
     let kind = saveKind(branch, issue);
     if (kind && (kind === 'stack') !== (stage === 'stack')) kind = null;
     if (!kind) { log(`docs save: ${JSON.stringify(String(branch))} is not a branch the factory saves for #${issue} at stage ${JSON.stringify(String(stage))}`); return { saved: false, refused: [] }; }
@@ -90,5 +98,74 @@ export function docsSavePart(ctx) {
     return { saved: true, refused: [], pr: pr.number };
   }
 
-  return { docsSave };
+  // The prototype variants of the questions (scope check of #735): the images an agent at the « Préparer » level
+  // committed on the local assets branch (shots.mjs publish --local). Pushed on the remote assets branch, at the same
+  // paths, only when every change adds an image of this issue (assetProblems, then their first bytes); otherwise
+  // nothing is pushed and the card is told, without being blocked (the images only illustrate a question).
+  async function assetsSave({ bundlePath, issue, origin, workDir, gitEnv = {} }) {
+    if (!Number.isInteger(issue) || issue <= 0) return { saved: false, refused: [] };
+    const git = (args, env = {}) => execFileSync('git', [...SAFE, ...args], { cwd: workDir, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...gitEnv, ...env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+    const text = (...args) => git(args).toString().trim();
+    git(['init', '-q', '--bare', '.']);
+    // The remote branch, when there is one: a failure here is GitHub's, thrown and replayed later (nothing written yet).
+    const remoteTip = () => {
+      const listed = text('ls-remote', origin, `refs/heads/${SHOTS_BRANCH}`);
+      if (!listed) return null;
+      git(['fetch', '-q', origin, `+refs/heads/${SHOTS_BRANCH}:refs/remotes/origin/assets`]);
+      return text('rev-parse', 'refs/remotes/origin/assets');
+    };
+    let tip = remoteTip();
+    const refuse = async (refused) => {
+      log(`assets save for #${issue} refused: ${refused.length} path(s)`);
+      await inPlace({ sleep, log }, `assets refusal on #${issue}`, () => gh.comment(issue, say(assetsRefusalText(refused))));
+      return { saved: false, refused };
+    };
+    let base;
+    try {
+      git(['fetch', '-q', bundlePath, `+refs/heads/${SHOTS_BRANCH}:refs/factory/incoming`]);
+      base = tip ? (() => { try { return text('merge-base', 'refs/remotes/origin/assets', 'refs/factory/incoming'); } catch { return null; } })() : null;
+    } catch (e) {
+      log(`assets save: bundle unreadable (${String(e.stderr || e.message).trim().slice(0, 200)})`);
+      return refuse([]);
+    }
+    const EMPTY = text('hash-object', '-t', 'tree', '--stdin', '-w');
+    const diff = git(['diff', '--raw', '--no-renames', '--no-abbrev', '-z', base || EMPTY, 'refs/factory/incoming']).toString();
+    const refused = assetProblems(diff, issue);
+    if (refused.length) return refuse(refused);
+    const added = [];
+    const parts = diff.split('\0');
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      if (!parts[i]) continue;
+      added.push({ blob: parts[i].split(' ')[3], path: parts[i + 1] });
+    }
+    if (!added.length) { log('assets save: nothing new'); return { saved: false, refused: [] }; }
+    const fake = added.filter((a) => !isImageBytes(git(['cat-file', 'blob', a.blob]).subarray(0, 16))).map((a) => a.path);
+    if (fake.length) return refuse(fake);
+    // One commit of the factory on the remote tip, never the agent's own: its images only, at their paths. Another
+    // PR's captures may land meanwhile: built again on the new tip, never forced.
+    for (let attempt = 0; ; attempt++) {
+      const index = { GIT_INDEX_FILE: `${workDir}/assets-index-${attempt}` };
+      if (tip) git(['read-tree', tip], index); else git(['read-tree', '--empty'], index);
+      // A path already on the branch: the same image is this save done before (a re-run), another one is refused.
+      const there = (a) => (tip ? git(['ls-tree', tip, '--', a.path]).toString().trim().split(/\s+/)[2] || null : null);
+      const known = added.map((a) => ({ ...a, there: there(a) }));
+      const taken = known.filter((a) => a.there && a.there !== a.blob).map((a) => a.path);
+      if (taken.length) return refuse(taken);
+      const fresh = known.filter((a) => !a.there);
+      if (!fresh.length) { log(`assets save: the images of #${issue} are already there`); return { saved: true, refused: [] }; }
+      for (const a of fresh) git(['update-index', '--add', '--cacheinfo', `100644,${a.blob},${a.path}`], index);
+      const tree = git(['write-tree'], index).toString().trim();
+      const commit = text(...BOT, 'commit-tree', tree, ...(tip ? ['-p', tip] : []), '-m', `chore: prototype variants for #${issue}`);
+      try {
+        git(['push', '-q', origin, `${commit}:refs/heads/${SHOTS_BRANCH}`]);
+        log(`assets save: ${fresh.length} image(s) of #${issue} pushed (${commit.slice(0, 7)})`);
+        return { saved: true, refused: [] };
+      } catch (e) {
+        if (attempt >= 2) throw e;
+        tip = remoteTip();
+      }
+    }
+  }
+
+  return { docsSave, assetsSave };
 }

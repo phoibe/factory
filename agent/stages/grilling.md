@@ -50,6 +50,10 @@ l'affiche dès maintenant.
    `.factory/scripts/shots.mjs capture` puis publiées avec `shots.mjs publish --pr <numéro de l'issue>` (sans `--before`),
    et une question « Laquelle préférez-vous : 1, 2 ou 3 ? ». Les variantes ne vont jamais dans une PR. Une seule fois
    par feature, et seulement s'il y a un vrai choix : un écran qui suit simplement les écrans existants n'en a pas besoin.
+   **Agent de secours au niveau Préparer** : tu ne peux pas pousser. Publie avec
+   `shots.mjs publish --local --pr <numéro de l'issue>` : les images restent en commit local et la factory les publie à
+   la fin du run, aux adresses que l'outil affiche. Poste ses liens tels qu'il les affiche, sans attendre ni vérifier
+   qu'ils s'ouvrent déjà.
 3 ter. **Pose seulement les vraies questions** : celles où tu hésites vraiment, ou où un « non » est plausible. Les
    évidences ne se posent pas : note-les pour la partie « Ce que j'ai décidé pour vous » de la spec (rappelle-les en
    une ligne dans le round, par exemple « Je décide aussi pour vous : … », pour qu'il puisse réagir). Un round compte

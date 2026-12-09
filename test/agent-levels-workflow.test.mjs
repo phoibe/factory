@@ -190,3 +190,41 @@ test('release gets the heads decide noted and the result of every agent job', ()
   const result = /^\s+AGENT_RESULT: (.*)$/m.exec(body)?.[1] || '';
   for (const name of LEVEL_JOBS) assert.ok(result.includes(`\${{ needs.${name}.result }}`), name);
 });
+
+// Scope check of #735: at the Préparer level the prototype variants of the questions are committed on the local assets
+// branch (shots.mjs publish --local). The prepare job bundles the commits the remote does not have yet.
+test("the prepare job bundles the agent's new commits of the assets branch", async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, mkdirSync, readdirSync: ls } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const prep = job('agent-prepare');
+  const at = prep.indexOf('- name: Bundle the documents');
+  const run = prep.slice(prep.indexOf('run: |', at) + 'run: |'.length).split('\n').slice(1);
+  const script = run.slice(0, run.findIndex((l) => l.trim() && !l.startsWith(' '.repeat(10)))).map((l) => l.slice(10)).join('\n');
+  const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const img = (w, path) => { mkdirSync(join(w, path, '..'), { recursive: true }); writeFileSync(join(w, path), 'png'); git(w, 'add', '-A'); git(w, 'commit', '-qm', path); };
+  for (const remoteHas of [true, false]) {
+    const dir = mkdtempSync(join(tmpdir(), 'bundle-assets-'));
+    git(dir, 'init', '-q', '--bare', 'remote.git');
+    git(dir, 'clone', '-q', 'remote.git', 'w');
+    const w = join(dir, 'w');
+    writeFileSync(join(w, 'a.txt'), 'a\n'); git(w, 'add', '-A'); git(w, 'commit', '-qm', 'a'); git(w, 'push', '-q', 'origin', 'HEAD:main');
+    if (remoteHas) {
+      git(w, 'switch', '-q', '--orphan', 'claude/factory-assets');
+      img(w, 'pr-3/old/compare/x.png');
+      git(w, 'push', '-q', 'origin', 'claude/factory-assets');
+      git(w, 'fetch', '-q');
+    } else git(w, 'switch', '-q', '--orphan', 'claude/factory-assets');
+    img(w, 'pr-7/t/compare/v1.png');
+    git(w, 'switch', '-q', 'main');
+    const temp = join(dir, 'tmp');
+    execFileSync('bash', ['-e', '-c', script], { cwd: w, env: { ...process.env, RUNNER_TEMP: temp, RUN_JSON: '{"stage":"grilling","issue":7}', DEFAULT_BRANCH: 'main' } });
+    assert.deepEqual(ls(join(temp, 'save')), ['claude__factory-assets.bundle'], String(remoteHas));
+    const bundle = join(temp, 'save', 'claude__factory-assets.bundle');
+    assert.match(git(w, 'bundle', 'list-heads', bundle), /refs\/heads\/claude\/factory-assets$/);
+    // Only the agent's commit travels: the remote's are prerequisites.
+    const verify = git(w, 'bundle', 'verify', bundle);
+    assert.equal(/requires/.test(verify) || /prerequisite/.test(verify), remoteHas, verify);
+  }
+});

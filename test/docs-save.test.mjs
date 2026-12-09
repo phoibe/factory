@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createRelay } from '../scripts/relay.mjs';
-import { saveKind, saveProblems, allowedFor } from '../scripts/lib/docs-save.mjs';
+import { saveKind, saveProblems, allowedFor, assetProblems } from '../scripts/lib/docs-save.mjs';
 import { L } from '../scripts/lib/labels.mjs';
 
 // Issue #735: at the « Préparer » level the agent holds no write right on the code. It leaves its documents in a local
@@ -291,4 +291,100 @@ test('a stack sheet is only saved from the stack stage, the documents from the o
   assert.equal(gh.calls.length, 0);
   assert.equal(remoteBranch(p, 'claude/issue-7-stack'), null);
   assert.equal(remoteBranch(p, 'claude/docs-7'), null);
+});
+
+// ---- the prototype variants of the questions (scope check of #735) ----
+// At the Préparer level, shots.mjs publish --local commits the images on the local assets branch; the factory pushes
+// them only when every added file is an image under the issue's folder, at the very paths the agent's links name.
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+const ASSETS = 'claude/factory-assets';
+
+test('an assets save may only add images under the compare folder of the issue', () => {
+  assert.deepEqual(assetProblems(raw(['A', 'pr-7/2026-12-09T10-00-00-000Z/compare/v1--desktop.png'], ['A', 'pr-7/t/compare/v2.jpg'], ['A', 'pr-7/t/compare/v3.webp']), 7), []);
+  for (const bad of [['A', 'pr-7/t/compare/v.svg'], ['A', 'pr-7/t/shots.json'], ['A', 'pr-8/t/compare/v.png'], ['A', 'pr-7/compare/v.png'],
+    ['A', 'pr-7/t/x/compare/v.png'], ['M', 'pr-7/t/compare/v.png'], ['D', 'pr-3/t/compare/v.png'], ['A', 'pr-7/t/compare/v.png', '120000'],
+    ['A', 'pr-7/t/compare/v.html'], ['A', 'pr-7/../compare/v.png'], ['A', 'pr-7/t/compare/a\nb.png'], ['A', '.github/workflows/x.png']]) {
+    assert.deepEqual(assetProblems(raw(['A', 'pr-7/t/compare/ok.png'], bad), 7), [bad[1]], bad.join(' '));
+  }
+  assert.equal(assetProblems(':100644 100644 x', 7).length, 1);
+});
+
+// The remote gets an assets branch (or not); the agent commits its images on a local one, as publish --local does.
+function withAssets(p, { remoteHas = true } = {}) {
+  if (remoteHas) {
+    git(p.seed, 'switch', '-q', '--orphan', ASSETS);
+    write(p.seed, { 'pr-3/old/compare/x.png': PNG });
+    git(p.seed, 'add', '-A'); git(p.seed, 'commit', '-qm', 'old'); git(p.seed, 'push', '-q', 'origin', `HEAD:${ASSETS}`);
+    git(p.agent, 'fetch', '-q', 'origin');
+    git(p.agent, 'switch', '-q', '-C', ASSETS, `origin/${ASSETS}`);
+  } else git(p.agent, 'switch', '-q', '--orphan', ASSETS);
+}
+function agentAssets(p, files, { remoteHas = true } = {}) {
+  write(p.agent, files);
+  git(p.agent, 'add', '-A'); git(p.agent, 'commit', '-qm', 'variants');
+  const bundle = join(p.dir, `assets-${Math.random().toString(36).slice(2)}.bundle`);
+  git(p.agent, 'bundle', 'create', '-q', bundle, remoteHas ? `origin/${ASSETS}..${ASSETS}` : ASSETS);
+  return bundle;
+}
+const assetFiles = (p) => git(p.remote, 'ls-tree', '-r', '--name-only', ASSETS).split('\n').sort();
+
+for (const remoteHas of [true, false]) {
+  test(`the variants' images are pushed at their paths, nothing else is said (${remoteHas ? 'branch exists' : 'first images'})`, async () => {
+    const p = project();
+    const gh = fakeGh();
+    withAssets(p, { remoteHas });
+    const bundle = agentAssets(p, { 'pr-7/t1/compare/v1--desktop.png': PNG, 'pr-7/t1/compare/v2--desktop.png': PNG }, { remoteHas });
+    const r = await save(p, gh, bundle, ASSETS, 7, 'grilling');
+    assert.equal(r.saved, true);
+    assert.deepEqual(assetFiles(p), [...(remoteHas ? ['pr-3/old/compare/x.png'] : []), 'pr-7/t1/compare/v1--desktop.png', 'pr-7/t1/compare/v2--desktop.png']);
+    assert.equal(git(p.remote, 'cat-file', '-p', `${ASSETS}:pr-7/t1/compare/v1--desktop.png`).length > 0, true);
+    assert.equal(gh.calls.length, 0);
+  });
+}
+
+test("images saved after another PR's captures landed meanwhile keep both", async () => {
+  const p = project();
+  const gh = fakeGh();
+  withAssets(p);
+  const bundle = agentAssets(p, { 'pr-7/t1/compare/v1.png': PNG });
+  git(p.seed, 'switch', '-q', ASSETS);
+  write(p.seed, { 'pr-5/new/compare/y.png': PNG });
+  git(p.seed, 'add', '-A'); git(p.seed, 'commit', '-qm', 'pr 5'); git(p.seed, 'push', '-q', 'origin', `HEAD:${ASSETS}`);
+  const r = await save(p, gh, bundle, ASSETS, 7, 'grilling');
+  assert.equal(r.saved, true);
+  assert.deepEqual(assetFiles(p), ['pr-3/old/compare/x.png', 'pr-5/new/compare/y.png', 'pr-7/t1/compare/v1.png']);
+});
+
+for (const [what, files] of [
+  ['an svg', { 'pr-7/t/compare/v.svg': '<svg onload="x()"/>' }],
+  ['a page named as an image', { 'pr-7/t/compare/v.png': '<html><script>x()</script></html>' }],
+  ['another issue\'s folder', { 'pr-8/t/compare/v.png': PNG }],
+  ['a shots.json', { 'pr-7/t/compare/v.png': PNG, 'pr-7/t/shots.json': '{}' }],
+  ['a change to another image', { 'pr-3/old/compare/x.png': Buffer.concat([PNG, Buffer.from('x')]) }],
+]) {
+  test(`an assets save with ${what} pushes nothing and says so on the card, without blocking it`, async () => {
+    const p = project();
+    const gh = fakeGh();
+    withAssets(p);
+    const before = remoteBranch(p, ASSETS);
+    const bundle = agentAssets(p, files);
+    const r = await save(p, gh, bundle, ASSETS, 7, 'grilling');
+    assert.equal(r.saved, false);
+    assert.equal(remoteBranch(p, ASSETS), before);
+    assert.equal(of(gh, 'comment').length, 1);
+    assert.equal(of(gh, 'comment')[0][1], 7);
+    assert.ok(!gh.calls.some((c) => c[0] === 'add'));
+  });
+}
+
+test('the same images saved twice (a re-run of the save) are not refused the second time', async () => {
+  const p = project();
+  const gh = fakeGh();
+  withAssets(p);
+  const bundle = agentAssets(p, { 'pr-7/t1/compare/v1.png': PNG });
+  assert.equal((await save(p, gh, bundle, ASSETS, 7, 'grilling')).saved, true);
+  const tip = remoteBranch(p, ASSETS);
+  assert.equal((await save(p, gh, bundle, ASSETS, 7, 'grilling')).saved, true);
+  assert.equal(remoteBranch(p, ASSETS), tip);
+  assert.equal(gh.calls.length, 0);
 });

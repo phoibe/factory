@@ -35,3 +35,30 @@ export function saveProblems(rawDiff, kind) {
   }
   return refused;
 }
+
+// The prototype variants of the questions (agent/stages/grilling.md, step 3 bis): at the « Préparer » level the agent
+// commits them on the local assets branch (shots.mjs publish --local). Only images added under the issue's folder, at
+// the paths shots.mjs writes (pr-<issue>/<run>/compare/<screen>.<image>), are pushed; no SVG (it can carry a script).
+const IMAGE_PATH = /^pr-(\d+)\/[A-Za-z0-9._-]+\/compare\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.(?:png|jpe?g|webp|gif)$/;
+export function assetProblems(rawDiff, issue) {
+  const parts = String(rawDiff || '').split('\0');
+  if (parts.at(-1) === '') parts.pop();
+  const refused = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const m = /^:(\d{6}) (\d{6}) [0-9a-f]+ [0-9a-f]+ ([A-Z])\d*$/.exec(parts[i]);
+    const path = parts[i + 1];
+    if (!m || path === undefined) return [...refused, '(modification illisible)'];
+    const [, , mode, status] = m;
+    const at = IMAGE_PATH.exec(path);
+    if (status !== 'A' || mode !== '100644' || !at || Number(at[1]) !== issue || path.split('/').some((x) => x === '..' || x === '.')) refused.push(path);
+  }
+  return refused;
+}
+
+// The first bytes of the image kinds a save accepts: a file named as an image must be one.
+export function isImageBytes(buf) {
+  const b = Buffer.from(buf || []);
+  const starts = (hex, at = 0) => b.subarray(at, at + hex.length / 2).equals(Buffer.from(hex, 'hex'));
+  return starts('89504e470d0a1a0a') || starts('ffd8ff') || starts('474946383761') || starts('474946383961')
+    || (starts('52494646') && starts('57454250', 8));
+}
