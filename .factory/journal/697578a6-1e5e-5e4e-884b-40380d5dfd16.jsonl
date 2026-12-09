@@ -49,3 +49,4 @@
 {"t":"2026-12-09T14:28:24.949Z","kind":"test","cmd":"grep -n '\"test:e2e\"\\|\"build\"' package.json; (CHROMIUM_PATH=… timeout 590 npm run test:e2e > /tmp/claude-0/-home-user-factory/697578a6-1e5e-5e4e-884b-40380d5dfd16/scratchpad/e2e.log 2>&1; echo EXIT $? ","ok":true,"id":"toolu_0199w71n7hWhChbzxYsU7tZj"}
 {"t":"2026-12-09T14:38:19.671Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 1500 npm run test:e2e > /tmp/claude-0/-home-user-factory/697578a6-1e5e-5e4e-884b-40380d5dfd16/scratchpad/e2e.log 2>&1; echo EXIT $?; grep -E \"^# (tests|pass|fail)|^not ok\" /tmp","ok":true,"id":"toolu_01CxLfHx8qgxotDZEm7pmnvy"}
 {"t":"2026-12-09T14:38:30.069Z","kind":"agent","model":"sonnet","effort":"low","role":"simple","task":"screenshots","label":"Captures avant/après","id":"toolu_01D3hfGoAUjQJR6HYa7NzVCd"}
+{"t":"2026-12-09T14:49:05.712Z","kind":"gate","event":"PreToolUse","id":"toolu_01UebQ793KJRY3qZbk1FDd9N"}
