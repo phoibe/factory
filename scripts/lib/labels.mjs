@@ -5,6 +5,8 @@ export const L = {
   question: 'factory:question',
   audit: 'factory:audit',
   stack: 'factory:stack',
+  // Issue #708: « chasse aux erreurs répétées », opened by the relay alone every 50 delivered requests.
+  hunt: 'factory:hunt',
   // Issue #462: « Amélioration UI », up to 3 rounds of design critique and fixes on every screen.
   uiPolish: 'factory:ui-polish',
   grilling: 'factory:grilling',
@@ -52,6 +54,7 @@ export const LABEL_DEFS = [
   [L.audit, '1d76db', 'Review générale : critique et correction de tous les écrans, puis revue de tout le code'],
   [L.uiPolish, '1d76db', "Amélioration UI : jusqu'à 3 tours de critique et correction de tous les écrans"],
   [L.stack, '1d76db', 'Fiche stack technique à établir : technologies, bibliothèques et services du projet'],
+  [L.hunt, '1d76db', 'Chasse aux erreurs répétées : lancée seule toutes les 50 demandes livrées'],
   [L.question, 'd4c5f9', "Question au sujet du projet : l'agent répond sans rien modifier"],
   [L.grilling, 'fbca04', 'Questions en cours pour clarifier la feature'],
   [L.specReview, 'fbca04', 'Spec à valider : réponds « go »'],
@@ -106,9 +109,10 @@ export const RELEASE_MARKER = '<!-- factory-release -->';
 // Only at the start (after spaces): a request that quotes the marker in its text is no panel request.
 export const startsWithMarker = (body, marker) => String(body || '').trimStart().startsWith(marker);
 
-// The stage that builds a card with no spec: a bug, a general review, a UI improvement, a stack sheet, or else a feature.
+// The stage that builds a card with no spec: a bug, a general review, a UI improvement, a stack sheet, a hunt, or else a feature.
 export const buildStage = (labels) => (labels.includes(L.bug) ? 'bugfix' : labels.includes(L.audit) ? 'audit'
-  : labels.includes(L.uiPolish) ? 'ui-polish' : labels.includes(L.stack) ? 'stack' : 'build');
+  : labels.includes(L.uiPolish) ? 'ui-polish' : labels.includes(L.stack) ? 'stack'
+  : labels.includes(L.hunt) ? 'hunt' : 'build');
 
 // An idea the agent proposed (its issue body carries the agent marker) that the owner has not sorted yet: it waits
 // in « Idées à trier » and is never picked automatically. Writing in it, or « Garder » on the board, makes it a request.

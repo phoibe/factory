@@ -108,8 +108,8 @@ test('role and kind come from the description, derived from the stage without a 
 });
 
 test('the pilot kind follows the stage', () => {
-  assert.deepEqual(['grilling', 'spec', 'build', 'bugfix', 'foundation', 'feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume', 'skills-fix', 'audit', 'ui-polish', 'question', 'docs'].map(pilotKind),
-    ['questions', 'questions', 'build', 'build', 'build', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'audit', 'audit', 'other', 'other']);
+  assert.deepEqual(['grilling', 'spec', 'build', 'bugfix', 'foundation', 'feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume', 'skills-fix', 'audit', 'ui-polish', 'hunt', 'question', 'docs'].map(pilotKind),
+    ['questions', 'questions', 'build', 'build', 'build', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'audit', 'audit', 'audit', 'other', 'other']);
   assert.deepEqual(KINDS, {
     plan: ['questions', 'plan', 'bug', 'framing', 'other'],
     code: ['build', 'task-review', 'design-critique', 'review-fix', 'owner-fix', 'checks-fix', 'other'],
