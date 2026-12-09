@@ -88,3 +88,4 @@
 {"t":"2026-12-09T19:32:12.725Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"scope-check","label":"Vérification de portée","id":"toolu_018aEtAjjXjDcvQsThhWDxAq"}
 {"t":"2026-12-09T19:32:15.905Z","kind":"skill","name":"security-review","id":"toolu_01DRrUmC79BvhKXbwAL5x5ji"}
 {"t":"2026-12-09T19:32:25.481Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"security","label":"Sécurité","id":"toolu_01DQkufHsWt7P1AqA4KH9pyg"}
+{"t":"2026-12-09T19:34:34.145Z","kind":"test","cmd":"grep -n -i \"stable\\|promotion\\|promu\" docs/plans/issue-734.md | cut -c1-300 | head -20; node .factory/scripts/thread.mjs 734 2>/dev/null | grep -n -i \"stable\\|promotion\\|version 1\\|ancien\\|fenêtre\" | ","ok":true,"id":"toolu_011obvFp4YdAupiM5y8DPtQQ"}
