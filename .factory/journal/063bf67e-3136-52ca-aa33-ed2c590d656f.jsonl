@@ -46,3 +46,4 @@
 {"t":"2026-12-09T23:17:31.456Z","kind":"test","cmd":"mkdir -p /home/user/factory/.claude/worktrees/agent-a701456a14db52b29/test && cat > /home/user/factory/.claude/worktrees/agent-a701456a14db52b29/test/panel-wake.test.mjs <<'EOF'\n// Issue #754: the « R","ok":false,"id":"toolu_01VSXJ5X1XUaKHXS7aJAu2au"}
 {"t":"2026-12-09T23:18:02.673Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 2","copy":true,"id":"toolu_014kBZ9YsrTkvcdEJmaMaNLC"}
 {"t":"2026-12-09T23:18:09.156Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 8","copy":true,"id":"toolu_01Q53xhu9AZKqGrX8uPaVT25"}
+{"t":"2026-12-09T23:18:17.231Z","kind":"skill","name":"test-driven-development","id":"toolu_01UsAWoq1kWBPXbJ7gHjHAU7"}
