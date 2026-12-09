@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -517,7 +517,8 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const failed = await run(['phoibe/prive'], { env: { FAKE_CONFIG_FAILS: '1' } });
     assert.notEqual(failed.code, 0);
     assert.deepEqual(markers(failed.fake), ['.installing-phoibe-prive-1']);
-    assert.equal(readFileSync(join(failed.fake, 'runners', '.installing-phoibe-prive-1'), 'utf8').trim(), 'devbox-prive-1');
+    // The marker names the project as well as the runner: another project's folder can bear the same name (B4).
+    assert.equal(readFileSync(join(failed.fake, 'runners', '.installing-phoibe-prive-1'), 'utf8').trim(), 'phoibe/prive devbox-prive-1');
     const again = await run(['phoibe/prive'], { fake: failed.fake });
     assert.equal(again.code, 0, again.out);
     assert.match(again.out, /devbox-prive-1[^\n]*moitié/);
@@ -532,7 +533,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const unit1 = join(fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-1.service');
     const before = [readFileSync(join(one, '.runner')), readFileSync(join(one, 'runsvc.sh')), readFileSync(unit1), lineOf(first.runners, 'devbox-prive-1')];
     const id2 = lineOf(first.runners, 'devbox-prive-2').split(' ')[0];
-    writeFileSync(join(fake, 'runners', '.installing-phoibe-prive-2'), 'devbox-prive-2\n');
+    writeFileSync(join(fake, 'runners', '.installing-phoibe-prive-2'), 'phoibe/prive devbox-prive-2\n');
     writeFileSync(join(fake, 'runners.txt'), first.runners.replace(/(devbox-prive-2 \S+) online/, '$1 offline'));
     const r = await run(['phoibe/prive'], { fake });
     assert.equal(r.code, 0, r.out);
@@ -549,7 +550,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
 
   test('a marker left beside a runner that is in fact online only loses the marker', async () => {
     const first = await run(['phoibe/prive']);
-    writeFileSync(join(first.fake, 'runners', '.installing-phoibe-prive-2'), 'devbox-prive-2\n');
+    writeFileSync(join(first.fake, 'runners', '.installing-phoibe-prive-2'), 'phoibe/prive devbox-prive-2\n');
     const r = await run(['phoibe/prive'], { fake: first.fake });
     assert.equal(r.code, 0, r.out);
     assert.doesNotMatch(r.log, /DELETE|systemctl disable/);
@@ -587,8 +588,8 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const before = [readFileSync(join(hand, '.runner')), readFileSync(handUnit)];
     mkdirSync(join(fake, 'runners', 'phoibe-autre-1'));
     writeFileSync(join(fake, 'runners', 'phoibe-autre-1', 'keep'), 'x');
-    writeFileSync(join(fake, 'runners', '.installing-phoibe-autre-1'), 'devbox-autre-1\n');
-    writeFileSync(join(fake, 'runners', '.installing-phoibe-prive-1'), 'devbox-prive-1\n');
+    writeFileSync(join(fake, 'runners', '.installing-phoibe-autre-1'), 'phoibe/autre devbox-autre-1\n');
+    writeFileSync(join(fake, 'runners', '.installing-phoibe-prive-1'), 'phoibe/prive devbox-prive-1\n');
     writeFileSync(join(fake, 'runners.txt'), first.runners.replace(/(devbox-prive-1 \S+) online/, '$1 offline'));
     const r = await run(['phoibe/prive'], { fake, env });
     assert.equal(r.code, 0, r.out);
@@ -603,7 +604,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   test('a count of runners to add that fails stops the command instead of installing unchecked', async () => {
-    const steps = 'check_machine() { :; }; need_gh() { :; }; check_project() { :; }; pick_user() { :; }; runner_names() { :; }; clean_half_installed() { :; };'
+    const steps = 'check_machine() { :; }; need_gh() { :; }; check_project() { :; }; pick_user() { :; }; runner_names() { :; }; clean_half_installed() { :; }; clean_leftovers() { :; }; install_disk_report() { :; };'
       + ' count_additions() { echo 3; false; }; ensure_user() { echo UNCHECKED-INSTALL; }; install_software() { :; }; ensure_runners() { :; };';
     const r = await sourced(`${steps} main phoibe/prive`);
     assert.notEqual(r.code, 0, r.out);
@@ -622,7 +623,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const first = await run(['phoibe/prive']);
     const two = join(first.fake, 'runners', 'phoibe-prive-2');
     writeFileSync(join(two, '.runner'), '{\n  "agentName": "devbox-autre-9",\n  "gitHubUrl": "https://github.com/phoibe/autre"\n}\n');
-    writeFileSync(join(first.fake, 'runners', '.installing-phoibe-prive-2'), 'devbox-prive-2\n');
+    writeFileSync(join(first.fake, 'runners', '.installing-phoibe-prive-2'), 'phoibe/prive devbox-prive-2\n');
     writeFileSync(join(first.fake, 'runners.txt'), first.runners.replace(/(devbox-prive-2 \S+) online/, '$1 offline'));
     const r = await run(['phoibe/prive'], { fake: first.fake });
     assert.ok(existsSync(join(two, '.runner')), r.out);
@@ -643,6 +644,98 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.ok(!existsSync(join(r.fake, 'runners', 'phoibe-prive-1')));
     assert.deepEqual(markers(r.fake), []);
     assert.doesNotMatch(r.log, /config\.sh|registration-token/);
+  });
+
+  // An install cut by the version before #745 (the incident of the request): a folder half unpacked, no marker, no
+  // name, nothing registered on GitHub.
+  async function cutBeforeMarkers(folder, args) {
+    const first = await run(['phoibe/prive']);
+    const fake = first.fake;
+    if (folder === 'phoibe-prive-2') {
+      rmSync(join(fake, 'runners', folder), { recursive: true });
+      rmSync(join(fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-2.service'));
+      writeFileSync(join(fake, 'runners.txt'), first.runners.split('\n').filter((l) => !/ devbox-prive-2 /.test(l)).join('\n'));
+    }
+    mkdirSync(join(fake, 'runners', folder, 'bin'), { recursive: true });
+    writeFileSync(join(fake, 'runners', folder, 'bin', 'Runner.Listener'), 'x');
+    disk(72 * GB, 3 * GB, fake);
+    return run(args, { fake });
+  }
+
+  for (const [what, folder, args] of [['numbered', 'phoibe-prive-2', ['phoibe/prive']], ['light', 'phoibe-prive-leger', ['phoibe/prive', '--leger']]]) {
+    test(`on a full disk, a ${what} runner cut before this version is removed before the free space is read, then the addition is refused`, async () => {
+      const r = await cutBeforeMarkers(folder, args);
+      assert.notEqual(r.code, 0, r.out);
+      assert.ok(!existsSync(join(r.fake, 'runners', folder)), r.out);
+      const removed = r.log.search(new RegExp(`^(sudo )?rm -rf \\S*/runners/${folder}$`, 'm'));
+      const measured = r.log.search(/^df -Pk .*\n(?![\s\S]*^df -Pk)/m);
+      assert.ok(removed >= 0 && removed < measured, `the room it frees is counted:\n${r.log}`);
+      assert.equal(sizes(r.out).length, 3, r.out);
+      assert.doesNotMatch(r.log, /config\.sh|registration-token/);
+    });
+  }
+
+  test('a relaunch refused for want of room still installs the free space reporter (it adds no runner)', async () => {
+    const r = await cutBeforeMarkers('phoibe-prive-2', ['phoibe/prive']);
+    assert.notEqual(r.code, 0, r.out);
+    assert.ok(existsSync(join(r.fake, 'lib', 'disk-report.sh')), r.out);
+    assert.match(r.log, /^systemctl enable --now factory-dev-disk\.timer$/m);
+    assert.ok(reported(r.log), 'a first reading is sent');
+    assert.doesNotMatch(r.log, /config\.sh|registration-token|useradd|apt-get/);
+  });
+
+  test('with nothing to add, the free space reporter is installed all the same', async () => {
+    const first = await run(['phoibe/prive']);
+    rmSync(join(first.fake, 'lib'), { recursive: true });
+    rmSync(join(first.fake, 'systemd', 'factory-dev-disk.timer'));
+    const again = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(again.code, 0, again.out);
+    assert.match(again.out, /Rien à ajouter/);
+    assert.ok(existsSync(join(first.fake, 'lib', 'disk-report.sh')));
+    assert.ok(existsSync(join(first.fake, 'systemd', 'factory-dev-disk.timer')));
+  });
+
+  test('a runner beyond the two wanted that takes a job while the command runs is left alone', async () => {
+    const fake = await threeRunners();
+    // The job starts while the first free space reading is sent (the command waits for it).
+    const hooks = join(fake, 'hooks');
+    mkdirSync(hooks);
+    writeFileSync(join(hooks, 'systemctl'), `#!/usr/bin/env bash\nif [ "$1" = start ] && [ "$2" = factory-dev-disk.service ]; then sed -i 's/^333 \\(.*\\) online$/333 \\1 online true/' "$FAKE/runners.txt"; fi\nexec ${STUBS}/systemctl "$@"\n`);
+    chmodSync(join(hooks, 'systemctl'), 0o755);
+    const r = await run(['phoibe/prive'], { fake, env: { PATH: `${hooks}:${STUBS}:/usr/bin:/bin` } });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.runners, /^333 devbox-prive-3 .* online true$/m);
+    assert.ok(existsSync(join(fake, 'runners', 'phoibe-prive-3')));
+    assert.doesNotMatch(r.log, /DELETE|disable --now/);
+    assert.match(r.out, /devbox-prive-3 occupé par une tâche/);
+  });
+
+  test('a project named « X-leger » and project « X » never clean each other\'s half-installed runners', async () => {
+    const first = await run(['phoibe/prive']);
+    const fake = first.fake;
+    const R = join(fake, 'runners');
+    // Project « prive-leger »'s runner 1, install under way: its folder is the one « prive » would give a light runner 1.
+    mkdirSync(join(R, 'phoibe-prive-leger-1', 'bin'), { recursive: true });
+    writeFileSync(join(R, '.installing-phoibe-prive-leger-1'), 'phoibe/prive-leger devbox-prive-leger-1\n');
+    // « prive »'s light runner 2, cut halfway: same folder and runner name as « prive-leger »'s runner 2.
+    mkdirSync(join(R, 'phoibe-prive-leger-2', 'bin'), { recursive: true });
+    writeFileSync(join(R, '.installing-phoibe-prive-leger-2'), 'phoibe/prive devbox-prive-leger-2\n');
+    // Seen from « prive-leger » (its functions run directly: the fake GitHub only knows « prive »).
+    const seen = await sourced(`REPO=phoibe/prive-leger; RUNNER_HOME=${R}; SCAN_DIRS=${join(fake, 'elsewhere')}; SYSTEMD_DIR=${join(fake, 'systemd')}; RUNNER_USER=factory-runner; RUNNER_LIST=''; PREFIX=devbox-prive-leger-; SLUG=phoibe-prive-leger; list_runners() { :; }; clean_half_installed`);
+    assert.equal(seen.code, 0, seen.out);
+    assert.ok(existsSync(join(R, 'phoibe-prive-leger-2', 'bin')), seen.out);
+    assert.ok(existsSync(join(R, '.installing-phoibe-prive-leger-2')));
+    assert.doesNotMatch(seen.out, /leger-2[^\n]*moitié/);
+    assert.match(seen.out, /devbox-prive-leger-1[^\n]*moitié/, 'its own runner 1 does go');
+    mkdirSync(join(R, 'phoibe-prive-leger-1', 'bin'), { recursive: true });
+    writeFileSync(join(R, '.installing-phoibe-prive-leger-1'), 'phoibe/prive-leger devbox-prive-leger-1\n');
+    // Seen from « prive »: its own light runner 2 goes, « prive-leger »'s runner 1 stays.
+    const mine = await run(['phoibe/prive'], { fake });
+    assert.equal(mine.code, 0, mine.out);
+    assert.ok(existsSync(join(R, 'phoibe-prive-leger-1', 'bin')), mine.out);
+    assert.ok(existsSync(join(R, '.installing-phoibe-prive-leger-1')));
+    assert.doesNotMatch(mine.out, /prive-leger-1[^\n]*moitié/);
+    assert.match(mine.out, /devbox-prive-leger-2[^\n]*moitié/);
   });
 
   test('the server reports its free space to the factory every 5 minutes, under the account logged in with gh', async () => {

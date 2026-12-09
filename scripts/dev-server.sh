@@ -300,9 +300,9 @@ add_runner() {
   local name=$1 dir=$2 archive token
   shift 2
   [ $# -gt 0 ] || set -- --labels "$LABEL"
-  # Written before anything else of this runner: a relaunch then knows it was started and not finished
-  # (clean_half_installed). A disk too full to hold it stops here, before the archive or the registration.
-  printf '%s\n' "$name" | as_runner tee "$(marker_for "${dir##*/}")" >/dev/null \
+  # Written before anything else of this runner, with its project and name: a relaunch then knows it was started and
+  # not finished (clean_half_installed), and by which project (another one's folder can bear the same name). A disk too full to hold it stops here, before the archive or the registration.
+  printf '%s %s\n' "$REPO" "$name" | as_runner tee "$(marker_for "${dir##*/}")" >/dev/null \
     || die "Je n'arrive pas à écrire dans le dossier des runners (disque plein, ou droits modifiés) : rien n'a été ajouté. Vérifiez la place libre, puis relancez la commande."
   archive=$(runner_archive)
   runner_dependencies "$archive"
@@ -393,8 +393,10 @@ ensure_runners() {
   say "Runners de $REPO sur le serveur"
   local count=0 id name labels status busy dir n extras=""
   CHANGED=0
+  # Read again here, not reused from the start: a runner may have taken a job during the install steps (minutes), and
+  # one busy with a job is never removed below.
+  RUNNER_LIST=$(list_runners)
   prune_dead
-  clean_leftovers
   # The list comes on fd 3: the commands inside the loop keep the terminal as their input.
   while read -r id name labels status busy <&3; do
     [ -n "$id" ] || continue
@@ -548,14 +550,21 @@ drop_half_installed() {
 }
 
 # Runners of this project whose install was cut (marker left by add_runner): removed entirely before anything is
-# added, unless GitHub sees them online (the install did finish: only the marker goes). Light runners cut before the
-# markers existed (folder without a name, runner offline on GitHub) are removed the same way.
+# added, unless GitHub sees them online (the install did finish: only the marker goes). The first light runner cut
+# before the markers existed (folder without a name, runner offline or absent on GitHub) is removed the same way;
+# numbered runners cut then are clean_leftovers' work.
 clean_half_installed() {
-  local f base name dir id rname labels status busy n
+  local f base name dir id rname labels status busy mrepo mname
   while IFS= read -r f <&3; do
     [ -n "$f" ] || continue
     base=${f##*/.installing-}
     name=$(name_for "$base") || continue
+    # Only a marker that names this project and this runner: « X-leger »'s runner n has the folder and the name of
+    # « X »'s light runner n.
+    read -r mrepo mname <<EOF
+$(root cat "$f" 2>/dev/null | head -1 || true)
+EOF
+    [ "$mrepo" = "$REPO" ] && [ "$mname" = "$name" ] || continue
     dir="$RUNNER_HOME/$SLUG-${name#"$PREFIX"}"
     read -r id rname labels status busy <<EOF
 $(github_line "$name")
@@ -568,18 +577,20 @@ EOF
   done 3<<EOF
 $(root find "$RUNNER_HOME" -mindepth 1 -maxdepth 1 -type f -name '.installing-*' 2>/dev/null || true)
 EOF
-  for n in $(seq 1 "$WANTED_LIGHT"); do
-    if [ "$n" = 1 ]; then base="$SLUG-leger"; else base="$SLUG-leger-$n"; fi
-    name=$(name_for "$base")
-    dir="$RUNNER_HOME/$base"
-    exists "$dir" && [ -z "$(runner_name "$dir")" ] || continue
+  # Only the first light runner's folder (« <slug>-leger »): no other project's folder can bear that name, whereas
+  # « <slug>-leger-<n> » is also the folder of project « X-leger »'s runner n, which nothing here can tell apart.
+  base="$SLUG-leger"
+  name=$(name_for "$base")
+  dir="$RUNNER_HOME/$base"
+  if exists "$dir" && [ -z "$(runner_name "$dir")" ] && ! exists "$(marker_for "$base")"; then
     read -r id rname labels status busy <<EOF
 $(github_line "$name")
 EOF
-    [ -n "$id" ] && [ "$status" != online ] && [ "$busy" != true ] || continue
-    left_alone "$name" "$dir" && continue
-    drop_half_installed "$name" "$dir" "$id"
-  done
+    # Offline on GitHub, or never registered there (cut while the archive was unpacked).
+    if [ "$status" != online ] && [ "$busy" != true ] && ! left_alone "$name" "$dir"; then
+      drop_half_installed "$name" "$dir" "$id"
+    fi
+  fi
 }
 
 # The number of runners this run will add (add_runner calls of ensure_runners and ensure_light_runner), light
@@ -738,12 +749,17 @@ main() {
   check_project
   pick_user
   runner_names
+  # What an earlier install left behind goes first, even on a disk too full to add anything: it frees room, which
+  # the check below then counts (installs cut by this version, then by earlier ones).
   clean_half_installed
-  # Nothing is written on the server, and no runner registered, before the room for the whole set is known.
+  clean_leftovers
+  # The reporter first too: only small files of the administrator, no runner, and a refused run is the one whose
+  # free space the panel most needs to show.
+  install_disk_report
+  # No runner is written on the server, and none registered, before the room for the whole set is known.
   # An assignment, not an argument: a failed count stops the script (set -e ignores a failing « $(…) » argument).
   additions=$(count_additions "$light")
   check_space "$additions"
-  install_disk_report
   ensure_user
   install_software
   ensure_runners

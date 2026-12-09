@@ -240,10 +240,14 @@ même commande.
   gardent leur valeur précédente. Un projet privé qui devrait être sur le serveur passe sur GitHub avec
   `reason: "full"` tant que `full` est vrai (`"offline"` l'emporte). Un seul serveur de dev : un second qui ferait
   le relevé écraserait la même variable.
-- Une installation en cours pose dans le dossier des runners un repère `.installing-<nom du runner>`, retiré à la
-  fin. À la relance, un repère restant désigne le runner à moitié installé que la commande retire (jamais un runner
-  en ligne chez GitHub, occupé, installé à la main ou hors de ce dossier) ; si le runner est en fait en ligne, seul
-  le repère est retiré.
+- Une installation en cours pose dans le dossier des runners un repère `.installing-<dossier du runner>` qui
+  contient le projet et le nom du runner, retiré à la fin. À la relance, un repère restant de ce projet désigne le
+  runner à moitié installé que la commande retire (jamais un runner en ligne chez GitHub, occupé, installé à la main,
+  hors de ce dossier ou d'un autre projet, même si son dossier porte le même nom, comme « X » et « X-leger ») ; si le
+  runner est en fait en ligne, seul le repère est retiré. Ce ménage, et celui des dossiers laissés par une version
+  plus ancienne, passent avant la mesure de la place : la place qu'ils libèrent est comptée. Le relevé de la place
+  est installé avant ce contrôle, même quand l'ajout est ensuite refusé (il n'écrit que de petits fichiers de
+  l'administrateur, aucun runner).
 - Réservation de la machine (issue #740, ADR 0048 à 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
   sous `.factory/scripts/machine-turn.mjs`. La machine est tenue par un `flock` sur `/run/lock/factory-machine.lock`
   (le fichier de la factory, distinct de `/run/lock/pulsar-suites.lock` des Pulsars) ; l'état est dans le dossier
