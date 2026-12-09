@@ -200,7 +200,12 @@ export function renderRules() {
             if (Number.isInteger(v) && v >= 5 && v <= 180) return update(setPath(c, 'checksMinutes', v));
             e.target.value = String(c.checksMinutes ?? 30);
             toast('Entre 5 et 180 minutes.');
-          } }))));
+          } }))),
+    // Issue #740: only where the checks run on the dev server; on GitHub's machines nothing is reserved.
+    ...(effectiveMachine({ isPrivate: app.current.repo.private, project: c.machine, general: machine.general }) === 'dev-server'
+      ? [el('div', { class: 'row' }, checkbox('reserveMachine', c.reserveMachine !== false, (on) => update(setPath(c, 'reserveMachine', on))),
+        el('label', { for: 'reserveMachine' }, 'Réserver le serveur de dev pendant les contrôles'))]
+      : []));
   const extras = extraChecksFieldset(c, update);
   // One « Savoir-faire » block, one row per pack: its switch, its name, how many of its skills are on, and the fold to pick them.
   const packs = el('fieldset', {}, el('legend', {}, 'Savoir-faire'),

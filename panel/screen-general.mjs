@@ -3,6 +3,7 @@ import { errorText } from './errors.mjs';
 import { readRunnersFile, ensureRunnersBranch } from './machine.mjs';
 import { MODEL_ROLES, MODEL_FAMILIES, EFFORT_LEVELS, MODES, familyLabel, roleModel, roleEffort, economyOn, modeOf, hasFable, withoutFable } from './models.mjs';
 import { frenchSpaces } from './stack.mjs';
+import { DEFAULT_NIGHT, isHour, readNight } from './settings.mjs';
 import { FACTORY_REPO, MACHINE_CHOICES, $, app, el, toast, machineRadios, onReset, onUnsaved, onView, shown, setGeneralOpen, provide, call } from './common.mjs';
 import { api } from './github.mjs';
 
@@ -14,12 +15,12 @@ const RUNNERS_BRANCH = 'factory-runners';
 const runnersFile = (path) => readRunnersFile(api, path);
 
 // Writes the general settings (machine, models, efforts and « Revues allégées », the `economy` field) on the factory's branch (created if it does not exist yet).
-async function writeGeneral({ machine: choice, models, efforts, economy }) {
+async function writeGeneral({ machine: choice, models, efforts, economy, night }) {
   await ensureRunnersBranch(api);
   const fresh = await runnersFile('settings.json');
   // Keeps what changed there since the page loaded (runner labels, the « Consommation » page's `quota`): only the machine
-  // and the models, efforts and economy mode are written from here (always, so a reset effort leaves the file).
-  const body = JSON.stringify({ ...(fresh.json || call('machineSettings') || {}), machine: choice, models, efforts, economy }, null, 2) + '\n';
+  // and the models, efforts, economy mode and night (issue #740) are written from here (always, so a reset effort leaves the file).
+  const body = JSON.stringify({ ...(fresh.json || call('machineSettings') || {}), machine: choice, models, efforts, economy, night }, null, 2) + '\n';
   const res = await api(`/repos/${FACTORY_REPO}/contents/settings.json`, {
     method: 'PUT',
     body: JSON.stringify({ message: 'chore(factory): general settings from the panel', content: toBase64(body), branch: RUNNERS_BRANCH, ...(fresh.sha ? { sha: fresh.sha } : {}) }),
@@ -30,15 +31,16 @@ async function writeGeneral({ machine: choice, models, efforts, economy }) {
 // ---- « Réglages généraux » (issue #544): a page of its own, for every project ----------------------------------------
 // `saved` is what the factory's branch holds, as text, to know when something changed.
 // `read`: the read on its way, with the session and the project it was started for.
-const GENERAL_START = { machine: 'dev-server', models: {}, efforts: {}, economy: true, saved: '', unreadable: false, from: null, read: null, shown: null };
+const GENERAL_START = { machine: 'dev-server', models: {}, efforts: {}, economy: true, night: { ...DEFAULT_NIGHT }, saved: '', unreadable: false, from: null, read: null, shown: null };
 const general = { ...GENERAL_START };
-const generalValue = () => JSON.stringify({ machine: general.machine, models: general.models, efforts: general.efforts, economy: general.economy });
+const generalValue = () => JSON.stringify({ machine: general.machine, models: general.models, efforts: general.efforts, economy: general.economy, night: general.night });
 const generalDirty = () => !general.unreadable && general.saved !== '' && generalValue() !== general.saved;
 const generalFrom = (raw) => ({
   machine: raw?.machine === 'github' ? 'github' : 'dev-server',
   models: Object.fromEntries(MODEL_ROLES.map((r) => [r.id, roleModel(raw, r.id)])),
   efforts: Object.fromEntries(MODEL_ROLES.map((r) => [r.id, roleEffort(raw, r.id)])), // issue #630
   economy: economyOn(raw),
+  night: readNight(raw?.night), // issue #740
 });
 
 // `from` is the element to give the focus back to on closing (the top button, or the Paramètres link). The page opens
@@ -140,9 +142,23 @@ function renderGeneral() {
   const usageLink = el('p', { class: 'usage-link' }, el('button', { type: 'button', id: 'usage-open', class: 'link-button', onclick: () => call('openUsage').catch((err) => toast(errorText(err))) }, 'Voir la consommation'));
   const tasks = el('fieldset', { class: 'machine' }, el('legend', {}, 'Machine des tâches'),
     ...machineRadios('machine-general', MACHINE_CHOICES, general.machine, (v) => { general.machine = v; renderGeneral(); }, general.unreadable));
+  // Issue #740: the hours a branch suite takes the machine in its turn of arrival. An hour out of 0–23, or both ends
+  // equal, is refused and the previous one comes back.
+  const hour = (end, label) => el('div', {},
+    el('label', { for: `night-${end}` }, label),
+    el('input', { type: 'number', id: `night-${end}`, min: '0', max: '23', inputmode: 'numeric', disabled: general.unreadable, value: String(general.night[end]),
+      onchange: (e) => {
+        const v = e.target.value.trim() === '' ? NaN : Number(e.target.value);
+        const other = general.night[end === 'from' ? 'to' : 'from'];
+        if (isHour(v) && v !== other) { general.night = { ...general.night, [end]: v }; return renderGeneral(); }
+        e.target.value = String(general.night[end]);
+        toast(isHour(v) ? 'Le début et la fin doivent différer.' : 'Entre 0 et 23.');
+      } }));
+  const night = el('fieldset', { class: 'night' }, el('legend', {}, 'Nuit des suites de branche'),
+    el('div', { class: 'row night-row' }, hour('from', 'De'), hour('to', 'à'), el('span', { class: 'muted' }, 'heure de Paris')));
   const dirty = generalDirty();
   const failed = general.unreadable ? [el('p', { class: 'machine-status machine-alert warn', role: 'alert' }, 'Impossible de lire les réglages actuels. Réessayez dans un instant.')] : [];
-  $('general').replaceChildren(...failed, models, usageLink, tasks, el('div', { class: 'savebar' },
+  $('general').replaceChildren(...failed, models, usageLink, tasks, night, el('div', { class: 'savebar' },
     el('button', { type: 'submit', class: 'secondary', disabled: !dirty || general.unreadable }, 'Enregistrer'),
     el('span', { class: 'muted' }, general.unreadable ? '' : dirty ? 'Modifications non enregistrées' : 'Tout est enregistré')));
   if (focused) { const back = $(focused); (back && !back.disabled ? back : $('mode'))?.focus(); }
@@ -160,6 +176,7 @@ async function saveGeneral(e) {
       models: Object.fromEntries(MODEL_ROLES.filter((r) => general.models[r.id] !== r.default).map((r) => [r.id, general.models[r.id]])),
       efforts: Object.fromEntries(MODEL_ROLES.filter((r) => general.efforts[r.id] !== r.effort).map((r) => [r.id, general.efforts[r.id]])),
       economy: general.economy,
+      night: general.night,
     });
     general.saved = generalValue();
     // The dev server check applies the change now instead of at its next run (15 minutes at most).
@@ -171,7 +188,7 @@ async function saveGeneral(e) {
 }
 
 onReset(() => {
-  Object.assign(general, GENERAL_START, { models: {}, efforts: {} }); closeGeneral();
+  Object.assign(general, GENERAL_START, { models: {}, efforts: {}, night: { ...DEFAULT_NIGHT } }); closeGeneral();
 });
 onView((e) => {
   if (e.what !== 'screen') return;
