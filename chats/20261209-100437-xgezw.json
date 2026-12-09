@@ -1,0 +1,29 @@
+{
+ "id": "20261209-100437-xgezw",
+ "title": "Règle de rédaction des tests à ajouter pour tous les projets.",
+ "state": "open",
+ "created": "2026-12-09T10:04:51Z",
+ "updated": "2026-12-09T10:04:51Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Règle de rédaction des tests à ajouter pour tous les projets.\n\nContexte : sur Pulsar Wheel (v0.21.0), un test de livraison est resté rouge après la fusion. Un message avait changé de formulation et le test attendait encore l'ancienne phrase. Résultat : la mise en production automatique a été bloquée.\n\nDemande : consigner aux agents qui écrivent les tests qu'un test ne doit pas dépendre :\n1. de la formulation exacte d'un message. Il doit vérifier ce qui compte (refus, état final, alerte envoyée) ;\n2. de la vitesse de la machine. Il faut éviter les attentes chronométrées serrées, ou les borner largement.\n\nÀ étudier : si la Factory peut aussi repérer les tests qui échouent par moments, ou qui ne jouent pas pareil avant et après la fusion.",
+   "images": [],
+   "at": "2026-12-09T10:04:51Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, c'est faisable, et rien ne le couvre aujourd'hui. Ce que j'ai lu dans les consignes des agents:\n\n- **Règle de rédaction des tests:** elle n'existe pas. Les consignes de construction demandent d'écrire les tests d'abord et de les faire passer, mais ne disent rien sur la formulation des messages ni sur les attentes chronométrées. C'est un ajout simple, qui vaudrait pour tous les projets.\n- **Tests qui échouent par moments:** la Factory ne les repère pas. Un test rouge est corrigé, mais personne ne vérifie s'il est instable. Rien ne compare non plus ses résultats avant et après la fusion.\n\nPour la partie à étudier, voici deux pistes:\n- Relancer plusieurs fois un test nouveau ou modifié avant de livrer, pour voir s'il change de résultat.\n- Quand un test devient rouge après la fusion alors qu'il était vert avant, le signaler comme «test fragile» plutôt que comme un vrai défaut du produit.\n\nJe n'ai pas vérifié si l'une ou l'autre est réalisable avec les contrôles actuels. C'est à étudier.\n\n➡️ Relisez la carte ci-dessous et cliquez si elle vous convient. Dites-moi ce qu'il faut changer sinon.",
+   "at": "2026-12-09T10:04:51Z",
+   "proposals": [
+    {
+     "id": "fabc217b-0",
+     "kind": "feature",
+     "title": "Règle de rédaction des tests : pas de dépendance au texte exact ni à la vitesse, et repérage des tests instables",
+     "body": "Demande du propriétaire, pour tous les projets : consigner aux agents qui écrivent les tests qu'un test ne doit pas dépendre :\n1. de la formulation exacte d'un message. Il doit vérifier ce qui compte (refus, état final, alerte envoyée) ;\n2. de la vitesse de la machine. Il faut éviter les attentes chronométrées serrées, ou les borner largement.\n\nContexte : sur Pulsar Wheel (v0.21.0), un test de livraison est resté rouge après la fusion. Un message avait changé de formulation et le test attendait encore l'ancienne phrase. La mise en production automatique a été bloquée.\n\nCe qui existe : les consignes de l'étape de construction demandent d'écrire les tests d'abord (TDD) et de les faire passer, mais ne contiennent aucune règle sur la formulation des messages ni sur les attentes chronométrées. Il n'y a aucun repérage des tests instables.\n\nÀ étudier : si la Factory peut aussi repérer les tests qui échouent par moments, ou qui ne donnent pas le même résultat avant et après la fusion. Pistes : relancer plusieurs fois les tests nouveaux ou modifiés avant la livraison ; signaler un test passé de vert à rouge après la fusion comme «test fragile» plutôt que comme un défaut du produit.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
