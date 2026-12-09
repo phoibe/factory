@@ -60,28 +60,22 @@ test('on Cloud Claude, no dispatch of whole journeys is a run description: relea
 });
 
 test('on the fallback engine, the end of a run whose agent did nothing asks for one replay, and the replay starts nothing', async () => {
-  const { world, sent, gh } = watched({ config: config('github-actions') });
+  // The world plays the fallback agent job, then the release job of the same run (test/sim/world.mjs): this agent did nothing.
+  const { world, sent } = watched({ config: config('github-actions'), agent: { bugfix: 'die' } });
   const n = await world.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] });
-  // The launch: one run description, sent by fireAgent. The fake world plays no fallback agent: it did nothing.
-  assert.equal(sent.length, 1);
+  // The launch: one run description, sent by fireAgent.
   assert.equal(kindOf(sent[0]), 'dispatch');
-  const payload = JSON.parse(sent[0]);
-  assert.equal(payload.stage, 'bugfix');
-  assert.ok(world.labels(n).includes(L.running));
-  // The release job of that run, with the real code, then every run it starts, until nothing moves.
-  const before = sent.length;
-  const spied = { ...gh(), dispatch: async (wf, ref, inputs) => { sent.push(inputs?.payload || ''); return gh().dispatch(wf, ref, inputs); } };
-  await createRelay({ gh: spied, repo: 'phoibe/app', config: config('github-actions'), env: {}, log: () => {}, sleep: async () => {} }).release(payload);
-  await world.settle();
-  const after = sent.slice(before);
+  assert.equal(JSON.parse(sent[0]).stage, 'bugfix');
+  // Then the release job of that run, and every run it starts, until nothing moves.
+  const after = sent.slice(1);
   assert.deepEqual(after.map((p) => JSON.parse(p)), [{ replay: n }]);
   assert.deepEqual(after.map(kindOf), ['replay']);
   assert.ok(!world.labels(n).includes(L.running), 'the lock is off');
-  assert.equal(world.fires.length, 0, 'no routine was called');
+  assert.deepEqual(world.fires.map((f) => f.level), ['build'], 'one agent job, no routine');
 });
 
 test('nothing release may dispatch is read as a run description', () => {
-  for (const payload of [{ replay: 7 }, { checksFor: 12 }]) assert.notEqual(kindOf(JSON.stringify(payload)), 'dispatch', JSON.stringify(payload));
+  for (const payload of [{ replay: 7 }, { checksFor: 12 }, { pushed: 12 }]) assert.notEqual(kindOf(JSON.stringify(payload)), 'dispatch', JSON.stringify(payload));
   // What fireAgent sends is one, and only it: a stage, an issue.
   assert.equal(kindOf(JSON.stringify({ repo: 'phoibe/app', issue: 7, pr: null, stage: 'build' })), 'dispatch');
 });

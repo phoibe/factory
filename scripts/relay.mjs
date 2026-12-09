@@ -25,6 +25,7 @@ import { takeoverPart } from './relay/takeover.mjs';
 import { pausePart } from './relay/pause.mjs';
 import { huntPart } from './relay/hunt.mjs';
 import { docsSavePart } from './relay/docs-save.mjs';
+import { agentEndPart } from './relay/agent-end.mjs';
 import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
@@ -34,7 +35,7 @@ export { eventFromPayload, strangerMessage };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const ctx = { gh, repo, config, env, fetchImpl, now, log, sleep };
-  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart]) Object.assign(ctx, part(ctx));
+  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, agentEndPart]) Object.assign(ctx, part(ctx));
   const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, outputs } = ctx;
   return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, outputs };
 }
@@ -109,7 +110,11 @@ async function main() {
   } else if (command === 'release') {
     // The lock and the replay need no queue lock: done first, they never wait behind it. Then the place the run may
     // have freed is filled at once (issue #384), under the same lock as the decisions.
-    await relay.release(JSON.parse(fromJobOutput(process.env.PAYLOAD) || '{}'));
+    // HEADS: the card's PRs as decide saw them; AGENT_RESULT: the results of the three agent jobs (one ran, issue #735).
+    let heads = null;
+    try { heads = process.env.HEADS ? JSON.parse(process.env.HEADS) : null; } catch { heads = null; }
+    const agentFailed = /\b(failure|cancelled)\b/.test(process.env.AGENT_RESULT || '');
+    await relay.release(JSON.parse(fromJobOutput(process.env.PAYLOAD) || '{}'), { heads, agentFailed });
     await withLock(gh.queueLock, () => relay.refill()).catch((e) => console.log(`queue check after the run: ${e.message}`));
   } else if (command === 'docs-save') {
     // Issue #735: the documents an agent at the « Préparer » level left in a local commit, bundled by its job. The issue
@@ -178,7 +183,7 @@ async function main() {
   } else {
     throw new Error(`unknown command ${command}`);
   }
-  writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', ...checksOutputs(config), ...relay.outputs });
+  writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', heads: '', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', ...checksOutputs(config), ...relay.outputs });
 }
 
 // What the checks job reads from the decide job: its passes' limit, its backstop, and (issue #740) whether it reserves
@@ -197,7 +202,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(e);
     // GitHub's « too many requests » or outage: the step `RATE_LIMIT_STEP` of relay.yml fails on this output, and the
     // next tick re-runs the run (retryRateLimited), so the event is taken up instead of lost.
-    if (retriedLater(process.argv[2], e)) { writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', pr: '', payload: '', preview: '', production: '', ratelimited: 'true' }); return; }
+    if (retriedLater(process.argv[2], e)) { writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', heads: '', pr: '', payload: '', preview: '', production: '', ratelimited: 'true' }); return; }
     process.exit(1);
   });
 }

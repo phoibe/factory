@@ -41,6 +41,7 @@ jobs:
       pr: ${{ steps.relay.outputs.pr }}
       agent: ${{ steps.relay.outputs.agent }}
       agentLevel: ${{ steps.relay.outputs.agentLevel }}
+      heads: ${{ steps.relay.outputs.heads }}
       payload: ${{ steps.relay.outputs.payload }}
       preview: ${{ steps.relay.outputs.preview }}
       production: ${{ steps.relay.outputs.production }}
@@ -314,6 +315,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PAYLOAD: ${{ needs.decide.outputs.payload }}
+          HEADS: ${{ needs.decide.outputs.heads }}
+          AGENT_RESULT: ${{ needs.agent-answer.result }} ${{ needs.agent-prepare.result }} ${{ needs.agent-build.result }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
       # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).

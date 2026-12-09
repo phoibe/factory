@@ -291,6 +291,21 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       });
     }
     if (outputs.production) liveChecks.push(JSON.parse(fromJobOutput(outputs.production)));
+    // The « GitHub Actions » engine (issue #735): the agent job of this same run, at the level decide chose, then the
+    // release job with what decide noted of the card's PRs and whether the agent job failed.
+    // While agents are paused, the agent job and the release wait together (an owner writes during the run).
+    if (outputs.agent === 'true') {
+      const payload = JSON.parse(fromJobOutput(outputs.payload));
+      fires.push({ ...payload, level: outputs.agentLevel });
+      let heads = null;
+      try { heads = outputs.heads ? JSON.parse(outputs.heads) : null; } catch { heads = null; }
+      const agentJob = async () => {
+        const res = await playRun(payload);
+        await job(run, 'release', 'release', () => relayFor().release(payload, { heads, agentFailed: res === 'fail' }));
+        await relayFor().refill();
+      };
+      if (paused) pendingRuns.push(agentJob); else await agentJob();
+    }
     if (run && run.conclusion === null) run.conclusion = 'success';
   }
 
@@ -309,41 +324,45 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
 
   // A well-behaved agent, as AGENT.md describes it. `agent[stage]` replaces a stage's behaviour in a scenario.
   const prOf = (issue) => [...items.values()].find((i) => i.pr && i.open && i.body.includes(`Closes #${issue}`))?.number;
+  // Who the agent writes as: the owner's account on Cloud Claude, the workflow's token on the « GitHub Actions » engine
+  // (issue #735), whose writes start no workflow.
+  const AG = config?.runner === 'github-actions' ? 'bot' : 'agent';
   const behaviours = {
-    grilling: (r) => { comment('agent', r.issue, `${AGENT_MARKER}\n<!-- factory-spec -->\nSpec`); removeLabel('agent', r.issue, L.grilling); addLabels('agent', r.issue, [L.specReview]); },
+    grilling: (r) => { comment(AG, r.issue, `${AGENT_MARKER}\n<!-- factory-spec -->\nSpec`); removeLabel(AG, r.issue, L.grilling); addLabels(AG, r.issue, [L.specReview]); },
     spec: (r) => behaviours.grilling(r),
     build: (r) => {
       const ui = Boolean(agent.ui);
       const files = [journal(r.stage, [...SKILLS[r.stage], ...(ui ? ['impeccable'] : [])], [false, true]), { path: ui ? 'src/App.tsx' : 'src/app.js', content: 'x' }];
-      const pr = prOf(r.issue) || openPr('agent', { issue: r.issue, files });
+      const pr = prOf(r.issue) || openPr(AG, { issue: r.issue, files });
       if (agent.conflicts) get(pr).conflictsWith = agent.conflicts(r.issue, pr);
       if (ui) {
-        comment('agent', pr, `${AGENT_MARKER}\nCaptures https://x/claude/factory-assets/a.png`);
+        comment(AG, pr, `${AGENT_MARKER}\nCaptures https://x/claude/factory-assets/a.png`);
         // The checks run while the owner looks at the captures.
-        addLabels('agent', pr, agent.serialChecks ? [L.visualReview] : [L.visualReview, L.checks]);
-      } else addLabels('agent', pr, [L.checks]);
-      comment('agent', r.issue, `${AGENT_MARKER}\nPR #${pr}`);
+        addLabels(AG, pr, agent.serialChecks ? [L.visualReview] : [L.visualReview, L.checks]);
+      } else addLabels(AG, pr, [L.checks]);
+      comment(AG, r.issue, `${AGENT_MARKER}\nPR #${pr}`);
     },
     bugfix: (r) => behaviours.build(r),
     foundation: (r) => behaviours.build(r),
     audit: (r) => behaviours.build(r),
     hunt: (r) => behaviours.build(r), // its protections come as one PR
     resume: (r) => (r.pr ? behaviours['fix-checks'](r) : behaviours.build(r)),
-    feedback: (r) => { comment('agent', r.pr || r.issue, `${AGENT_MARKER}\nRéponse`); },
-    'visual-fix': (r) => { push('agent', r.pr); comment('agent', r.pr, `${AGENT_MARKER}\nNouvelles captures https://x/claude/factory-assets/b.png`); if (!agent.serialChecks) addLabels('agent', r.pr, [L.checks]); },
-    'acceptance-fix': (r) => { push('agent', r.pr); addLabels('agent', r.pr, [L.checks]); },
-    'fix-checks': (r) => { push('agent', r.pr); addLabels('agent', r.pr, [L.checks]); },
-    'skills-fix': (r) => { push('agent', r.pr, [journal('skills-fix', r.missing || [])]); addLabels('agent', r.pr, [L.checks]); },
-    'update-branch': (r) => { removeLabel('agent', r.pr, L.fixing); push('agent', r.pr); addLabels('agent', r.pr, [L.checks]); },
-    question: (r) => { comment('agent', r.issue, `${AGENT_MARKER}\nRéponse`); },
+    feedback: (r) => { comment(AG, r.pr || r.issue, `${AGENT_MARKER}\nRéponse`); },
+    'visual-fix': (r) => { push(AG, r.pr); comment(AG, r.pr, `${AGENT_MARKER}\nNouvelles captures https://x/claude/factory-assets/b.png`); if (!agent.serialChecks) addLabels(AG, r.pr, [L.checks]); },
+    'acceptance-fix': (r) => { push(AG, r.pr); addLabels(AG, r.pr, [L.checks]); },
+    'fix-checks': (r) => { push(AG, r.pr); addLabels(AG, r.pr, [L.checks]); },
+    'skills-fix': (r) => { push(AG, r.pr, [journal('skills-fix', r.missing || [])]); addLabels(AG, r.pr, [L.checks]); },
+    'update-branch': (r) => { removeLabel(AG, r.pr, L.fixing); push(AG, r.pr); addLabels(AG, r.pr, [L.checks]); },
+    question: (r) => { comment(AG, r.issue, `${AGENT_MARKER}\nRéponse`); },
   };
 
   async function playRun(r) {
     const b = agent[r.stage] ?? behaviours[r.stage];
-    const res = typeof b === 'function' ? await b(r, { comment, addLabels, removeLabel, push, openPr, get, behaviours }) : b;
-    if (res === 'die') return; // the session vanished: no label is ever removed
+    const res = typeof b === 'function' ? await b(r, { comment, addLabels, removeLabel, push, openPr, get, behaviours, as: AG }) : b;
+    // The session vanished, or its job failed (« fail »): no label is ever removed.
+    if (res === 'die' || res === 'fail') return res;
     // Last action of every run: release the lock (AGENT.md).
-    for (const n of [r.issue, r.pr].filter(Boolean)) removeLabel('agent', n, L.running);
+    for (const n of [r.issue, r.pr].filter(Boolean)) removeLabel(AG, n, L.running);
   }
 
   // Runs relays and agents until nothing moves. An agent run plays only once the relay run that fired it is over.
@@ -351,7 +370,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     for (let k = 0; k < max; k++) {
       now += 1000;
       if (events.length) { await relayRun(events.shift()); continue; }
-      if (pendingRuns.length && !paused) { await playRun(pendingRuns.shift()); continue; }
+      if (pendingRuns.length && !paused) { const next = pendingRuns.shift(); await (typeof next === 'function' ? next() : playRun(next)); continue; }
       return;
     }
     throw new Error(`the factory never settles (loop?)\n${log.slice(-30).join('\n')}`);

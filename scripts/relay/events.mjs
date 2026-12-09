@@ -1,6 +1,6 @@
 // Part of the relay engine (scripts/relay.mjs): reacting to events (a message, a « go », a label, the end of a run), previews, captures and the end-of-run report.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
-import { decide, afterChecks, isDocsBranch } from '../lib/decide.mjs';
+import { decide, afterChecks } from '../lib/decide.mjs';
 import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PRODUCTION_MARKER, startsWithMarker } from '../lib/labels.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
@@ -31,7 +31,8 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
     let previewCheck = null;
     let prodCheck = null;
     let checksFor = null;
-    try { ({ replay = null, tick = false, previewCheck = null, prodCheck = null, checksFor = null } = JSON.parse(payload) || {}); } catch {}
+    let pushed = null;
+    try { ({ replay = null, tick = false, previewCheck = null, prodCheck = null, checksFor = null, pushed = null } = JSON.parse(payload) || {}); } catch {}
     // Sent by the panel when the number of parallel features goes up, so the new place is used at once.
     if (tick === true) return { ...base, kind: 'tick', number: null, labels: [], fromOwner: false };
     // Sent by the factory itself: open a preview before the recette, or the live site after a merge (see smoke.mjs).
@@ -39,6 +40,8 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
     if (prodCheck?.pr) return { ...base, kind: 'prod-check', check: prodCheck, number: null, labels: [] };
     // A PR the factory opened itself (its token starts no workflow): its checks are asked for this way.
     if (checksFor) return { ...base, kind: 'pr', event: 'pull_request', action: 'labeled', addedLabel: L.checks, number: Number(checksFor), labels: [L.checks], fromOwner: true };
+    // A push the agent of the « GitHub Actions » engine made with the workflow's token (issue #735, see release).
+    if (pushed) return { ...base, kind: 'pr', event: 'pull_request', action: 'synchronize', number: Number(pushed), labels: [], fromOwner: true };
     if (replay) return { ...base, kind: 'replay', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: Number(replay), labels: [] };
     return { ...base, kind: 'dispatch', payload, labels: [] };
   }
@@ -125,6 +128,7 @@ export function eventsPart(ctx) {
   const notifyWaiting = (...a) => ctx.notifyWaiting(...a);
   const takeOver = (...a) => ctx.takeOver(...a);
   const setAsideIfNoted = (...a) => ctx.setAsideIfNoted(...a);
+  const cardHeads = (...a) => ctx.cardHeads(...a);
 
   // The captures table, built from the images the agent pushed on the assets branch (latest folder of the PR) and
   // posted by the factory's own bot (issue #378): on #373 the agent's tool wrote a right table, yet its dark rows
@@ -324,6 +328,7 @@ export function eventsPart(ctx) {
       outputs.agent = 'true';
       outputs.payload = toJobOutput(ev.payload); // hex, see job-output.mjs
       outputs.agentLevel = await agentLevel(ev.payload);
+      outputs.heads = await cardHeads(ev.payload);
       return { action: { type: 'agent' }, outputs };
     }
     if (ev.kind === 'preview-check' || ev.kind === 'prod-check') {
@@ -877,33 +882,6 @@ export function eventsPart(ctx) {
   // #735 it writes with the workflow's token, which starts no workflow. Its lock's removal is replayed as an `unlabeled
   // factory:running` (close requests, deferred messages, auto-go), the PR it left with `factory:checks` gets its checks,
   // and its documents PR is merged. Each step stands alone: one failing is logged and the others go on.
-  async function release(payload) {
-    const ref = (await gh.getRepo())?.default_branch || 'main';
-    const step = async (what, write) => {
-      try { await inPlace({ sleep, log }, what, write); } catch (e) {
-        if (isRateLimited(e)) throw e;
-        log(`release, ${what}: ${e.message}`);
-      }
-    };
-    const own = [payload.issue, payload.pr].map(Number).filter((n) => Number.isInteger(n) && n > 0);
-    for (const n of own) {
-      const labels = await liveLabels(n);
-      if (labels.includes(L.running)) await gh.removeLabel(n, L.running);
-      await step(`replay of #${n}`, () => gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ replay: n }) }));
-    }
-    const issue = Number(payload.issue);
-    if (!Number.isInteger(issue) || issue <= 0) return;
-    const owner = String(repo || '').split('/')[0];
-    const prs = ((await gh.listPulls?.()) || []).filter((p) => !own.includes(p.number) && !fromFork(p) && trustedAuthor(p, owner) && (prIssue(p) === issue || p.head?.ref === `claude/docs-${issue}`));
-    for (const p of prs) {
-      const labels = names(p.labels);
-      if (isDocsBranch(p.head?.ref)) await step(`docs PR #${p.number}`, () => mergeDocsPr(p.number));
-      else if (labels.includes(L.checks) && !labels.includes(L.running)) {
-        await step(`checks of #${p.number}`, () => gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ checksFor: p.number }) }));
-      }
-    }
-  }
-
   // The first retry after an outage, about 2 minutes later: run by the report job once the lock is released, so that
   // the other decisions go on meanwhile. Never throws: GitHub may still be down, and the tick starts it again later.
   async function retrySoon(prNumber) {
@@ -946,5 +924,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, release, retrySoon, relaunchSoon, refilling, refill };
+  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, refilling, refill };
 }

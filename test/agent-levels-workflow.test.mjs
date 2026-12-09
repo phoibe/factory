@@ -180,3 +180,13 @@ test("the prepare job's bundle of a documents branch is one the save can read", 
   execFileSync('bash', ['-e', '-c', script], { cwd: w, env: { ...process.env, RUNNER_TEMP: temp2, RUN_JSON: '{"stage":"spec","issue":"7; rm -rf /"}', DEFAULT_BRANCH: 'main' } });
   assert.deepEqual(ls(join(temp2, 'save')), []);
 });
+
+// Scope check of #735: the end of the run learns from decide which PRs the card had (to tell what the agent pushed),
+// and from the three agent jobs whether the agent failed (then only its locks are freed and its cards replayed).
+test('release gets the heads decide noted and the result of every agent job', () => {
+  assert.match(job('decide'), /^\s+heads: \$\{\{ steps\.relay\.outputs\.heads \}\}$/m);
+  const body = job('release');
+  assert.match(body, /^\s+HEADS: \$\{\{ needs\.decide\.outputs\.heads \}\}$/m);
+  const result = /^\s+AGENT_RESULT: (.*)$/m.exec(body)?.[1] || '';
+  for (const name of LEVEL_JOBS) assert.ok(result.includes(`\${{ needs.${name}.result }}`), name);
+});
