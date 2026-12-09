@@ -164,7 +164,7 @@ async function main() {
   } else {
     throw new Error(`unknown command ${command}`);
   }
-  writeOutputs({ checks: 'false', agent: 'false', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', ...checksOutputs(config), ...relay.outputs });
+  writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', ...checksOutputs(config), ...relay.outputs });
 }
 
 // What the checks job reads from the decide job: its passes' limit, its backstop, and (issue #740) whether it reserves
@@ -183,7 +183,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(e);
     // GitHub's « too many requests » or outage: the step `RATE_LIMIT_STEP` of relay.yml fails on this output, and the
     // next tick re-runs the run (retryRateLimited), so the event is taken up instead of lost.
-    if (retriedLater(process.argv[2], e)) { writeOutputs({ checks: 'false', agent: 'false', pr: '', payload: '', preview: '', production: '', ratelimited: 'true' }); return; }
+    if (retriedLater(process.argv[2], e)) { writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', pr: '', payload: '', preview: '', production: '', ratelimited: 'true' }); return; }
     process.exit(1);
   });
 }

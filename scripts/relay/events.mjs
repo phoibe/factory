@@ -2,7 +2,8 @@
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { decide, afterChecks } from '../lib/decide.mjs';
 import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PRODUCTION_MARKER, startsWithMarker } from '../lib/labels.mjs';
-import { isRateLimited } from '../lib/ratelimit.mjs';
+import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
+import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
 import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
 import { CATCH_UP, FABRICATION_MARKER, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
 import { readOutage, writeOutage, outageStep, isRetry, OUTAGE_TOLD, SERVER_TOLD } from '../lib/outage.mjs';
@@ -298,12 +299,31 @@ export function eventsPart(ctx) {
     return result;
   }
 
+  // Issue #735: the rights level of the agent job, from the stage alone (and the card's phase for a continuation stage).
+  // Nothing else of the payload counts: a « level » written in it is ignored. A passing GitHub failure is replayed.
+  async function agentLevel(text) {
+    let p = {};
+    try { p = JSON.parse(text) || {}; } catch { p = {}; }
+    const stage = typeof p.stage === 'string' ? p.stage : '';
+    if (!Object.hasOwn(STAGE_LEVELS, stage) || STAGE_LEVELS[stage] !== 'phase') return levelOf(stage);
+    const n = Number(p.pr || p.issue);
+    if (!Number.isInteger(n) || n <= 0) return levelOf(stage, [], Boolean(p.pr));
+    try {
+      return levelOf(stage, await liveLabels(n), Boolean(p.pr));
+    } catch (e) {
+      if (isRateLimited(e) || isGitHubDown(e)) throw e;
+      log(`agent level of #${n}: ${e.message}`);
+      return levelOf('');
+    }
+  }
+
   async function handleEvent(ev, { ownerLogin } = {}) {
     if (ev.kind === 'dispatch') {
       // A « Run workflow » with no payload: nothing to give the agent, so no agent job.
       if (!ev.payload) return { action: { type: 'ignore', reason: 'rien à lancer' }, outputs };
       outputs.agent = 'true';
       outputs.payload = toJobOutput(ev.payload); // hex, see job-output.mjs
+      outputs.agentLevel = await agentLevel(ev.payload);
       return { action: { type: 'agent' }, outputs };
     }
     if (ev.kind === 'preview-check' || ev.kind === 'prod-check') {
