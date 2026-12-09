@@ -1,0 +1,44 @@
+// The security pass with every hunt, and security findings become rules at the first case (issue #712).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const text = readFileSync(new URL('../agent/stages/audit.md', import.meta.url), 'utf8');
+const flat = text.replace(/\s+/g, ' ');
+const between = (a, b) => flat.slice(flat.indexOf(a), flat.indexOf(b));
+const pass = flat.slice(flat.indexOf('## Passe de sécurité'));
+
+test('the security pass is its own section, after the hunt, and the review runs it (issue #712)', () => {
+  assert.ok(flat.includes('## Passe de sécurité'), 'section missing');
+  assert.ok(flat.indexOf('## Chasse aux erreurs répétées') < flat.indexOf('## Passe de sécurité'));
+  const quater = between('3 quater.', '4. **Hors périmètre**');
+  assert.ok(quater.includes('« Passe de sécurité »'));
+  assert.ok(quater.includes("trouvailles de sécurité de l'étape 3"), 'step 3 findings get their rule too');
+  assert.ok(between('1 bis.', '2. **Passe design').includes('passe de sécurité'), 'the estimate counts it');
+  assert.ok(between('6. **PR**', '7. **Captures**').includes('une section « Sécurité »'));
+});
+
+test('the pass reads the whole project under the security angle only, with review sub-agents (issue #712)', () => {
+  assert.ok(flat.includes('## Passe de sécurité'), 'section missing');
+  for (const s of ['tout le code', 'pas un diff', '[role:review] [kind:security] Passe de sécurité', '`models.review`',
+    'accès sans droit', 'injection', 'secrets', 'force brute']) assert.ok(pass.includes(s), `missing: ${s}`);
+});
+
+test('a finding becomes a rule from the first case, with a proven protection, outside the limit of 5 (issue #712)', () => {
+  assert.ok(flat.includes('## Passe de sécurité'), 'section missing');
+  for (const s of ['dès le premier cas', '[role:code] [kind:review-fix]', "qui échoue d'abord", 'points 4 et 6 de la chasse',
+    'Une trouvaille par commit', 'ne comptent pas parmi les 5', "n'affaiblis jamais", 'avant sa correction',
+    'rôle `review` vérifie', '« consigne seulement »', '`Cas :`', 'Crée cette partie']) assert.ok(pass.includes(s), `missing: ${s}`);
+  assert.ok(!pass.includes('au moins 2 fois'), 'no second case is awaited');
+});
+
+test('a finding too big is a separate request, said in the summary, with no exploitable detail (issue #712)', () => {
+  assert.ok(flat.includes('## Passe de sécurité'), 'section missing');
+  const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
+  for (const s of ['étape 4 « Hors périmètre »', 'sans `factory:kept`', '« non corrigée ici »', 'jamais passée sous silence'])
+    assert.ok(five.includes(s), `missing: ${s}`);
+  const six = pass.slice(pass.indexOf('6. **Résumé « Sécurité »'));
+  for (const s of ['la correction', 'la protection posée', 'Aucune faille trouvée par la passe de sécurité.',
+    "jamais le détail qui permettrait de l'exploiter", "ni dans l'issue ouverte", 'ni dans un message de commit'])
+    assert.ok(six.includes(s), `missing: ${s}`);
+});
