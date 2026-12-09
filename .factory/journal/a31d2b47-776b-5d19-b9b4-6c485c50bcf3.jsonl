@@ -28,3 +28,10 @@
 {"t":"2026-12-09T20:01:51.898Z","kind":"test","cmd":"bash -n scripts/dev-server.sh && node --test test/dev-server.test.mjs 2>&1 | grep -E \"^\\s*not ok|^# (pass|fail)\"","ok":true,"id":"toolu_01GcUweHgVR1cHPPh7itC972"}
 {"t":"2026-12-09T20:02:23.897Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Relecture tâche 1","id":"toolu_01McSokKKG5QPAmF81emzsXh"}
 {"t":"2026-12-09T20:02:25.792Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-09T20:03:29.535Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" ; npm run lint 2>&1 | tail -5; npm run typecheck 2>&1 | tail -5","ok":true,"id":"toolu_01THW5z6Mxc6UZSuKePPgJ9A"}
+{"t":"2026-12-09T20:03:46.422Z","kind":"test","cmd":"sed -i -e \"s/wheel-1/hand-1/g\" -e \"s/self-hosted,wheel online/self-hosted,hand online/\" test/dev-server.test.mjs && grep -n \"wheel\\|hand-1\" test/dev-server.test.mjs | head; node --test test/dev-server","ok":true,"id":"toolu_01R6RgYWRb9QpEZWptcu2xoR"}
+{"t":"2026-12-09T20:03:47.612Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/dev-disk.e2e.mjs 2>&1 | grep -E \"^not ok|^ok|^# (pass|fail)|error: '\" | head -30","ok":false,"id":"toolu_01Xqm1EWxqeHufjhbieYJupq"}
+{"t":"2026-12-09T20:03:54.570Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-09T20:04:22.773Z","kind":"test","cmd":"node --test test/runners-check.test.mjs 2>&1 | grep -E '^not ok|^# (pass|fail)|AssertionError|actual|expected' | head","ok":false,"id":"toolu_01M8sdCfXf8EWKR1mVtQkVro"}
+{"t":"2026-12-09T20:04:33.063Z","kind":"test","cmd":"node --test test/runners-check.test.mjs 2>&1 | grep -E '^not ok|^# (pass|fail)|expected:|actual:' | head","ok":false,"id":"toolu_01AdhXuGTW1CATFa6uX6hF36"}
+{"t":"2026-12-09T20:04:36.104Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Relecture tâche 2","id":"toolu_01KPRQ15QC5YmdubtREGS8Gr"}
