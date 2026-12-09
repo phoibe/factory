@@ -7,3 +7,9 @@ read `.factory/AGENT.md` first and follow it exactly. It is regenerated from `fa
 do not edit `.factory/` or the skills the factory installed in `.claude/skills/` by hand.
 
 The owner writes in French and does not read code: talk to them in plain French.
+
+## Pièges connus
+
+Erreurs que les agents ont déjà faites ici, ou failles déjà trouvées. Respecte chaque règle.
+
+- **Dans une action asynchrone du panneau, garde le projet (ou la session) dans une variable avant le premier `await` et vérifie qu'il est toujours celui à l'écran après, au lieu de relire `chat.*` ou `app.current` : le propriétaire a pu changer de projet ou se déconnecter entre-temps.** Tenue par : le test test/panel-after-await.test.mjs. Cas : #581, #576, #596, #428, #414, #669, #536, #664.
