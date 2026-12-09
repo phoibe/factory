@@ -23,3 +23,6 @@
 {"t":"2026-12-09T18:20:23.655Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 2","id":"toolu_01RYzpiSy7QJooubzFRWdyr8"}
 {"t":"2026-12-09T18:20:30.464Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 5","copy":true,"id":"toolu_017EaFgwZCBNaenUq5WPnjWK"}
 {"t":"2026-12-09T18:20:32.045Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-09T18:20:44.583Z","kind":"skill","name":"test-driven-development","id":"toolu_01DwJApXhsQuYPcGe5TZgDZj"}
+{"t":"2026-12-09T18:20:52.270Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"    if (name.startsWith('.')) {\n      // A file being written: dead (lock free) and old, it was left by a process killed at the wrong time.\n      continue;\n    }\"\"\"\nnew","ok":true,"id":"toolu_0114VhpXj2pg2679NGSf7oWF"}
+{"t":"2026-12-09T18:20:55.862Z","kind":"gate","event":"Stop"}
