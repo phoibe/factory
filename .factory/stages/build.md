@@ -160,6 +160,11 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    `security-review` (outil Skill) sur le diff ; s'il n'existe pas, un sous-agent neuf (rôle `review`, description `[role:review] [kind:security] Sécurité`) relit le diff uniquement
    sous l'angle sécurité (accès sans droit, données d'un autre visibles, injection, secrets, force brute).
    Corrige ce qu'il trouve avec un test qui échoue d'abord, et ajoute une ligne « Sécurité » au résumé de la PR.
+   Chaque trouvaille reçoit aussi, dès le premier cas, sa ligne dans les « Pièges connus » avec sa protection, comme
+   le disent les points 2 à 4 de la « Passe de sécurité » de `.factory/stages/audit.md` (`Cas :` cette demande) : le
+   test écrit d'abord est la protection ; si une plus solide convient (contrôle, structure), pose-la. La ligne
+   « Sécurité » dit, pour chaque trouvaille, ce qui a été corrigé et la règle ajoutée ; rien trouvé :
+   « Sécurité : revue faite, rien trouvé. »
 6. **Passe design** (si active, si l'interface change et si ce n'est pas une petite retouche) : suis `.factory/stages/design-pass.md`
    (critique impeccable de chaque écran créé ou modifié, puis correction de tout ce qu'elle trouve), en
    respectant `DESIGN.md` (pas de nouvelle couleur ou police hors de ce fichier) et la règle

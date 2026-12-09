@@ -2,7 +2,7 @@
 
 Le propriétaire a demandé, depuis le tableau, une review générale : pas une feature, mais une remise à niveau de
 toute l'appli. Deux passes, dans cet ordre, chacune suivie de ses corrections, puis la chasse aux erreurs répétées.
-Pas de spec à valider.
+La chasse vient avec sa passe de sécurité. Pas de spec à valider.
 
 1. **Branche** `claude/issue-<n>-review` depuis `main`. Lis `PRODUCT.md` et `DESIGN.md`.
 1 bis. **Estimation de durée** : après avoir listé les écrans et parcouru le code, publie sur l'issue une estimation
@@ -10,7 +10,8 @@ Pas de spec à valider.
    tableau l'affiche à la place d'une durée de feature, qui serait bien trop courte. Si tu dépasses le haut de ta
    fourchette, publie une nouvelle estimation pour ce qu'il reste. Compte aussi la chasse aux erreurs répétées
    (étape 3 quater) : la lecture de l'historique (bien plus la première fois : 100 modifications) et jusqu'à 5
-   protections avec leur preuve allongent nettement la review.
+   protections avec leur preuve allongent nettement la review. Compte aussi la passe de sécurité qui la suit (relecture
+   de tout le code sous l'angle sécurité, puis une correction et une protection par trouvaille).
 2. **Passe design sur tous les écrans** : fais la liste de **tous** les écrans de l'appli (pages, routes,
    états importants : vide, erreur, chargement, connecté ou non), pas seulement ceux d'un diff. Puis suis
    `.factory/stages/design-pass.md` sur cette liste : skill `impeccable`, une seule critique complète
@@ -47,7 +48,10 @@ Pas de spec à valider.
    un parcours par feature déjà en ligne, d'après les critères d'acceptation des specs validées, et remplis
    `e2e/smoke-routes.txt`.
 3 quater. **Chasse aux erreurs répétées** : une fois les corrections des étapes 3 à 3 ter terminées, suis la partie
-   « Chasse aux erreurs répétées » plus bas, sur cette même branche et dans cette même PR.
+   « Chasse aux erreurs répétées » plus bas, sur cette même branche et dans cette même PR. Puis suis la partie
+   « Passe de sécurité » plus bas, sur la même branche et dans la même PR ; donne-lui comme trouvailles les
+   trouvailles de sécurité de l'étape 3 (déjà corrigées là) : elles reçoivent leur protection et leur règle de la même
+   façon, sans être corrigées deux fois.
 4. **Hors périmètre** : ce qui demande une vraie nouvelle feature ou un gros chantier ne se fait pas ici.
    Ouvre une issue par sujet, titre et texte en français, expliquée simplement (voir « Ouvrir une issue » dans AGENT.md : pas de
    `factory:kept`, elles iront dans « Idées à trier » ; et jamais une idée qu'il a déjà refusée), et cite-les dans la PR.
@@ -57,7 +61,7 @@ Pas de spec à valider.
 6. **PR** (API REST, voir AGENT.md) : en tête, un résumé en français pour le propriétaire (« Review générale :
    ce qui a été amélioré »), avec la section « Design » de `design-pass.md` (score de la première et de la
    dernière critique), une section « Code » (une ligne simple par problème corrigé), une section « Erreurs
-   répétées » (point 9 de la chasse) et les issues ouvertes,
+   répétées » (point 9 de la chasse), une section « Sécurité » (point 6 de la passe de sécurité) et les issues ouvertes,
    et la ligne « Essayé en vrai : … » / « Pas vérifié en vrai : … » de l'étape 7 bis de `build.md` (essai en
    conditions réelles, en lecture seule). Puis `Closes #<n>`, puis les détails techniques en anglais.
 7. **Captures** : si l'apparence a changé et que l'étape screenshots est active, suis
@@ -176,5 +180,53 @@ les 50 demandes livrées (`.factory/stages/hunt.md`). Les règles sont les même
    modifications. »), plus, s'il y en a, ce que l'entretien a retiré, remis ou fusionné, les idées ouvertes dans la factory, et le lien
    vers la liste si elle existe ;
    rien n'est créé.
+
+## Passe de sécurité
+
+Le but : relire tout le projet sous le seul angle de la sécurité, pour rattraper ce qui a pu passer par une demande
+jugée non sensible. Chaque trouvaille de sécurité devient une règle des « Pièges connus » dès le premier cas, sans
+attendre qu'elle revienne, avec une protection prouvée sur ce cas. Tu pilotes ; la lecture et le code sont faits par
+des sous-agents.
+
+Cette partie accompagne chaque chasse aux erreurs répétées : dans la review générale (étape 3 quater) et dans la
+chasse lancée seule (`.factory/stages/hunt.md`). Elle suit la chasse, sur la même branche et dans la même PR. Les
+règles sont les mêmes.
+
+1. **Lecture.** Fais relire tout le code du projet (pas un diff : le skill `security-review`, qui ne lit qu'un diff,
+   ne sert pas ici) par des sous-agents neufs du rôle `review` (`model` et `effort` de `models.review`, description
+   `[role:review] [kind:security] Passe de sécurité : <partie>`), un par grande partie du projet, tous en même temps,
+   un seul pour un petit projet. Seul angle : la sécurité (accès sans droit, données d'un autre visibles, injection,
+   secrets, force brute). Chacun rend chaque trouvaille ainsi : une phrase simple, le fichier, et comment on peut
+   l'atteindre. Un relecteur qui échoue deux fois (pas de réponse, ou rapport inutilisable) est relancé une fois, sur
+   le même rôle. Dans une review générale, ajoute aux trouvailles celles de l'étape 3, déjà corrigées.
+2. **Correction et protection.** Confie chaque trouvaille à un sous-agent du rôle `code`
+   (`[role:code] [kind:review-fix] Sécurité : …`). Il pose d'abord la protection, un test ou un contrôle qui échoue
+   d'abord sur le code tel qu'il est, puis corrige ; pour une trouvaille de l'étape 3 déjà corrigée, il pose seulement
+   la protection. La protection suit le même ordre que la chasse, de (a) à (d), et la ligne de la liste le même format
+   (points 4 et 6 de la chasse). Une trouvaille par commit : la correction, la protection et sa ligne dans les
+   « Pièges connus ». Les trouvailles ne comptent pas parmi les 5 familles de la chasse et ne sont jamais laissées
+   « à traiter à la prochaine chasse ». Ne désactive et n'affaiblis jamais un test ou un contrôle existant.
+3. **Preuve.** Le cas est le code d'aujourd'hui : pas besoin de worktree. La protection doit refuser le code tel qu'il
+   était avant sa correction (elle était rouge avant le commit de correction) et accepter le code corrigé. Pour une
+   trouvaille déjà corrigée à l'étape 3 de la review générale, rejoue la protection sur le commit qui précède sa
+   correction, dans un `git worktree` à part comme au point 5 de la chasse : elle doit le refuser, et accepter le
+   code d'aujourd'hui. Un sous-agent du rôle `review` vérifie chaque preuve. Une trouvaille qui ne peut recevoir qu'une consigne écrite est
+   livrée « consigne seulement », avec son seul cas.
+4. **Liste « Pièges connus ».** Une ligne par trouvaille, dès le premier cas, au format et à la place du point 6 de la
+   chasse. `Cas :` est le numéro de la demande où elle a été trouvée (la demande sensible, la carte de la chasse ou de
+   la review générale). Crée cette partie si elle n'existe pas encore : c'est alors la première règle posée. La règle
+   dit quoi faire, jamais comment exploiter la faille.
+5. **Trop gros pour être corrigé ici.** Une trouvaille qui demande un vrai chantier devient une demande à part,
+   ouverte comme à l'étape 4 « Hors périmètre » (« Ouvrir une issue » dans AGENT.md), mais avec le label `factory:kept` :
+   c'est une faille, pas une idée à trier, et elle s'ouvre même si elle ressemble à une idée refusée. Elle est citée
+   dans le résumé avec son lien, sous les mots « non corrigée ici » : elle n'est jamais passée sous silence. Pas encore
+   de ligne dans la liste (aucune protection à citer) : le texte de l'issue dit que sa correction doit ajouter sa règle
+   aux « Pièges connus », avec sa protection prouvée (points 2 à 4 ci-dessus).
+6. **Résumé « Sécurité »** (dans la PR, étape 6, ou étape « PR » de `.factory/stages/hunt.md`), en français simple,
+   après « Erreurs répétées ». Pour chaque trouvaille : la faille en une phrase simple, la correction, la protection
+   posée. Puis les trouvailles « non corrigée ici », avec le lien de leur demande. Rien trouvé : une seule phrase
+   (« Aucune faille trouvée par la passe de sécurité. »). Pour une trouvaille pas encore corrigée, dis ce qui est exposé
+   en une phrase simple, jamais où ni comment : jamais le détail qui permettrait de l'exploiter, ni dans le résumé de la
+   PR, ni dans l'issue ouverte pour elle, ni dans un message de commit.
 
 Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).

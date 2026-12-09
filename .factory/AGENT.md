@@ -21,8 +21,12 @@ Chaque run reçoit un bloc `routine-fire-payload` (ou un prompt) contenant un JS
    `docs/specs/` garde la spec validée de chaque feature déjà livrée (sommaire dans `docs/specs/README.md`) :
    consulte-le pour savoir ce qui a été décidé.
    Lis aussi la partie « Pièges connus » du `CLAUDE.md` du projet (ou le fichier qu'il cite pour cette liste) s'il en
-   a une : ce sont les erreurs que les agents ont déjà faites plusieurs fois ici ; respecte chaque règle et rappelle
-   aux sous-agents celles qui touchent leur tâche. Seule une review générale modifie cette liste (`stages/audit.md`).
+   a une : ce sont les erreurs que les agents ont déjà faites plusieurs fois ici, ou une faille de sécurité déjà
+   trouvée ; respecte chaque règle et rappelle aux sous-agents celles qui touchent leur tâche. Seules modifient cette
+   liste une chasse aux erreurs répétées avec sa passe de sécurité (lancée seule ou dans une review générale,
+   `stages/audit.md`), la revue de sécurité d'une demande sensible (`stages/build.md`, étape 5 bis) et la demande qui
+   corrige une faille de sécurité laissée « non corrigée ici » par une passe de sécurité : elle y ajoute sa règle,
+   selon les points 2 à 4 de la « Passe de sécurité » de `stages/audit.md`. N'y ajoute rien d'autre de toi-même.
 3. Lis l'issue et son fil (et ceux de la PR si `pr` est renseigné) avec `node .factory/scripts/thread.mjs <n>`, lancé depuis le dossier du projet :
    description, messages, relectures et remarques sur une ligne, dans l'ordre. Chaque ligne écrite par quelqu'un y commence par `│ ` ;
    les autres (en-têtes, lignes « laissé de côté ») viennent du script. C'est le seul chemin (un verrou refuse
@@ -97,7 +101,7 @@ La colonne `effort` donne l'effort par défaut de chaque rôle, quand le propri�
 | --- | --- | --- | --- |
 | `plan` (Plans et organisation) | `fable` | `high` | phase amont d'une demande (analyse, questions, alertes, spec), cadrage d'un projet, analyse d'un bug, écrire les plans, tâches d'architecture, débogage d'un problème qui résiste |
 | `code` (Écriture du code) | `opus` | `medium` | construction (toute écriture de code), corrections après relecture, relecture de chaque petite tâche, critique du design |
-| `review` (Revue) | `fable` | `high` | relecture finale du code avant la PR, vérification de portée, revue de sécurité, synthèse d'une review générale et relecture de ses corrections, familles d'erreurs et vérification des preuves de sa chasse aux erreurs répétées, contrôle court des corrections sur la voie rapide |
+| `review` (Revue) | `fable` | `high` | relecture finale du code avant la PR, vérification de portée, revue de sécurité, synthèse d'une review générale et relecture de ses corrections, familles d'erreurs et vérification des preuves de sa chasse aux erreurs répétées, passe de sécurité d'une chasse, contrôle court des corrections sur la voie rapide |
 | `audit` (Relectures d'une review générale) | `opus` | `high` | relectures partie par partie d'une review générale (étape 3 de `stages/audit.md`), même quand une petite appli est relue d'un seul bloc, et lecture de l'historique tranche par tranche pendant sa chasse aux erreurs répétées ; rien d'autre |
 | `simple` (Tâches simples) | `sonnet` | `low` | recherches dans le code, tâches mécaniques, captures d'écran |
 
@@ -121,7 +125,7 @@ La colonne `effort` donne l'effort par défaut de chaque rôle, quand le propri�
   | --- | --- |
   | `plan` | `questions` (phase amont d'une demande), `plan` (écrire le plan), `bug` (analyse d'un bug), `framing` (cadrage) |
   | `code` | `build` (construction), `task-review` (relecture d'une tâche), `design-critique` (critique du design), `review-fix` (corrections après relecture), `owner-fix` (corrections demandées par le propriétaire), `checks-fix` (corrections des contrôles) |
-  | `review` | `final-review` (relecture finale), `review-round` (tour après correction), `short-check` (contrôle court de la voie rapide), `scope-check` (vérification de portée), `security` (revue de sécurité), `audit` (synthèse et relectures d'une review générale), `questions` (phase amont reprise par ce rôle, `[role:review:amont]`) |
+  | `review` | `final-review` (relecture finale), `review-round` (tour après correction), `short-check` (contrôle court de la voie rapide), `scope-check` (vérification de portée), `security` (revue de sécurité, passe de sécurité), `audit` (synthèse et relectures d'une review générale), `questions` (phase amont reprise par ce rôle, `[role:review:amont]`) |
   | `audit` | `parts` (relecture partie par partie), `history` (lecture de l'historique) |
   | `simple` | `research` (recherches), `screenshots` (captures d'écran) |
   | tous | `other` (rien de ce qui précède) |
