@@ -17,7 +17,7 @@
 // Only `node:` modules: this file is copied alone into the projects.
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync,
+  appendFileSync, chmodSync, closeSync, fchmodSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync,
   statSync, unlinkSync, writeSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -95,11 +95,18 @@ function makeDir(dir) {
   try { chmodSync(dir, 0o1777); } catch { /* another account's folder */ }
 }
 
+// Files too: a strict umask (077) would make them unreadable by the other accounts, which would then run unreserved or
+// take a live ticket for a dead one. Another account's file cannot be changed (it set it already).
+function readable(target) {
+  try { if (typeof target === 'number') fchmodSync(target, 0o644); else chmodSync(target, 0o644); } catch { /* another account's file */ }
+}
+
 function prepare(p) {
   makeDir(p.state);
   makeDir(p.queue);
   makeDir(p.holder);
   if (!existsSync(p.lock)) closeSync(openSync(p.lock, 'a', 0o644));
+  readable(p.lock);
   return openSync(p.lock, 'r');
 }
 
@@ -140,6 +147,7 @@ const holderOf = (p) => liveEntries(p.holder)[0] || null;
 function lockedFile(dir, id, data) {
   const tmp = join(dir, `.${id}.json`);
   const fd = openSync(tmp, 'wx', 0o644);
+  readable(fd);
   if (!tryLock(fd)) { closeSync(fd); throw new Error('cannot lock a state file'); }
   writeSync(fd, JSON.stringify(data));
   const file = join(dir, `${id}.json`);
@@ -256,6 +264,7 @@ async function reserve(opts) {
     const tmp = join(p.holder, `.${id}.json`);
     const file = join(p.holder, `${id}.json`);
     const holderFd = openSync(tmp, 'wx', 0o644);
+    readable(holderFd);
     if (!tryLock(holderFd)) throw new Error('cannot lock the holder file');
     child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'hold', '--file', file, '--owner', String(owner || ''), '--hold-min', String(holdMin), '--poll', String(poll)], {
       detached: true, stdio: ['ignore', 'ignore', 'ignore', lockFd, holderFd],

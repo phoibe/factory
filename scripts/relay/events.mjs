@@ -592,7 +592,8 @@ export function eventsPart(ctx) {
   // `fromTick`: made again by the tick (reportLost), so no report job follows to start the first retry after an outage.
   // `flaky`: labels of the checks red on the first pass and green on the relance (issue #706).
   // `timedOut`: the checks job says a step hit its time limit (only believed with a `failure` result).
-  async function report({ result, pr: prNumber, runId, sha, started = null, now: nowMs = now(), preview = null, transient = false, fromTick = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false }) {
+  // `queued`: when the checks job began (seconds), before its wait for the machine; `started` - `queued` is that wait.
+  async function report({ result, pr: prNumber, runId, sha, started = null, queued = null, now: nowMs = now(), preview = null, transient = false, fromTick = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false }) {
     let pr = await gh.getPr(prNumber);
     if (!pr) return log(`report: PR #${prNumber} no longer exists`);
     // A PR from a fork is never the factory's: none of the notes in its description is read, nothing is merged.
@@ -627,7 +628,10 @@ export function eventsPart(ctx) {
     }
     const timedOut = result === 'cancelled' || (result === 'failure' && hitLimit);
     if (timedOut) result = 'failure';
-    if (result === 'failure' && transient && !timedOut) return onOutage(pr, nowMs, transient, { fromTick });
+    if (result === 'failure' && transient && !timedOut) {
+      const waitedMs = started && queued && started > queued ? (started - queued) * 1000 : 0;
+      return onOutage(pr, nowMs, transient, { fromTick, waitedMs });
+    }
     // Any other result ends the outage: a later one starts a new schedule.
     if (readOutage(pr.body)) {
       pr = { ...pr, body: writeOutage(pr.body, null) };
@@ -755,8 +759,11 @@ export function eventsPart(ctx) {
   // report at every pass until new checks run: it keeps the retry already planned for this commit (retryOutages starts
   // it when due) instead of moving it forward each time, which used to delay every retry until the 3 hours had passed.
   // With none planned yet, the first retry is left to the tick itself, due after the short delay with no margin.
-  async function onOutage(pr, nowMs, cause, { fromTick = false } = {}) {
-    const known = readOutage(pr.body);
+  // Issue #740: waiting for the machine is never outage time. A give-up's note is not an outage (a later outage starts
+  // its own schedule), and the time a retried pass waited for the machine (`waitedMs`) moves the outage's start forward.
+  async function onOutage(pr, nowMs, cause, { fromTick = false, waitedMs = 0 } = {}) {
+    const noted = readOutage(pr.body);
+    const known = noted?.machine ? null : noted && waitedMs && noted.sha === pr.head.sha ? { ...noted, since: noted.since + waitedMs } : noted;
     // GitHub refused the workflow a right it needs (issue #726): retrying will not help, the owner must fix the
     // rights. Blocked at once, like a long outage, so that « réessaie » relaunches the checks once it is fixed.
     if (cause === 'denied') {

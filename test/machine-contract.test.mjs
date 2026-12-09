@@ -189,7 +189,7 @@ test('une attente longue ne rend jamais un contrôle rouge', NEEDS_FLOCK, async 
 
   // (b) The workflow tells the give-up as a wait, never as red checks; the wait counts in no pass's limit.
   const checks = job('checks');
-  assert.match(checks, /transient: \$\{\{ steps\.turn\.outputs\.gaveup == 'true' && 'machine' \|\|/);
+  assert.match(checks, /transient: \$\{\{ steps\.turn\.outcome == 'failure' && 'machine' \|\|/);
   const turn = stepById('turn');
   assert.doesNotMatch(turn, /timeout-minutes/);
   assert.doesNotMatch(turn, /continue-on-error/, 'a give-up must end the step in failure');
@@ -243,6 +243,28 @@ test('une attente annulée ne passe jamais pour un contrôle bloqué', async () 
   assert.equal(sent.length, 0, 'no agent');
   assert.deepEqual(w.gh.calls.filter((c) => c[0] === 'comment'), [], 'no comment');
   assert.deepEqual(w.gh.calls.filter((c) => c[0] === 'add' || c[0] === 'remove'), [], 'no label moved');
+});
+
+// A turn step that failed without saying it gave up (killed, crashed) still never ran a pass: a wait, like the tick's
+// reading of a lost report (neverGotMachine), never red checks for the fix agent.
+test('un tour de machine qui échoue est toujours une attente, jamais un rouge', () => {
+  const expr = /transient: \$\{\{ ([^\n]*) \}\}/.exec(job('checks'))?.[1];
+  assert.ok(expr, 'a transient output');
+  assert.equal(evaluate(expr, { turn: { outcome: 'failure', outputs: { gaveup: 'true' } }, outage: { outputs: { transient: 'true' } } }), 'machine', 'gave up');
+  assert.equal(evaluate(expr, { turn: { outcome: 'failure', outputs: {} }, outage: { outputs: { transient: 'true' } } }), 'machine', 'killed while waiting');
+  assert.equal(evaluate(expr, { turn: { outcome: 'success', outputs: {} }, run: { outputs: { transient: 'true' } } }), 'true', 'a pass that ran keeps its outage');
+  assert.equal(evaluate(expr, { turn: { outcome: 'skipped', outputs: {} }, outage: { outputs: { transient: 'true' } } }), 'true', 'no turn: as before');
+  assert.equal(evaluate(expr, { turn: { outcome: 'success', outputs: {} }, run: { outputs: {} } }), '', 'a red pass stays red');
+});
+
+// The report hears when the job began, before its wait for the machine, so that the wait is never outage time.
+test("l'attente de la machine n'est jamais comptée comme une panne", () => {
+  const queued = /\n      queued: \$\{\{ ([^\n]*) \}\}/.exec(job('checks'))?.[1];
+  assert.ok(queued, 'a queued output');
+  assert.equal(evaluate(queued, { head: { outputs: { started: '1000' } } }), '1000', 'the head step, before the turn');
+  const report = job('report');
+  assert.match(report, /--queued "\$QUEUED"/);
+  assert.match(report, /QUEUED: \$\{\{ needs\.checks\.outputs\.queued \}\}/);
 });
 
 test('un projet sur les machines GitHub ne réserve rien', NEEDS_FLOCK, async () => {

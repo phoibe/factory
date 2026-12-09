@@ -396,7 +396,7 @@ export function watchPart(ctx) {
         await report({ result: 'failure', pr: item.number, sha: pr.head.sha, transient: 'machine', fromTick: true });
         continue;
       }
-      const transient = checks.conclusion === 'failure' && followed?.sha === pr.head.sha && now() - followed.since < OUTAGE_GIVE_UP_MS;
+      const transient = checks.conclusion === 'failure' && followed?.sha === pr.head.sha && !followed.machine && now() - followed.since < OUTAGE_GIVE_UP_MS;
       await report({ result: checks.conclusion, pr: item.number, sha: pr.head.sha, transient, fromTick: true });
     }
   }

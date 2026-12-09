@@ -97,7 +97,7 @@ async function main() {
     // A report may merge and then dequeue: same lock as the decisions. The checks' duration is measured up to the end
     // of the checks job (else now), never after the wait for a runner or for the lock (see report: a cancelled run is a hung test only when it reached the time limit).
     const reportAt = checksEndedAt(await gh.runJobs(process.env.GITHUB_RUN_ID).catch(() => [])) ?? Date.now();
-    await withLock(gh.queueLock, () => relay.report({ now: reportAt, result: arg('result'), pr: Number(arg('pr')), runId: process.env.GITHUB_RUN_ID, sha: arg('sha'), started: Number(arg('started')) || null, transient: ['server', 'denied', 'machine'].includes(arg('transient')) ? arg('transient') : arg('transient') === 'true',
+    await withLock(gh.queueLock, () => relay.report({ now: reportAt, result: arg('result'), pr: Number(arg('pr')), runId: process.env.GITHUB_RUN_ID, sha: arg('sha'), started: Number(arg('started')) || null, queued: Number(arg('queued')) || null, transient: ['server', 'denied', 'machine'].includes(arg('transient')) ? arg('transient') : arg('transient') === 'true',
       flaky: readFlaky(arg('flaky')), timedOut: arg('timed-out') === 'true', base: arg('base') || null, conflict: arg('conflict') === 'true' }));
     await relay.retrySoon(Number(arg('pr'))); // first retry after an outage, outside the lock
     await relay.relaunchSoon(); // a fix whose launch failed for a passing reason: first relaunch, outside the lock

@@ -80,6 +80,25 @@ test('au-delà d\'une heure la carte le dit', async () => {
   });
 });
 
+// The wait's time moves in place, like every time on the board: the card and the branch line keep their node (hover and
+// focus kept, nothing redrawn) while the minutes go by.
+test('le temps d\'attente avance sans redessiner la carte ni la ligne de la suite', async () => {
+  const actions = { 'o/r': { runs: [{ id: 7, status: 'in_progress', head_branch: 'claude/pdf' }, { id: 8, status: 'in_progress', head_branch: 'main' }], jobs: { 7: [job(step('Machine turn (PR #12)', 'waiting', 69.6))], 8: [job(step('Machine turn', 'waiting', 129.6))] } } };
+  const factoryFiles = { 'status.json': status({ [R]: onServer }), 'settings.json': { machine: 'dev-server', night: dayNight() } };
+  await withPanel({ repos, names, issues: [PR], actions, factoryFiles }, async ({ page, url }) => {
+    await page.clock.install();
+    await page.goto(url);
+    await waitText(page, '.ticket[data-number="12"] .doing', /Attend la machine depuis 1 h 10/);
+    await page.locator('.machine-wait').waitFor({ timeout: 30_000 });
+    await page.evaluate(() => { document.querySelector('.ticket[data-number="12"]').__kept = true; document.querySelector('.machine-wait').__kept = true; });
+    await page.clock.runFor(3 * 60_000);
+    await waitText(page, '.ticket[data-number="12"] .doing', /Attend la machine depuis 1 h 1[1-9]/);
+    await waitText(page, '.machine-wait', /depuis 2 h 1[1-9]/);
+    assert.equal(await page.evaluate(() => document.querySelector('.ticket[data-number="12"]').__kept === true), true, 'the card kept its node');
+    assert.equal(await page.evaluate(() => document.querySelector('.machine-wait').__kept === true), true, 'the line kept its node');
+  });
+});
+
 test('sans qui la tient connu, la carte dit seulement « En attente de la machine »', async () => {
   const actions = { 'o/r': run(7, 'claude/pdf', step('Machine turn (PR #12)', 'waiting', 5)) };
   await withPanel({ repos, names, issues: [PR], actions, factoryFiles: { 'status.json': status({ [R]: onServer, [W]: onServer }) } }, async ({ page, url }) => {
@@ -98,7 +117,9 @@ test('une suite de branche qui attend se voit au-dessus des colonnes', async () 
     const line = page.locator('.machine-wait');
     await line.waitFor({ timeout: 30_000 });
     assert.equal((await line.textContent()).trim(), 'La suite de main attend la machine depuis 2 h 10 : les PR passent d\'abord');
-    assert.equal(await line.getAttribute('role'), 'status');
+    // Its time moves every minute: not a live region, or a screen reader would read it out again every minute.
+    assert.equal(await line.getAttribute('role'), null);
+    assert.equal(await line.getAttribute('aria-live'), null);
     // Above the lanes.
     assert.equal(await page.evaluate(() => {
       const lane = document.querySelector('.lane-working');

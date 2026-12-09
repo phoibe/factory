@@ -169,3 +169,48 @@ test('a lost report of a pass that got the machine and went red stays red', asyn
   await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => T + 15 * 60_000, log: quiet, sleep: async () => {} }).handle(tick);
   assert.equal(readOutage(w.pr.body), null, 'not taken for a wait');
 });
+
+// The give-up's note says « started again soon », not « GitHub is down »: a first ordinary outage after it starts its own
+// schedule (silent retry, nothing said, never blocked at once), however long the relaunched pass waited for the machine.
+test('a wait for the machine after a give-up is not counted as 3 hours of outage', async () => {
+  const w = world();
+  const sent = [];
+  await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', transient: 'machine', pr: 10, sha: 'abc', now: T });
+  const later = T + 3 * HOUR + 10 * 60_000;
+  const relay = createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet });
+  await relay.report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: later });
+  assertQuiet({ ...w, sent });
+  assert.ok(relay.outputs.retryInMs > 0, 'retried shortly, as a first outage');
+  const st = readOutage(w.pr.body);
+  assert.equal(st.since, later, 'a fresh outage schedule');
+  assert.ok(!st.blocked && !st.machine);
+});
+
+// An ordinary outage, then its retry waits more than 3 hours for the machine and meets a second outage: the wait is not
+// outage time, so the card is not blocked at once.
+test('the time a retried pass waited for the machine is not counted in the 3 hours of outage', async () => {
+  const w = world();
+  const sent = [];
+  await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: T });
+  const queued = T + 5 * 60_000;
+  const started = queued + 3 * HOUR + 10 * 60_000;
+  await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet })
+    .report({ result: 'failure', transient: true, pr: 10, sha: 'abc', queued: queued / 1000, started: started / 1000, now: started + 5 * 60_000 });
+  assertQuiet({ ...w, sent });
+  assert.ok(!readOutage(w.pr.body).blocked);
+  // The outage itself still ends in a block after 3 hours of real outage.
+  await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet })
+    .report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: started + 3 * HOUR });
+  assert.ok(readOutage(w.pr.body).blocked, 'a real 3-hour outage still blocks');
+});
+
+// A lost red report on a commit whose note is only a give-up: no outage was ever seen, the red is a red.
+test('a lost red report after a give-up is not taken for an outage', async () => {
+  const w = world({ sha: 'abc', since: T, tries: 1, next: T + 82 * 60_000, machine: true });
+  const sent = [];
+  w.gh.checkRuns = lostRuns('2026-11-06T09:00:00Z');
+  w.gh.getJob = async (id) => ({ id, steps: [{ name: 'Machine turn (PR #10)', conclusion: 'success' }, { name: 'Run the checks', conclusion: 'failure' }] });
+  await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), now: () => T + 15 * 60_000, log: quiet, sleep: async () => {} }).handle(tick);
+  assert.equal(readOutage(w.pr.body), null, 'not followed as an outage');
+  assert.ok(sent.length > 0 || w.gh.calls.some((c) => c[0] === 'comment'), 'the red path ran (fix agent or message)');
+});

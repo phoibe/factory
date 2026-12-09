@@ -503,7 +503,8 @@ function card(c, lane, minutes, now, moved) {
     : lane === 'working' && relaunch
       ? el('p', { class: 'doing relaunch' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, relaunch))
     : lane === 'working' && waitsMachine
-      ? el('p', { class: 'doing' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), waitText({ since: turn.since, holder: live.turns.holder, now }))
+      // The whole line is a time (data-time): its minutes move in place, without redrawing the card (issue #740).
+      ? el('p', { class: 'doing' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', { 'data-time': '' }, waitText({ since: turn.since, holder: live.turns.holder, now })))
     : lane === 'working'
       ? el('p', { class: 'doing' }, el('span', { class: `dot${running || c.column === 'checks' ? ' on' : ''}`, 'aria-hidden': 'true' }),
         running ? 'Un agent travaille' : c.column === 'checks' ? 'Contrôles automatiques en cours' : 'Prise en charge imminente',
@@ -849,8 +850,9 @@ function drawBoard() {
   // Issue #740: this project's branch suites waiting for the machine, one discreet line each above the lanes.
   const night = live.turns.branches.some((t) => t.state === 'waiting') ? nightNow(now) : false;
   const machineWaits = live.turns.branches.filter((t) => t.state === 'waiting')
-    .map((t) => el('p', { class: 'machine-wait', role: 'status' }, branchWaitText({ branch: t.branch, since: t.since, now, night })));
-  const waitSig = machineWaits.map((p) => p.textContent).join('|');
+    .map((t) => el('p', { class: 'machine-wait', 'data-time': '' }, branchWaitText({ branch: t.branch, since: t.since, now, night })));
+  // Its minutes move in place like the cards' times (no live region: it would be read out again every minute).
+  const waitSig = JSON.stringify(live.turns.branches.filter((t) => t.state === 'waiting').map((t) => [t.branch, night]));
   const fresh = [
     ...machineWaits,
     youCard(yours, headline, sub, minutes, now, movedSet),

@@ -2,7 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -318,4 +318,21 @@ test('the label is never printed', NEEDS_FLOCK, async () => {
   const gaveUp = await m.reserve(secret, 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '100' }).done;
   assert.ok(!gaveUp.text.includes('Private Project'), 'label printed');
   await m.release(second);
+});
+
+// Several unix accounts run runners: an account with a strict umask must not create the machine's files unreadable by
+// the others (they would then run unreserved, or take its live ticket for a dead one).
+test('the machine files stay readable by every account, whatever the umask', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const old = process.umask(0o077);
+  let r;
+  try { r = m.reserve('PR #1 de a'); } finally { process.umask(old); }
+  const done = await r.done;
+  assert.equal(done.code, 0);
+  const mode = (f) => statSync(f).mode & 0o777;
+  assert.equal(mode(m.lock) & 0o444, 0o444, 'the lock file');
+  const held = readdirSync(join(`${m.lock}.d`, 'holder')).filter((f) => !f.startsWith('.'));
+  assert.ok(held.length > 0, 'a holder file');
+  for (const f of held) assert.equal(mode(join(`${m.lock}.d`, 'holder', f)) & 0o444, 0o444, 'the holder file');
+  await m.release(done);
 });
