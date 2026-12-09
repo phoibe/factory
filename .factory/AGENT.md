@@ -318,8 +318,15 @@ est oublié et tu reprends normalement.
 - La PR contient `Closes #<n>` dans sa description, et un résumé en français pour le propriétaire en tête.
 - **Toujours à jour avec `main` avant de pousser pour la factory.** Juste avant d'ouvrir une PR, et avant chaque push
   suivi de `factory:checks` : `git fetch origin main && git merge origin/main` (pas de
-  rebase), résous les conflits, relance les tests, puis pousse. Une PR en conflit ne déclenche aucun contrôle et
-  reste bloquée jusqu'à ce que la factory s'en aperçoive.
+  rebase), résous les conflits, relance les tests, relis le résultat, puis pousse. Relire le résultat : le commit de
+  fusion a deux parents (`git log -1 --format=%P` ; jamais un squash, un cherry-pick ou une copie à la main appelée
+  « fusion »), et `git diff origin/main...HEAD --stat` ne montre que des fichiers de la demande ; un fichier que la
+  demande ne touchait pas est identique à `origin/main`, et dans un fichier modifié des deux côtés aucune ligne
+  apportée par `main` n'a disparu. Un verrou contrôle chaque `git push` d'un run : s'il refuse, il liste les
+  fichiers et les lignes en cause ; remets-les, ou, si la demande exige vraiment de retirer ces lignes, dis-le dans le
+  résumé de la PR et pousse de nouveau. Après 3 refus, l'envoi passe et le commentaire « Fabrication » le signale.
+  Un doute sur le côté à garder reste « explique en une phrase + `factory:blocked` ». Une PR en conflit ne déclenche
+  aucun contrôle et reste bloquée jusqu'à ce que la factory s'en aperçoive.
 - **Entrée du CHANGELOG** : si le projet est en mise en production « sur mon accord » (sa branche de départ est alors
   `preprod` ; ici : `main`) et que son CHANGELOG (`docs/CHANGELOG.md`, sinon `CHANGELOG.md`) a une section
   `## [Non publié]` ou `## [Unreleased]`, ne touche pas au CHANGELOG : écris l'entrée de la demande dans son fichier

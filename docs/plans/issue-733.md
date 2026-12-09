@@ -63,13 +63,13 @@
 
 ### Task 3: instructions, « Pièges connus », decision record
 
-**Files:** Modify `agent/AGENT.md` (step 3 of « Comment tu es lancé »), `CLAUDE.md`; create `docs/adr/0048-le-verrou-des-fils-ne-depend-plus-du-dossier-de-depart.md` (format of 0047); test in `test/thread.test.mjs`.
+**Files:** Modify `agent/AGENT.md` (step 3 of « Comment tu es lancé »), `CLAUDE.md`; create `docs/adr/0051-le-verrou-des-fils-ne-depend-plus-du-dossier-de-depart.md` (format of 0047); test in `test/thread.test.mjs`.
 
 - [ ] **Step 1: failing test** `the agent is told to stop and say so when the lock cannot be set up`: `agent/AGENT.md` contains `OWNER_NOTE` and `factory:blocked` in the same paragraph as `thread.mjs`; `CLAUDE.md` ends with a `## Pièges connus` part whose line cites `test/lock-multi.test.mjs` and `Cas : #733`, and that test file exists.
 - [ ] **Step 2: AGENT.md.** After « Si le script échoue, ne lis pas le fil autrement : arrête-toi, le passage suivant reprendra. » add: the script first checks that the lock runs in this session; if it says it does not, read nothing, do no work, publish exactly `OWNER_NOTE` on the issue, put `factory:blocked`, end the run. Then regenerate `.factory/` with `node scripts/sync.mjs` (the way this repo does).
 - [ ] **Step 3: CLAUDE.md**, new last part (first rule of the list, format of `agent/stages/audit.md` « Passe de sécurité » point 4):
   `- **La lecture d'un fil ne doit jamais dépendre d'un verrou chargé selon le dossier de départ : thread.mjs vérifie lui-même que le verrou tourne dans la session et refuse de lire sinon.** Tenue par : test/lock-multi.test.mjs. Cas : #733.`
-- [ ] **Step 4: ADR 0048** (French, short): context (hooks of a project are not loaded from a parent folder), decision (witness + stop; no install at user level, and why), consequences (a multi-project routine stops at its first thread read and says so; one routine per project stays the way).
+- [ ] **Step 4: ADR 0051** (French, short): context (hooks of a project are not loaded from a parent folder), decision (witness + stop; no install at user level, and why), consequences (a multi-project routine stops at its first thread read and says so; one routine per project stays the way).
 - [ ] **Step 5:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` green; commit.
 
 ### Task 4: real conditions (for the PR summary, criterion 5)
@@ -78,4 +78,4 @@ Read-only, nothing real written, real `~/.claude` untouched.
 
 - [ ] In this session (one routine per project): run `node .factory/scripts/thread.mjs 733` (the gate hook of this session runs first and leaves its witness) → the real thread is printed. With a made-up `CLAUDE_CODE_SESSION_ID` and a scratch `TMPDIR` (no witness) → exit 1, `STOP_NOTE`, nothing printed.
 - [ ] Multi-project live run (`claude -p` from a parent folder): if it cannot run here, write it under « Pas vérifié en vrai », and say that in that mode no thread is read without the lock.
-- [ ] PR summary: « Essayé en vrai : … » / « Pas vérifié en vrai : … », the red output of task 2 step 2, and the decision not to write anything into the user-level settings (ADR 0048).
+- [ ] PR summary: « Essayé en vrai : … » / « Pas vérifié en vrai : … », the red output of task 2 step 2, and the decision not to write anything into the user-level settings (ADR 0051).
