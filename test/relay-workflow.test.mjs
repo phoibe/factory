@@ -132,6 +132,48 @@ test('a conflict or a red retry is never taken for an outage', () => {
   assert.match(outage, /if: failure\(\) && steps\.run\.outcome == 'skipped' && steps\.mix\.outputs\.conflict != 'true'/);
 });
 
+// Issue #726: a right the workflow lacks (403 « Resource not accessible by integration ») is not a passing outage:
+// the outage step says « denied » then, and stays « true » otherwise. Run for real, with the mix's output fed in.
+test('a refused right is told apart from an outage', () => {
+  const outage = step('outage');
+  const env = /\n\s+([A-Z_]+): \$\{\{ steps\.mix\.outputs\.denied \}\}/.exec(outage);
+  assert.ok(env, 'the mix\'s denied output reaches the outage step through env');
+  const run = outage.slice(outage.indexOf('run:'));
+  assert.doesNotMatch(run, /\$\{\{/);
+  const script = run.startsWith('run: |') ? run.split('\n').slice(1).map((l) => l.replace(/^ {10}/, '')).join('\n') : run.slice('run: '.length);
+  const dir = mkdtempSync(join(tmpdir(), 'outage-'));
+  try {
+    const transient = (denied) => {
+      const out = join(dir, `out-${denied || 'none'}`);
+      writeFileSync(out, '');
+      const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: out, [env[1]]: denied } });
+      assert.equal(r.status, 0, r.stderr);
+      return /^transient=(.*)$/m.exec(readFileSync(out, 'utf8'))?.[1];
+    };
+    assert.equal(transient('true'), 'denied');
+    assert.equal(transient(''), 'true');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Issue #726: every `gh api` call of a job needs the matching right in that job's permissions, else GitHub answers 403
+// on a private repository. The jobs are read from the file; an unknown API path fails here until it is mapped.
+test('every gh api call of a relay job has the matching right in the job\'s permissions', () => {
+  const rights = [[/^pulls\b/, 'pull-requests'], [/^issues\b/, 'issues'], [/^(contents|compare|commits|git)\b/, 'contents'], [/^deployments\b/, 'deployments'], [/^actions\b/, 'actions']];
+  const names = [...yml.slice(yml.search(/^jobs:\n/m)).matchAll(/^  ([a-z][\w-]*):\n/gm)].map((m) => m[1]);
+  let calls = 0;
+  for (const name of names) {
+    const text = job(name);
+    const perms = /\n    permissions:\n((?: {6}[^\n]*\n)+)/.exec(text)?.[1] || '';
+    for (const m of text.matchAll(/gh api (?:-\S+ )*"?repos\/(?:\$GITHUB_REPOSITORY|\$\{\{ github\.repository \}\}|[^/\s"]+\/[^/\s"]+)\/([^"\s]+)/g)) {
+      calls++;
+      const right = rights.find(([re]) => re.test(m[1]))?.[1];
+      assert.ok(right, `${name}: unknown API path ${m[1]}`);
+      assert.match(perms, new RegExp(`^ {6}${right}: (read|write)\\b`, 'm'), `${name}: ${m[1]} needs ${right}`);
+    }
+  }
+  assert.ok(calls >= 3, `only ${calls} gh api calls found`);
+});
+
 test('the report job receives what the checks found', () => {
   const report = job('report');
   assert.match(report, /--flaky "\$FLAKY" --timed-out "\$TIMEDOUT" --base "\$BASE" --conflict "\$CONFLICT"/);
@@ -180,7 +222,7 @@ const mixScript = () => {
   const lines = mix.slice(mix.indexOf('run: |') + 'run: |'.length).split('\n').slice(1);
   return lines.map((l) => l.replace(/^ {10}/, '')).join('\n');
 };
-function mixWorld({ conflicting }) {
+function mixWorld({ conflicting, gh = '#!/bin/sh\necho main\n' }) {
   const dir = mkdtempSync(join(tmpdir(), 'mix-'));
   const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...a], { cwd, encoding: 'utf8' }).trim();
   const origin = join(dir, 'origin');
@@ -201,10 +243,10 @@ function mixWorld({ conflicting }) {
   git(work, 'checkout', '-q', 'origin/feature');
   const bin = join(dir, 'bin');
   mkdirSync(bin);
-  writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho main\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'gh'), gh, { mode: 0o755 });
   const out = join(dir, 'out.txt');
   writeFileSync(out, '');
-  const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', mixScript()], { cwd: work, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_OUTPUT: out, GITHUB_REPOSITORY: 'o/r', PR: '4', GIT_CONFIG_NOSYSTEM: '1' } });
+  const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', mixScript()], { cwd: work, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_OUTPUT: out, RUNNER_TEMP: dir, GITHUB_REPOSITORY: 'o/r', PR: '4', GIT_CONFIG_NOSYSTEM: '1' } });
   return { dir, r, outputs: readFileSync(out, 'utf8'), head: git(origin, 'rev-parse', 'feature'), main: git(origin, 'rev-parse', 'main'), git: (...a) => git(work, ...a) };
 }
 
@@ -228,4 +270,25 @@ test('a mix in conflict says so and fails, the PR\'s head still kept', () => {
     assert.match(w.r.stdout, /::error::La modification est en conflit avec la version du moment/);
     assert.equal(w.git('rev-parse', 'refs/factory/head'), w.head);
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
+});
+
+// Issue #726: the workflow lacking a right is said as such (output denied), never like a passing outage.
+test('a mix refused by GitHub for lack of rights fails and says « denied »', () => {
+  const w = mixWorld({ conflicting: false, gh: '#!/bin/sh\necho "gh: Resource not accessible by integration (HTTP 403)" >&2\nexit 1\n' });
+  try {
+    assert.equal(w.r.status, 1);
+    assert.match(w.outputs, /^denied=true$/m);
+    assert.doesNotMatch(w.outputs, /conflict=/);
+  } finally { rmSync(w.dir, { recursive: true, force: true }); }
+});
+
+test('a mix that fails on the network or a rate limit is not « denied »', () => {
+  for (const err of ['error connecting to api.github.com', 'gh: Server Error (HTTP 502)', 'gh: API rate limit exceeded (HTTP 403)']) {
+    const w = mixWorld({ conflicting: false, gh: `#!/bin/sh\necho "${err}" >&2\nexit 1\n` });
+    try {
+      assert.notEqual(w.r.status, 0, err);
+      assert.doesNotMatch(w.outputs, /denied=/, err);
+      assert.doesNotMatch(w.outputs, /conflict=/, err);
+    } finally { rmSync(w.dir, { recursive: true, force: true }); }
+  }
 });

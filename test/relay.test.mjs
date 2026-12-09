@@ -2014,6 +2014,29 @@ test('the project server away: same quiet retries, told in its own words, and re
   assert.ok(gh.calls.some((c) => c[0] === 'comment' && /serveur de développement est déconnecté/.test(c[2])));
 });
 
+// Issue #726: GitHub refusing the workflow a right it needs is neither red code nor a passing outage: no retry for 3
+// hours, no agent. The card is blocked at the first report and « réessaie » relaunches the checks once it is fixed.
+test('outage: a refused right blocks the card at once, no agent and no retry, and « réessaie » relaunches the checks', async () => {
+  const { gh, pr } = outageWorld(null, { prLabels: [L.checks] });
+  const sent = [];
+  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet });
+  await relay.report({ result: 'failure', transient: 'denied', pr: 10, sha: 'abc', now: T });
+  assert.equal(sent.length, 0);
+  assert.equal(relay.outputs.retryInMs, undefined);
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 10 && c[2] === L.checks));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 1 && c[2] === L.blocked));
+  assert.ok(gh.calls.some((c) => c[0] === 'comment'));
+  assert.ok(!gh.calls.some((c) => c[0] === 'dispatch'));
+  assert.deepEqual([readOutage(pr.body).blocked, readOutage(pr.body).next ?? null], [true, null]);
+  pr.labels = [];
+  gh.calls.length = 0;
+  const again = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet });
+  const { action } = await again.handle(ownerSays(1, [L.feature, L.building, L.blocked], 'réessaie'));
+  assert.equal(action.type, 'outage-retry');
+  assert.equal(sent.length, 0);
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.checks));
+});
+
 test('outage: a real test failure still goes to the agent, and the outage is forgotten', async () => {
   const { gh, pr } = outageWorld({ sha: 'abc', since: T, tries: 2, told: true });
   const sent = [];
