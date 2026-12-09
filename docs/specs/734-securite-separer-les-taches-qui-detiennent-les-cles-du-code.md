@@ -72,5 +72,3 @@ Chaque projet privé a donc 4 runners sur le serveur : 2 pour le code, 2 pour le
 6. Vous relancez la même commande : elle affiche « Rien à ajouter ».
 7. Le guide du serveur de dev décrit les deux comptes et les 4 runners, et ne parle plus de l'option des runners légers.
 8. La liste « Pièges connus » contient la nouvelle règle, avec son contrôle automatique. Le résumé de la modification montre la preuve : ce contrôle refuse l'ancienne organisation des tâches et accepte la nouvelle.
-
-Je vous demande votre accord avant de construire, même si la validation de chaque spec est désactivée, parce que c'est un sujet de sécurité.

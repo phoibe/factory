@@ -112,3 +112,6 @@
 {"t":"2026-12-09T19:48:59.140Z","kind":"test","cmd":"cat >> CLAUDE.md <<'EOF'\n- **La clé d'enregistrement d'un runner n'est tenue que par root : `config.sh` est lancé par root, dans un dossier que seul root peut atteindre, puis le dossier est donné au c","ok":true,"id":"toolu_01FFPVhbK9tjbmfvsmqK4mtD"}
 {"t":"2026-12-09T19:49:47.904Z","kind":"skill","name":"requesting-code-review","id":"toolu_01NzqapkEVou9N7pMk16orCe"}
 {"t":"2026-12-09T19:50:03.937Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"final-review","label":"Relecture finale","id":"toolu_01WMS6r84TjdnGG7LDkGud7b"}
+{"t":"2026-12-09T19:50:09.568Z","kind":"upstream","doc":"spec","status":"unproved","by":[{"model":"fable","role":"plan"}]}
+{"t":"2026-12-09T19:50:18.031Z","kind":"agent","model":"fable","effort":"medium","role":"plan","up":true,"task":"questions","label":"Spec avec preuve","id":"toolu_016MrqcFgJTsyuyWxotJcRxT"}
+{"t":"2026-12-09T19:50:59.697Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"fable","role":"plan"}]}
