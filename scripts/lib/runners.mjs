@@ -23,7 +23,16 @@ const lower = (s) => String(s).toLowerCase();
 export function readSettings(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const labels = Array.isArray(r.labels) && r.labels.length && r.labels.every((l) => typeof l === 'string' && l.trim()) ? r.labels : DEFAULT_LABELS;
-  return { machine: MACHINES.includes(r.machine) ? r.machine : 'dev-server', labels };
+  return { machine: MACHINES.includes(r.machine) ? r.machine : 'dev-server', labels, night: readNight(r.night) };
+}
+
+// « Nuit des suites de branche » (issue #740): hours of Paris, `from` to `to` (over midnight when from > to). By night
+// a branch suite takes the machine in its turn of arrival; by day the PRs' checks go first. Same for all projects.
+export const DEFAULT_NIGHT = Object.freeze({ from: 22, to: 7 });
+const isHour = (h) => Number.isInteger(h) && h >= 0 && h <= 23;
+export function readNight(raw) {
+  if (raw && typeof raw === 'object' && isHour(raw.from) && isHour(raw.to) && raw.from !== raw.to) return { from: raw.from, to: raw.to };
+  return { ...DEFAULT_NIGHT };
 }
 
 // Runners connected to GitHub that carry every wanted label. A busy runner is online: its jobs wait their turn.
