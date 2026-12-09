@@ -39,27 +39,34 @@ test('the preview job waits for the preview outside the queue lock, then opens i
   assert.match(preview, /PREVIEW_URL: \$\{\{ needs\.preview-wait\.outputs\.url \}\}/);
 });
 
-// Issue #271: a private project's jobs run on its dev server when the factory set FACTORY_RUNS_ON, else on GitHub.
-test('every job of the project workflows runs on the machine the factory chose for the project', () => {
+// Issue #271 then #734: a private project's jobs run on its dev server when the factory set the variable of their
+// family, else on GitHub; the fallback agent always runs on GitHub.
+const families = (image) => ({
+  keys: `runs-on: \${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || '${image}' }}`,
+  code: `runs-on: \${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || '${image}' }}`,
+  hosted: `runs-on: ${image}`,
+});
+
+test('every job of the project workflows runs on the machine of its family', () => {
   for (const [file, image] of [['relay.yml', 'ubuntu-24.04'], ['sync.yml', 'ubuntu-latest']]) {
     const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8');
     const lines = text.split('\n').filter((l) => /^\s+runs-on:/.test(l));
     assert.ok(lines.length > 0, file);
-    const main = `runs-on: \${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || '${image}' }}`;
-    const light = `runs-on: \${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || '${image}' }}`;
-    for (const l of lines) assert.ok([main, light].includes(l.trim()), `${file}: ${l.trim()}`);
+    const allowed = Object.values(families(image));
+    for (const l of lines) assert.ok(allowed.includes(l.trim()), `${file}: ${l.trim()}`);
   }
 });
 
-// The short jobs go to the light runner when the project has one, never behind a test suite; the long ones never do.
-test('only the short relay jobs may run on the light runner', () => {
-  const runsOn = (name) => /\n    runs-on: ([^\n]+)/.exec(job(name))[1];
+// The short jobs hold the keys: they run on the key runners, never on the runners that run the project's code.
+test('the short relay jobs and the sync run on the key runners only', () => {
+  const runsOn = (name, text) => `runs-on: ${/\n    runs-on: ([^\n]+)/.exec(job(name, text))[1]}`;
   for (const name of ['decide', 'relaunch-soon', 'release', 'report', 'preview-wait', 'preview', 'production-step', 'production']) {
-    assert.match(runsOn(name), /^\$\{\{ vars\.FACTORY_RUNS_ON_LIGHT && fromJSON\(vars\.FACTORY_RUNS_ON_LIGHT\) \|\| vars\.FACTORY_RUNS_ON/, name);
+    assert.equal(runsOn(name), families('ubuntu-24.04').keys, name);
+    assert.doesNotMatch(runsOn(name), /vars\.FACTORY_RUNS_ON\b(?!_)/, name);
   }
-  for (const name of ['agent', 'checks', 'preview-open', 'production-open', 'production-smoke']) {
-    assert.doesNotMatch(runsOn(name), /FACTORY_RUNS_ON_LIGHT/, name);
-  }
+  const sync = readFileSync(new URL('../.github/workflows/sync.yml', import.meta.url), 'utf8');
+  assert.equal(runsOn('sync', sync), families('ubuntu-latest').keys);
+  assert.doesNotMatch(runsOn('sync', sync), /vars\.FACTORY_RUNS_ON\b(?!_)/);
 });
 
 // Issue #706: each pass of the checks (first run, then the one retry) has the project's limit (checksMinutes, 30 by
