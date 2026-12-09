@@ -4,7 +4,7 @@
 // It compares commits only, never the working tree, and never fetches: it reads the local origin/<base> ref.
 
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 export const MERGE_GUARD_MAX = 3;
 // Files the factory rebuilds itself after an update: never counted as a loss.
@@ -12,35 +12,58 @@ export const REGENERATED = ['docs/specs/README.md'];
 // The run's own journal: the hook writes it during the merge too, so the merge commit carries it.
 const ignored = (f) => REGENERATED.includes(f) || f.startsWith('.factory/journal/');
 
-// Quoted strings are text, not commands (`echo "git push"`, `git commit -m "then git push"`).
-const QUOTED = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
-
 // Pushes the guard does not judge: a deletion, a rehearsal, tags only.
 const NOT_JUDGED = new Set(['--delete', '-d', '--dry-run', '-n', '--tags']);
-// Is `dir` the run's own directory? Only a plain path is compared; anything else (~, $VAR) is another directory.
-const sameDir = (dir, here) => Boolean(here) && /^[\w./-]+$/.test(dir)
-  && resolve(here, dir) === resolve(here);
 
-// Does this command (heredocs removed, continuation lines joined) run `git push` of the run's branch, in `here` (the
-// run's directory)? When unsure, no: a deletion, a rehearsal, tags, or a push from another directory (`git -C <dir>`, a
-// `cd <dir>` before it) are not judged.
-export function pushes(command, here) {
-  const segments = String(command || '').replace(QUOTED, 'Q').split(/&&|\|\||[;|&\n()`]|\$\(/);
-  let elsewhere = false;
-  return segments.some((segment) => {
+// Is `dir` a directory outside `here` (neither it nor below it)? Only a literal path can be: anything with `$`, `~`,
+// a backquote or `-` (cd -) is unsure, so not outside, and the push is judged.
+function outside(dir, here) {
+  if (!here || !dir || /[$~`]/.test(dir) || dir === '-') return false;
+  const rel = relative(resolve(here), resolve(here, dir));
+  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
+// One chain of commands (no parentheses left): does it run a judged `git push` in `here`? The last `cd`/`pushd` of
+// the chain before the push sets its directory; `git -C <dir>` moves it again.
+function chainPushes(chain, here, quoted) {
+  const unquote = (w) => w.replace(/\0(\d+)\0/g, (_, i) => quoted[Number(i)]);
+  let dir = here;
+  return chain.split(/&&|\|\||[;|&\n]/).some((segment) => {
     const words = segment.trim().split(/\s+/).filter(Boolean);
     while (words.length && /^\w+=/.test(words[0])) words.shift(); // VAR=value git push
-    if (words[0] === 'cd' || words[0] === 'pushd') { elsewhere ||= !sameDir(words[1] || '~', here); return false; }
+    if (words[0] === 'cd' || words[0] === 'pushd') {
+      const to = unquote(words[1] || '~');
+      dir = here && dir !== '$' && !/[$~`]/.test(to) && to !== '-' ? resolve(dir, to) : '$'; // '$': unsure
+      return false;
+    }
+    if (words[0] === 'popd') { dir = '$'; return false; }
     if (words.shift() !== 'git') return false;
-    let away = elsewhere;
+    let at = dir;
     while (words.length && words[0].startsWith('-')) {
       const opt = words.shift();
-      if (opt === '-C') away ||= !sameDir(words.shift() || '', here);
+      if (opt === '-C') { const to = unquote(words.shift() || ''); at = /[$~`]/.test(to) || at === '$' ? '$' : resolve(at || '.', to); }
       else if (opt === '-c') words.shift();
     }
-    if (words.shift() !== 'push' || away) return false;
+    if (words.shift() !== 'push' || outside(at, here)) return false;
     return !words.some((w) => NOT_JUDGED.has(w) || /^\+?:./.test(w));
   });
+}
+
+// Does this command (heredocs removed, continuation lines joined) run `git push` of the run's branch, in `here` (the
+// run's directory)? Quoted strings are text, not commands (`echo "git push"`). When unsure, yes. Not judged: a
+// deletion, a rehearsal, tags, or a push from a literal directory outside `here` (`git -C <dir>`, the last `cd <dir>`
+// before it in the same chain; a parenthesised group is its own chain).
+export function pushes(command, here) {
+  const quoted = [];
+  let text = String(command || '').replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"/g, (_, a, b) => `\0${quoted.push(a ?? b) - 1}\0`)
+    .replace(/`[^`]*`/g, '$B');
+  const chains = [];
+  for (let group; (group = /\(([^()]*)\)/.exec(text));) {
+    chains.push(group[1]);
+    text = text.slice(0, group.index) + ' S ' + text.slice(group.index + group[0].length);
+  }
+  chains.push(text);
+  return chains.some((chain) => chainPushes(chain, here, quoted));
 }
 
 const VERB = String.raw`(?:merge[sd]?|fusion\p{L}*|sync\p{L}*|update[sd]?\s+(?:with|from)|(?:mise|met|mets|mettre)\s+à\s+jour)`;
@@ -153,9 +176,10 @@ export function mergeFindings(git, baseRef) {
         const added = [...new Set(String(git(['diff', '-U0', '--no-renames', old, p, '--', file])).split('\n')
           .filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1).trim()).filter(Boolean))];
         if (!added.length) continue;
-        // Gone before the merge: the request renamed it (its lines are looked for under the new name) or deleted it
+        // Gone before the merge while it existed before the request: the request renamed it (its lines are looked for under the new name) or deleted it
         // (the request's own scope, nothing lost).
-        const target = has(before, file) ? file : renamed.get(file);
+        // A file absent on both sides before the base changed it was created by the base: still checked.
+        const target = has(before, file) || !has(old, file) ? file : renamed.get(file);
         if (!target) continue;
         let merged = [];
         try { merged = String(git(['show', `HEAD:${target}`])).split('\n').map((l) => l.trim()).filter(Boolean); } catch { /* gone in HEAD */ }

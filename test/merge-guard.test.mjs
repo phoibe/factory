@@ -18,8 +18,14 @@ test('pushes() does not judge a rehearsal, a tags push or a push from another di
     'git -C ../other push', 'cd ../other && git push', 'cd /elsewhere; git push -u origin HEAD']) assert.equal(pushes(cmd, '/repo'), false, cmd);
 });
 
-test('pushes() still judges a push from the run\'s own directory named with cd or -C', () => {
-  for (const cmd of ['cd /repo && git push', 'git -C /repo push', 'cd . && git push']) assert.equal(pushes(cmd, '/repo'), true, cmd);
+test('pushes() still judges a push from the run\'s own directory, a subdirectory, or a directory it cannot read', () => {
+  for (const cmd of ['cd /repo && git push', 'git -C /repo push', 'cd . && git push', 'cd "/repo" && git push', "cd '/repo' && git push",
+    '(cd web && ls) && git push -u origin work', 'cd web && ls && cd .. && git push', 'cd "$CLAUDE_PROJECT_DIR" && git push',
+    'git -C "/repo" push', 'cd agent && git push', 'cd ~/repo && git push', 'cd $(git rev-parse --show-toplevel) && git push',
+    'cd `pwd` && git push', 'cd /else && cd /repo && git push', '(cd /else) && git push', 'cd - && git push'])
+    assert.equal(pushes(cmd, '/repo'), true, cmd);
+  assert.equal(pushes('(cd /else && git push)', '/repo'), false);
+  assert.equal(pushes('(cd web && git push)', '/repo'), true);
 });
 
 test('announcesMerge() recognises a subject that announces an update with the base', () => {
@@ -314,4 +320,19 @@ test('a huge one-line file changed on both sides is settled quickly, as carried'
   const f = bothSides({ start: [line(3)], work: [line(5)], base: [line(7)], merged: [line(11)] });
   assert.ok(f === null, 'the bundle line counts as carried');
   assert.ok(Date.now() - t < 5000);
+});
+
+// Review round 2 (#731): a file the base created is not a file the request deleted.
+test('base lines removed from a file the base created are still a loss', () => {
+  const r = scenario();
+  r.git('checkout', '-q', 'base');
+  r.write('newbase.js', text(['export const keepMe = 1;', 'export const alsoMe = 2;', 'export const third = 3;']));
+  r.commit('feat: base adds a file');
+  moveBase(r);
+  r.git('checkout', '-q', 'work');
+  r.git('merge', '-q', '--no-edit', 'origin/main');
+  r.write('newbase.js', text(['export const third = 3;']));
+  r.commit('fix: tidy');
+  const lost = findings(r)?.lines.filter((l) => l.file === 'newbase.js') ?? [];
+  assert.equal(lost.length, 2);
 });
