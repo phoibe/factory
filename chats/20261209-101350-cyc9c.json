@@ -21,7 +21,8 @@
      "kind": "feature",
      "title": "Bilan automatique après chaque demande et carnet de leçons",
      "body": "Demande du propriétaire : que la Factory s'améliore d'elle-même au fil du temps, avec plus de performance, de qualité de code et de sécurité plus on l'utilise.\n\nContexte : une méthode de bilan de session existe déjà (« retro »), mais elle se lance à la main et ne garde rien d'une fois sur l'autre. Les demandes n° 705 et n° 706 traitent déjà la fiabilité des tests, donc ne pas les dupliquer.\n\nÀ prévoir :\n- un bilan automatique à la fin de chaque demande terminée (ce qui a coincé, erreurs répétées, remarques du relecteur) ;\n- un carnet de leçons : une erreur vue deux fois devient une règle ou, de préférence, un contrôle automatique ;\n- un nettoyage périodique des règles devenues inutiles ou contradictoires ;\n- à terme, des mesures dans le temps (allers-retours avec le relecteur, bugs qui reviennent) et un contrôle de sécurité systématique dont les trouvailles deviennent des règles permanentes.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/708"
     }
    ]
   }
