@@ -4,14 +4,18 @@
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { huntStep, countHistory, isDelivery } from '../lib/hunt.mjs';
 import { branchIssue, linkedIssue, names } from './shared.mjs';
+import { trustedCard } from '../lib/trust.mjs';
 
 export const HUNT_TITLE = 'Chasse aux erreurs répétées';
 const HUNT_BODY = [AGENT_MARKER,
   "La factory cherche les erreurs que les agents refont d'une demande à l'autre dans les dernières demandes livrées, et met en place pour chacune une protection qui l'empêche de revenir.",
   'Son résumé liste les erreurs ainsi évitées et ce qui a été nettoyé dans les Pièges connus.'].join('\n\n');
 
+// Only the project's own cards count: the forms put their label for any author (issue #732).
+const ownCard = (i, repo) => trustedCard(i, String(repo || '').split('/')[0]);
+
 export function huntPart(ctx) {
-  const { gh, log, now } = ctx;
+  const { gh, repo, log, now } = ctx;
   const planPause = (...a) => ctx.planPause(...a);
   const liveLabels = (...a) => ctx.liveLabels(...a);
   const fromFork = (...a) => ctx.fromFork(...a);
@@ -19,8 +23,8 @@ export function huntPart(ctx) {
 
   const startHuntCard = (number, labels) => handle({ kind: 'issue', event: 'issues', action: 'opened', number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
 
-  const closedOf = (label) => gh.paginate(`/repos/{repo}/issues?state=closed&labels=${encodeURIComponent(label)}&per_page=100`);
-  const openCards = async (label) => ((await gh.listIssues({ labels: label })) || []).filter((i) => !i.pull_request);
+  const closedOf = async (label) => ((await gh.paginate(`/repos/{repo}/issues?state=closed&labels=${encodeURIComponent(label)}&per_page=100`)) || []).filter((i) => ownCard(i, repo));
+  const openCards = async (label) => ((await gh.listIssues({ labels: label })) || []).filter((i) => !i.pull_request && ownCard(i, repo));
 
   // The first count (no counter yet): the requests delivered since the latest hunt, read once from the history.
   async function firstCount() {

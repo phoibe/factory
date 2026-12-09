@@ -5,13 +5,19 @@ import { effectiveProduction, workBranch, PREPROD_BRANCH } from '../lib/config-c
 import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
-import { trustedAuthor } from '../lib/trust.mjs';
+import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { deliveryOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
 import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink } from '../../panel/lib.mjs';
 import { readChecked, writeChecked, MIX_MOVED } from '../lib/checked.mjs';
 import { PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile } from './shared.mjs';
+
+// The framing under way holds the automatic cards back: only the project's own framing card, never an outsider's
+// issue opened with the framing form (it puts the label for any author, issue #732).
+async function framingUnderWay(gh, repo) {
+  return ((await gh.listIssues({ labels: L.project })) || []).some((i) => !i.pull_request && trustedCard(i, String(repo || '').split('/')[0]));
+}
 
 export function deliveryPart(ctx) {
   const { gh, repo, config, fetchImpl, now, log, sleep } = ctx;
@@ -703,7 +709,7 @@ export function deliveryPart(ctx) {
     if (!gh.getState || !gh.createIssue) return;
     if ((await gh.getState('version-tag'))?.card) return;
     if (!(await gh.getContent?.('PRODUCT.md')) && !(await gh.getContent?.('docs/PRODUCT.md'))) return;
-    if (((await gh.listIssues({ labels: L.project })) || []).some((i) => !i.pull_request)) return;
+    if (await framingUnderWay(gh, repo)) return;
     const body = [AGENT_MARKER, VERSION_TAG_MARKER,
       'Le tableau de la factory affiche sous le nom du projet si le site en ligne est à jour (« En ligne : à jour ») ou combien de modifications validées n\'y sont pas encore. Pour ce projet, l\'hébergeur ne le dit pas à GitHub : le site doit le dire lui-même, avec une **étiquette de version** invisible pour les visiteurs.', '',
       'Rien à régler de votre côté : ni serveur, ni clé d\'accès.', '',
@@ -740,7 +746,7 @@ export function deliveryPart(ctx) {
     if (((await gh.listIssues({ labels: L.stack, state: 'all' })) || []).length) return;
     if (!(await exists('PRODUCT.md')) && !(await exists('docs/PRODUCT.md'))) return;
     if (!(await exists('.factory/stages/stack.md'))) return;
-    if (((await gh.listIssues({ labels: L.project })) || []).some((i) => !i.pull_request)) return;
+    if (await framingUnderWay(gh, repo)) return;
     const body = [AGENT_MARKER, 'La factory établit la **fiche stack technique** de ce projet : les technologies, la façon dont les données sont stockées, les bibliothèques et les services nécessaires.', '',
       'Elle s\'affiche ensuite avec le bouton « Stack technique » du panneau, et l\'agent la tient à jour à chaque construction.'].join('\n');
     const card = await gh.createIssue('Établir la fiche stack technique', body, [L.stack, L.kept]);
@@ -757,7 +763,7 @@ export function deliveryPart(ctx) {
     const stage = await gh.getContent('.factory/stages/stack.md');
     if (!stage?.content || !Buffer.from(stage.content, 'base64').toString('utf8').includes(`## ${DELIVERY_SECTION}`)) return;
     if (((await gh.listIssues({ labels: L.stack, state: 'all' })) || []).some((i) => String(i.body || '').includes(DELIVERY_MARKER))) return;
-    if (((await gh.listIssues({ labels: L.project })) || []).some((i) => !i.pull_request)) return;
+    if (await framingUnderWay(gh, repo)) return;
     const body = [AGENT_MARKER, DELIVERY_MARKER, `La factory ajoute à la fiche stack la partie « ${DELIVERY_SECTION} » : automatique ou manuelle.`].join('\n');
     const card = await gh.createIssue('Compléter la fiche stack : la mise en production', body, [L.stack, L.kept]);
     log(`stack sheet: delivery card #${card.number} opened`);

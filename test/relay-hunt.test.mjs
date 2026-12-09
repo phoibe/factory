@@ -305,3 +305,22 @@ test('a stranded card is not started during the plan limit pause, and starts onc
   await tick(gh, sent);
   assert.equal(launchesOf(sent, 42).length, 1);
 });
+
+// Issue #732: the forms put their label for any author; an outsider's issue neither holds the hunt nor counts.
+const stranger = { user: { login: 'stranger' }, author_association: 'NONE' };
+test('an outsider\'s issue labelled as framing does not hold the due hunt back', async () => {
+  const { gh } = worldWith({ hunt: { count: 49, last: at(0) }, issues: [{ number: 2, labels: [L.project], ...stranger }] }, [delivered([L.feature], at(10))]);
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 1);
+});
+
+test('first run: requests an outsider opened and closed himself are not counted as deliveries', async () => {
+  const history = [
+    ...Array.from({ length: 10 }, (_, k) => done(100 + k, [L.feature])),
+    ...Array.from({ length: 60 }, (_, k) => done(200 + k, [L.bug], at(5), stranger)),
+  ];
+  const { gh, world } = huntWorld({ issues: history });
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.equal(world.refs.hunt.count, 10);
+});
