@@ -171,22 +171,24 @@ test('avec le jeton de lecture, une conversation fonctionne, est retrouvée apr�
   });
 });
 
-test('le QR code ouvre sur le téléphone une discussion qui marche sans rien recoller', async () => {
+test('sur le téléphone, je crée aussi un jeton de lecture, puis la discussion marche', async () => {
   await withPanel({ chatServer: { answer: 'Bonjour du téléphone.' } }, async ({ page, url, context, chatCalls }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url });
     await page.goto(url);
     await page.getByRole('button', { name: 'Sur mon téléphone' }).click();
     await page.getByRole('button', { name: 'Copier le lien' }).click();
     const link = await page.evaluate(() => navigator.clipboard.readText());
-    assert.match(link, /#jeton=test&lecture=github_pat_lecture$/);
-    // The phone: nothing stored yet, only the link (the fixture's GitHub answers this page only, so it is reused).
+    // The phone: nothing kept from the computer (the fixture signs « test » in again: the phone's own token).
     await page.evaluate(() => localStorage.clear());
     await page.goto('about:blank');
     await page.goto(link);
-    assert.equal(await page.evaluate(() => localStorage.getItem('factory.chatToken')), 'github_pat_lecture');
     await agent(page);
+    await card(page).waitFor();
+    const create = new URL(await page.locator('#read-token-link').getAttribute('href'));
+    assert.match(create.searchParams.get('name'), /téléphone/);
+    assert.equal(create.searchParams.get('contents'), 'read');
+    await paste(page, 'github_pat_lecture');
     await page.locator('#chat-input').waitFor();
-    assert.equal(await card(page).count(), 0);
     await send(page, 'Salut');
     await page.locator('#chat-messages').getByText('Bonjour du téléphone.').waitFor();
     assert.deepEqual(chatCalls.map((c) => c.token), ['Bearer github_pat_lecture']);

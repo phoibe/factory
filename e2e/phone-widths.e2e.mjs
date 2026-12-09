@@ -50,7 +50,18 @@ async function general(page, url) {
 // The screens, each with the panel/screen-*.mjs files it shows and how to open it from the panel's address.
 // `login`: shown without a token; `project`: the project opened (« o/r » otherwise).
 export const SCREENS = [
-  { name: 'Connexion', files: ['screen-login.mjs'], login: true, open: async (page, url) => { await page.goto(url); await page.locator('#login').waitFor(); } },
+  { name: 'Connexion', files: ['screen-login.mjs'], login: true, open: async (page, url) => {
+    await page.goto(url);
+    await page.evaluate(() => localStorage.removeItem('factory.phone'));
+    await page.reload();
+    await page.locator('#login').waitFor();
+  } },
+  // Issue #736: the phone's login screen, with its sentence about its own 90-day token.
+  { name: 'Connexion sur un téléphone', files: ['screen-login.mjs'], login: true, open: async (page, url) => {
+    await page.goto(`${url}#telephone`);
+    await page.reload();
+    await page.locator('#login-phone').waitFor();
+  } },
   { name: 'Suivi', files: ['screen-board.mjs', 'screen-header.mjs', 'screen-gauges.mjs'], open: async (page, url) => {
     await home(page, url);
     await page.locator('.ticket', { hasText: 'Le bouton Envoyer' }).waitFor();
@@ -65,6 +76,12 @@ export const SCREENS = [
     await page.locator('#projects-dialog .project-item', { hasText: NAMED.slice(2) }).waitFor();
   } },
   { name: 'Menu Plus', files: ['screen-header.mjs'], open: plus },
+  // The button is hidden under 600 px: the window is opened as a wider screen would, then checked at the phone's width.
+  { name: 'Fenêtre « Sur mon téléphone »', files: ['screen-header.mjs'], open: async (page, url) => {
+    await home(page, url);
+    await page.evaluate(() => document.getElementById('phone-open').click());
+    await page.locator('#phone[open] #phone-qr svg').waitFor();
+  } },
   { name: 'Agent', files: ['screen-chat.mjs'], open: async (page, url) => {
     await home(page, url);
     await tab(page, 'Agent').click();
