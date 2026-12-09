@@ -15,3 +15,9 @@ keys_closed_to() {
   done
   return 1
 }
+
+# Logs « token-held-by ACCOUNT » when a command starts as an account other than root with the runner's registration
+# key in its environment: any program of that account could read it there.
+note_token_holder() {
+  if [ -n "${ACTIONS_RUNNER_INPUT_TOKEN:-}" ] && [ "${FAKE_AS:-root}" != root ]; then echo "token-held-by $FAKE_AS" >> "$FAKE/log"; fi
+}

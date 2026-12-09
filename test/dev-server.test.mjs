@@ -271,6 +271,24 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.ok(!r.log.includes('REGTOKEN'), r.log);
   });
 
+  // The registration key lets anyone holding it add a runner of their own to the project: no account but root ever
+  // holds it, so no program of the code account can pick it up while the runners are installed.
+  for (const [who, env] of [['through sudo', {}], ['as root', { FAKE_UID: '0', FAKE_USER: 'root' }]]) {
+    test(`${who}, every runner is registered by root alone, then its folder is given to its account`, async () => {
+      const r = await run(['phoibe/prive'], { env });
+      assert.equal(r.code, 0, r.out);
+      assert.equal(factoryDev(r.runners).length, 2, r.out);
+      assert.equal(keyRunners(r.runners).length, 2, r.out);
+      assert.deepEqual(r.log.match(/^config-as .*$/gm), ['config-as root', 'config-as root', 'config-as root', 'config-as root']);
+      assert.doesNotMatch(r.log, /^token-held-by /m);
+      assert.ok(!r.log.includes('REGTOKEN'), r.log);
+      for (const n of [1, 2]) assert.equal(readFileSync(join(r.fake, 'runners', `phoibe-prive-${n}`, '.owner'), 'utf8').trim(), 'factory-runner');
+      const keyDirs = readdirSync(join(r.fake, 'key-runners')).filter((d) => existsSync(join(r.fake, 'key-runners', d, '.runner')));
+      assert.equal(keyDirs.length, 2, keyDirs.join(' '));
+      for (const d of keyDirs) assert.equal(readFileSync(join(r.fake, 'key-runners', d, '.owner'), 'utf8').trim(), 'factory-cles');
+    });
+  }
+
   for (const group of ['disk', 'shadow', 'kmem']) {
     test(`a key account in the ${group} group is never reused`, async () => {
       const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
@@ -343,7 +361,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   test('the jobs never run under the owner\'s own account: a dedicated user is created', async () => {
     const r = await run(['phoibe/prive']);
     assert.match(r.log, /useradd .*factory-runner/);
-    assert.match(r.log, /sudo -u factory-runner .*config\.sh/);
+    assert.equal(readFileSync(join(r.fake, 'runners', 'phoibe-prive-1', '.owner'), 'utf8').trim(), 'factory-runner');
   });
 
   test('each new runner gets the system libraries it needs', async () => {
@@ -427,7 +445,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const r = await run(['phoibe/prive'], { env: { FAKE_UID: '0', FAKE_USER: 'root' } });
     assert.equal(r.code, 0, r.out);
     assert.match(r.log, /useradd .*factory-runner/);
-    assert.match(r.log, /runuser -u factory-runner -- .*config\.sh/);
+    assert.equal(readFileSync(join(r.fake, 'runners', 'phoibe-prive-1', '.owner'), 'utf8').trim(), 'factory-runner');
     // Only the listing of an account's rights may go through sudo (skipped on a server that has none).
     assert.doesNotMatch(r.log, /^sudo (?!-n -l -U )/m);
     assert.match(readFileSync(join(r.fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-1.service'), 'utf8'), /^User=factory-runner$/m);
@@ -518,7 +536,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const r = await run(['phoibe/prive'], { fake, env });
     assert.equal(r.code, 0, r.out);
     assert.doesNotMatch(r.log, /useradd .*factory-runner/);
-    assert.match(r.log, /sudo -u gh-runner .*config\.sh/);
+    assert.equal(readFileSync(join(r.fake, 'runners', 'phoibe-prive-1', '.owner'), 'utf8').trim(), 'gh-runner');
     assert.doesNotMatch(r.log, /factory-runner/);
     assert.match(readFileSync(join(r.fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-1.service'), 'utf8'), /^User=gh-runner$/m);
     assert.match(r.out, /compte isolé déjà en place sur ce serveur : gh-runner/);

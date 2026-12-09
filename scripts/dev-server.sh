@@ -46,13 +46,17 @@ ask()  { local a; printf '%s ' "$1" >&2; read -r a || die "Pas de réponse : rie
 
 # Commands that need the administrator: directly as root, otherwise through sudo.
 root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
-# Commands run as account $1, that owns runners (runuser as root: a root-only server may have no sudo). The runner's
-# registration key, when set, goes through the environment: runuser keeps it, sudo is asked to keep it.
+# The same as root, keeping the runner's registration key (and the leave to register as root) from the environment,
+# where only root and the owner can read it: never on a command line, never in the environment of another account.
+root_keep_key() {
+  if [ "$(id -u)" = 0 ]; then "$@"; else sudo --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN,RUNNER_ALLOW_RUNASROOT "$@"; fi
+}
+# Commands run as account $1, that owns runners (runuser as root: a root-only server may have no sudo). Never with
+# the registration key: it is taken out of their environment.
 as_user() {
   local user=$1
   shift
-  if [ "$(id -u)" = 0 ]; then runuser -u "$user" -- env HOME="$(getent passwd "$user" | cut -d: -f6)" "$@"
-  elif [ -n "${ACTIONS_RUNNER_INPUT_TOKEN:-}" ]; then sudo -u "$user" --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN "$@"
+  if [ "$(id -u)" = 0 ]; then runuser -u "$user" -- env -u ACTIONS_RUNNER_INPUT_TOKEN HOME="$(getent passwd "$user" | cut -d: -f6)" "$@"
   else sudo -u "$user" "$@"; fi
 }
 # The dedicated user's home is closed to the owner (0750 on Ubuntu): every look inside it goes through root.
@@ -350,21 +354,29 @@ runner_dependencies() {
 
 # Registers runner $2 in folder $3, owned by account $1, unpacked fresh from the administrator's archive. Its labels:
 # the factory label, or the flags given after (the key runners).
+# The registration key lets whoever holds it add a runner of their own to the project, one that could receive the key
+# jobs: only root holds it. The runner is unpacked and registered by root in a folder only root can reach (inside a
+# fresh temporary folder, never in the account's home, where the account could swap it), given to its account, then
+# moved into place. The key goes through root's environment (config.sh reads ACTIONS_RUNNER_INPUT_TOKEN), never on a
+# command line, which any account of the server can read.
 add_runner() {
-  local user=$1 name=$2 dir=$3 archive token
+  local user=$1 name=$2 dir=$3 archive token stage
   shift 3
   [ $# -gt 0 ] || set -- --labels "$LABEL"
   archive=$(runner_archive)
   runner_dependencies "$archive"
   token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
-  as_user "$user" mkdir -p "$dir"
-  as_user "$user" tar -xzf "$archive" -C "$dir"
-  # The key is given through the environment (config.sh reads ACTIONS_RUNNER_INPUT_TOKEN), never on the command line:
-  # any account of the server can read the command lines of running programs, and could register its own runner.
+  stage=$(root mktemp -d)
+  root mkdir "$stage/runner"
+  root tar -xzf "$archive" -C "$stage/runner"
   (
-    export ACTIONS_RUNNER_INPUT_TOKEN=$token
-    in_dir_as "$user" "$dir" ./config.sh --unattended --url "https://github.com/$REPO" --name "$name" "$@" --replace >/dev/null
-  )
+    export ACTIONS_RUNNER_INPUT_TOKEN=$token RUNNER_ALLOW_RUNASROOT=1
+    root_keep_key bash -c 'cd "$1" && shift && exec "$@"' _ "$stage/runner" \
+      ./config.sh --unattended --url "https://github.com/$REPO" --name "$name" "$@" --replace >/dev/null
+  ) || { root rm -rf "$stage"; return 1; }
+  root chown -R "$user:" "$stage/runner"
+  root mv -T "$stage/runner" "$dir"
+  root rm -rf "$stage"
   ok "Runner $name ajouté"
 }
 

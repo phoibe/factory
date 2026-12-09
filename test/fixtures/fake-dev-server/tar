@@ -8,6 +8,11 @@ mkdir -p "$dir/bin"
 cat > "$dir/config.sh" <<'EOS'
 #!/usr/bin/env bash
 echo "config.sh $*" >> "$FAKE/log"
+# The account it runs as (FAKE_AS, set by the sudo and runuser stand-ins; else the script's own account).
+as=${FAKE_AS:-}; [ -n "$as" ] || { if [ "${FAKE_UID:-1000}" = 0 ]; then as=root; else as=${FAKE_USER:-pierre}; fi; }
+echo "config-as $as" >> "$FAKE/log"
+# Like the real one: as root, only when explicitly allowed.
+[ "$as" != root ] || [ "${RUNNER_ALLOW_RUNASROOT:-}" = 1 ] || { echo "Must not run with sudo" >&2; exit 1; }
 [ -n "${FAKE_CONFIG_FAILS:-}" ] && { echo "config failed" >&2; exit 1; }
 # The registration key comes through the environment only (never on the command line, which every account can read).
 [ "${ACTIONS_RUNNER_INPUT_TOKEN:-}" = REGTOKEN ] || { echo "config: no registration key in the environment" >&2; exit 1; }
