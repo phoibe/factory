@@ -45,6 +45,8 @@ jobs:
       releaseIssue: ${{ steps.relay.outputs.releaseIssue }}
       checksMinutes: ${{ steps.relay.outputs.checksMinutes }}
       checksJobMinutes: ${{ steps.relay.outputs.checksJobMinutes }}
+      checksWaitJobMinutes: ${{ steps.relay.outputs.checksWaitJobMinutes }}
+      reserveMachine: ${{ steps.relay.outputs.reserveMachine }}
       relaunchInMs: ${{ steps.relay.outputs.relaunchInMs }}
     steps:
       - uses: actions/checkout@v4
@@ -170,8 +172,9 @@ jobs:
       cancel-in-progress: true
     runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     # Each pass of the checks (steps run and retry) has the « Durée maximale des contrôles » of the project's settings
-    # (checksMinutes, 30 by default); the job's own limit is only a backstop over both (2 × checksMinutes + 10).
-    timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksJobMinutes || '70') }}
+    # (checksMinutes, 30 by default); the job's own limit is only a backstop over both (2 × checksMinutes + 10). On the
+    # dev server, with the machine reserved, it also holds the wait for the machine (up to 6 h, issue #740).
+    timeout-minutes: ${{ fromJSON(vars.FACTORY_RUNS_ON && needs.decide.outputs.reserveMachine != 'false' && needs.decide.outputs.checksWaitJobMinutes || needs.decide.outputs.checksJobMinutes || '70') }}
     permissions:
       contents: read
       # The mix and stack sheet steps read the PR (its base branch): on a private repository, without this
@@ -180,10 +183,12 @@ jobs:
     outputs:
       # The PR's own head (not the mix the checks ran on).
       sha: ${{ steps.head.outputs.sha }}
-      started: ${{ steps.head.outputs.started }}
+      # When the pass started: once the machine was given to it, so the wait is never counted in it.
+      started: ${{ steps.turn.outputs.started || steps.head.outputs.started }}
       # « true » when the checks failed on a passing outage (network, GitHub), not on the code: see lib/outage.mjs.
       # « denied » when GitHub refused the workflow a right it needs: not a passing outage, the card is blocked.
-      transient: ${{ steps.run.outputs.transient || steps.retry.outputs.transient || steps.outage.outputs.transient }}
+      # « machine » when the pass waited 6 h for the dev server and gave up: a wait, started again, never red.
+      transient: ${{ steps.turn.outputs.gaveup == 'true' && 'machine' || steps.run.outputs.transient || steps.retry.outputs.transient || steps.outage.outputs.transient }}
       # The checks that failed, then passed when re-run (hex JSON list, lib/job-output.mjs).
       flaky: ${{ steps.retry.outputs.flaky }}
       # « true » when a pass was stopped by its time limit.
@@ -261,6 +266,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # The dev server runs one pass of checks at a time, for all projects (issue #740): this step waits for the
+      # machine, then keeps it until the job ends (agent/scripts/machine-turn.mjs). Its name is read by the panel and
+      # the tick (TURN_STEP): it carries only the PR's number, never the project's name. No time limit of its own: a
+      # wait of 6 h gives up and fails this step (gaveup=true), so the passes are skipped and the relay starts them
+      # again later. The passes below keep their own limits: the wait never counts in them.
+      - id: turn
+        name: 'Machine turn (PR #${{ needs.decide.outputs.pr }})'
+        if: runner.environment == 'self-hosted' && needs.decide.outputs.reserveMachine != 'false'
+        env:
+          PR: ${{ needs.decide.outputs.pr }}
+          HOLD: ${{ needs.decide.outputs.checksJobMinutes || '70' }}
+        run: node .factory-src/agent/scripts/machine-turn.mjs reserve --kind pr --label "PR #$PR de ${GITHUB_REPOSITORY#*/}" --hold-min "$HOLD"
       # First pass: what could be re-run is saved, and the step ends green so that the re-run below takes its turn.
       - id: run
         timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
@@ -283,6 +300,10 @@ jobs:
           DENIED: ${{ steps.mix.outputs.denied }}
         run: |
           if [ "$DENIED" = true ]; then echo "transient=denied" >> "$GITHUB_OUTPUT"; else echo "transient=true" >> "$GITHUB_OUTPUT"; fi
+      # The machine goes to the next pass waiting for it (it is also given back by itself when the job's process ends).
+      - name: Give the machine back
+        if: always() && steps.turn.outputs.reserved == 'true'
+        run: node .factory-src/agent/scripts/machine-turn.mjs release
 
   report:
     needs: [decide, checks]
