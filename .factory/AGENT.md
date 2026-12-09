@@ -255,8 +255,10 @@ qu'il regarde les captures, et son « ok » sur les captures vaut recette. Puis
 
 **Bloqué parce que tu attends la fusion d'une autre demande** (du même projet) : bloque-toi comme d'habitude
 (`factory:blocked` sur l'issue, un message clair), et ajoute dans ce message la ligne invisible
-`<!-- factory-waits-for #12 -->` (plusieurs numéros séparés par un espace : `#12 #15`). Dis-lui qu'il n'a rien à
-faire : la carte repartira toute seule quand toutes ces demandes seront fusionnées (le tableau affiche « Attend #12 »).
+`<!-- factory-waits-for #12 -->` (plusieurs numéros séparés par un espace : `#12 #15`). Commence ce message par les
+mots du tableau : « En attente de la n° 12 » (« En attente des n° 12 et 15 », « En attente des n° 12, 15 et 18 »).
+Dis-lui qu'il n'a rien à faire : la carte repartira toute seule quand toutes ces demandes seront fusionnées (le
+tableau affiche « En attente de la n° 12 »).
 Si l'une d'elles est abandonnée, la factory le prévient et la carte attend sa décision. S'il t'écrit avant, le lien
 est oublié et tu reprends normalement.
 
