@@ -316,6 +316,36 @@ _À éviter_ : marqueur, balise, note technique
 La demande que la factory ouvre pour le propriétaire à partir de celle d'un inconnu qu'il veut reprendre : le texte de l'inconnu tel qu'il était à ce moment-là, le message du propriétaire et un lien vers l'originale, qui est alors fermée. C'est dans la copie que la factory travaille, jamais dans l'originale.
 _À éviter_ : duplicata, clone, demande recréée
 
+## Surveillance des étapes
+
+**Gardien** :
+La ronde de la factory qui repasse sur les cartes d'un projet pour réparer ce qui s'est perdu en route : un résultat jamais arrivé, une étape figée, une carte dont l'agent a disparu.
+_À éviter_ : surveillant, watchdog, réparateur
+
+**Étape de machines** :
+Une étape d'une demande faite par une tâche automatique et non par un agent : les contrôles automatiques, le rapport des contrôles, la vérification de l'aperçu, la vérification du site en ligne, et le lancement d'un agent (pas son travail). Elle ne consomme pas le forfait.
+_À éviter_ : étape automatique (tout l'est dans la factory), étape technique
+
+**Étape figée** :
+Une étape de machines annoncée sur la carte alors que plus rien ne tourne ni n'attend son tour pour elle et qu'il ne s'est rien passé depuis 10 minutes. Une tâche qui attend le serveur de dev, même des heures, n'en est pas une.
+_À éviter_ : carte bloquée (bloquée veut dire qu'elle attend le propriétaire), étape perdue, carte gelée
+
+**Relance automatique** :
+Le fait, pour la factory, de refaire partir d'elle-même une étape figée, 3 fois au plus pour une même version de la modification. Elle ne compte ni comme une tentative de correction ni comme une relance d'un contrôle.
+_À éviter_ : relance d'un contrôle (qui suit un contrôle rouge), reprise (qui concerne un agent), nouvel essai
+
+**Réveil régulier** :
+Le signal que le serveur de discussion envoie à la factory toutes les 5 minutes pour faire passer le gardien sur tous les projets, en plus du réveil planifié par GitHub, qui saute souvent.
+_À éviter_ : cron, battement, ping
+
+**Clé de réveil** :
+La clé confiée au serveur de discussion pour le réveil régulier : elle ne sert qu'à réveiller la factory et ne permet ni de lire ni de modifier un projet.
+_À éviter_ : jeton de réveil, token du gardien
+
+**Panne commune** :
+Une même cause qui fige au même moment les étapes de plusieurs cartes, comme un serveur de dev qui ne répond plus ou dont le disque est plein. Elle donne une seule alerte au propriétaire, qui dit combien de cartes sont touchées.
+_À éviter_ : panne passagère (qui est réessayée seule et ne bloque pas), incident, panne générale
+
 ## Tableau de bord
 
 **Liste des projets** :
