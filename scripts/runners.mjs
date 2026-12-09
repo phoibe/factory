@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
-import { readSettings, onlineRunners, decideMachine, runsOnValue, stuckJobs, lightStuckJobs, alertsFor, repoKey, RUNS_ON_VAR, LIGHT_LABEL, LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
+import { readSettings, onlineRunners, decideMachine, runsOnValue, stuckJobs, lightStuckJobs, alertsFor, readDisk, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, LIGHT_LABEL, LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -76,13 +76,16 @@ const parseLabels = (value) => { try { const l = JSON.parse(value); return Array
 
 // `keyApi`: null without the key, else { repos() -> { ok, status, repos, expires }, request(method, path, body) }.
 // `store`: the status branch ({ read(path), write(path, json) }). Returns { status, alerts }; status null when GitHub
-// did not answer (nothing is changed then: the next check tries again).
-export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
+// did not answer (nothing is changed then: the next check tries again). `disk`: the raw text of the FACTORY_DEV_DISK
+// variable (the dev server's free space), undefined when it is not set.
+export async function checkRunners({ keyApi, store, topic, disk, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
   const settings = readSettings(await store.read('settings.json'));
   const prev = await store.read('status.json');
   const next = { checkedAt: new Date(now()).toISOString(), key: 'missing', general: settings.machine, labels: settings.labels, projects: {} };
   const names = {};
   const budget = { polls: 3 * STOP_POLLS };
+  // Decided before the projects, and also without the key: the owner hears about a full server either way.
+  next.disk = diskStep(prev?.disk, readDisk(disk, now()));
   if (keyApi) {
     const listed = await keyApi.repos();
     if (!listed.ok && ![401, 403].includes(listed.status)) {
@@ -126,9 +129,10 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
           log(`${k}: runners unreadable (${code}), counted offline`);
         }
       }
-      const { machine, reason } = decideMachine({ isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok', online });
+      const { machine, reason } = decideMachine({ isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok', online, full: next.disk.full });
       const entry = { machine, reason, online, light: machine === 'dev-server' && lightOnline > 0, since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
       let rerun = was.rerun || [];
+      const keep = (list, cancelled) => { const known = new Set(list.map((x) => x.id)); return [...list, ...cancelled.filter((c) => !known.has(c.id)).map((c) => ({ ...c, since: now() }))]; };
       try {
         const current = (await api('GET', `/repos/${r}/actions/variables/${RUNS_ON_VAR}`))?.value ?? null;
         if (machine === 'dev-server') {
@@ -139,9 +143,17 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
           // Also when the last check stopped halfway through the switch: the stuck runs are looked for again.
           if (current !== null) await api('DELETE', `/repos/${r}/actions/variables/${RUNS_ON_VAR}`);
           log(`${k}: now on GitHub's machines (${reason})`);
-          const cancelled = await cancelStuck(api, r, (current && parseLabels(current)) || settings.labels, k, log);
-          const known = new Set(rerun.map((x) => x.id));
-          rerun = [...rerun, ...cancelled.filter((c) => !known.has(c.id)).map((c) => ({ ...c, since: now() }))];
+          // Almost full: the server is fine and finishes what it holds, so nothing is cancelled.
+          if (reason !== 'full') {
+            const cancelled = await cancelStuck(api, r, (current && parseLabels(current)) || settings.labels, k, log);
+            rerun = keep(rerun, cancelled);
+          }
+        } else if (was.reason === 'full' && reason !== 'full') {
+          // Almost full, then off (or set to GitHub): no variable is left, but the runs queued on the server before
+          // the switch to GitHub are stuck there now.
+          log(`${k}: now on GitHub's machines (${reason})`);
+          const cancelled = await cancelStuck(api, r, settings.labels, k, log);
+          rerun = keep(rerun, cancelled);
         }
         // The light runner: its short jobs go to it while it is online, and back to the main runners when it is not.
         const light = (await api('GET', `/repos/${r}/actions/variables/${LIGHT_VAR}`))?.value ?? null;
@@ -154,8 +166,7 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
           log(`${k}: light runner off`);
           if (machine === 'dev-server') {
             const cancelled = await cancelStuck(api, r, [LIGHT_LABEL], k, log, lightStuckJobs);
-            const known = new Set(rerun.map((x) => x.id));
-            rerun = [...rerun, ...cancelled.filter((c) => !known.has(c.id)).map((c) => ({ ...c, since: now() }))];
+            rerun = keep(rerun, cancelled);
           }
         }
         if (rerun.length) rerun = await rerunStopped(api, r, rerun, { sleep, now, log, budget, tag: k });
@@ -179,7 +190,7 @@ export async function checkRunners({ keyApi, store, topic, fetchImpl = fetch, no
     for (const [k, p] of Object.entries(prev?.projects || {})) if (p.machine === 'dev-server' || p.stale) next.projects[k] = { ...p, stale: true };
   }
   const named = { ...next, projects: Object.fromEntries(Object.entries(next.projects).map(([k, p]) => [k, { ...p, name: names[k] || 'un projet' }])) };
-  const alerts = alertsFor(prev, named, now());
+  const alerts = [...alertsFor(prev, named, now()), ...diskAlerts(prev?.disk, next.disk)];
   const expiryAlert = alerts.some((a) => a.startsWith(EXPIRY_ALERT));
   if (next.keyExpires && (expiryAlert || (prev?.expiryAlerted && prev.keyExpires === next.keyExpires))) next.expiryAlerted = true;
   for (const message of alerts) {
@@ -241,7 +252,7 @@ export function branchStore(gh) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const key = (process.env.FACTORY_RUNNERS_TOKEN || '').trim();
   const gh = github({ token: process.env.GITHUB_TOKEN, repo: process.env.GITHUB_REPOSITORY });
-  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), topic: (process.env.NTFY_TOPIC || '').trim() })
-    .then(({ status: s }) => console.log(s ? `key: ${s.key}; projects: ${Object.values(s.projects).map((p) => `${p.machine}/${p.reason}`).join(', ') || 'none'}` : 'not checked'))
+  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), topic: (process.env.NTFY_TOPIC || '').trim(), disk: process.env.FACTORY_DEV_DISK })
+    .then(({ status: s }) => console.log(s ? `key: ${s.key}; projects: ${Object.values(s.projects).map((p) => `${p.machine}/${p.reason}`).join(', ') || 'none'}; disk: ${s.disk.free ?? 'unknown'}` : 'not checked'))
     .catch((e) => { console.error(e); process.exit(1); });
 }

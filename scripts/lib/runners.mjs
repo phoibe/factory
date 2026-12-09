@@ -29,13 +29,54 @@ export function onlineRunners(runners, labels) {
   return (runners || []).filter((r) => r.status === 'online' && want.every((w) => (r.labels || []).some((l) => lower(l.name ?? l) === w))).length;
 }
 
+// The free space of the dev server (#745, docs/adr/0051): the server writes `{"free":<0-100>,"at":<epoch s>}` in
+// this Actions variable of the factory every 5 minutes; the check reads it as an env value (runners.yml).
+export const DISK_VAR = 'FACTORY_DEV_DISK';
+export const DISK_FRESH_MS = 30 * 60_000; // an older reading is unknown
+const DISK_AHEAD_MS = 5 * 60_000; // a server clock a little ahead is tolerated, not more
+export const DISK_LOW = 15; // the owner is warned under this free percentage
+export const DISK_FULL = 5; // under this, new jobs go to GitHub's machines…
+export const DISK_BACK = 10; // …until the free space is back above this
+
+// The free percentage of a fresh reading, else null (unknown): never a guess from a broken or stale value.
+export function readDisk(raw, now) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  let v;
+  try { v = JSON.parse(raw); } catch { return null; }
+  if (!v || typeof v !== 'object') return null;
+  const { free, at } = v;
+  if (!Number.isInteger(free) || free < 0 || free > 100) return null;
+  if (typeof at !== 'number' || !Number.isFinite(at)) return null;
+  if (now - at * 1000 > DISK_FRESH_MS || at * 1000 - now > DISK_AHEAD_MS) return null;
+  return free;
+}
+
+// status.json.disk after a reading. Unknown keeps the last decision, so nothing switches on a lost reading.
+export function diskStep(prev, free) {
+  const low = Boolean(prev?.low);
+  const full = Boolean(prev?.full);
+  if (free === null || free === undefined) return { free: null, low, full };
+  return { free, low: free < DISK_LOW, full: free < DISK_FULL || (full && free <= DISK_BACK) };
+}
+
+// The space alerts between two checks (owner-fixed wordings): almost full wins over low; one per crossing.
+export function diskAlerts(prev, next) {
+  if (next.free === null) return [];
+  if (next.full && !prev?.full) return [`Serveur de dev presque plein (${next.free} % de place libre) : les tâches passent sur les machines GitHub.`];
+  if (next.low && !prev?.low) return [`Serveur de dev : il reste ${next.free} % de place libre.`];
+  if (!next.low && prev?.low) return [`Serveur de dev : la place est revenue (${next.free} % de place libre).`];
+  return [];
+}
+
 // `project`: the project's own setting (`default` follows `general`). `key`: ok, missing or refused.
-export function decideMachine({ isPrivate, project, general, key, online }) {
+// `full`: the dev server is almost full (diskStep): its runners stay online but take no new job.
+export function decideMachine({ isPrivate, project, general, key, online, full = false }) {
   if (!isPrivate) return { machine: 'github', reason: 'public' };
   const wanted = MACHINES.includes(project) ? project : general;
   if (wanted !== 'dev-server') return { machine: 'github', reason: 'setting' };
   if (key !== 'ok') return { machine: 'github', reason: 'no-key' };
-  return online > 0 ? { machine: 'dev-server', reason: 'online' } : { machine: 'github', reason: 'offline' };
+  if (!(online > 0)) return { machine: 'github', reason: 'offline' };
+  return full ? { machine: 'github', reason: 'full' } : { machine: 'dev-server', reason: 'online' };
 }
 
 export const runsOnValue = (labels) => JSON.stringify(labels);
@@ -69,7 +110,8 @@ export function alertsFor(prev, next, now = Date.now()) {
   if (!prev) return out;
   for (const [k, p] of Object.entries(next.projects || {})) {
     const before = prev.projects?.[k]?.reason;
-    if (before === 'online' && p.reason === 'offline') out.push(`Serveur de dev hors ligne pour ${p.name} : ses tâches passent sur les machines GitHub en secours.`);
+    // Between online and full the space alerts speak (diskAlerts); full then off is an outage like any other.
+    if ((before === 'online' || before === 'full') && p.reason === 'offline') out.push(`Serveur de dev hors ligne pour ${p.name} : ses tâches passent sur les machines GitHub en secours.`);
     if (before === 'offline' && p.reason === 'online') out.push(`Serveur de dev de nouveau en ligne pour ${p.name} : ses tâches y retournent.`);
   }
   return out;

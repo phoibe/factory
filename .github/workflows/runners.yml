@@ -30,3 +30,4 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_RUNNERS_TOKEN: ${{ secrets.FACTORY_RUNNERS_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          FACTORY_DEV_DISK: ${{ vars.FACTORY_DEV_DISK }}
