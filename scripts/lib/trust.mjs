@@ -16,6 +16,14 @@ export function trustedAuthor(comment, owner) {
   return BOTS.includes(login) || ROLES.includes(comment?.author_association);
 }
 
+// An issue the factory may count as one of the project's own cards (issue #732): never one marked `untrusted` by the
+// GitHub client, nor one whose author is not trusted. The forms put their label (framing, bug, feature) for any author.
+// An object without the `user` key stands for the owner's card, as in trustBodies below.
+export function trustedCard(issue, owner) {
+  if (!issue || issue.untrusted) return false;
+  return !('user' in issue) || trustedAuthor(issue, owner);
+}
+
 // Taken out until none is left: removing one note must not join the text around it into another.
 function stripNotes(body) {
   let clean = body;

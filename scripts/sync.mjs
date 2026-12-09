@@ -19,7 +19,7 @@ const STAGE_LABELS = {
 // stops the run when Claude refuses the pilot's own model because the plan is full (issue #633).
 const FACTORY_HOOKS = [
   ['UserPromptSubmit', null, 'journal.mjs'], ['PostToolUse', 'Skill|Bash|Agent|Task', 'journal.mjs'], ['PostToolUseFailure', 'Bash', 'journal.mjs'],
-  ['PreToolUse', 'Bash|mcp__github__.*', 'gate.mjs'], ['PreToolUse', 'Agent|Task', 'journal.mjs'], ['Stop', null, 'gate.mjs'],
+  ['PreToolUse', 'Bash|WebFetch|mcp__.*', 'gate.mjs'], ['PreToolUse', 'Agent|Task', 'journal.mjs'], ['Stop', null, 'gate.mjs'],
   ['StopFailure', 'rate_limit', 'plan-limit.mjs'],
 ];
 const isFactoryHook = (g) => (g.hooks || []).some((h) => /\.factory\/scripts\/(journal|gate|plan-limit)\.mjs/.test(String(h.command || '')));

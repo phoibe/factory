@@ -3,7 +3,7 @@
 import { decide, afterChecks } from '../lib/decide.mjs';
 import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PRODUCTION_MARKER, startsWithMarker } from '../lib/labels.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
-import { trustBodies } from '../lib/trust.mjs';
+import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
 import { CATCH_UP, FABRICATION_MARKER, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
 import { readOutage, writeOutage, outageStep, isRetry, OUTAGE_TOLD, SERVER_TOLD } from '../lib/outage.mjs';
 import { toJobOutput } from '../lib/job-output.mjs';
@@ -12,7 +12,7 @@ import { forwardedAnswer } from '../lib/answer.mjs';
 import { readChecked, writeChecked } from '../lib/checked.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
-import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, MACHINE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview } from './shared.mjs';
+import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, MACHINE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace } from './shared.mjs';
 
 // A deployment status after which no preview will come on that deployment.
 const PREVIEW_ENDED = new Set(['failure', 'error', 'inactive']);
@@ -56,6 +56,8 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
       fromAgent: ((p.repository?.private === true ? p.issue : trustBodies(p.issue, owner))?.body || '').includes(AGENT_MARKER), fromOwner: isOwnerOrApp(p.sender?.login),
       // An issue form with labels sends "opened" and "labeled" together: the "labeled" one must not start it twice.
       openedRecently: now - Date.parse(p.issue.created_at || 0) < 60_000, snapshot: snapshotOf(p.issue),
+      // An outsider acting on his own request (opened, closed, reopened): see strangerMessage (issue #732).
+      outsiderOwn: !isOwnerOrApp(p.sender?.login) && Boolean(p.issue.user?.login) && p.sender?.login === p.issue.user.login && !trustedAuthor(p.issue, owner),
     };
   }
   if (eventName === 'issue_comment') {
@@ -88,7 +90,11 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
 // A comment or review written by neither the owner nor the Claude app (the agent writes as one of them): on a public
 // project anyone can write one. It decides nothing (decide.mjs), so it takes neither the queue lock (relay.mjs) nor a
 // relay pass: the tick does the guard work. Its text is not looked at: the agent's marker can be copied.
-export const strangerMessage = (ev) => ['issue_comment', 'pull_request_review'].includes(ev?.event) && !ev.fromOwner && !ev.fromApp;
+// The same for an outsider opening, closing or reopening his own request (issue #732): it is never a factory card
+// (only a copy the owner starts is), so it changes nothing a pass would act on. The owner's, the app's or a
+// collaborator's events, and anyone's on someone else's issue, still run the pass.
+export const strangerMessage = (ev) => (['issue_comment', 'pull_request_review'].includes(ev?.event) && !ev.fromOwner && !ev.fromApp)
+  || (ev?.event === 'issues' && ev.outsiderOwn === true);
 
 export function eventsPart(ctx) {
   const { gh, repo, config, now, log, sleep, outputs } = ctx;
@@ -468,21 +474,28 @@ export function eventsPart(ctx) {
         }
         break;
       case 'visual-ok': {
-        await applyLabels();
+        // The captures' label goes last (issue #732): a run stopped half-way by GitHub is replayed by the tick, and the
+        // replay must still read the PR as waiting for the captures, or it is no longer the factory's.
         const pr = await gh.getPr(n);
         const labels = await liveLabels(n);
+        // A replay: this « ok » was already noted (its checks may then have been asked for, never started).
+        const again = visualApproved((await gh.listComments(n)) || []);
         const running = labels.includes(L.checks) || labels.includes(L.fixing);
         const green = !running && config.stages.checks && Boolean(pr?.head?.sha) && (await checksGreen(pr.head.sha));
-        await gh.comment(n, `${VISUAL_OK_MARKER}\n${say(green || !config.stages.checks
-          ? 'Captures validées ✅.'
-          : 'Captures validées ✅. Je mets en ligne dès que les contrôles automatiques sont verts, sans vous redemander.')}`);
+        if (!again) {
+          await gh.comment(n, `${VISUAL_OK_MARKER}\n${say(green || !config.stages.checks
+            ? 'Captures validées ✅.'
+            : 'Captures validées ✅. Je mets en ligne dès que les contrôles automatiques sont verts, sans vous redemander.')}`);
+        }
         if (green) {
           await report({ result: 'success', pr: n, sha: pr.head.sha });
-        } else if (!running) {
-          await gh.addLabels(n, [L.checks]);
+        } else if (!running || (again && labels.includes(L.checks))) {
+          if (!running) await gh.addLabels(n, [L.checks]);
           if (!config.stages.checks) await report({ result: 'success', pr: n });
           else { outputs.checks = 'true'; outputs.pr = String(n); }
         }
+        // Past a merge, nothing replays the decision: tried again in place.
+        await inPlace({ sleep, log }, `#${n} captures validated`, applyLabels);
         break;
       }
       case 'merge':
@@ -593,7 +606,16 @@ export function eventsPart(ctx) {
   // `flaky`: labels of the checks red on the first pass and green on the relance (issue #706).
   // `timedOut`: the checks job says a step hit its time limit (only believed with a `failure` result).
   // `queued`: when the checks job began (seconds), before its wait for the machine; `started` - `queued` is that wait.
-  async function report({ result, pr: prNumber, runId, sha, started = null, queued = null, now: nowMs = now(), preview = null, transient = false, fromTick = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false }) {
+  async function report(args) {
+    const call = { answers: false };
+    await reportStep(args, call);
+    // The preview check this report answers is forgotten only once the card has moved (issue #732): a run stopped
+    // half-way leaves the note, and the tick starts the check again (retryLostChecks), instead of a card left with no step.
+    if (!call.answers) return;
+    const body = (await gh.getPr(args.pr))?.body;
+    if (readWatch(body)) await gh.updateIssue(args.pr, { body: writeWatch(body, null) });
+  }
+  async function reportStep({ result, pr: prNumber, runId, sha, started = null, queued = null, now: nowMs = now(), preview = null, transient = false, fromTick = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false }, call) {
     let pr = await gh.getPr(prNumber);
     if (!pr) return log(`report: PR #${prNumber} no longer exists`);
     // A PR from a fork is never the factory's: none of the notes in its description is read, nothing is merged.
@@ -616,7 +638,9 @@ export function eventsPart(ctx) {
     // the slow first run of a check the tick started again, or a duplicate. It must not move the card twice (#396).
     if (preview && (pr.state === 'closed' || (!readWatch(pr.body) && !live.includes(L.checks)))) return log('stale preview report: the PR no longer waits for it');
     // A report answers the preview check the PR waited for, or starts its cycle again: the note is cleared (issue #396).
-    if (readWatch(pr.body)) {
+    // The preview's own report clears it once done (see report).
+    if (preview && readWatch(pr.body)) call.answers = true;
+    else if (readWatch(pr.body)) {
       pr = { ...pr, body: writeWatch(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
@@ -682,7 +706,8 @@ export function eventsPart(ctx) {
     const checked = readChecked(pr.body);
     if (result === 'success' && checked?.merging && checked.sha === pr.head.sha) return mergePr(prNumber, pr.head.sha);
     if (next === 'merge') return mergePr(prNumber, pr.head.sha);
-    const inVisual = next === 'acceptance' && (await liveLabels(prNumber)).includes(L.visualReview);
+    // Captures already approved (their label goes last, see visual-ok) are no longer waiting for the owner.
+    const inVisual = next === 'acceptance' && (await liveLabels(prNumber)).includes(L.visualReview) && !visualApproved(comments);
     // Nothing the owner can see or try (the agent said so, and no screen changed): no recette, no alert (owner's rule).
     if (next === 'acceptance' && !inVisual && !ui && String(pr.body || '').includes(NOTHING_TO_TEST_MARKER)) {
       await gh.comment(prNumber, say("Les contrôles automatiques sont tous verts ✅\n\nRien ne change à l'écran ni dans l'usage de l'appli, il n'y a donc rien à tester : je mets en ligne directement."));
@@ -883,5 +908,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, tellFlaky, onOutage, blockOnRed, release, retrySoon, relaunchSoon, refilling, refill };
+  return { postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, release, retrySoon, relaunchSoon, refilling, refill };
 }

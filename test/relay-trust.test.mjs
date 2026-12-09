@@ -200,3 +200,31 @@ test('the owner\'s comment still runs the whole pass', async () => {
   await relay.handle({ ...commentBy('phoibe'), text: 'go' }, { ownerLogin: 'phoibe' });
   assert.equal(fired.length, 1);
 });
+
+// Issue #732: an outsider opening, closing or reopening his own request changes nothing the factory keeps: no pass,
+// no lock, no GitHub call (the tick does the guard work). The owner's (or a collaborator's) events still run it.
+const issueEvent = (action, sender, author = sender, association = 'NONE') => eventFromPayload('issues', {
+  action, repository: { owner: { login: 'phoibe' } }, sender: { login: sender },
+  issue: { number: 5, labels: [{ name: L.feature }], user: { login: author }, author_association: association, body: '', created_at: '2026-01-01T00:00:00Z' },
+});
+
+test('an outsider\'s open, close or reopen of his own request is ignored without a pass', async () => {
+  for (const action of ['opened', 'closed', 'reopened', 'labeled', 'edited']) {
+    assert.equal(strangerMessage(issueEvent(action, 'stranger')), true, action);
+    const touched = [];
+    const gh = new Proxy({}, { get: (_, name) => { touched.push(String(name)); return async () => { throw new Error(`GitHub called: ${String(name)}`); }; } });
+    const relay = createRelay({ gh, repo: 'phoibe/app', config, env, fetchImpl: async () => { throw new Error('fetch'); }, log: quiet, now: () => NOW, sleep: async () => {} });
+    const result = await relay.handle(issueEvent(action, 'stranger'), { ownerLogin: 'phoibe' });
+    assert.equal(result.action.type, 'ignore', action);
+    assert.deepEqual(touched, [], action);
+  }
+});
+
+test('issue events of the owner, the Claude app, a collaborator, or anyone acting on another\'s request still run the pass', () => {
+  assert.equal(strangerMessage(issueEvent('closed', 'phoibe', 'stranger')), false, 'owner closes an outsider\'s request');
+  assert.equal(strangerMessage(issueEvent('labeled', 'phoibe', 'phoibe', 'OWNER')), false, 'owner relabels');
+  assert.equal(strangerMessage(issueEvent('closed', 'claude[bot]', 'phoibe', 'OWNER')), false, 'the app');
+  assert.equal(strangerMessage(issueEvent('reopened', 'helper', 'helper', 'COLLABORATOR')), false, 'collaborator on his own request');
+  assert.equal(strangerMessage(issueEvent('closed', 'helper', 'stranger')), false, 'a triager on an outsider\'s request');
+  assert.equal(strangerMessage(issueEvent('closed', 'helper', 'phoibe', 'OWNER')), false, 'someone else on the owner\'s card');
+});

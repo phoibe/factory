@@ -41,6 +41,28 @@ test('a token in the address is kept and wiped from the address bar', async () =
   assert.equal(alone.m.app.readToken, null, 'a link without the read token forgets the stored one');
 });
 
+test('a link with another token never replaces the stored one before the owner says yes (security pass #732)', async () => {
+  const stored = { 'factory.token': 'mine', 'factory.chatToken': 'myread', 'factory.project': 'o/r' };
+  const { m, storage, replaced } = await load({ hash: '#jeton=other&lecture=otherread', stored });
+  assert.equal(m.app.token, 'mine');
+  assert.equal(m.app.readToken, 'myread');
+  assert.equal(storage['factory.token'], 'mine');
+  assert.equal(storage['factory.chatToken'], 'myread');
+  assert.deepEqual(replaced, [[null, '', '/panel/']], 'the link is wiped from the address bar all the same');
+  assert.deepEqual(m.otherLink, { token: 'other', read: 'otherread' }, 'the panel asks the owner first');
+  m.takeOtherLink();
+  assert.equal(m.app.token, 'other');
+  assert.equal(m.app.readToken, 'otherread');
+  assert.equal(storage['factory.token'], 'other');
+  assert.equal(storage['factory.project'], undefined, 'the other account starts without the previous account\'s project');
+  const same = await load({ hash: '#jeton=mine&lecture=newread', stored: { 'factory.token': 'mine', 'factory.chatToken': 'myread' } });
+  assert.equal(same.m.otherLink, null, 'the same token asks nothing');
+  assert.equal(same.m.app.readToken, 'newread');
+  const fresh = await load({ hash: '#jeton=abc' });
+  assert.equal(fresh.m.otherLink, null, 'nothing stored: the link is kept at once');
+  assert.equal(fresh.m.app.token, 'abc');
+});
+
 test('resetSession forgets the session first, then runs the reset every screen declared, in order', async () => {
   const { m, storage } = await load({ stored: signedIn });
   m.app.projects = [{}]; m.app.current = {};

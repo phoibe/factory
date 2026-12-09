@@ -1,0 +1,2 @@
+{"t":"2026-12-09T18:09:16.091Z","kind":"run","stage":"skills-fix","issue":732,"pr":742,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"},"economy":true}
+{"t":"2026-12-09T18:11:52.579Z","kind":"test","cmd":"npm run -s typecheck >/dev/null && npm run -s lint >/dev/null && npm run -s build >/dev/null && echo OK3; npm test 2>&1 | grep -E \"^# (tests|pass|fail)\"","ok":true,"id":"toolu_01Qa6gHfr9gbXE4jEGpG7833"}

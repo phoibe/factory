@@ -2,9 +2,16 @@
 // (an action made with the workflow's own token starts no workflow, a PR's labels are issue labels, the issue
 // list also lists PRs), the project's factory.yml filter, the relay jobs, a routine and a well-behaved agent.
 // Scenarios in test/rehearsal.test.mjs drive the owner; the world runs everything else until it settles.
-import { createRelay, eventFromPayload } from '../../scripts/relay.mjs';
+import { createRelay, eventFromPayload, retriedLater, RATE_LIMIT_STEP } from '../../scripts/relay.mjs';
+import { markGitHubDown, isGitHubDown } from '../../scripts/lib/ratelimit.mjs';
 import { L, AGENT_MARKER } from '../../scripts/lib/labels.mjs';
 import { fromJobOutput } from '../../scripts/lib/job-output.mjs';
+import { syncFingerprint } from '../../scripts/lib/fingerprint.mjs';
+import { ROOT } from '../../scripts/relay/shared.mjs';
+
+// The factory's version the project is synced with, read from disk once (the long sweeps play thousands of ticks).
+let synced = null;
+const syncedFile = () => ({ content: Buffer.from(JSON.stringify({ fingerprint: (synced ||= syncFingerprint(ROOT)) })).toString('base64') });
 
 export const OWNER = 'phoibe';
 const MIN = 60_000;
@@ -24,7 +31,11 @@ function passes(eventName, p) {
   return true;
 }
 
-export function createWorld({ config, agent = {}, previews = false, spy = (gh) => gh, checks = () => 'success', previewResult = { result: 'passed', detail: 'ok' } } = {}) {
+// `chaos` (test/relay-chaos.test.mjs): the relay's runs are kept like GitHub Actions keeps them (a run stopped by
+// GitHub is re-run by the tick, a lost report is found from the checks' job), and `chaos.failCall: k` makes the k-th
+// GitHub call of the relay fail once, like an outage the client's retries did not outlast. `hunt`: the project has
+// the factory's states (lib/github.mjs getState) and the hunt counter starts at `hunt.count`.
+export function createWorld({ config, agent = {}, previews = false, spy = (gh) => gh, checks = () => 'success', previewResult = { result: 'passed', detail: 'ok' }, chaos = null, hunt = null } = {}) {
   let now = Date.parse('2026-11-04T08:00:00Z');
   let seq = 0;
   let num = 0; // issue and PR numbers
@@ -38,11 +49,15 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   const liveChecks = []; // live sites the factory opened after a merge
   const pendingRuns = []; // agent runs not played yet
   const log = [];
+  const calls = []; // with `chaos`: every GitHub call of the relay, in order ({ index, method, arg })
+  const runs = []; // with `chaos`: the relay's workflow runs, as GitHub Actions lists them
+  const jobRuns = new Map(); // with `chaos`: the checks and report jobs of each commit (gh.checkRuns)
+  const refs = hunt ? { hunt: { count: hunt.count, last: '2026-11-01T00:00:00Z' } } : {}; // the factory's states
   const iso = () => new Date(now).toISOString();
   const get = (n) => items.get(Number(n));
   const asIssue = (i) => ({
     number: i.number, title: i.title, body: i.body, state: i.open ? 'open' : 'closed', created_at: i.created_at, updated_at: i.updated_at,
-    labels: i.labels.map((name) => ({ name })), ...(i.pr ? { pull_request: {} } : {}),
+    labels: i.labels.map((name) => ({ name })), ...(i.pr ? { pull_request: { merged_at: i.merged_at || null } } : {}),
     user: i.user, author_association: i.author_association,
   });
   const asPr = (i) => ({
@@ -146,7 +161,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     updateComment: async (id, body) => { for (const i of items.values()) for (const c of i.comments) if (c.id === id) c.body = body; },
     addLabels: async (n, labels) => addLabels('bot', n, labels),
     removeLabel: async (n, l) => removeLabel('bot', n, l),
-    closeIssue: async (n) => { const i = get(n); i.open = false; touch(i); },
+    closeIssue: async (n) => { const i = get(n); i.open = false; i.closed_at = iso(); touch(i); },
     merge: async (n, sha) => {
       const i = get(n);
       if (sha && sha !== i.sha) throw new Error('Head branch was modified');
@@ -166,7 +181,58 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     deployments: async () => (previews ? [{ id: 1 }] : []),
     recentDeployments: async () => (previews ? [{ id: 1, environment: 'Preview' }] : []),
     deploymentStatuses: async () => [{ state: 'success', environment_url: 'https://preview.example' }],
+    ...(chaos ? {
+      failedRuns: async () => runs.filter((r) => r.conclusion === 'failure').map(({ id, event, created_at, updated_at, run_attempt }) => ({ id, event, created_at, updated_at, run_attempt })),
+      runJobs: async (id) => runs.find((r) => r.id === id)?.jobs || [],
+      // Re-runs the run's failed jobs: its decision plays again on the very same event.
+      rerunFailed: async (id) => {
+        const run = runs.find((r) => r.id === id);
+        run.conclusion = null;
+        run.run_attempt += 1;
+        run.updated_at = iso();
+        events.push({ ...run.event_, run });
+      },
+      checkRuns: async (sha) => jobRuns.get(sha) || [],
+    } : {}),
+    ...(hunt ? {
+      getState: async (name) => refs[name] ?? null,
+      setState: async (name, value) => { if (value) refs[name] = value; else delete refs[name]; },
+      createIssue: async (title, body, labels) => ({ number: openIssue('bot', { title, body, labels }) }),
+      paginate: async (path) => {
+        const q = new URLSearchParams(path.split('?')[1]);
+        return [...items.values()].filter((i) => !i.pr && (q.get('state') === 'closed') === !i.open && i.labels.includes(q.get('labels')))
+          .map((i) => ({ ...asIssue(i), closed_at: i.closed_at || null, state_reason: i.open ? null : 'completed' }));
+      },
+    } : {}),
   };
+  if (hunt) {
+    // The project knows the hunt stage and already has its stack sheet (no other card opens by itself).
+    const getContent = gh.getContent;
+    gh.getContent = async (path) => (['.factory/stages/hunt.md', 'STACK.md'].includes(path) ? { content: '' } : getContent(path));
+  }
+  if (chaos) {
+    // The project is synced with this factory: no sync started at every tick.
+    const getContent = gh.getContent;
+    gh.getContent = async (path) => (path === '.factory/synced.json' ? syncedFile() : getContent(path));
+  }
+  // Chaos: the k-th call throws once, before GitHub did anything, the way the real client throws an outage (502).
+  let callCount = 0;
+  const brief = (a) => (typeof a === 'object' ? JSON.stringify(a)?.slice(0, 60) : String(a));
+  const withChaos = (client) => (!chaos ? client : new Proxy(client, {
+    get(target, key) {
+      const fn = target[key];
+      if (typeof fn !== 'function') return fn;
+      return (...args) => {
+        const index = ++callCount;
+        calls.push({ index, method: String(key), arg: args.length ? brief(args[0]) : '' });
+        if (index === chaos.failCall) {
+          const e = Object.assign(new Error(`${String(key)} -> 502 Bad Gateway (injected)`), { status: 502 });
+          return Promise.reject(markGitHubDown(e));
+        }
+        return fn(...args);
+      };
+    },
+  }));
 
   const fetchImpl = async (url, init) => {
     const payload = JSON.parse(JSON.parse(init.body).text.split('\n\n').slice(1).join('\n\n'));
@@ -176,28 +242,56 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   };
   const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/routine/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
   // Each relay run is a job with its own GitHub client: `spy` may wrap it (issue #491 counts its reads).
-  const relayFor = () => createRelay({ gh: spy(gh), repo: 'phoibe/app', config, env, fetchImpl, now: () => now, log: (m) => log.push(m), sleep: async () => {} });
+  const relayFor = () => createRelay({ gh: spy(withChaos(gh)), repo: 'phoibe/app', config, env, fetchImpl, now: () => now, log: (m) => log.push(m), sleep: async () => {} });
+
+  // With `chaos`, a job that throws ends like in relay.yml: stopped by GitHub on a command that has RATE_LIMIT_STEP
+  // (scripts/relay.mjs retriedLater), else failed for good. Without it, any error stops the rehearsal.
+  async function job(run, name, command, fn) {
+    if (!chaos) return fn();
+    try { return await fn(); } catch (e) {
+      const later = retriedLater(command, e);
+      run.jobs.push({ name, conclusion: 'failure', steps: [{ name: later ? RATE_LIMIT_STEP : 'Run relay', conclusion: 'failure' }] });
+      run.conclusion = 'failure';
+      log.push(`job ${name} (${command}) failed: ${e.message}${later ? ' (re-run by the tick)' : ''}`);
+      if (!isGitHubDown(e)) run.codeError = e;
+      return undefined;
+    }
+  }
+  const jobRun = (sha, entry) => jobRuns.set(sha, [...(jobRuns.get(sha) || []), { status: 'completed', started_at: iso(), completed_at: iso(), ...entry }]);
 
   // One relay workflow run: the decide job, then the checks and report jobs when it asks for them.
-  async function relayRun({ eventName: name, p }) {
-    const relay = relayFor();
-    const { outputs } = await relay.handle(eventFromPayload(name, p, now), { ownerLogin: OWNER });
+  async function relayRun(ev) {
+    const { eventName: name, p } = ev;
+    let run = ev.run;
+    if (chaos && !run) runs.push(run = { id: runs.length + 1, event: name, event_: { eventName: name, p }, created_at: iso(), updated_at: iso(), run_attempt: 1, jobs: [] });
+    if (run) { run.jobs = []; run.conclusion = null; }
+    const decided = await job(run, 'decide', 'decide', () => relayFor().handle(eventFromPayload(name, p, now), { ownerLogin: OWNER }));
+    if (!decided) return;
+    const { outputs } = decided;
     if (outputs.checks === 'true') {
       const pr = get(outputs.pr);
       const result = pr.dirty ? null : checks(pr); // GitHub starts no checks on a conflicted PR
+      if (result && chaos) jobRun(pr.sha, { name: 'checks', conclusion: result });
       // The checks ran on the PR mixed with the target's tip of that moment (relay.yml, step « mix »).
-      if (result) await relayFor().report({ result, pr: pr.number, sha: pr.sha, started: Math.floor(now / 1000), now, base: tipSha() });
+      if (result) {
+        const sha = pr.sha;
+        const done = await job(run, 'report', 'report', async () => { await relayFor().report({ result, pr: pr.number, sha, started: Math.floor(now / 1000), now, base: tipSha() }); return true; });
+        if (chaos) jobRun(sha, { name: 'report', conclusion: done ? 'success' : 'failure' });
+      }
     }
     // The preview job: the factory opens the preview (smoke.mjs), then the report goes on with its result.
     if (outputs.preview) {
       const check = JSON.parse(fromJobOutput(outputs.preview));
       previewChecks.push(check);
       // It first waits for the preview (outside the queue lock), then opens it.
-      const url = await relayFor().previewWait(check);
-      const res = url ? (typeof previewResult === 'function' ? previewResult(check) : previewResult) : { result: 'skipped' };
-      await relayFor().report({ result: 'success', pr: check.pr, sha: check.sha, now, preview: { ...res, url } });
+      await job(run, 'preview', 'preview-report', async () => {
+        const url = await relayFor().previewWait(check);
+        const res = url ? (typeof previewResult === 'function' ? previewResult(check) : previewResult) : { result: 'skipped' };
+        await relayFor().report({ result: 'success', pr: check.pr, sha: check.sha, now, preview: { ...res, url } });
+      });
     }
     if (outputs.production) liveChecks.push(JSON.parse(fromJobOutput(outputs.production)));
+    if (run && run.conclusion === null) run.conclusion = 'success';
   }
 
   const journal = (stage, skills, tests = []) => ({
@@ -210,6 +304,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     bugfix: ['systematic-debugging', 'requesting-code-review'],
     foundation: ['requesting-code-review'],
     audit: ['impeccable', 'requesting-code-review'],
+    hunt: [], // not gated by the skills check
   };
 
   // A well-behaved agent, as AGENT.md describes it. `agent[stage]` replaces a stage's behaviour in a scenario.
@@ -232,6 +327,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     bugfix: (r) => behaviours.build(r),
     foundation: (r) => behaviours.build(r),
     audit: (r) => behaviours.build(r),
+    hunt: (r) => behaviours.build(r), // its protections come as one PR
     resume: (r) => (r.pr ? behaviours['fix-checks'](r) : behaviours.build(r)),
     feedback: (r) => { comment('agent', r.pr || r.issue, `${AGENT_MARKER}\nRéponse`); },
     'visual-fix': (r) => { push('agent', r.pr); comment('agent', r.pr, `${AGENT_MARKER}\nNouvelles captures https://x/claude/factory-assets/b.png`); if (!agent.serialChecks) addLabels('agent', r.pr, [L.checks]); },
@@ -263,7 +359,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
 
   return {
     get now() { return now; },
-    items, fires, log, get, previewChecks, liveChecks,
+    items, fires, log, get, previewChecks, liveChecks, calls, runs, refs,
     owner: {
       openIssue: async (o) => { const n = openIssue('owner', o); await settle(); return n; },
       say: async (n, text) => { comment('owner', n, text); await settle(); },

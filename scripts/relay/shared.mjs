@@ -2,11 +2,27 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, PROD_BUG_MARKER } from '../lib/labels.mjs';
+import { isGitHubDown } from '../lib/ratelimit.mjs';
 
 export const SKILLS_FIX_MARKER = '<!-- factory-skills-fix -->';
 export const STEP_NAMES = { 'requesting-code-review': 'la revue de code', impeccable: 'la passe design', screenshots: 'les captures avant/après' };
 // The shots table written by `shots.mjs publish` links images on this branch: its presence proves captures were shown.
 export const SHOTS_BRANCH = 'claude/factory-assets';
+
+// A step past its point of no return (the agent started, the PR merged) must not end its run on an error the tick
+// replays (scripts/relay.mjs retriedLater): the replay would start a second agent on a half-moved card, and a lost
+// report is never replayed after its merge (issue #732). Its writes are tried again in place when GitHub fails in
+// passing, then given up with a line in the log.
+export const IN_PLACE_RETRIES_MS = [5_000, 30_000];
+export async function inPlace({ sleep, log }, what, write) {
+  for (let i = 0; ; i++) {
+    try { return await write(); } catch (e) {
+      if (!isGitHubDown(e)) throw e;
+      if (i >= IN_PLACE_RETRIES_MS.length) return log(`${what}: not done (${e.message})`);
+      await sleep(IN_PLACE_RETRIES_MS[i]);
+    }
+  }
+}
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // The checks job's own timeout-minutes in relay.yml: each of its two passes (the checks, then the one re-run of the red

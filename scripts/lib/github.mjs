@@ -235,7 +235,7 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
       if (!fromOpenList(q)) return ask();
       // Only when every open card fits on one page (the first page of listOpenIssues, same cached answer): a longer
       // list would cost several pages per read and could shift between them. Labels match whatever their case, like GitHub.
-      const open = await request('GET', '/repos/{repo}/issues?state=open&per_page=100');
+      const open = await request('GET', '/repos/{repo}/issues?state=open&per_page=100'); // one page: a full page is not used, ask() above goes to GitHub instead
       if (!Array.isArray(open) || open.length >= 100) return ask();
       const wanted = q.labels.toLowerCase();
       const list = open.filter((i) => (i.labels || []).some((l) => String(l.name ?? l).toLowerCase() === wanted));
@@ -244,12 +244,12 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     listPulls: () => paginate('/repos/{repo}/pulls?state=open&per_page=100'),
     listOpenIssues,
     // The repository's latest issue events, all cards together (newest first).
-    listRepoEvents: () => request('GET', '/repos/{repo}/issues/events?per_page=100'),
+    listRepoEvents: () => request('GET', '/repos/{repo}/issues/events?per_page=100'), // one page: the latest events of all cards; a card whose wait began earlier reads its own (watch.mjs)
     // Comments updated at or after `since` (ISO time): only what moved, not the whole thread.
     listCommentsSince: async (n, since) => trusted(await paginate(`/repos/{repo}/issues/${n}/comments?per_page=100&since=${encodeURIComponent(since)}`)),
     // Every PR (open, closed, merged) of one branch of this repository.
-    pullsByHead: (branch) => request('GET', `/repos/{repo}/pulls?state=all&per_page=30&head=${enc(`${repo.split('/')[0]}:${branch}`)}`),
-    listClosedPulls: () => request('GET', '/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=30'),
+    pullsByHead: (branch) => request('GET', `/repos/{repo}/pulls?state=all&per_page=30&head=${enc(`${repo.split('/')[0]}:${branch}`)}`), // one page: one branch carries a few PRs (an undo branch: one PR, rarely retried)
+    listClosedPulls: () => request('GET', '/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=30'), // one page: the latest closes, read at every tick; older merges are looked for with listClosedPullsPage
     // One page of 100 closed PRs, most recently updated first (to find an older merge).
     listClosedPullsPage: (page) => request('GET', `/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`),
     paginate,
@@ -323,11 +323,11 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     },
     putContent: (path, branch, base64, message) => request('PUT', `/repos/{repo}/contents/${path}`, { message, content: base64, branch }),
     updateComment: (id, body) => request('PATCH', `/repos/{repo}/issues/comments/${id}`, { body }),
-    checkRuns: async (sha) => (await request('GET', `/repos/{repo}/commits/${sha}/check-runs?per_page=100`))?.check_runs || [],
-    deployments: (sha) => request('GET', `/repos/{repo}/deployments?sha=${sha}&per_page=20`),
-    recentDeployments: () => request('GET', `/repos/{repo}/deployments?per_page=30`),
+    checkRuns: async (sha) => (await request('GET', `/repos/{repo}/commits/${sha}/check-runs?per_page=100`))?.check_runs || [], // one page: a commit gets a handful of check runs
+    deployments: (sha) => request('GET', `/repos/{repo}/deployments?sha=${sha}&per_page=20`), // one page: a commit gets one or two deployments (preview, production)
+    recentDeployments: () => request('GET', `/repos/{repo}/deployments?per_page=30`), // one page: newest first: only which environments deployed lately, and their newest deployment, are looked at
     // A wide page: a preview deployment is made on every push, and could push the live ones out of a short one.
-    liveDeployments: () => request('GET', '/repos/{repo}/deployments?per_page=100'),
+    liveDeployments: () => request('GET', '/repos/{repo}/deployments?per_page=100'), // one page: newest first: the live deployments are among the latest 100 (see above)
     // The commit a site's version tag names (issue #372): a short id is resolved, an unknown one is null (GitHub
     // answers 422, or 404).
     resolveCommit: async (ref) => {
@@ -344,13 +344,13 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
       catch (e) { if (!/404|422/.test(String(e))) throw e; await request('POST', '/repos/{repo}/git/refs', { ref: `refs/${LIVE_REF}`, sha }); }
     },
     // The project's factory runs that failed lately, their jobs, and a re-run of their failed jobs (same event again).
-    failedRuns: async (workflow) => (await request('GET', `/repos/{repo}/actions/workflows/${workflow}/runs?status=failure&per_page=100&created=${encodeURIComponent(`>${new Date(Date.now() - 24 * 3600_000).toISOString().slice(0, 19)}Z`)}`))?.workflow_runs || [],
-    runJobs: async (id) => (await request('GET', `/repos/{repo}/actions/runs/${id}/jobs?per_page=50`))?.jobs || [],
+    failedRuns: async (workflow) => (await request('GET', `/repos/{repo}/actions/workflows/${workflow}/runs?status=failure&per_page=100&created=${encodeURIComponent(`>${new Date(Date.now() - 24 * 3600_000).toISOString().slice(0, 19)}Z`)}`))?.workflow_runs || [], // one page: the failures of one workflow in the last 24 hours
+    runJobs: async (id) => (await request('GET', `/repos/{repo}/actions/runs/${id}/jobs?per_page=50`))?.jobs || [], // one page: a factory run has a handful of jobs
     // The project's factory runs under way (issue #740): a checks pass may wait there for hours for the dev server.
-    activeRuns: async (workflow) => (await request('GET', `/repos/{repo}/actions/workflows/${workflow}/runs?status=in_progress&per_page=100`))?.workflow_runs || [],
+    activeRuns: async (workflow) => (await request('GET', `/repos/{repo}/actions/workflows/${workflow}/runs?status=in_progress&per_page=100`))?.workflow_runs || [], // one page: only a handful of factory runs are under way at once
     // One job of a run with its steps; an Actions check run's id is its job's id.
     getJob: (id) => request('GET', `/repos/{repo}/actions/jobs/${id}`),
     rerunFailed: (id) => request('POST', `/repos/{repo}/actions/runs/${id}/rerun-failed-jobs`, {}),
-    deploymentStatuses: (id) => request('GET', `/repos/{repo}/deployments/${id}/statuses?per_page=20`),
+    deploymentStatuses: (id) => request('GET', `/repos/{repo}/deployments/${id}/statuses?per_page=20`), // one page: newest first: the latest statuses say how the deployment ended
   };
 }

@@ -80,7 +80,7 @@ function steps(yml) {
 test('stable.yml still checks out main with its history, and no `run` step carries a `with`', () => {
   const yml = readFileSync(new URL('../.github/workflows/stable.yml', import.meta.url), 'utf8');
   const all = steps(yml);
-  const checkout = all.find((s) => /^      - uses: actions\/checkout@v\d+$/m.test(s));
+  const checkout = all.find((s) => /^      - uses: actions\/checkout@(?:v\d+|[0-9a-f]{40} # v\d+)$/m.test(s));
   assert.ok(checkout, 'a checkout step');
   assert.match(checkout, /^\s+with:\n\s+ref: main\n\s+fetch-depth: 0$/m);
   for (const s of all) {
