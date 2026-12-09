@@ -355,7 +355,7 @@ function qualityTable(rows) {
   return el('table', { class: 'usage-table quality-table', 'aria-label': 'Qualité par semaine' }, head, body);
 }
 
-// The block as the state says: loading, nothing delivered, or the weeks.
+// The block as the state says: loading, nothing delivered (among the projects read), or the weeks.
 function qualityBlock() {
   const parts = [el('legend', {}, el('h2', {}, 'Qualité'))];
   if (quality.loading) {
@@ -365,8 +365,10 @@ function qualityBlock() {
   const chosen = quality.read.filter((r) => quality.selected === 'all' || r.repo.full_name === quality.selected);
   for (const r of chosen) if (r.failed) parts.push(el('p', { class: 'machine-status warn' }, `La qualité de ${r.repo.name} n'a pas pu être lue.`));
   parts.push(qualityPicker());
-  const { rows, delivered, enough } = qualityRows(chosen.filter((r) => r.data).map((r) => r.data), new Date());
-  if (!delivered) parts.push(el('p', { class: 'usage-empty' }, QUALITY_EMPTY));
+  const readable = chosen.filter((r) => r.data);
+  const { rows, delivered, enough } = qualityRows(readable.map((r) => r.data), new Date());
+  // Nothing read: the block cannot say that nothing was delivered, only that the reads failed (above).
+  if (!delivered) { if (readable.length) parts.push(el('p', { class: 'usage-empty' }, QUALITY_EMPTY)); }
   else {
     parts.push(qualityTable(rows));
     if (!enough) parts.push(el('p', { class: 'muted usage-note' }, NOT_ENOUGH));

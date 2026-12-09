@@ -71,6 +71,13 @@ test('the rules that came back are read from the marker of the merged PRs', () =
   ]), []);
 });
 
+test('a PR read twice (the list moved between two page reads) counts its returned rules once', () => {
+  const hunt = { number: 20, merged_at: day(3).toISOString(), body: 'Résumé\n<!-- factory-rules-returned n=2 -->' };
+  assert.deepEqual(returnedRules([hunt, { ...hunt }]).map((r) => r.count), [2]);
+  const other = { ...hunt, number: 21 };
+  assert.equal(returnedRules([hunt, other]).length, 2);
+});
+
 test('a bug counts when a project member opened it and it was not set aside', () => {
   const bug = (extra = {}) => ({ created_at: day(3).toISOString(), author_association: 'OWNER', labels: [{ name: 'factory:bug' }], body: 'x', ...extra });
   assert.equal(bugsOpened([bug()]).length, 1);

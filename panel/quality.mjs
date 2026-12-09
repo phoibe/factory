@@ -46,10 +46,16 @@ export function deliveries(pulls, repo) {
   return [...first].map(([issue, at]) => ({ issue, at }));
 }
 
-// The count of returned rules of each merged PR carrying the hunt's marker.
+// The count of returned rules of each merged PR carrying the hunt's marker; a PR read twice (the list moved between two
+// page reads) counts once.
 export function returnedRules(pulls) {
   const out = [];
+  const seen = new Set();
   for (const p of pulls || []) {
+    if (p?.number != null) {
+      if (seen.has(p.number)) continue;
+      seen.add(p.number);
+    }
     const m = p?.merged_at && typeof p.body === 'string' ? RULES_MARKER.exec(p.body) : null;
     if (m) out.push({ at: new Date(p.merged_at), count: Number(m[1]) });
   }

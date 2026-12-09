@@ -152,6 +152,29 @@ test('un projet illisible n empêche pas les autres', async () => {
   });
 });
 
+test('un projet choisi illisible ne dit pas « aucune demande livrée », seulement qu il n a pas pu être lu', async () => {
+  await withPanel({ repos: ['o/r', 'o/s'], quality: { 'o/r': R(), 'o/s': { fail: true } } }, async ({ page, url }) => {
+    await openUsage(page, url);
+    await page.locator('#quality table').waitFor();
+    await page.locator('#quality-project').selectOption('o/s');
+    await page.locator('#quality table').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#quality .warn').count(), 1);
+    assert.ok(await page.locator('#quality .warn').isVisible());
+    assert.equal(await page.locator('#quality .usage-empty').count(), 0);
+    assert.ok(await page.locator('#quality-project').isVisible());
+  });
+  // Every project unreadable (the factory's own repository is one of the page's projects): « Tous les projets » makes no
+  // claim either.
+  const fail = { fail: true };
+  await withPanel({ repos: ['o/r', 'o/s'], quality: { 'o/r': fail, 'o/s': fail, 'phoibe/factory': fail } }, async ({ page, url }) => {
+    await openUsage(page, url);
+    assert.equal(await page.locator('#quality-project').inputValue(), 'all');
+    assert.equal(await page.locator('#quality .warn').count(), await page.locator('#quality-project option:not([value=all])').count());
+    assert.equal(await page.locator('#quality .usage-empty').count(), 0);
+    assert.equal(await page.locator('#quality table').count(), 0);
+  });
+});
+
 test('une note déjà lue n est pas relue', async () => {
   await withPanel({ repos: ['o/r'], quality: { 'o/r': R() } }, async ({ page, url, reads }) => {
     await openUsage(page, url);
