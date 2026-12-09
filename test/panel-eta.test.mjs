@@ -195,6 +195,23 @@ test('kindParts sets the size apart so the card can show it as a tag', () => {
   assert.deepEqual(kindParts('Bug', false, 14, undefined), ['Bug · demande #14']);
 });
 
+test('a change card also names the request it delivers (issue #714)', () => {
+  assert.equal(kindText('Bug', true, 625, undefined, 622), 'Bug · modification #625 · demande #622');
+  assert.deepEqual(kindParts('Bug', true, 625, undefined, 622), ['Bug · modification #625 · demande #622']);
+});
+
+test('a change that delivers no request keeps its line as before', () => {
+  assert.equal(kindText('Bug', true, 625, undefined, null), 'Bug · modification #625');
+  assert.equal(kindText('Bug', true, 625, undefined), 'Bug · modification #625');
+  assert.deepEqual(kindParts('Bug', true, 625, 'small', null), ['Bug · modification #625']);
+});
+
+test('a request card ignores the delivered request and keeps its size', () => {
+  assert.equal(kindText('Bug', false, 12, 'small', 622), 'Bug · petite demande #12');
+  assert.deepEqual(kindParts('Bug', false, 12, 'small', 622), ['Bug · ', { size: 'petite demande' }, ' #12']);
+  assert.equal(kindText('Bug', false, 12, undefined, 622), 'Bug · demande #12');
+});
+
 test('humanMinutes never shows « 60 » minutes: it rounds before splitting hours', () => {
   assert.equal(humanMinutes(119.6), '2 h');
   assert.equal(humanMinutes(59.6), '1 h');
