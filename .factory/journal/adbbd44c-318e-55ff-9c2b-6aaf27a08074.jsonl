@@ -1,3 +1,5 @@
 {"t":"2026-12-09T10:18:21.154Z","kind":"run","stage":"build","issue":706,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"},"economy":true}
 {"t":"2026-12-09T10:18:50.885Z","kind":"agent","model":"fable","effort":"medium","role":"plan","task":"plan","label":"Plan","id":"toolu_01KyXYvkCyDJXDJsbDst8dvn"}
 {"t":"2026-12-09T10:18:52.099Z","kind":"skill","name":"writing-plans","id":"toolu_014XgSsHw4M9k6KF3gtM4P4S"}
+{"t":"2026-12-09T10:24:44.635Z","kind":"skill","name":"subagent-driven-development","id":"toolu_01U36BJmupX7Vhq86onkcfeB"}
+{"t":"2026-12-09T10:24:44.887Z","kind":"skill","name":"dispatching-parallel-agents","id":"toolu_01Rk5R14PZ4zaSXDdq6usGZX"}
