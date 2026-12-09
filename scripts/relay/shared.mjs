@@ -9,9 +9,14 @@ export const STEP_NAMES = { 'requesting-code-review': 'la revue de code', impecc
 export const SHOTS_BRANCH = 'claude/factory-assets';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-// Just under the checks job's timeout-minutes in relay.yml, which is the project's « checksMinutes » (30 by default):
-// a cancelled run that lasted this long hit the limit (a hung test) and was not replaced by a newer run.
-export const checksTimeoutMs = (minutes) => ((Number(minutes) || 30) - 2) * 60_000;
+// The checks job's own timeout-minutes in relay.yml: each of its two passes (the checks, then the one re-run of the red
+// ones) has the project's « checksMinutes » (30 by default) as its step limit, and the job is a backstop over both,
+// never past the 360 minutes GitHub allows a job on its own machines (above, the job would be killed there anyway).
+export const CHECKS_JOB_MAX_MINUTES = 360;
+export const checksJobMinutes = (minutes) => Math.min(2 * (Number(minutes) || 30) + 10, CHECKS_JOB_MAX_MINUTES);
+// Just under that backstop: a cancelled run that lasted this long hit it (a hung step) and was not replaced by a newer
+// run. A pass stopped by its own step limit is reported by the checks job itself (output « timedout »).
+export const checksTimeoutMs = (minutes) => (checksJobMinutes(minutes) - 2) * 60_000;
 // When the run's checks job ended (ms), from GitHub's list of the run's jobs; null when unknown. Called from a reusable
 // workflow, its name carries the caller's prefix (« relay / checks »).
 export function checksEndedAt(jobs) {
@@ -54,8 +59,8 @@ export const MAX_RATE_LIMIT_ATTEMPTS = 3;
 // The commands whose step in relay.yml is followed by RATE_LIMIT_STEP: only they may end quietly on the limit.
 export const rateLimitHandled = (command) => ['decide', 'release', 'report'].includes(command);
 // A retry of checks that hit an outage, started but never reported (the run was lost): the tick starts it again then.
-// Longer than the checks job's 30-minute limit.
-export const OUTAGE_LOST_MS = 45 * 60_000;
+// Longer than the checks job's default backstop (70 minutes, see checksJobMinutes).
+export const OUTAGE_LOST_MS = 80 * 60_000;
 // Saved at the end of a request's description when the agent closes it by itself: the step to resume and its PRs.
 export const REOPEN_MARKER = '<!-- factory-reopen';
 export const REOPEN_LABELS = [L.grilling, L.specReview, L.queued, L.building, L.resumeQueued, L.autoGo];

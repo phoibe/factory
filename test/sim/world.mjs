@@ -28,6 +28,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   let now = Date.parse('2026-11-04T08:00:00Z');
   let seq = 0;
   let num = 0; // issue and PR numbers
+  let tip = 0; // the target branch's tip: each merge moves it
+  const tipSha = () => `main${tip}`;
   let paused = false; // agent runs wait (the owner writes while an agent works)
   const items = new Map(); // issues and PRs share their numbers, like on GitHub
   const events = []; // webhooks waiting for a relay run
@@ -123,6 +125,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     getIssue: async (n) => get(n) && asIssue(get(n)),
     getPr: async (n) => get(n)?.pr && asPr(get(n)),
     getRepo: async () => ({ default_branch: 'main' }),
+    getBranch: async () => ({ object: { sha: tipSha() } }),
+    updateIssue: async (n, { body }) => { const i = get(n); if (body !== undefined) i.body = body; touch(i); },
     listIssues: async ({ labels, direction }) => {
       const list = [...items.values()].filter((i) => i.open && (!labels || i.labels.includes(labels))).map(asIssue);
       return direction === 'asc' ? list.sort((a, b) => a.number - b.number) : list;
@@ -149,6 +153,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       if (i.dirty) throw new Error('Pull Request is not mergeable');
       i.open = false;
       i.merged_at = iso();
+      tip += 1;
       // Merging moves main: the other open PRs touching the same files fall into conflict.
       for (const other of items.values()) if (other.pr && other.open && other.conflictsWith === n) other.dirty = true;
     },
@@ -180,7 +185,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     if (outputs.checks === 'true') {
       const pr = get(outputs.pr);
       const result = pr.dirty ? null : checks(pr); // GitHub starts no checks on a conflicted PR
-      if (result) await relayFor().report({ result, pr: pr.number, sha: pr.sha, started: Math.floor(now / 1000), now });
+      // The checks ran on the PR mixed with the target's tip of that moment (relay.yml, step « mix »).
+      if (result) await relayFor().report({ result, pr: pr.number, sha: pr.sha, started: Math.floor(now / 1000), now, base: tipSha() });
     }
     // The preview job: the factory opens the preview (smoke.mjs), then the report goes on with its result.
     if (outputs.preview) {
