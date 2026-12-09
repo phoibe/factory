@@ -182,7 +182,7 @@ test('a repeated-error hunt card has no questions and no spec, like a bug', asyn
 });
 
 // Issue #298: a card blocked only while it waits for another request's merge asks nothing of the owner.
-import { waitsText, waitsEta, stillWaited } from '../panel/live.mjs';
+import { waitsText, waitsParts, handedBackAt, waitsEta, stillWaited } from '../panel/live.mjs';
 test('a blocked card that waits for a merge sits in the queue lane, not in « À vous »', () => {
   const c = { labels: ['factory:feature', 'factory:building', 'factory:blocked'], column: 'blocked', waits: [12] };
   assert.equal(laneFor(c), 'queued');
@@ -190,10 +190,36 @@ test('a blocked card that waits for a merge sits in the queue lane, not in « À
   assert.equal(laneFor({ ...c, labels: [...c.labels, 'factory:running'] }), 'working');
   assert.deepEqual(yoursList([{ ...c, updated_at: '2026-11-08T10:00:00Z' }]), []);
 });
-test('waitsText names the awaited requests, with the title of a single one when known', () => {
-  assert.equal(waitsText([12]), 'Attend #12');
-  assert.equal(waitsText([12], new Map([[12, 'Ajouter un compte']])), 'Attend #12 · Ajouter un compte');
-  assert.equal(waitsText([12, 15], new Map([[12, 'Ajouter un compte']])), 'Attend #12, #15');
+// Issue #722: the board's words for a wait, each number a link to the awaited request.
+const titled = new Map([[622, 'Ajouter un compte'], [630, 'Exporter']]);
+test('waitsText says « En attente de la n° … », with the title of a single one when known', () => {
+  assert.equal(waitsText([622]), 'En attente de la n° 622');
+  assert.equal(waitsText([622], titled), 'En attente de la n° 622 · Ajouter un compte');
+  assert.equal(waitsText([622, 630], titled), 'En attente des n° 622 et 630');
+  assert.equal(waitsText([622, 630, 641], titled), 'En attente des n° 622, 630 et 641');
+});
+test('waitsParts gives each awaited number as a link, its texts joined give the label', () => {
+  for (const waits of [[622], [622, 630], [622, 630, 641]]) {
+    const parts = waitsParts(waits, titled);
+    assert.deepEqual(parts.filter((p) => typeof p !== 'string').map((p) => p.number), waits);
+    assert.equal(parts.map((p) => (typeof p === 'string' ? p : p.text)).join(''), waitsText(waits, titled));
+  }
+  assert.deepEqual(waitsParts([622], titled).find((p) => typeof p !== 'string'), { number: 622, text: 'n° 622' });
+  assert.deepEqual(waitsParts([622, 630]).filter((p) => typeof p !== 'string').map((p) => p.text), ['622', '630']);
+});
+test("handedBackAt gives the time of the agent's last real message", () => {
+  const c = (min, body, extra = {}) => ({ created_at: new Date(Date.UTC(2026, 11, 9, 10, min)).toISOString(), body, ...extra });
+  const t = (min) => Date.UTC(2026, 11, 9, 10, min);
+  const question = c(10, '<!-- factory-agent -->\nQuelle couleur ?');
+  assert.equal(handedBackAt([question]), t(10));
+  assert.equal(handedBackAt([question, c(20, 'ok pour moi')]), t(10)); // the owner's answer
+  assert.equal(handedBackAt([question, c(21, '<!-- factory-agent -->\nFaux', { untrusted: true })]), t(10));
+  assert.equal(handedBackAt([question, c(22, '<!-- factory-agent -->\n<!-- factory-session -->\nsession')]), t(10));
+  assert.equal(handedBackAt([question, c(23, '<!-- factory-agent -->\n<!-- factory-notified -->\nalerte')]), t(10));
+  assert.equal(handedBackAt([question, c(24, '<!-- factory-agent -->\n<!-- factory-estimate size=small min=5 max=10 -->\nPetite demande.')]), t(10));
+  assert.equal(handedBackAt([question, c(25, '<!-- factory-agent -->\n<!-- factory-spec -->\n<!-- factory-estimate size=small min=5 max=10 -->\nSpec')]), t(25));
+  assert.equal(handedBackAt([]), null);
+  assert.equal(handedBackAt(undefined), null);
 });
 test('waitsEta says when the card starts again, and that it is about to once everything is merged', () => {
   assert.equal(waitsEta({ waits: [12] }), 'Repart seule dès sa fusion');

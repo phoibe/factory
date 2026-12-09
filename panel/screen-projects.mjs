@@ -200,7 +200,7 @@ function setDot(repo, dot) {
 
 // The other projects are checked at start, then every 10 s while the owner is active, 30 s when calm or hidden
 // (issue #488). Their requests carry the last ETag (an unchanged
-// answer is a free 304), and only blocked cards' comments are read, to tell a real block from « Attend #… ».
+// answer is a free 304), and only blocked cards' comments are read, to tell a real block from « En attente de la n° … ».
 // A project GitHub does not answer for keeps its last known dot.
 let dotsTimer = null, dotsBusy = false, dotsLast = 0, dotsPausedUntil = 0;
 // Active owner: 10 s between rounds; calm for 2 minutes or tab hidden: 30 s (issue #488).

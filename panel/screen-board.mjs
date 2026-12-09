@@ -2,7 +2,7 @@ import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFr
 import { answerForPr } from './answer.mjs';
 import { stageMinutes, estimate, humanMinutes, parseEstimate, buildingMinutes, kindParts } from './eta.mjs';
 import { noteClick, noteReturn, pendingNow, untakenAnswer, heldCards, holdLine, goLabel, sentLine } from './pending.mjs';
-import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsText, waitsEta, stillWaited, relaunchWaits, planLimitWaits, yesToAllRound, agentQuiet, lastSign } from './live.mjs';
+import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsParts, waitsEta, stillWaited, relaunchWaits, planLimitWaits, yesToAllRound, agentQuiet, lastSign, handedBackAt } from './live.mjs';
 import { waitedFor } from './waits.mjs';
 import { readRelaunch, relaunchLine, planLimitLine } from './relaunch.mjs';
 import { trustNotes } from './trust.mjs';
@@ -18,12 +18,12 @@ provide('stopLive', stopLive);
 // ---- Live board -------------------------------------------------------------------------------
 // The board polls GitHub every 8 s while the owner is active (30 s after 2 minutes of calm). Requests carry the last ETag, so an unchanged
 // answer is a 304 that GitHub does not count against the hourly limit.
-const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
+const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 
 // Each project's board, kept while this tab stays open (issue #327; never in localStorage: a reload starts over).
 const boards = new Map();
-const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'plans', 'releases', 'waits', 'answered', 'read', 'unreadable', 'answering', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
-const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
+const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'handed', 'plans', 'releases', 'waits', 'answered', 'read', 'unreadable', 'answering', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
+const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
 // The open requests the project list already read in the background for its dot (all pages, or nothing).
 function knownIssues(repo) {
   const issues = [];
@@ -178,6 +178,12 @@ async function refresh() {
       const alive = aliveFrom(thread);
       if ((live.alive.get(c.number) ?? null) !== alive) {
         live.alive.set(c.number, alive);
+        previewsChanged = true;
+      }
+      // Issue #722: when the agent last handed the card back (« depuis … » of a card waiting for the owner).
+      const handed = handedBackAt(thread);
+      if ((live.handed.get(c.number) ?? null) !== handed) {
+        live.handed.set(c.number, handed);
         previewsChanged = true;
       }
       // A blocked card that only waits for other requests' merge (issue #298).
@@ -415,10 +421,14 @@ function releaseDoneCard(d, now) {
     ...body);
 }
 
+// Issue #722: « En attente de la n° 12 · titre », each awaited number a link to its request (text nodes only: a title
+// may hold `<` or `&`).
+const waitsLine = (waits) => waitsParts(waits, requestTitles()).map((p) => (typeof p === 'string' ? p
+  : el('a', { class: 'wait-link', href: `https://github.com/${live.repo}/issues/${p.number}`, target: '_blank', rel: 'noopener' }, p.text)));
+
 function card(c, lane, minutes, now, moved) {
   const plan = live.plans.get(c.number);
   const typical = plan && minutes.bySize ? { ...minutes, building: minutes.bySize[plan.size] } : minutes;
-  const e = estimate(c, live.events, typical, now, plan);
   const kind = c.column === 'release' ? 'Mise en production' : c.labels.includes('factory:bug') ? 'Bug' : c.labels.includes('factory:audit') ? 'Review générale' : c.labels.includes('factory:ui-polish') ? 'Amélioration UI' : c.labels.includes('factory:stack') ? 'Fiche stack' : c.labels.includes('factory:hunt') ? 'Chasse aux erreurs répétées' : 'Fonctionnalité';
   const running = c.labels.includes('factory:running');
   // Issue #383: its launch failed for a moment, the factory starts it again by itself at that time.
@@ -426,6 +436,9 @@ function card(c, lane, minutes, now, moved) {
   // Issue #633: set aside because Claude refused a model for the plan limit; only the first card waits for you.
   const limitState = running ? null : planLimitWaits(c);
   const planLimit = limitState ? planLimitLine(limitState, undefined, now) : null;
+  // Issue #722: « depuis … » counts from the card's current situation; a card set aside counts from its pause.
+  const pausedAt = relaunch || planLimit ? readRelaunch(c.body)?.since ?? null : null;
+  const e = estimate(c, live.events, typical, now, plan, { handedBackAt: live.handed.get(c.number), pausedAt });
   // Red means « waiting for you to unblock it »: not while an agent is working on it after your answer.
   const blocked = c.column === 'blocked' && !running && !c.waits?.length && !relaunch && (!planLimit || lane === 'yours');
   // Once you have answered it, the card on hold tells « En attente de GitHub » like any other.
@@ -445,7 +458,7 @@ function card(c, lane, minutes, now, moved) {
           ? el('a', { class: 'session', href: live.sessions.get(c.number), target: '_blank', rel: 'noopener' }, 'Voir ce qu\'il fait', el('span', { 'aria-hidden': 'true' }, ' ↗'))
           : null)
       : lane === 'pending' ? holdStatus(holdLine(live.answered.get(c.number), now))
-        : lane === 'queued' && c.waits?.length ? el('p', { class: 'doing waits' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, waitsText(c.waits, requestTitles()))) : null;
+        : lane === 'queued' && c.waits?.length ? el('p', { class: 'doing waits' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, ...waitsLine(c.waits))) : null;
   const waiting = lane === 'pending';
   const asks = waiting || lane === 'yours'; // the card carries its answer buttons
   const held = waiting ? heldSince(c, now) : null; // « envoyé il y a … » on a card on hold
@@ -734,7 +747,7 @@ function drawBoard() {
   const board = $('board');
   live.drawn = true;
   const now = Date.now();
-  // Requests merged meanwhile drop out of « Attend #… »; once all are, the card keeps them until the factory resumes it.
+  // Requests merged meanwhile drop out of « En attente de la n° … »; once all are, the card keeps them until the factory resumes it.
   const cards = boardItems(live.issues).map((c) => {
     const waits = c.column === 'blocked' ? live.waits.get(c.number) || [] : [];
     const left = stillWaited(waits, live.done);

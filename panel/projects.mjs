@@ -25,7 +25,7 @@ export function projectDot(issues, waits = new Map()) {
   return best;
 }
 
-// The blocked requests no agent is working on: only their comments tell a real block from « Attend #… ».
+// The blocked requests no agent is working on: only their comments tell a real block from « En attente de la n° … ».
 export const blockedNumbers = (issues) => (issues || [])
   .filter((i) => { const l = names(i.labels); return l.includes('factory:blocked') && !l.includes('factory:running'); })
   .map((i) => i.number);
