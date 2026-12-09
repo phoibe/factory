@@ -77,7 +77,7 @@ Une tâche du plan d'une grande demande qui ne dépend d'aucune autre tâche enc
 _À éviter_ : tâche indépendante, tâche concurrente
 
 **Review générale** :
-La remise à niveau de toute l'appli d'un projet, que le propriétaire lance à la main depuis le tableau de bord : une passe design sur tous les écrans, puis une relecture de tout le code, chacune suivie de ses corrections, puis la chasse aux erreurs répétées.
+La remise à niveau de toute l'appli d'un projet, que le propriétaire lance à la main depuis le tableau de bord : une passe design sur tous les écrans, puis une relecture de tout le code, chacune suivie de ses corrections, puis la chasse aux erreurs répétées avec sa passe de sécurité, comme pour une chasse lancée seule.
 _À éviter_ : audit, revue complète
 
 **Relecture partie par partie** :
@@ -157,11 +157,27 @@ _À éviter_ : portée partielle, pas vérifié en vrai (la ligne de l'essai en 
 ## Erreurs répétées
 
 **Chasse aux erreurs répétées** :
-La partie d'une review générale qui relit l'historique récent du projet pour y trouver les erreurs que les agents refont, et pose pour chacune une protection au lieu de simplement la noter.
-_À éviter_ : rétrospective, post-mortem, bilan
+La recherche, dans les notes de fin de demande et l'historique récent d'un projet, des erreurs que les agents refont, avec pour chacune une protection au lieu d'une simple note ; elle entretient aussi les Pièges connus. Elle se lance seule toutes les 50 demandes livrées, comme une demande à part sur le tableau, et fait aussi partie de chaque review générale.
+_À éviter_ : rétrospective, post-mortem, bilan, retro
+
+**Note de fin de demande** :
+Les quelques lignes gardées avec une demande livrée (feature ou bug) qui disent ce qui a coincé : les allers-retours avec le relecteur et ce qu'il a fait corriger, les contrôles restés rouges, les remarques du propriétaire sur les captures ou en recette. Elle ne pose aucune règle à elle seule : c'est la chasse aux erreurs répétées qui compare les notes.
+_À éviter_ : bilan, rétrospective, compte rendu
+
+**Passe de sécurité** :
+La relecture de tout un projet sous le seul angle de la sécurité, qui accompagne chaque chasse aux erreurs répétées, review générale comprise. Elle rattrape ce qui a pu passer par une demande jugée non sensible ; ce n'est pas la revue de sécurité, faite sur la seule modification d'une demande sensible.
+_À éviter_ : chasse de sécurité, audit de sécurité, contrôle de sécurité
+
+**Trouvaille de sécurité** :
+Une faille trouvée par une revue de sécurité ou par une passe de sécurité. Elle entre dans les Pièges connus dès le premier cas, sans attendre de revenir une deuxième fois, avec une protection prouvée sur ce cas.
+_À éviter_ : alerte, vulnérabilité, faille connue
+
+**Erreur venue de la factory** :
+Une famille d'erreurs trouvée sur un projet mais dont la cause est dans les consignes ou les outils de la factory. Elle ne se corrige pas dans le projet : elle devient une idée à trier dans la factory, avec ses cas passés.
+_À éviter_ : leçon pour la factory, bug de la factory
 
 **Famille d'erreurs** :
-Une même erreur des agents revenue au moins deux fois dans l'historique récent d'un projet : une correction demandée par la relecture, une remarque du propriétaire sur les captures ou en recette, un bug ouvert après une livraison ou un retour en arrière. Un changement d'avis du propriétaire n'en fait pas partie.
+Une même erreur des agents revenue au moins deux fois dans l'historique récent d'un projet : une correction demandée par la relecture, une remarque du propriétaire sur les captures ou en recette, un bug ouvert après une livraison ou un retour en arrière. Un changement d'avis du propriétaire n'en fait pas partie. Seule exception aux deux fois : une trouvaille de sécurité compte dès la première.
 _À éviter_ : catégorie, récidive, pattern
 
 **Cas passé** :
@@ -173,12 +189,12 @@ Ce qui empêche une famille d'erreurs de revenir, de la plus solide à la moins 
 _À éviter_ : garde-fou, règle (la règle dit ce qu'il faut respecter, la protection la fait respecter)
 
 **Consigne seulement** :
-La mention d'une règle des Pièges connus qui n'est tenue que par une consigne écrite, parce qu'elle relève du jugement ; sa preuve est la liste des cas passés qu'elle vise, et chaque review générale regarde si elle peut devenir un contrôle ou un test.
+La mention d'une règle des Pièges connus qui n'est tenue que par une consigne écrite, parce qu'elle relève du jugement ; sa preuve est la liste des cas passés qu'elle vise, et chaque chasse aux erreurs répétées regarde si elle peut devenir un contrôle ou un test.
 _À éviter_ : règle molle, simple rappel
 
 **Pièges connus** :
-La liste courte qu'un projet tient avec les consignes lues par tous les agents : une ligne par règle, avec ce qui la fait respecter et les cas passés qui l'ont fait naître. Une règle en sort quand son erreur ne peut plus arriver.
-_À éviter_ : leçons apprises, liste des règles, bonnes pratiques
+La liste courte qu'un projet tient avec les consignes lues par tous les agents : une ligne par règle, avec ce qui la fait respecter et les cas passés qui l'ont fait naître. Une règle en sort quand son erreur ne peut plus arriver, et deux règles qui se contredisent ou font doublon sont réunies. C'est le seul carnet des erreurs d'un projet : il n'y a pas de deuxième liste à côté.
+_À éviter_ : carnet de leçons, leçons apprises, liste des règles, bonnes pratiques
 
 ## Captures avant/après
 
@@ -281,6 +297,10 @@ _À éviter_ : étape, catégorie, poste
 **Tâche mesurée** :
 Le travail d'un seul agent, du moment où il est lancé à celui où il rend son résultat ; un lancement de l'agent qui pilote en est une aussi. C'est ce que compte la colonne « Tâches » de la page « Consommation ».
 _À éviter_ : tâche du plan, étape, passage
+
+**Bloc « Qualité »** :
+Sur la page « Consommation », les trois chiffres suivis par projet et par semaine qui disent si les agents font moins d'erreurs qu'avant : le nombre moyen d'allers-retours avec le relecteur par demande, le nombre de bugs ouverts après une livraison, et le nombre de règles des Pièges connus dont l'erreur est revenue.
+_À éviter_ : mesures, indicateurs, statistiques, onglet Qualité
 
 **Agent qui pilote** :
 L'agent principal d'un lancement : il organise le travail et le confie aux autres agents. Son moteur est celui de la routine sur claude.ai, que la factory ne peut pas changer.
