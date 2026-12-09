@@ -11,3 +11,15 @@
 {"t":"2026-12-09T18:17:42.546Z","kind":"gate","event":"Stop"}
 {"t":"2026-12-09T18:17:43.573Z","kind":"skill","name":"test-driven-development","id":"toolu_01A8wPDhFQvXPGFi8bx3cbHJ"}
 {"t":"2026-12-09T18:17:43.705Z","kind":"skill","name":"test-driven-development","id":"toolu_01Te4kjPzqKqmz96B8Xdm5j2"}
+{"t":"2026-12-09T18:17:46.152Z","kind":"skill","name":"test-driven-development","id":"toolu_01Y48EAVWav5fdpCqdXp8jx5"}
+{"t":"2026-12-09T18:18:03.977Z","kind":"test","cmd":"cat >> test/config.test.mjs <<'EOF'\n\ntest('reserveMachine defaults to true and only a boolean is kept', () => {\n  assert.equal(resolveConfig(undefined, catalog).config.reserveMachine, true);\n  assert.","ok":false,"id":"toolu_016tiSr7VvqbxAWiTq8yejQf"}
+{"t":"2026-12-09T18:18:15.675Z","kind":"test","cmd":"python3 - <<'EOF'\ndef rep(p,a,b):\n    s=… assert s.count(a)==1,(p,a); open(p,'w').write(s.replace(a,b))\nrep('test/config.test.mjs',\"  assert.equal(prop.default, true);\\n  assert.equal(typeof false, pr","ok":true,"id":"toolu_014ME9zPhudnGTUeEuNUv1a8"}
+{"t":"2026-12-09T18:19:07.095Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=…  assert.ok(checksTimeoutMs(180) <= 360 * 60_000 - 60_000);\n});\"\"\",\"\"\"  assert.ok(checksTimeoutMs(180) <= 360 * 60_000 - 60_000);\n});\n\n// Issue #740: on the dev server the","ok":false,"id":"toolu_016R13UiSCKDRxEkrQLsQhh8"}
+{"t":"2026-12-09T18:19:11.860Z","kind":"test","cmd":"node --test test/relay-machine.test.mjs 2>&1 | grep -B2 -A12 \"^not ok\" | head -60","ok":false,"id":"toolu_015xM52ZFWPsdss7LXPYC58e"}
+{"t":"2026-12-09T18:19:35.380Z","kind":"test","cmd":"grep -E '\"(test|lint|typecheck)\"' package.json; npm test 2>&1 | grep -E \"^# (tests|pass|fail|skipped)|^not ok\" ; npm run lint 2>&1 | tail -3; npm run typecheck 2>&1 | tail -3","ok":true,"id":"toolu_01VSxS4zNUURMdjTmX3hZK8F"}
+{"t":"2026-12-09T18:19:41.639Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"    const step = outageStep(known, { sha: pr.head.sha, now: nowMs });\n    let st = step.state;\"\"\"\nassert old in s\ns=…    // Issue #740: the pass gave up after 6 hours w","ok":true,"id":"toolu_01TfJ7eH13PyqzLhVXqd4HLf"}
+{"t":"2026-12-09T18:19:50.386Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"  for (const lock of [join(locked, 'sub', 'machine.lock'), join(locked, 'machine.lock'), join(plain, 'machine.lock')]) {\n    const r = await m.reserve('x', 'pr', { FACT","ok":false,"id":"toolu_01SsXTqExzBJXBH3u8mAdwYT"}
+{"t":"2026-12-09T18:19:52.086Z","kind":"test","cmd":"node --test test/machine-turn.test.mjs 2>&1 | grep -m3 -i \"cannot find\\|error\"","ok":true,"id":"toolu_01LiAi3Ra3FGLSknRUkiEEQL"}
+{"t":"2026-12-09T18:20:23.655Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 2","id":"toolu_01RYzpiSy7QJooubzFRWdyr8"}
+{"t":"2026-12-09T18:20:30.464Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 5","copy":true,"id":"toolu_017EaFgwZCBNaenUq5WPnjWK"}
+{"t":"2026-12-09T18:20:32.045Z","kind":"gate","event":"Stop"}
