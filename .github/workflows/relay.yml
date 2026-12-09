@@ -21,7 +21,7 @@ on:
 # - Key jobs hold a factory secret or a right to change the project (decide, report, the final merge…). They run on
 #   the key runners, a second account of the dev server that never runs a project's code (FACTORY_RUNS_ON_KEYS, set
 #   by scripts/runners.mjs only while they are online), else on GitHub. The fallback agent holds the Claude key and
-#   runs the project's code: it always runs on GitHub.
+#   runs the project's code: it always runs on GitHub, in one of three jobs with fixed rights, one per level (ADR 0054).
 # - Code jobs run the project's code with read rights only (checks, the opening of previews and of the live site):
 #   they run on the project's code runners (FACTORY_RUNS_ON), else on GitHub.
 jobs:
@@ -40,6 +40,7 @@ jobs:
       checks: ${{ steps.relay.outputs.checks }}
       pr: ${{ steps.relay.outputs.pr }}
       agent: ${{ steps.relay.outputs.agent }}
+      agentLevel: ${{ steps.relay.outputs.agentLevel }}
       payload: ${{ steps.relay.outputs.payload }}
       preview: ${{ steps.relay.outputs.preview }}
       production: ${{ steps.relay.outputs.production }}
@@ -95,19 +96,124 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           MS: ${{ needs.decide.outputs.relaunchInMs }}
 
-  # Fallback runner (runner: "github-actions" in factory.config.json). Runs in a workflow_dispatch run started by the relay.
-  agent:
+  # Fallback runner (runner: "github-actions" in factory.config.json), in a workflow_dispatch run started by the relay.
+  # One job per rights level (issue #735, ADR 0054), chosen by decide from the stage alone (scripts/lib/agent-level.mjs):
+  # exactly one runs. Their rights are fixed here, never id-token nor actions: write, and the agent writes with this
+  # run's own token (github_token). Each holds the Claude key and runs the project's code: always on GitHub's machines,
+  # never on the dev server (ADR 0048, key jobs under a second account of the dev server).
+  # Répondre: reads the project, writes its answer on the request. Also the level of an unknown stage.
+  agent-answer:
     needs: decide
-    if: needs.decide.outputs.agent == 'true'
-    # It holds the Claude key and runs the project's code: always on GitHub's machines, never on the dev server
-    # (ADR 0048, key jobs under a second account of the dev server).
+    if: needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel != 'build' && needs.decide.outputs.agentLevel != 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      # The run description comes in hex (scripts/lib/job-output.mjs): read back here, in bash (any runner that has it, macOS too).
+      - id: payload
+        shell: bash
+        env:
+          PAYLOAD: ${{ needs.decide.outputs.payload }}
+        run: |
+          case "$PAYLOAD" in
+            hex:*) json=$(printf '%b' "$(printf '%s' "${PAYLOAD#hex:}" | sed 's/../\\x&/g')") ;;
+            *) json=$PAYLOAD ;;
+          esac
+          { echo 'json<<FACTORY_EOF'; printf '%s\n' "$json"; echo 'FACTORY_EOF'; } >> "$GITHUB_OUTPUT"
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: '*'
+          prompt: |
+            Tu es l'agent de la software factory de ce dépôt. Voici le JSON de ce run :
+            ${{ steps.payload.outputs.json }}
+            Lis .factory/AGENT.md, puis suis l'étape indiquée dans "stage".
+            Niveau de droits de ce run : Répondre (lire le projet, écrire ta réponse). Si GitHub te refuse une action, n'essaie aucun autre chemin : dis-le dans ta réponse et termine.
+          claude_args: >-
+            --max-turns 300
+            --allowedTools "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Skill,TodoWrite"
+
+  # Préparer: writes on the requests; its documents stay in a local commit that docs-save judges and saves.
+  agent-prepare:
+    needs: decide
+    if: needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel == 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      # The run description comes in hex (scripts/lib/job-output.mjs): read back here, in bash (any runner that has it, macOS too).
+      - id: payload
+        shell: bash
+        env:
+          PAYLOAD: ${{ needs.decide.outputs.payload }}
+        run: |
+          case "$PAYLOAD" in
+            hex:*) json=$(printf '%b' "$(printf '%s' "${PAYLOAD#hex:}" | sed 's/../\\x&/g')") ;;
+            *) json=$PAYLOAD ;;
+          esac
+          { echo 'json<<FACTORY_EOF'; printf '%s\n' "$json"; echo 'FACTORY_EOF'; } >> "$GITHUB_OUTPUT"
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: '*'
+          prompt: |
+            Tu es l'agent de la software factory de ce dépôt. Voici le JSON de ce run :
+            ${{ steps.payload.outputs.json }}
+            Lis .factory/AGENT.md, puis suis l'étape indiquée dans "stage".
+            Niveau de droits de ce run : Préparer (écrire sur les demandes ; les documents du projet restent en commit local, la factory les enregistre). Si GitHub te refuse une action, arrête-toi, dis-le sur la carte, mets factory:blocked, n'essaie aucun autre chemin.
+          claude_args: >-
+            --max-turns 300
+            --allowedTools "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Skill,TodoWrite"
+      # The documents of this run (issue #735): the agent may not push them. Its local documents branches are bundled
+      # here, in plain bash (no factory script runs on this machine the agent used), and the docs-save job judges them.
+      - name: Bundle the documents
+        if: always()
+        shell: bash
+        env:
+          RUN_JSON: ${{ steps.payload.outputs.json }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/save"
+          issue=$(printf '%s' "$RUN_JSON" | jq -r '.issue // empty' 2>/dev/null || true)
+          case "$issue" in ''|*[!0-9]*) exit 0 ;; esac
+          base="refs/remotes/origin/${DEFAULT_BRANCH:-main}"
+          for b in "claude/docs-$issue" "claude/issue-$issue-stack"; do
+            git rev-parse -q --verify "refs/heads/$b" >/dev/null || continue
+            [ -n "$(git rev-list -n 1 "$base..refs/heads/$b")" ] || continue
+            git bundle create "$RUNNER_TEMP/save/${b//\//__}.bundle" "$base..refs/heads/$b" || true
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: factory-docs-save
+          path: ${{ runner.temp }}/save/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Construire: writes code and pull requests.
+  agent-build:
+    needs: decide
+    if: needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel == 'build'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
       contents: write
       issues: write
       pull-requests: write
-      id-token: write
       actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -127,18 +233,64 @@ jobs:
       - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
           allowed_bots: '*'
           prompt: |
             Tu es l'agent de la software factory de ce dépôt. Voici le JSON de ce run :
             ${{ steps.payload.outputs.json }}
             Lis .factory/AGENT.md, puis suis l'étape indiquée dans "stage".
+            Niveau de droits de ce run : Construire. Si GitHub te refuse une action, arrête-toi, dis-le sur la carte, mets factory:blocked, n'essaie aucun autre chemin.
           claude_args: >-
             --max-turns 300
             --allowedTools "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Skill,TodoWrite"
 
+  # The documents of a Préparer run (issue #735): a key job the agent never touches. It reads the bundles of the
+  # agent's documents branches, judges what they change and pushes, opens and merges the PR itself, or refuses and
+  # blocks the card (scripts/relay/docs-save.mjs). No checkout of the project: git works in a bare repository.
+  docs-save:
+    needs: [decide, agent-prepare]
+    if: always() && needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel == 'prepare'
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write # asks for the checks of a stack sheet PR (its token starts no workflow)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      # No artifact: the agent left nothing to save.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: factory-docs-save
+          path: ${{ runner.temp }}/save
+      - id: save
+        shell: bash
+        run: |
+          for f in "$RUNNER_TEMP"/save/*.bundle; do
+            [ -f "$f" ] || continue
+            b=$(basename "$f" .bundle)
+            node .factory-src/scripts/relay.mjs docs-save --bundle "$f" --branch "${b//__//}"
+          done
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PAYLOAD: ${{ needs.decide.outputs.payload }}
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.save.outputs.ratelimited == 'true'
+        run: exit 1
+
   # Releases the lock if the agent did not, and asks for a replay of messages written during the run.
   release:
-    needs: [decide, agent]
+    needs: [decide, agent-answer, agent-prepare, agent-build, docs-save]
     if: always() && needs.decide.outputs.agent == 'true'
     runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     # Waits for the queue lock (up to 13 min, scripts/lib/lock.mjs) since it may start a queued card (issue #384).

@@ -1907,7 +1907,7 @@ test('only the relay commands whose workflow step marks the run exit quietly on 
   const { readFileSync } = await import('node:fs');
   assert.deepEqual(['decide', 'release', 'report', 'docs-save', 'preview-report', 'prod-report', 'live-url'].map(rateLimitHandled), [true, true, true, true, false, false, false]);
   const yml = readFileSync(new URL('../.github/workflows/relay.yml', import.meta.url), 'utf8');
-  for (const cmd of ['decide', 'release', 'report']) {
+  for (const cmd of ['decide', 'release', 'report', 'docs-save']) {
     const call = 'node .factory-src/scripts/relay.mjs';
     const at = yml.indexOf(`${call} ${cmd}`);
     const step = yml.indexOf(RATE_LIMIT_STEP, at);
