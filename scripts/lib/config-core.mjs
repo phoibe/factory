@@ -60,6 +60,7 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
     autoPick: DEFAULTS.autoPick === true,
     maxQuestions: DEFAULTS.maxQuestions,
     checksMinutes: DEFAULTS.checksMinutes ?? 30,
+    reserveMachine: DEFAULTS.reserveMachine !== false,
     stack: typeof input.stack === 'string' && input.stack.trim() ? input.stack : DEFAULTS.stack,
     stages: boolMap(DEFAULTS.stages, input.stages),
     review: { maxLoops: DEFAULTS.review.maxLoops },
@@ -102,6 +103,11 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
   if (input.checksMinutes !== undefined) {
     if (isPosInt(input.checksMinutes) && input.checksMinutes >= CHECKS_MINUTES[0] && input.checksMinutes <= CHECKS_MINUTES[1]) config.checksMinutes = input.checksMinutes;
     else warnings.push(`checksMinutes invalide (${JSON.stringify(input.checksMinutes)}), ${config.checksMinutes} utilisé`);
+  }
+  // On the dev server, a checks pass reserves the machine for its whole length, one pass at a time (issue #740).
+  if (input.reserveMachine !== undefined) {
+    if (typeof input.reserveMachine === 'boolean') config.reserveMachine = input.reserveMachine;
+    else warnings.push(`reserveMachine invalide (${JSON.stringify(input.reserveMachine)}), ${config.reserveMachine ? 'activé' : 'désactivé'}`);
   }
   const loops = input.review?.maxLoops;
   if (loops !== undefined) {
