@@ -47,3 +47,5 @@
 {"t":"2026-12-09T23:18:02.673Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 2","copy":true,"id":"toolu_014kBZ9YsrTkvcdEJmaMaNLC"}
 {"t":"2026-12-09T23:18:09.156Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 8","copy":true,"id":"toolu_01Q53xhu9AZKqGrX8uPaVT25"}
 {"t":"2026-12-09T23:18:17.231Z","kind":"skill","name":"test-driven-development","id":"toolu_01UsAWoq1kWBPXbJ7gHjHAU7"}
+{"t":"2026-12-09T23:18:42.988Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\"","ok":true,"id":"toolu_01CmRdPZsSGKg9SJEpz6xXz3"}
+{"t":"2026-12-09T23:18:45.697Z","kind":"test","cmd":"sed -i 's/modal app stop --yes factory-wake/modal app stop factory-wake/' .github/workflows/pages.yml && node --test test/wake-modal.test.mjs 2>&1 | grep -E \"^# fail|^not ok\"; sed -i 's/modal app stop","ok":false,"id":"toolu_01NCzZG1k1n1zBkJpM3AHgz2"}
