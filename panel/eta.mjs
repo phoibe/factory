@@ -104,18 +104,20 @@ const around = (m) => {
 };
 
 // Issue #722: when the card entered its current situation (ms), or null. « depuis … » counts from there and restarts at
-// each resumption: a running card from the start of its open run; checks, queue and release from their column stay;
-// any other card from the latest of its column stay, the end of its last run, its pause (`pausedAt`) and, in a column
-// that waits for the owner, the agent's last message (`handedBackAt`). Marks missing, not finite or ahead are ignored.
+// each resumption: a release from its column stay; a running card from the start of its open run; checks and queue
+// from their column stay; any other card from the latest of its column stay, the end of its last run, its pause
+// (`pausedAt`) and, in a column that waits for the owner, the agent's last message (`handedBackAt`). Marks missing, not
+// finite or ahead are ignored.
 export function situationStart(item, events, now, { handedBackAt = null, pausedAt = null } = {}) {
   const col = item.column;
   const stay = labelIntervals(events, item.number, labelOf(col), now).at(-1);
+  if (col === 'release') return stay?.start ?? null; // a release keeps its own time (out of issue #722)
   const runs = labelIntervals(events, item.number, RUNNING, now);
   if (item.labels.includes(RUNNING)) {
     const open = runs.findLast((r) => r.open);
     return open ? open.start : stay?.start ?? null;
   }
-  if (['checks', 'queued', 'release'].includes(col)) return stay?.start ?? null;
+  if (col === 'checks' || col === 'queued') return stay?.start ?? null;
   const lastEnd = runs.findLast((r) => !r.open)?.end;
   const yours = COLUMNS.find((c) => c.id === col)?.yours;
   const times = [stay?.start, lastEnd, pausedAt, yours ? handedBackAt : null]

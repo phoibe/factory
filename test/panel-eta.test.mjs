@@ -291,3 +291,9 @@ test('marks in the future or not finite are ignored', () => {
   assert.equal(sinceOf('grilling', ['factory:grilling'], evs, 60, { handedBackAt: mark(120), pausedAt: NaN }), sinceOf('grilling', ['factory:grilling'], evs, 60));
   assert.equal(sinceOf('grilling', ['factory:grilling'], evs, 60, { handedBackAt: mark(120), pausedAt: NaN }), 55);
 });
+
+test('a release card keeps counting from its column stay, even while running', () => {
+  // Spec #722: « Mise en production » is out of scope.
+  const evs = [ev(9, 'labeled', 'factory:production', 0), ev(9, 'labeled', 'factory:running', 30)];
+  assert.equal(sinceOf('release', ['factory:production', 'factory:running'], evs, 40), 40);
+});
