@@ -42,3 +42,18 @@ test('a finding too big is a separate request, said in the summary, with no expl
     "jamais le détail qui permettrait de l'exploiter", "ni dans l'issue ouverte", 'ni dans un message de commit'])
     assert.ok(six.includes(s), `missing: ${s}`);
 });
+
+const huntStage = readFileSync(new URL('../agent/stages/hunt.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+
+test('the hunt launched alone runs the security pass and reports it (issue #712)', () => {
+  const three = huntStage.slice(huntStage.indexOf('3. **Chasse**'), huntStage.indexOf('4. **Rien de livré**'));
+  assert.ok(three.includes('« Passe de sécurité » de `.factory/stages/audit.md`'));
+  assert.ok(three.indexOf('« Chasse aux erreurs répétées »') < three.indexOf('« Passe de sécurité »'), 'the hunt first');
+  assert.ok(three.includes('pas de relecture de tout le code'), 'still no general code review');
+  const four = huntStage.slice(huntStage.indexOf('4. **Rien de livré**'), huntStage.indexOf('5. **Vérifie**'));
+  for (const s of ['aucune trouvaille de sécurité corrigée', 'Aucune faille trouvée par la passe de sécurité.', '« non corrigée ici »'])
+    assert.ok(four.includes(s), `missing: ${s}`);
+  const six = huntStage.slice(huntStage.indexOf('6. **PR**'), huntStage.indexOf('7. '));
+  assert.ok(six.indexOf('« Erreurs répétées »') < six.indexOf('la section « Sécurité »'), 'security after repeated errors');
+  assert.ok(huntStage.slice(0, huntStage.indexOf('3. **Chasse**')).includes('passe de sécurité'), 'intro or estimate names it');
+});
