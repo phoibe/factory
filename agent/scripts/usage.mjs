@@ -63,7 +63,7 @@ export function pilotKind(stage) {
   if (['grilling', 'spec'].includes(stage)) return 'questions';
   if (['build', 'bugfix', 'foundation'].includes(stage)) return 'build';
   if (['feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume', 'skills-fix'].includes(stage)) return 'fixes';
-  if (['audit', 'ui-polish'].includes(stage)) return 'audit';
+  if (['audit', 'ui-polish', 'hunt'].includes(stage)) return 'audit';
   return 'other';
 }
 
