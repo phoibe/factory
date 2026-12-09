@@ -7,12 +7,15 @@
 // When it lets the agent stop, it takes off the run's lock if the card is at rest (release.mjs, issue #674).
 // It also refuses, in every factory run and without limit, reading the messages of a thread other than through
 // thread.mjs (issue #565).
+// It refuses a `git push` whose update with the base branch was imitated or lost base changes (merge-guard.mjs,
+// issue #731), up to MERGE_GUARD_MAX times per run, on a count of its own.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UNPROVED_HOW } from './fabrication.mjs';
-import { branchFiles, GATED, problems } from './journal-check.mjs';
+import { baseRef, branchFiles, GATED, problems } from './journal-check.mjs';
+import { guardDecision, mergeFindings, pushes } from './merge-guard.mjs';
 import { sessionRoot } from './run-root.mjs';
 import { brokenShotRows } from './shots.mjs';
 
@@ -155,7 +158,7 @@ const UPSTREAM = 'upstream';
 // The hook's answer for one input, or null to let it through. `env` gives the files and the stages (each a value, or a
 // function that reads it only when needed: the thread refusal must depend neither on git nor on the config), the
 // journal and config.
-export function decide(input, { files: givenFiles, read, stages: givenStages, sessionText, readFile, cwd }) {
+export function decide(input, { files: givenFiles, read, stages: givenStages, sessionText, readFile, cwd, mergeGuard }) {
   let fileList;
   let stageMap;
   const files = () => (fileList ??= typeof givenFiles === 'function' ? givenFiles() : givenFiles);
@@ -166,6 +169,14 @@ export function decide(input, { files: givenFiles, read, stages: givenStages, se
   // Never gives way, and spends none of the MAX_DENIALS: reading around the sorting is never needed.
   if (ev === 'PreToolUse' && readsThread(input.tool_name, input.tool_input)) {
     return { thread: true, out: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: THREAD_REFUSAL } } };
+  }
+  // Issue #731: its own count, so it neither reads nor spends the MAX_DENIALS. A broken guard lets the push through.
+  if (ev === 'PreToolUse' && input.tool_name === 'Bash' && mergeGuard && pushes(commandOf(input.tool_input))) {
+    let guarded = null;
+    try { guarded = guardDecision(sessionText, mergeGuard); } catch { /* never break a run */ }
+    if (guarded) {
+      return { guard: guarded.guard, out: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: guarded.reason } } };
+    }
   }
   const denials = entries(sessionText).filter((e) => e.kind === 'gate').length;
   if (denials >= MAX_DENIALS) return null;
@@ -215,13 +226,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const stages = () => (existsSync(cfg) ? JSON.parse(readFileSync(cfg, 'utf8')).stages || {} : {});
       const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
       const readFile = (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
-      const res = decide(input, { files: () => branchFiles(git), read, stages, sessionText: read(`.factory/journal/${session}.jsonl`), readFile, cwd: input.cwd || root });
+      const quietGit = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+      const mergeGuard = () => mergeFindings(quietGit, baseRef(quietGit));
+      const res = decide(input, { files: () => branchFiles(git), read, stages, sessionText: read(`.factory/journal/${session}.jsonl`), readFile, cwd: input.cwd || root, mergeGuard });
       const id = input.tool_use_id ? String(input.tool_use_id) : null;
       const counted = id && read(`.factory/journal/${session}.jsonl`).includes(`"id":${JSON.stringify(id)}`);
       if (res) {
         // Each clone's settings carry the hook: the same refusal reached twice counts once. A thread refusal is not
         // journaled: it never counts toward MAX_DENIALS.
-        if (!counted && !res.thread) appendFileSync(sessionPath, JSON.stringify({ t: new Date().toISOString(), kind: 'gate', event: input.hook_event_name, ...(id ? { id } : {}), ...(res.cause ? { cause: res.cause } : {}) }) + '\n');
+        // A merge guard refusal has its own entry (issue #731).
+        const entry = res.guard
+          ? { t: new Date().toISOString(), kind: 'merge-guard', ...(id ? { id } : {}), ...res.guard }
+          : { t: new Date().toISOString(), kind: 'gate', event: input.hook_event_name, ...(id ? { id } : {}), ...(res.cause ? { cause: res.cause } : {}) };
+        if (!counted && !res.thread) appendFileSync(sessionPath, JSON.stringify(entry) + '\n');
         process.stdout.write(JSON.stringify(res.out));
         if (res.out?.decision === 'block') stopsHere = null; // sent back to work: its lock stays
       }

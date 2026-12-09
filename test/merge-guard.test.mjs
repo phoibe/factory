@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { announcesMerge, mergeFindings, pushes } from '../agent/scripts/merge-guard.mjs';
+import { announcesMerge, guardDecision, lostKey, MERGE_GUARD_MAX, mergeFindings, pushes } from '../agent/scripts/merge-guard.mjs';
 import { scenario, text } from './fixtures/git-repo.mjs';
 
 const findings = (r) => mergeFindings(r.g, 'origin/main');
@@ -122,4 +122,42 @@ test('what was already pushed is not judged again', () => {
   r.write('feature.js', 'export const feature = 2;\n');
   r.commit('feat: more');
   assert.equal(findings(r), null);
+});
+
+// guardDecision: the refusal, its count and its retry rule, on stub findings.
+const j = (...entries) => entries.map((e) => JSON.stringify(e)).join('\n');
+const runEntry = { t: '1', kind: 'run', stage: 'build' };
+const LOST = [{ file: 'shared.js', line: 'const fromBase = 1;' }];
+const found = (over = {}) => ({ base: 'abc1234', fake: [], files: [], lines: [], ...over });
+const entryOf = (decision) => ({ t: '2', kind: 'merge-guard', ...decision.guard });
+
+test('a refusal names the untouched file, the lost line and the imitated update', () => {
+  const files = guardDecision(j(runEntry), () => found({ files: ['other.js'] }));
+  assert.ok(files.reason.includes('other.js'));
+  assert.deepEqual(files.guard.checks, ['files']);
+  const lines = guardDecision(j(runEntry), () => found({ lines: LOST }));
+  assert.ok(lines.reason.includes('const fromBase = 1;'));
+  assert.ok(lines.reason.includes('shared.js'));
+  assert.equal(lines.guard.lost, lostKey(LOST));
+  const fake = guardDecision(j(runEntry), () => found({ fake: [{ sha: 'def5678', subject: 'fusionne preprod' }] }));
+  assert.ok(fake.reason.includes('fusionne preprod'));
+  assert.equal(guardDecision(j(runEntry), () => null), null);
+});
+
+test(`after ${MERGE_GUARD_MAX} refusals in the run the push passes without reading git; a previous run's refusals do not count`, () => {
+  const refusal = { t: '2', kind: 'merge-guard', checks: ['files'], files: ['other.js'] };
+  let called = 0;
+  const stub = () => { called++; return found({ files: ['other.js'] }); };
+  assert.equal(guardDecision(j(runEntry, refusal, refusal, refusal), stub), null);
+  assert.equal(called, 0);
+  assert.ok(guardDecision(j(runEntry, refusal, refusal, refusal, runEntry), stub));
+  assert.equal(called, 1);
+});
+
+test('lost lines alone are refused once per set of lines; files or other lines are refused again', () => {
+  const first = guardDecision(j(runEntry), () => found({ lines: LOST }));
+  const text = j(runEntry, entryOf(first));
+  assert.equal(guardDecision(text, () => found({ lines: LOST })), null);
+  assert.ok(guardDecision(text, () => found({ lines: LOST, files: ['other.js'] })));
+  assert.ok(guardDecision(text, () => found({ lines: [{ file: 'shared.js', line: 'other line' }] })));
 });

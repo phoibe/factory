@@ -3,6 +3,8 @@
 // history and builds the refusal; it imports no other factory script (fabrication.mjs imports it).
 // It compares commits only, never the working tree, and never fetches: it reads the local origin/<base> ref.
 
+import { createHash } from 'node:crypto';
+
 export const MERGE_GUARD_MAX = 3;
 // Files the factory rebuilds itself after an update: never counted as a loss.
 export const REGENERATED = ['docs/specs/README.md'];
@@ -37,6 +39,7 @@ const list = (out) => String(out || '').split('\n').map((l) => l.trim()).filter(
 
 // What to reproach the update about to be pushed, or null. `git(args)` returns git's stdout and throws on a git error:
 // errors are left to the caller, which lets the push through.
+// `ref` in the result is baseRef, for the refusal's advice.
 export function mergeFindings(git, baseRef) {
   const out = (args) => String(git(args)).trim();
   const isAncestor = (a, b) => { try { git(['merge-base', '--is-ancestor', a, b]); return true; } catch { return false; } };
@@ -84,5 +87,60 @@ export function mergeFindings(git, baseRef) {
     }
   }
   if (!fake.length && !files.length && !lines.length) return null;
-  return { base, fake, files, lines };
+  return { base, ref: baseRef, fake, files, lines };
+}
+
+// The identity of a set of lost lines: the same set is refused only once per run.
+export function lostKey(lines) {
+  const text = lines.map((l) => `${l.file}\t${l.line}`).sort().join('\n');
+  return createHash('sha1').update(text).digest('hex').slice(0, 12);
+}
+
+const SHOWN_LINES = 20;
+const SHOWN_FILES = 20;
+
+// The refusal, in French, addressed to the agent.
+export function guardRefusal(findings, refusalNumber) {
+  const { base, ref = 'origin/<branche commune>', fake = [], files = [], lines = [] } = findings;
+  const parts = ['Verrou de la factory : la mise à jour de ta branche avec la version commune ne peut pas être poussée telle quelle.'];
+  if (fake.length) {
+    parts.push('', 'Ces commits annoncent une mise à jour mais n\'en sont pas une (un seul parent : la version commune n\'y est pas vraiment) :',
+      ...fake.map((c) => `- ${c.sha} « ${c.subject} »`),
+      `Refais la mise à jour pour de vrai : \`git fetch origin ${ref.replace(/^origin\//, '')} && git merge ${ref}\` `
+      + '(un commit de fusion à deux parents ; pas de squash, pas de copie à la main).');
+  }
+  if (files.length) {
+    parts.push('', 'Ces fichiers, que la demande ne touchait pas, ne sont plus identiques à la version commune :',
+      ...files.slice(0, SHOWN_FILES).map((f) => `- ${f}`), ...(files.length > SHOWN_FILES ? [`- … et ${files.length - SHOWN_FILES} autres`] : []),
+      `Remets-les comme dans la version commune : \`git checkout ${base} -- <fichier>\`, puis committe.`);
+  }
+  if (lines.length) {
+    parts.push('', 'Ces lignes apportées par la version commune ont disparu de fichiers modifiés des deux côtés :',
+      ...lines.slice(0, SHOWN_LINES).map((l) => `- ${l.file} : ${l.line}`), ...(lines.length > SHOWN_LINES ? [`- … et ${lines.length - SHOWN_LINES} autres`] : []),
+      'Remets-les. Si la demande exige vraiment de les retirer, dis-le dans le résumé de la PR et pousse de nouveau : '
+      + 'les mêmes lignes ne sont pas refusées deux fois.');
+  }
+  parts.push('', `Refus ${refusalNumber}/${MERGE_GUARD_MAX}.`
+    + (refusalNumber >= MERGE_GUARD_MAX ? ' Le prochain envoi passera, et le résumé « Fabrication » de la PR le signalera.' : ''),
+  'Ce refus est noté dans le journal : committe `.factory/journal/` avant de pousser de nouveau.');
+  return parts.join('\n');
+}
+
+const entries = (text) => String(text || '').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+
+// The guard's answer for a push: null to let it through, or the journal entry's fields and the refusal.
+// `getFindings` is called only when the guard can still refuse in this run.
+export function guardDecision(sessionText, getFindings) {
+  const all = entries(sessionText);
+  const lastRun = all.findLastIndex((e) => e.kind === 'run');
+  const previous = all.slice(lastRun + 1).filter((e) => e.kind === 'merge-guard');
+  if (previous.length >= MERGE_GUARD_MAX) return null;
+  const findings = getFindings();
+  if (!findings) return null;
+  const { fake = [], files = [], lines = [] } = findings;
+  const lost = lines.length ? lostKey(lines) : null;
+  if (!fake.length && !files.length && (!lost || previous.some((e) => e.lost === lost))) return null;
+  const checks = [...(fake.length ? ['fake'] : []), ...(files.length ? ['files'] : []), ...(lines.length ? ['lines'] : [])];
+  const named = [...new Set([...files, ...lines.map((l) => l.file)])].slice(0, SHOWN_FILES);
+  return { guard: { checks, files: named, ...(lost ? { lost } : {}) }, reason: guardRefusal(findings, previous.length + 1) };
 }
