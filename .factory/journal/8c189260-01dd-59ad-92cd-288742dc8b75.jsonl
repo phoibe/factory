@@ -2,3 +2,12 @@
 {"t":"2026-12-09T18:44:55.915Z","kind":"agent","model":"fable","effort":"medium","role":"plan","task":"plan","label":"Plan","id":"toolu_01DbnqzEHZv3T5pPPZcGv1Bb"}
 {"t":"2026-12-09T18:44:56.830Z","kind":"skill","name":"writing-plans","id":"toolu_01TJd3TKtddJqSkAdTtSxJas"}
 {"t":"2026-12-09T18:46:59.124Z","kind":"design","scope":"retouche","id":"toolu_011cPmR33i6zvvmnTxghTvdF"}
+{"t":"2026-12-09T18:51:06.364Z","kind":"skill","name":"subagent-driven-development","id":"toolu_01Sw4Uo7Af4LkNGMCzD5UPdH"}
+{"t":"2026-12-09T18:51:06.621Z","kind":"skill","name":"dispatching-parallel-agents","id":"toolu_01MyqKWam4cyaygoscE7erFK"}
+{"t":"2026-12-09T18:51:18.602Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 1","copy":true,"id":"toolu_01EujNKdADymEiohhk9DMobd"}
+{"t":"2026-12-09T18:51:23.789Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 2","copy":true,"id":"toolu_01TJ5TLDPBtXC17rTw3ueLWx"}
+{"t":"2026-12-09T18:51:30.236Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 3","copy":true,"id":"toolu_01VX8mK7F9qwWoEGWw3gVqMR"}
+{"t":"2026-12-09T18:51:33.535Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-09T18:51:35.007Z","kind":"skill","name":"test-driven-development","id":"toolu_01TFYb5jFNNXuftxV8HqB1FW"}
+{"t":"2026-12-09T18:51:35.102Z","kind":"skill","name":"test-driven-development","id":"toolu_01HLRiTCePLD54q7ewbzWXmV"}
+{"t":"2026-12-09T18:51:35.354Z","kind":"skill","name":"test-driven-development","id":"toolu_018HLUjSegeYe3sRiB4qKm1V"}
