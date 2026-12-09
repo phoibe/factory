@@ -33,9 +33,12 @@ export function docsSavePart(ctx) {
 
   // `origin`: where the project is fetched from and pushed to (relay.mjs gives its https address, the token going in
   // `gitEnv` as a header, never on a command line). `workDir`: an empty folder for the bare repository.
-  async function docsSave({ bundlePath, branch, issue, origin, workDir, gitEnv = {} }) {
-    const kind = saveKind(branch, issue);
-    if (!kind) { log(`docs save: ${JSON.stringify(String(branch))} is not a branch the factory saves for #${issue}`); return { saved: false, refused: [] }; }
+  // `stage`: the run's stage, from the payload the factory wrote. A stack sheet comes only from the stack stage (its PR
+  // closes the issue), documents only from the other ones.
+  async function docsSave({ bundlePath, branch, issue, stage, origin, workDir, gitEnv = {} }) {
+    let kind = saveKind(branch, issue);
+    if (kind && (kind === 'stack') !== (stage === 'stack')) kind = null;
+    if (!kind) { log(`docs save: ${JSON.stringify(String(branch))} is not a branch the factory saves for #${issue} at stage ${JSON.stringify(String(stage))}`); return { saved: false, refused: [] }; }
     const git = (...args) => execFileSync('git', [...SAFE, ...args], { cwd: workDir, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...gitEnv }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).toString();
     const def = (await gh.getRepo())?.default_branch || 'main';
     const target = workBranch(config.production, def);

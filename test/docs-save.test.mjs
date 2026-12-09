@@ -112,9 +112,9 @@ function fakeGh({ prs = [] } = {}) {
   };
 }
 const config = { runner: 'github-actions', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
-const save = async (p, gh, bundlePath, branch, issue = 7) => {
+const save = async (p, gh, bundlePath, branch, issue = 7, stage = branch.endsWith('-stack') ? 'stack' : 'spec') => {
   const relay = createRelay({ gh, repo: 'phoibe/app', config, env: {}, log: () => {}, sleep: async () => {} });
-  return relay.docsSave({ bundlePath, branch, issue, origin: p.remote, workDir: mkdtempSync(join(p.dir, 'work-')) });
+  return relay.docsSave({ bundlePath, branch, issue, stage, origin: p.remote, workDir: mkdtempSync(join(p.dir, 'work-')) });
 };
 const of = (gh, kind) => gh.calls.filter((c) => c[0] === kind);
 
@@ -279,4 +279,16 @@ test('GitHub failing once after the push does not lose the PR', async () => {
   assert.equal(r.saved, true);
   assert.equal(of(gh, 'createPr').length, 1);
   assert.equal(of(gh, 'merge').length, 1);
+});
+
+test('a stack sheet is only saved from the stack stage, the documents from the other ones', async () => {
+  const p = project();
+  const gh = fakeGh();
+  const stack = agentSave(p, 'claude/issue-7-stack', [{ 'STACK.md': '# Stack\n' }]);
+  assert.deepEqual(await save(p, gh, stack, 'claude/issue-7-stack', 7, 'spec'), { saved: false, refused: [] });
+  const docs = agentSave(p, 'claude/docs-7', [{ 'GLOSSARY.md': 'g\n' }]);
+  assert.deepEqual(await save(p, gh, docs, 'claude/docs-7', 7, 'stack'), { saved: false, refused: [] });
+  assert.equal(gh.calls.length, 0);
+  assert.equal(remoteBranch(p, 'claude/issue-7-stack'), null);
+  assert.equal(remoteBranch(p, 'claude/docs-7'), null);
 });

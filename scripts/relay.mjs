@@ -119,7 +119,7 @@ async function main() {
     // The token goes to git as a header in its environment, never on a command line other accounts can read.
     const header = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${process.env.GITHUB_TOKEN}`).toString('base64')}`;
     const gitEnv = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: header };
-    const result = await relay.docsSave({ bundlePath: resolve(String(arg('bundle') || '')), branch: arg('branch'), issue: Number(payload.issue), origin: `https://github.com/${repo}.git`, workDir, gitEnv });
+    const result = await relay.docsSave({ bundlePath: resolve(String(arg('bundle') || '')), branch: arg('branch'), issue: Number(payload.issue), stage: String(payload.stage || ''), origin: `https://github.com/${repo}.git`, workDir, gitEnv });
     console.log(`docs save: ${JSON.stringify(result)}`);
     return;
   } else if (command === 'relaunch-soon') {
