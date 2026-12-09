@@ -9,6 +9,7 @@ import { readOutage, writeOutage, outageStep, isRetry, OUTAGE_TOLD, SERVER_TOLD 
 import { toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
+import { readChecked, writeChecked } from '../lib/checked.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
 import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview } from './shared.mjs';
@@ -588,7 +589,7 @@ export function eventsPart(ctx) {
   // `fromTick`: made again by the tick (reportLost), so no report job follows to start the first retry after an outage.
   // `flaky`: labels of the checks red on the first pass and green on the relance (issue #706).
   // `timedOut`: the checks job says a step hit its time limit (only believed with a `failure` result).
-  async function report({ result, pr: prNumber, runId, sha, started = null, now: nowMs = now(), preview = null, transient = false, fromTick = false, flaky = [], timedOut: hitLimit = false }) {
+  async function report({ result, pr: prNumber, runId, sha, started = null, now: nowMs = now(), preview = null, transient = false, fromTick = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false }) {
     let pr = await gh.getPr(prNumber);
     if (!pr) return log(`report: PR #${prNumber} no longer exists`);
     // A PR from a fork is never the factory's: none of the notes in its description is read, nothing is merged.
@@ -615,12 +616,24 @@ export function eventsPart(ctx) {
       pr = { ...pr, body: writeWatch(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
+    // The PR could not be merged with its target branch for the checks: not red, the branch update is sent (#706).
+    if (conflict) {
+      log(`checks: PR #${prNumber} is in conflict with its target branch, its branch is updated`);
+      await unstickConflicts();
+      return;
+    }
     const timedOut = result === 'cancelled' || (result === 'failure' && hitLimit);
     if (timedOut) result = 'failure';
     if (result === 'failure' && transient && !timedOut) return onOutage(pr, nowMs, transient, { fromTick });
     // Any other result ends the outage: a later one starts a new schedule.
     if (readOutage(pr.body)) {
       pr = { ...pr, body: writeOutage(pr.body, null) };
+      await gh.updateIssue(prNumber, { body: pr.body });
+    }
+    // Green checks note which commit of the target branch they ran on, for the merge to compare (#706).
+    if (result === 'success' && base && sha) {
+      const prev = readChecked(pr.body);
+      pr = { ...pr, body: writeChecked(pr.body, { sha, base, ...(prev?.merging && prev.sha === sha ? { merging: true } : {}) }) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
     if (flaky?.length) await tellFlaky(pr, flaky, { runId, proceeds: result === 'success' });
@@ -658,6 +671,9 @@ export function eventsPart(ctx) {
     const failures = comments.slice(lastReset + 1).filter((c) => (c.body || '').includes(CHECKS_FAILED_MARKER)).length;
     const next = afterChecks({ result, isBug, acceptanceOn: config.stages.acceptance, failures, maxLoops: config.review.maxLoops });
     log(`checks ${result} -> ${next}`);
+    // Checks the merge itself asked for again (the target moved): green merges, without asking the owner again.
+    const checked = readChecked(pr.body);
+    if (result === 'success' && checked?.merging && checked.sha === pr.head.sha) return mergePr(prNumber, pr.head.sha);
     if (next === 'merge') return mergePr(prNumber, pr.head.sha);
     const inVisual = next === 'acceptance' && (await liveLabels(prNumber)).includes(L.visualReview);
     // Nothing the owner can see or try (the agent said so, and no screen changed): no recette, no alert (owner's rule).
