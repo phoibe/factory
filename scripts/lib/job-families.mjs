@@ -53,7 +53,8 @@ export function workflowJobs(ymlText) {
 }
 
 /** True when the text reads a secret: `secrets.X`, or the `secrets` context in any expression (`secrets['X']`, `toJSON(secrets)`). */
-const readsSecrets = (text) => /\bsecrets\./.test(text) || /\$\{\{(?:(?!\}\}).)*\bsecrets\b/s.test(text);
+// The names of the expression contexts ignore case on GitHub (`SECRETS.X` reads the secrets too).
+const readsSecrets = (text) => /\bsecrets\./i.test(text) || /\$\{\{(?:(?!\}\}).)*\bsecrets\b/is.test(text);
 
 /** True when the job holds a key: a secret, a write right, or no permissions block (it inherits the caller's). */
 export function isKeyJob(body) {
@@ -84,10 +85,10 @@ export function familyProblems(ymlText) {
   const problems = [];
   const jobs = workflowJobs(ymlText);
   // Every runs-on line must belong to a job the guard has read: a workflow laid out otherwise is never passed silently.
-  const runsOnLines = (ymlText.match(/^[ \t]*runs-on:/gm) ?? []).length;
+  const runsOnLines = (ymlText.match(/^[ \t]*(['"]?)runs-on\1[ \t]*:/gm) ?? []).length;
   if (runsOnLines !== jobs.length) return [{ job: '*', rule: 'unread-jobs' }];
   // A secret read outside the jobs (the workflow-wide env) reaches every job.
-  const keyEverywhere = /\$\{\{(?:(?!\}\}).)*\bsecrets\b/s.test(outsideJobs(ymlText));
+  const keyEverywhere = /\$\{\{(?:(?!\}\}).)*\bsecrets\b/is.test(outsideJobs(ymlText));
   for (const { name, body, runsOn } of jobs) {
     const key = keyEverywhere || isKeyJob(body);
     const code = isCodeJob(body);

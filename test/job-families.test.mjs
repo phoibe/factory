@@ -159,3 +159,20 @@ test('a workflow whose jobs cannot be read is reported, not passed', () => {
   const mixed = `name: x\non: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n${readOnly}  b:\n     runs-on: self-hosted\n${readOnly}`;
   assert.deepEqual(rules(mixed), ['*:unread-jobs']);
 });
+
+// Review round 2 of #734: the names of the expression contexts ignore case on GitHub.
+test('the secrets are recognised whatever the case of their name', () => {
+  const codeRunner = "${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}";
+  for (const value of ['${{ SECRETS.X }}', "${{ Secrets['X'] }}", '${{ toJSON(SeCrEtS) }}']) {
+    assert.deepEqual(rules(oneJob(codeRunner, `${readOnly}        env:\n          T: ${value}\n`)), ['j:key-on-code-runner'], value);
+    const wide = `name: x\non: push\nenv:\n  T: ${value}\njobs:\n  j:\n    runs-on: ${codeRunner}\n${readOnly}`;
+    assert.deepEqual(rules(wide), ['j:key-on-code-runner'], `workflow env ${value}`);
+  }
+});
+
+test('a runs-on key written another way is still counted, so the job is never passed unread', () => {
+  for (const key of ['"runs-on":', "'runs-on':", 'runs-on :']) {
+    const text = `name: x\non: push\njobs:\n  j:\n    ${key} self-hosted\n${readOnly}`;
+    assert.deepEqual(rules(text), ['*:unread-jobs'], key);
+  }
+});
