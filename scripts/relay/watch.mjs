@@ -274,6 +274,12 @@ export function watchPart(ctx) {
 
   // Checks that failed on an outage (issue #213): the retries due now start here, one per PR, never while an agent
   // works on it or once the card is blocked. A retry not reported after OUTAGE_LOST_MS is started again.
+  // A checks job on this commit not completed yet: queued, waiting for the machine, or running (same job names as
+  // reportLost: « checks », or « <caller> / checks » from a reusable workflow). Unknown (no API, error) is not running.
+  async function checksRunning(sha) {
+    const runs = (await gh.checkRuns?.(sha).catch(() => null)) || [];
+    return runs.some((r) => /(^|\/ )checks$/.test(r.name || '') && r.status !== 'completed');
+  }
   async function retryOutages() {
     for (const p of (await gh.listPulls?.().catch(() => null)) || []) {
       const st = readOutage(p.body);
@@ -282,6 +288,9 @@ export function watchPart(ctx) {
       if (!labels.includes(L.checks) || labels.includes(L.running)) continue;
       const pr = await gh.getPr(p.number);
       if (pr?.state === 'closed' || pr?.head?.sha !== st.sha) continue; // new code: its own checks run anyway
+      // Issue #740: a pass may wait hours for the dev server, past OUTAGE_LOST_MS. Its run is not lost: a second one
+      // would cancel it (same concurrency group) and wait again from the end of the line. Left alone while it runs.
+      if (await checksRunning(pr.head.sha)) continue;
       await gh.updateIssue(p.number, { body: writeOutage(pr.body, { ...st, tries: st.tries + 1, next: now() + OUTAGE_LOST_MS }) });
       const ref = (await gh.getRepo())?.default_branch || 'main';
       await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ checksFor: p.number }) });
@@ -530,5 +539,5 @@ export function watchPart(ctx) {
   }
 
 
-  return { unstickConflicts, dropCard, closeAsked, reopenCard, heal, retryRateLimited, releaseOver, noteWatch, retryLostChecks, retryOutages, syncIfBehind, versionWaiting, outageBlockedPr, reportLost, KNOWN, meant, repairLabels, closeMerged, relaunchIdle, releaseStaleLocks, deferredMessage, notifyWaiting };
+  return { unstickConflicts, dropCard, closeAsked, reopenCard, heal, retryRateLimited, releaseOver, noteWatch, retryLostChecks, checksRunning, retryOutages, syncIfBehind, versionWaiting, outageBlockedPr, reportLost, KNOWN, meant, repairLabels, closeMerged, relaunchIdle, releaseStaleLocks, deferredMessage, notifyWaiting };
 }

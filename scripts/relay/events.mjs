@@ -12,7 +12,7 @@ import { forwardedAnswer } from '../lib/answer.mjs';
 import { readChecked, writeChecked } from '../lib/checked.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
-import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview } from './shared.mjs';
+import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, MACHINE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview } from './shared.mjs';
 
 // A deployment status after which no preview will come on that deployment.
 const PREVIEW_ENDED = new Set(['failure', 'error', 'inactive']);
@@ -768,6 +768,16 @@ export function eventsPart(ctx) {
       for (const l of [L.checks, L.fixing]) await gh.removeLabel(pr.number, l);
       await gh.addLabels(issueNumber || pr.number, [L.blocked]);
       await gh.comment(issueNumber || pr.number, say(`Les contrôles automatiques de la PR #${pr.number} n'ont pas pu démarrer : GitHub a refusé à la factory un accès dont elle a besoin (droits du workflow). Ce n'est ni un problème de code ni une panne passagère, donc je n'ai pas envoyé l'agent corriger.\n\nRépondez « réessaie » ici quand c'est réglé.`));
+      return;
+    }
+    // Issue #740: the pass gave up after 6 hours waiting for the dev server (another pass held it). Waiting is never a
+    // failure: no message, no label, no attempt counted, never blocked. Started again shortly through the outage retry,
+    // with a state restarted each time, so it never reaches the 3 hours nor the outage sentence.
+    if (cause === 'machine') {
+      const st = { sha: pr.head.sha, since: nowMs, tries: 1, next: nowMs + MACHINE_RETRY_MS + (fromTick ? 0 : OUTAGE_LOST_MS), machine: true };
+      if (!fromTick) outputs.retryInMs = MACHINE_RETRY_MS;
+      await gh.updateIssue(pr.number, { body: writeOutage(pr.body, st) });
+      log('checks gave up waiting for the machine -> started again shortly');
       return;
     }
     const step = outageStep(known, { sha: pr.head.sha, now: nowMs });
