@@ -24,6 +24,8 @@ Les contrôles automatiques ont échoué sur la PR.
    qu'il signale ; ne retouche jamais sa commande ni `factory.config.json` (seul le propriétaire les règle).
    Un contrôle qui sort en 75 dit « je ne tourne que sur la machine du projet » : ne change jamais ce code de sortie.
 2. Reproduis l'échec localement, corrige la cause (jamais en désactivant un test ou un contrôle), vérifie, push.
+   **Test fragile** : si le contrôle échoue seulement parce qu'un test attendait une ancienne phrase ou un délai trop
+   court, réécris ce test selon la règle « Tests robustes » (étape 4 de `.factory/stages/build.md`) au lieu de recopier la nouvelle phrase ou d'allonger un peu le délai.
 3. Labels de la PR : retire `factory:fixing`, ajoute `factory:checks`.
 4. Pas besoin de commenter si tout s'est bien passé.
 5. Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).
