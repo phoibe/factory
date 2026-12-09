@@ -460,3 +460,23 @@ test('the French guide gives the command and says what to expect, without techni
   assert.doesNotMatch(guide, /systemd|apt-get|svc\.sh|config\.sh/);
   assert.match(readFileSync('outils/LISEZMOI.txt', 'utf8'), /serveur-de-dev/);
 });
+
+test('the French guide tells the machine is reserved for one pass at a time, and how to see who holds it', () => {
+  const guide = readFileSync('docs/serveur-de-dev.md', 'utf8');
+  const [owner, tech = ''] = guide.split('## Pour la technique');
+  const at = owner.indexOf('## Un passage de contrôles à la fois');
+  assert.ok(at > 0 && at < owner.indexOf('## Questions fréquentes'), 'the section comes before « Questions fréquentes »');
+  const turn = owner.slice(at, owner.indexOf('## Questions fréquentes')).replace(/\s+/g, ' ');
+  assert.match(turn, /Réserver le serveur de dev pendant les contrôles/);
+  assert.match(turn, /Nuit des suites de branche/);
+  assert.match(turn, /En attente de la machine/);
+  assert.match(turn, /suite de branche/);
+  assert.doesNotMatch(owner, /verrou|\block\b|sémaphore|file d'attente|timeout/i);
+  assert.match(tech, /\/run\/lock\/factory-machine\.lock/);
+  assert.match(tech, /factory-machine\.lock\.d/);
+  assert.match(tech, /node \.factory\/scripts\/machine-turn\.mjs status/);
+  assert.match(tech, /FACTORY_MACHINE_RESERVED=1/);
+  assert.match(tech, /Machine turn/);
+  assert.match(tech, /machine-turn\.mjs reserve --kind branch/);
+  assert.match(tech, /machine-turn\.mjs release/);
+});

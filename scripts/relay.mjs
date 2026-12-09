@@ -22,7 +22,7 @@ import { eventsPart } from './relay/events.mjs';
 import { takeoverPart } from './relay/takeover.mjs';
 import { pausePart } from './relay/pause.mjs';
 import { huntPart } from './relay/hunt.mjs';
-import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes } from './relay/shared.mjs';
+import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
 export { LOCK_MINUTES, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BRANCH_UPDATES, branchUpdates, IDLE_MINUTES, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, rateLimitHandled, redoOf, isLiveEnv, linkedIssue, vercelPreview, isDocFile } from './relay/shared.mjs';
@@ -98,7 +98,7 @@ async function main() {
     // A report may merge and then dequeue: same lock as the decisions. The checks' duration is measured up to the end
     // of the checks job (else now), never after the wait for a runner or for the lock (see report: a cancelled run is a hung test only when it reached the time limit).
     const reportAt = checksEndedAt(await gh.runJobs(process.env.GITHUB_RUN_ID).catch(() => [])) ?? Date.now();
-    await withLock(gh.queueLock, () => relay.report({ now: reportAt, result: arg('result'), pr: Number(arg('pr')), runId: process.env.GITHUB_RUN_ID, sha: arg('sha'), started: Number(arg('started')) || null, transient: ['server', 'denied'].includes(arg('transient')) ? arg('transient') : arg('transient') === 'true',
+    await withLock(gh.queueLock, () => relay.report({ now: reportAt, result: arg('result'), pr: Number(arg('pr')), runId: process.env.GITHUB_RUN_ID, sha: arg('sha'), started: Number(arg('started')) || null, queued: Number(arg('queued')) || null, transient: ['server', 'denied', 'machine'].includes(arg('transient')) ? arg('transient') : arg('transient') === 'true',
       flaky: readFlaky(arg('flaky')), timedOut: arg('timed-out') === 'true', base: arg('base') || null, conflict: arg('conflict') === 'true' }));
     await relay.retrySoon(Number(arg('pr'))); // first retry after an outage, outside the lock
     await relay.relaunchSoon(); // a fix whose launch failed for a passing reason: first relaunch, outside the lock
@@ -164,7 +164,18 @@ async function main() {
   } else {
     throw new Error(`unknown command ${command}`);
   }
-  writeOutputs({ checks: 'false', agent: 'false', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', checksMinutes: String(config.checksMinutes || 30), checksJobMinutes: String(checksJobMinutes(config.checksMinutes)), ...relay.outputs });
+  writeOutputs({ checks: 'false', agent: 'false', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', ...checksOutputs(config), ...relay.outputs });
+}
+
+// What the checks job reads from the decide job: its passes' limit, its backstop, and (issue #740) whether it reserves
+// the dev server for the pass (unless the project unticked it) with the backstop that adds the wait for the machine.
+export function checksOutputs(config) {
+  return {
+    checksMinutes: String(config.checksMinutes || 30),
+    checksJobMinutes: String(checksJobMinutes(config.checksMinutes)),
+    checksWaitJobMinutes: String(checksWaitJobMinutes(config.checksMinutes)),
+    reserveMachine: config.reserveMachine === false ? 'false' : 'true',
+  };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

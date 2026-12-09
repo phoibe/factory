@@ -35,7 +35,7 @@ test('un effort changé, enregistré puis rechargé est conservé', async () => 
     await save(page);
     const puts = settingsPuts(writes);
     assert.equal(puts.length, 1);
-    assert.deepEqual(decode(puts[0]), { machine: 'dev-server', models: {}, efforts: { review: 'low' }, economy: true });
+    assert.deepEqual(decode(puts[0]), { machine: 'dev-server', models: {}, efforts: { review: 'low' }, economy: true, night: { from: 22, to: 7 } });
   });
   await withPanel({ factoryFiles: { 'settings.json': { machine: 'dev-server', models: {}, efforts: { review: 'low' }, economy: true } } }, async ({ page, url }) => {
     await openPage(page, url);

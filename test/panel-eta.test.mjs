@@ -306,3 +306,14 @@ test('a lock freed after the agent handed back does not restart « depuis »', (
   const later = [...evs, ev(9, 'labeled', 'factory:running', 70), ev(9, 'unlabeled', 'factory:running', 80)];
   assert.equal(sinceOf('grilling', ['factory:grilling'], later, 90, { handedBackAt: mark(10) }), 10);
 });
+
+test('the time of a card in checks restarts when its pass starts', () => {
+  // Issue #740: the wait for the machine is not part of the checks; the pass starts at the end of the turn step.
+  const evs = [ev(9, 'labeled', 'factory:checks', 0)];
+  assert.equal(sinceOf('checks', ['factory:checks'], evs, 50, { turnAt: mark(47) }), 3);
+  assert.equal(sinceOf('checks', ['factory:checks'], evs, 50), 50);
+  assert.equal(sinceOf('checks', ['factory:checks'], evs, 50, { turnAt: mark(60) }), 50); // ahead: ignored
+  assert.equal(sinceOf('checks', ['factory:checks'], evs, 50, { turnAt: NaN }), 50);
+  const again = [ev(9, 'labeled', 'factory:checks', 0), ev(9, 'unlabeled', 'factory:checks', 10), ev(9, 'labeled', 'factory:checks', 40)];
+  assert.equal(sinceOf('checks', ['factory:checks'], again, 50, { turnAt: mark(5) }), 10); // older than the stay: ignored
+});
