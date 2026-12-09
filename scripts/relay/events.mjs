@@ -12,7 +12,7 @@ import { forwardedAnswer } from '../lib/answer.mjs';
 import { readChecked, writeChecked } from '../lib/checked.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
-import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace } from './shared.mjs';
+import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, MACHINE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace } from './shared.mjs';
 
 // A deployment status after which no preview will come on that deployment.
 const PREVIEW_ENDED = new Set(['failure', 'error', 'inactive']);
@@ -605,6 +605,7 @@ export function eventsPart(ctx) {
   // `fromTick`: made again by the tick (reportLost), so no report job follows to start the first retry after an outage.
   // `flaky`: labels of the checks red on the first pass and green on the relance (issue #706).
   // `timedOut`: the checks job says a step hit its time limit (only believed with a `failure` result).
+  // `queued`: when the checks job began (seconds), before its wait for the machine; `started` - `queued` is that wait.
   async function report(args) {
     const call = { answers: false };
     await reportStep(args, call);
@@ -614,7 +615,7 @@ export function eventsPart(ctx) {
     const body = (await gh.getPr(args.pr))?.body;
     if (readWatch(body)) await gh.updateIssue(args.pr, { body: writeWatch(body, null) });
   }
-  async function reportStep({ result, pr: prNumber, runId, sha, started = null, now: nowMs = now(), preview = null, transient = false, fromTick = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false }, call) {
+  async function reportStep({ result, pr: prNumber, runId, sha, started = null, queued = null, now: nowMs = now(), preview = null, transient = false, fromTick = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false }, call) {
     let pr = await gh.getPr(prNumber);
     if (!pr) return log(`report: PR #${prNumber} no longer exists`);
     // A PR from a fork is never the factory's: none of the notes in its description is read, nothing is merged.
@@ -651,7 +652,10 @@ export function eventsPart(ctx) {
     }
     const timedOut = result === 'cancelled' || (result === 'failure' && hitLimit);
     if (timedOut) result = 'failure';
-    if (result === 'failure' && transient && !timedOut) return onOutage(pr, nowMs, transient, { fromTick });
+    if (result === 'failure' && transient && !timedOut) {
+      const waitedMs = started && queued && started > queued ? (started - queued) * 1000 : 0;
+      return onOutage(pr, nowMs, transient, { fromTick, waitedMs });
+    }
     // Any other result ends the outage: a later one starts a new schedule.
     if (readOutage(pr.body)) {
       pr = { ...pr, body: writeOutage(pr.body, null) };
@@ -780,8 +784,11 @@ export function eventsPart(ctx) {
   // report at every pass until new checks run: it keeps the retry already planned for this commit (retryOutages starts
   // it when due) instead of moving it forward each time, which used to delay every retry until the 3 hours had passed.
   // With none planned yet, the first retry is left to the tick itself, due after the short delay with no margin.
-  async function onOutage(pr, nowMs, cause, { fromTick = false } = {}) {
-    const known = readOutage(pr.body);
+  // Issue #740: waiting for the machine is never outage time. A give-up's note is not an outage (a later outage starts
+  // its own schedule), and the time a retried pass waited for the machine (`waitedMs`) moves the outage's start forward.
+  async function onOutage(pr, nowMs, cause, { fromTick = false, waitedMs = 0 } = {}) {
+    const noted = readOutage(pr.body);
+    const known = noted?.machine ? null : noted && waitedMs && noted.sha === pr.head.sha ? { ...noted, since: noted.since + waitedMs } : noted;
     // GitHub refused the workflow a right it needs (issue #726): retrying will not help, the owner must fix the
     // rights. Blocked at once, like a long outage, so that « réessaie » relaunches the checks once it is fixed.
     if (cause === 'denied') {
@@ -793,6 +800,16 @@ export function eventsPart(ctx) {
       for (const l of [L.checks, L.fixing]) await gh.removeLabel(pr.number, l);
       await gh.addLabels(issueNumber || pr.number, [L.blocked]);
       await gh.comment(issueNumber || pr.number, say(`Les contrôles automatiques de la PR #${pr.number} n'ont pas pu démarrer : GitHub a refusé à la factory un accès dont elle a besoin (droits du workflow). Ce n'est ni un problème de code ni une panne passagère, donc je n'ai pas envoyé l'agent corriger.\n\nRépondez « réessaie » ici quand c'est réglé.`));
+      return;
+    }
+    // Issue #740: the pass gave up after 6 hours waiting for the dev server (another pass held it). Waiting is never a
+    // failure: no message, no label, no attempt counted, never blocked. Started again shortly through the outage retry,
+    // with a state restarted each time, so it never reaches the 3 hours nor the outage sentence.
+    if (cause === 'machine') {
+      const st = { sha: pr.head.sha, since: nowMs, tries: 1, next: nowMs + MACHINE_RETRY_MS + (fromTick ? 0 : OUTAGE_LOST_MS), machine: true };
+      if (!fromTick) outputs.retryInMs = MACHINE_RETRY_MS;
+      await gh.updateIssue(pr.number, { body: writeOutage(pr.body, st) });
+      log('checks gave up waiting for the machine -> started again shortly');
       return;
     }
     const step = outageStep(known, { sha: pr.head.sha, now: nowMs });

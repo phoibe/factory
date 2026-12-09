@@ -5,9 +5,19 @@ import { readSettings, onlineRunners, decideMachine, runsOnValue, stuckJobs, lig
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
 test('settings default to the dev server with the self-hosted label', () => {
-  assert.deepEqual(readSettings(null), { machine: 'dev-server', labels: DEFAULT_LABELS });
-  assert.deepEqual(readSettings({ machine: 'github', labels: ['self-hosted', 'factory'] }), { machine: 'github', labels: ['self-hosted', 'factory'] });
-  assert.deepEqual(readSettings({ machine: 'moon', labels: [] }), { machine: 'dev-server', labels: DEFAULT_LABELS });
+  const night = { from: 22, to: 7 };
+  assert.deepEqual(readSettings(null), { machine: 'dev-server', labels: DEFAULT_LABELS, night });
+  assert.deepEqual(readSettings({ machine: 'github', labels: ['self-hosted', 'factory'] }), { machine: 'github', labels: ['self-hosted', 'factory'], night });
+  assert.deepEqual(readSettings({ machine: 'moon', labels: [] }), { machine: 'dev-server', labels: DEFAULT_LABELS, night });
+});
+
+test('the night defaults to 22-7 and a wrong one falls back', () => {
+  assert.deepEqual(readSettings({}).night, { from: 22, to: 7 });
+  assert.deepEqual(readSettings({ night: { from: 23, to: 6 } }).night, { from: 23, to: 6 });
+  assert.deepEqual(readSettings({ night: { from: 0, to: 23 } }).night, { from: 0, to: 23 });
+  for (const bad of [{ from: 24, to: 7 }, { from: 7, to: 7 }, '22', { from: -1, to: 7 }, { from: 22.5, to: 7 }, { from: '22', to: '7' }, null]) {
+    assert.deepEqual(readSettings({ night: bad }).night, { from: 22, to: 7 }, JSON.stringify(bad));
+  }
 });
 
 test('only online runners carrying every label count, labels compared without case', () => {
