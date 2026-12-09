@@ -125,17 +125,27 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
   const request = async (method, path, body, accept) => guard(await rawRequest(method, path, body, accept, method !== 'GET' ? assertTurn : undefined));
   const paginate = async (...args) => guard(await rawPaginate(...args));
   // Follows the Link header so long histories (events, comments) are read in full.
-  async function rawPaginate(path, accept = 'application/vnd.github+json') {
+  // `key`: the list sits in that field of an object that announces its `total_count` (the Actions API's runs and jobs);
+  // fewer items read than announced is a list cut without saying so, thrown rather than taken for the whole list.
+  async function rawPaginate(path, accept = 'application/vnd.github+json', key = null) {
     const out = [];
+    let total = null;
     let url = `${api}${path.replace('{repo}', repo)}`;
     while (url) {
       const res = await send('GET', url, { headers: { authorization: `Bearer ${token}`, accept, 'x-github-api-version': '2022-11-28' } });
       if (!res.ok) throw down(res.status, new Error(`GET ${url} -> ${res.status}`));
-      out.push(...(await res.json()));
+      const data = await res.json();
+      if (key) {
+        if (Number.isFinite(data?.total_count)) total = data.total_count;
+        out.push(...(data?.[key] || []));
+      } else out.push(...data);
       url = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') || '')?.[1];
     }
+    if (key && total !== null && out.length < total) throw new Error(`GET ${path}: ${out.length} of ${total} ${key} read`);
     return out;
   }
+  // The Actions API's statuses of a run not completed yet.
+  const OPEN_RUN_STATUSES = ['queued', 'in_progress', 'requested', 'waiting', 'pending'];
   const enc = encodeURIComponent;
   // All open issues and PRs, newest first (GitHub's order).
   const listOpenIssues = () => paginate('/repos/{repo}/issues?state=open&per_page=100');
@@ -348,6 +358,25 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     runJobs: async (id) => (await request('GET', `/repos/{repo}/actions/runs/${id}/jobs?per_page=50`))?.jobs || [], // one page: a factory run has a handful of jobs
     // The project's factory runs under way (issue #740): a checks pass may wait there for hours for the dev server.
     activeRuns: async (workflow) => (await request('GET', `/repos/{repo}/actions/workflows/${workflow}/runs?status=in_progress&per_page=100`))?.workflow_runs || [], // one page: only a handful of factory runs are under way at once
+    // Issue #754: the runs of a workflow not completed (queued, waiting for a runner, running), each once.
+    openRuns: async (workflow) => {
+      const runs = new Map();
+      for (const status of OPEN_RUN_STATUSES) {
+        for (const r of await paginate(`/repos/{repo}/actions/workflows/${workflow}/runs?status=${status}&per_page=100`, undefined, 'workflow_runs')) runs.set(r.id, r);
+      }
+      return [...runs.values()];
+    },
+    // Every job of every run made on one commit (all workflows; each run's latest attempt), flattened.
+    commitJobs: async (sha) => {
+      const jobs = [];
+      for (const r of await paginate(`/repos/{repo}/actions/runs?head_sha=${enc(sha)}&per_page=100`, undefined, 'workflow_runs')) {
+        jobs.push(...(await paginate(`/repos/{repo}/actions/runs/${r.id}/jobs?per_page=100`, undefined, 'jobs')));
+      }
+      return jobs;
+    },
+    // A job's annotations (its runner's error). Refused without the « checks » right (a private project): the caller
+    // goes on without them.
+    jobAnnotations: (id) => request('GET', `/repos/{repo}/check-runs/${id}/annotations?per_page=50`), // one page: the runner's error is among the first annotations
     // One job of a run with its steps; an Actions check run's id is its job's id.
     getJob: (id) => request('GET', `/repos/{repo}/actions/jobs/${id}`),
     rerunFailed: (id) => request('POST', `/repos/{repo}/actions/runs/${id}/rerun-failed-jobs`, {}),

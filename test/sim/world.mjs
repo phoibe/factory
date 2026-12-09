@@ -38,7 +38,12 @@ function passes(eventName, p) {
 // GitHub is re-run by the tick, a lost report is found from the checks' job), and `chaos.failCall: k` makes the k-th
 // GitHub call of the relay fail once, like an outage the client's retries did not outlast. `hunt`: the project has
 // the factory's states (lib/github.mjs getState) and the hunt counter starts at `hunt.count`.
-export function createWorld({ config, agent = {}, previews = false, spy = (gh) => gh, checks = () => 'success', previewResult = { result: 'passed', detail: 'ok' }, chaos = null, hunt = null } = {}) {
+// `lost(pr, attempt)` (issue #754): how GitHub loses the `attempt`-th checks pass a decision asked for on a PR: null
+// (not lost), 'no-run' (no job at all, no report), 'vanished' (a checks job cancelled on the dev server before any
+// step, no report) or 'queued' (a checks job still queued for a runner, no step yet, in a run that stays open).
+// `ntfy`: the project has a phone-alert topic (NTFY_TOPIC); the alerts sent land in `alerts`. Off by default: the
+// alerts for waiting cards read more and write a comment on each card.
+export function createWorld({ config, agent = {}, previews = false, spy = (gh) => gh, checks = () => 'success', previewResult = { result: 'passed', detail: 'ok' }, chaos = null, hunt = null, lost = () => null, ntfy = false } = {}) {
   let now = Date.parse('2026-11-04T08:00:00Z');
   let seq = 0;
   let num = 0; // issue and PR numbers
@@ -53,8 +58,10 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   const pendingRuns = []; // agent runs not played yet
   const log = [];
   const calls = []; // with `chaos`: every GitHub call of the relay, in order ({ index, method, arg })
-  const runs = []; // with `chaos`: the relay's workflow runs, as GitHub Actions lists them
-  const jobRuns = new Map(); // with `chaos`: the checks and report jobs of each commit (gh.checkRuns)
+  const runs = []; // the relay's workflow runs, as GitHub Actions lists them (every run with `chaos`; else the lost ones)
+  const jobRuns = new Map(); // the checks and report jobs of each commit (gh.checkRuns, gh.commitJobs)
+  const alerts = []; // phone alerts sent to ntfy
+  const checksAsked = new Map(); // checks passes asked for, per PR (for `lost`)
   const refs = hunt ? { hunt: { count: hunt.count, last: '2026-11-01T00:00:00Z' } } : {}; // the factory's states
   const iso = () => new Date(now).toISOString();
   const get = (n) => items.get(Number(n));
@@ -64,7 +71,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     user: i.user, author_association: i.author_association,
   });
   const asPr = (i) => ({
-    ...asIssue(i), head: { ref: i.branch, sha: i.sha }, merged_at: i.merged_at || null, mergeable_state: i.dirty ? 'dirty' : 'clean',
+    ...asIssue(i), head: { ref: i.branch, sha: i.sha, ...(i.fork ? { repo: { full_name: i.fork } } : {}) }, merged_at: i.merged_at || null, mergeable_state: i.dirty ? 'dirty' : 'clean',
     state: i.open ? 'open' : 'closed',
   });
   // Who each actor is on GitHub: the agent works with the owner's account, a stranger has no rights on the repository.
@@ -133,6 +140,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   function push(actor, n, files = []) {
     const i = get(n);
     i.sha = `sha${n}${++seq}`;
+    touch(i);
     i.files.push(...files);
     i.dirty = false;
     emit(actor, 'pull_request', { action: 'synchronize', pull_request: asPr(i) });
@@ -184,9 +192,13 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     deployments: async () => (previews ? [{ id: 1 }] : []),
     recentDeployments: async () => (previews ? [{ id: 1, environment: 'Preview' }] : []),
     deploymentStatuses: async () => [{ state: 'success', environment_url: 'https://preview.example' }],
+    // The Actions API's runs not completed, the jobs of a run, the jobs of a commit and a job's annotations.
+    openRuns: async () => runs.filter(isOpen).map(({ id, status, head_sha }) => ({ id, status: status || 'in_progress', head_sha })),
+    runJobs: async (id) => runs.find((r) => r.id === id)?.jobs || [],
+    commitJobs: async (sha) => jobRuns.get(sha) || [],
+    jobAnnotations: async () => [],
     ...(chaos ? {
       failedRuns: async () => runs.filter((r) => r.conclusion === 'failure').map(({ id, event, created_at, updated_at, run_attempt }) => ({ id, event, created_at, updated_at, run_attempt })),
-      runJobs: async (id) => runs.find((r) => r.id === id)?.jobs || [],
       // Re-runs the run's failed jobs: its decision plays again on the very same event.
       rerunFailed: async (id) => {
         const run = runs.find((r) => r.id === id);
@@ -238,12 +250,13 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   }));
 
   const fetchImpl = async (url, init) => {
+    if (String(url).startsWith('https://ntfy.sh')) { alerts.push(JSON.parse(init.body)); return { ok: true, json: async () => ({}), text: async () => '' }; }
     const payload = JSON.parse(JSON.parse(init.body).text.split('\n\n').slice(1).join('\n\n'));
     fires.push(payload);
     pendingRuns.push(payload);
     return { ok: true, json: async () => ({ claude_code_session_url: `https://claude.ai/code/s${fires.length}` }), text: async () => '' };
   };
-  const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/routine/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
+  const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/routine/fire', FACTORY_ROUTINE_TOKEN: 'tok', ...(ntfy ? { NTFY_TOPIC: 'topic' } : {}) };
   // Each relay run is a job with its own GitHub client: `spy` may wrap it (issue #491 counts its reads).
   const relayFor = () => createRelay({ gh: spy(withChaos(gh)), repo: 'phoibe/app', config, env, fetchImpl, now: () => now, log: (m) => log.push(m), sleep: async () => {} });
 
@@ -253,14 +266,16 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     if (!chaos) return fn();
     try { return await fn(); } catch (e) {
       const later = retriedLater(command, e);
-      run.jobs.push({ name, conclusion: 'failure', steps: [{ name: later ? RATE_LIMIT_STEP : 'Run relay', conclusion: 'failure' }] });
+      run.jobs.push({ name, status: 'completed', conclusion: 'failure', steps: [{ name: later ? RATE_LIMIT_STEP : 'Run relay', conclusion: 'failure' }] });
       run.conclusion = 'failure';
       log.push(`job ${name} (${command}) failed: ${e.message}${later ? ' (re-run by the tick)' : ''}`);
       if (!isGitHubDown(e)) run.codeError = e;
       return undefined;
     }
   }
-  const jobRun = (sha, entry) => jobRuns.set(sha, [...(jobRuns.get(sha) || []), { status: 'completed', started_at: iso(), completed_at: iso(), ...entry }]);
+  const jobRun = (sha, entry) => jobRuns.set(sha, [...(jobRuns.get(sha) || []), { id: ++seq, status: 'completed', started_at: iso(), completed_at: iso(), ...entry }]);
+  // A run GitHub still shows as under way: an explicit status, else one whose jobs have not all ended (chaos's runs).
+  const isOpen = (r) => (r.status ? r.status !== 'completed' : r.conclusion === null && (r.jobs || []).length > 0);
 
   // One relay workflow run: the decide job, then the checks and report jobs when it asks for them.
   async function relayRun(ev) {
@@ -273,13 +288,18 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     const { outputs } = decided;
     if (outputs.checks === 'true') {
       const pr = get(outputs.pr);
-      const result = pr.dirty ? null : checks(pr); // GitHub starts no checks on a conflicted PR
-      if (result && chaos) jobRun(pr.sha, { name: 'checks', conclusion: result });
+      const attempt = (checksAsked.get(pr.number) || 0) + 1;
+      checksAsked.set(pr.number, attempt);
+      const gone = pr.dirty ? null : lost(pr.number, attempt);
+      if (gone === 'vanished') jobRun(pr.sha, { name: 'checks', conclusion: 'cancelled', labels: ['self-hosted'], steps: [] });
+      if (gone === 'queued') runs.push({ id: runs.length + 1, status: 'queued', head_sha: tipSha(), jobs: [{ id: ++seq, name: 'checks', status: 'queued', conclusion: null, labels: ['self-hosted'], steps: [] }] });
+      const result = pr.dirty || gone ? null : checks(pr); // GitHub starts no checks on a conflicted PR
+      if (result) jobRun(pr.sha, { name: 'checks', conclusion: result });
       // The checks ran on the PR mixed with the target's tip of that moment (relay.yml, step « mix »).
       if (result) {
         const sha = pr.sha;
         const done = await job(run, 'report', 'report', async () => { await relayFor().report({ result, pr: pr.number, sha, started: Math.floor(now / 1000), now, base: tipSha() }); return true; });
-        if (chaos) jobRun(sha, { name: 'report', conclusion: done ? 'success' : 'failure' });
+        jobRun(sha, { name: 'report', conclusion: done ? 'success' : 'failure' });
       }
     }
     // The preview job: the factory opens the preview (smoke.mjs), then the report goes on with its result.
@@ -404,7 +424,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
 
   return {
     get now() { return now; },
-    items, fires, log, get, previewChecks, liveChecks, calls, runs, refs,
+    items, fires, log, get, previewChecks, liveChecks, calls, runs, refs, alerts,
     owner: {
       openIssue: async (o) => { const n = openIssue('owner', o); await settle(); return n; },
       say: async (n, text) => { comment('owner', n, text); await settle(); },
@@ -424,6 +444,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
         await settle();
       }
     },
+    // One wake-up of the guard (a tick), not played yet: `settle` plays it.
+    tick: () => { events.push({ eventName: 'schedule', p: { repository } }); },
     // Time passes with no tick at all: GitHub's schedule runs only a few times a day (issue #674).
     idle: (minutes) => { now += minutes * MIN; },
     // An idea the agent files during a build or a general review: it waits for the owner's sorting.
