@@ -4182,6 +4182,26 @@ test('the tick re-runs a decision stopped by GitHub before the relay ran, never 
   assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 6], ['rerun', 7]]);
 });
 
+// Issue #735: the agent job is one of agent-answer, agent-prepare, agent-build. None of them is ever started twice; a
+// documents save stopped by GitHub after a good agent run is re-run (the agent's job is not: it succeeded).
+test('the tick never re-runs a run whose agent job of any rights level failed, but re-runs a stopped documents save', async () => {
+  const { RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
+  const gh = fakeGh({ issues: [], prs: [] });
+  const recent = new Date().toISOString();
+  const stopped = (name) => ({ name, conclusion: 'failure', steps: [{ name: RATE_LIMIT_STEP, conclusion: 'failure' }] });
+  const failed = (name) => ({ name, conclusion: 'failure', steps: [{ name: 'Run anthropics/claude-code-action', conclusion: 'failure' }] });
+  const jobs = {
+    1: [failed('factory / agent-answer'), stopped('factory / release')],
+    2: [failed('factory / agent-prepare'), stopped('factory / docs-save'), stopped('factory / release')],
+    3: [{ name: 'factory / agent-build', conclusion: 'cancelled', steps: [] }, stopped('factory / release')],
+    4: [{ name: 'factory / agent-prepare', conclusion: 'success', steps: [] }, stopped('factory / docs-save')],
+  };
+  const runs = Object.keys(jobs).map((id) => ({ id: Number(id), run_attempt: 1, created_at: recent }));
+  Object.assign(gh, { failedRuns: async () => runs, runJobs: async (id) => jobs[id], rerunFailed: async (id) => gh.calls.push(['rerun', id]) });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 4]]);
+});
+
 // Issue #490, review: a merge GitHub answered with an outage (and that did not go through) is replayed by the tick,
 // not turned into a blocked card asking the owner to say « réessaie ».
 test('a merge stopped by a GitHub outage is passed on to be replayed, the card is not blocked', async () => {
