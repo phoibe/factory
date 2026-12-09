@@ -76,7 +76,8 @@ export function bugsOpened(issues) {
   return out;
 }
 
-// The 8 weekly rows for one project or several (figures added up; the mean is over every noted delivery).
+// The 8 weekly rows for one project or several (figures added up; the mean is over every noted delivery), then their
+// total. An empty figure is « pas de mesure »; a week with none of the three (idle) is shown muted.
 export function qualityRows(projects, now) {
   const starts = weekStarts(now);
   const end = new Date(starts[0]); end.setDate(end.getDate() + 7);
@@ -94,10 +95,15 @@ export function qualityRows(projects, now) {
   }
   const rows = starts.map((start, i) => {
     const a = acc[i];
-    return { start, rounds: a.noted ? a.sum / a.noted : null, bugs: a.delivered || a.bugs ? a.bugs : null, rules: a.rules };
+    const row = { start, rounds: a.noted ? a.sum / a.noted : null, bugs: a.delivered || a.bugs ? a.bugs : null, rules: a.rules };
+    return { ...row, idle: row.rounds === null && row.bugs === null && row.rules === null };
   });
+  // The « 8 semaines » row: the same rule, over the whole window.
+  const all = acc.reduce((t, a) => ({ sum: t.sum + a.sum, noted: t.noted + a.noted, delivered: t.delivered + a.delivered, bugs: t.bugs + a.bugs,
+    rules: a.rules === null ? t.rules : (t.rules ?? 0) + a.rules }), { sum: 0, noted: 0, delivered: 0, bugs: 0, rules: null });
   return {
     rows,
+    total: { rounds: all.noted ? all.sum / all.noted : null, bugs: all.delivered || all.bugs ? all.bugs : null, rules: all.rules },
     delivered: acc.some((a) => a.delivered > 0),
     enough: rows.filter((r) => r.rounds !== null).length >= ENOUGH_WEEKS,
   };

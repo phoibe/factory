@@ -6,7 +6,7 @@ import { api, cachedGet, mapLimit } from './github.mjs';
 import { TASK_TYPES, aggregate, costBetween, engineLabel, fmtDollars, fmtTokens, fmtShare, fmtAverage } from './consumption.mjs';
 import { periodOptions, weeks, weekStart, parseReading, needsQuestion, addReading, deleteLast, livePerPoint, calibrationLine, splitLines } from './quota.mjs';
 import { PRICES_DATE, costOf } from './prices.mjs';
-import { weekStarts, noteRounds, deliveries, returnedRules, bugsOpened, qualityRows, fmtRounds } from './quality.mjs';
+import { QUALITY_WEEKS, weekStarts, noteRounds, deliveries, returnedRules, bugsOpened, qualityRows, fmtRounds } from './quality.mjs';
 
 provide('openUsage', openUsage);
 provide('closeUsage', closeUsage);
@@ -265,9 +265,10 @@ const NOTES_KEY = 'factory.quality.notes'; // blob sha → rounds (or null): a n
 const NOTES_KEPT = 500;
 const PULL_PAGES = 3;
 const QUALITY_EMPTY = 'Aucune demande livrée ces 8 dernières semaines.';
-const NOT_ENOUGH = 'Les demandes livrées avant les notes de fin de demande ne sont pas comptées.';
+const NOT_ENOUGH = 'Pas encore assez de semaines pour comparer.';
+const NO_DATA = 'aucune donnée'; // an empty cell, for screen readers only
 
-const freshQuality = () => ({ seq: 0, loading: true, repos: [], read: [], selected: 'all' });
+const freshQuality = () => ({ seq: 0, loading: true, repos: [], read: [], selected: 'all', retrying: false, focusRetry: false });
 const quality = freshQuality();
 
 function readNotes() {
@@ -319,12 +320,31 @@ async function loadQuality(repos) {
   quality.repos = repos;
   quality.read = [];
   if (quality.selected !== 'all' && !repos.some((r) => r.full_name === quality.selected)) quality.selected = 'all';
+  const read = await readQualityProjects(repos);
+  if (seq !== quality.seq || app.token !== session) return;
+  Object.assign(quality, { loading: false, read });
+  redrawQuality();
+}
+
+async function readQualityProjects(repos) {
   const from = weekStarts(new Date()).at(-1);
   const notes = readNotes();
   const read = await mapLimit(repos, 4, (repo) => readQualityProject(repo.full_name, from, notes).then((data) => ({ repo, data }), () => ({ repo, failed: true })));
-  if (seq !== quality.seq || app.token !== session) return;
   keepNotes(notes);
-  Object.assign(quality, { loading: false, read });
+  return read;
+}
+
+// « Réessayer »: reads again only the projects that failed, and redraws only this block.
+async function retryQuality() {
+  if (quality.retrying) return;
+  const seq = quality.seq;
+  const session = app.token;
+  const failed = quality.read.filter((r) => r.failed).map((r) => r.repo);
+  quality.retrying = true;
+  redrawQuality();
+  const again = new Map((await readQualityProjects(failed)).map((r) => [r.repo.full_name, r]));
+  if (seq !== quality.seq || app.token !== session) return;
+  Object.assign(quality, { retrying: false, focusRetry: true, read: quality.read.map((r) => again.get(r.repo.full_name) || r) });
   redrawQuality();
 }
 
@@ -333,11 +353,14 @@ function redrawQuality() {
   if (!shown) return;
   const focused = document.activeElement?.id;
   shown.replaceWith(qualityBlock());
-  if (focused === 'quality-project') $('quality-project')?.focus();
+  // After « Réessayer », the focus stays on it while the read fails again, else goes to the list.
+  if (quality.focusRetry) { quality.focusRetry = false; ($('quality-retry') || $('quality-project'))?.focus(); }
+  else if (focused) $(focused)?.focus();
 }
 
 function qualityPicker() {
-  const options = [['all', 'Tous les projets'], ...quality.repos.map((r) => [r.full_name, r.name])];
+  const byName = [...quality.repos].sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+  const options = [['all', 'Tous les projets'], ...byName.map((r) => [r.full_name, r.name])];
   return el('div', { class: 'usage-field' },
     el('label', { for: 'quality-project' }, 'Projet'),
     el('select', { id: 'quality-project', onchange: (e) => { quality.selected = e.target.value; redrawQuality(); } },
@@ -345,14 +368,24 @@ function qualityPicker() {
 }
 
 const weekLabel = (d) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-const qualityCell = (n, format = String) => el('td', { class: 'fig' }, n === null ? '' : format(n));
+// An empty cell is « pas de mesure », never 0: nothing to see, « aucune donnée » for a screen reader.
+const qualityCell = (n, format = String) => el('td', { class: 'fig' }, n === null ? el('span', { class: 'visually-hidden' }, NO_DATA) : format(n));
+const qualityFigures = (r) => [qualityCell(r.rounds, fmtRounds), qualityCell(r.bugs), qualityCell(r.rules)];
 
-function qualityTable(rows) {
-  const head = el('thead', {}, el('tr', {}, ...['Semaine du', 'Allers-retours par demande', 'Bugs ouverts', 'Règles revenues']
+function qualityTable(rows, total) {
+  const head = el('thead', {}, el('tr', {}, ...['Semaine du', 'Allers-retours', 'Bugs', 'Pièges revenus']
     .map((name, i) => el('th', { scope: 'col', class: i ? 'fig' : '' }, name))));
-  const body = el('tbody', {}, ...rows.map((r) => el('tr', {}, el('th', { scope: 'row' }, weekLabel(r.start)),
-    qualityCell(r.rounds, fmtRounds), qualityCell(r.bugs), qualityCell(r.rules))));
+  const body = el('tbody', {}, ...rows.map((r) => el('tr', { class: r.idle ? 'quality-idle' : null }, el('th', { scope: 'row' }, weekLabel(r.start)), ...qualityFigures(r))),
+    el('tr', { class: 'usage-total' }, el('th', { scope: 'row' }, `${QUALITY_WEEKS} semaines`), ...qualityFigures(total)));
   return el('table', { class: 'usage-table quality-table', 'aria-label': 'Qualité par semaine' }, head, body);
+}
+
+// The projects that could not be read, after the list, then one « Réessayer » for all of them.
+function qualityErrors(failed) {
+  if (!failed.length) return [];
+  return [...failed.map((r) => el('p', { class: 'quality-error' }, `Les chiffres de qualité de ${r.repo.name} n'ont pas pu être lus.`)),
+    el('button', { type: 'button', id: 'quality-retry', class: 'secondary', 'aria-disabled': quality.retrying ? 'true' : null, onclick: retryQuality },
+      quality.retrying ? 'Chargement…' : 'Réessayer')];
 }
 
 // The block as the state says: loading, nothing delivered (among the projects read), or the weeks.
@@ -363,14 +396,13 @@ function qualityBlock() {
     return el('fieldset', { id: 'quality', class: 'usage-plan usage-quality', 'aria-busy': 'true' }, ...parts);
   }
   const chosen = quality.read.filter((r) => quality.selected === 'all' || r.repo.full_name === quality.selected);
-  for (const r of chosen) if (r.failed) parts.push(el('p', { class: 'machine-status warn' }, `La qualité de ${r.repo.name} n'a pas pu être lue.`));
-  parts.push(qualityPicker());
+  parts.push(qualityPicker(), ...qualityErrors(chosen.filter((r) => r.failed)));
   const readable = chosen.filter((r) => r.data);
-  const { rows, delivered, enough } = qualityRows(readable.map((r) => r.data), new Date());
+  const { rows, total, delivered, enough } = qualityRows(readable.map((r) => r.data), new Date());
   // Nothing read: the block cannot say that nothing was delivered, only that the reads failed (above).
   if (!delivered) { if (readable.length) parts.push(el('p', { class: 'usage-empty' }, QUALITY_EMPTY)); }
   else {
-    parts.push(qualityTable(rows));
+    parts.push(qualityTable(rows, total));
     if (!enough) parts.push(el('p', { class: 'muted usage-note' }, NOT_ENOUGH));
   }
   return el('fieldset', { id: 'quality', class: 'usage-plan usage-quality' }, ...parts);

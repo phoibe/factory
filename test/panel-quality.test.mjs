@@ -144,3 +144,23 @@ test('the average is printed with one decimal and a comma', () => {
   assert.equal(fmtRounds(2), '2');
   assert.equal(fmtRounds(4 / 3), '1,3');
 });
+
+test('the summary over 8 weeks: mean rounds over every noted delivery, bugs and rules added up', () => {
+  const { total } = qualityRows([
+    project({ deliveries: [del(day(8), 1), del(daysAgo(14), 4), del(daysAgo(14), null), del(daysAgo(70), 9)], bugs: [day(8), daysAgo(21)], rules: [{ at: daysAgo(28), count: 2 }] }),
+    project({ deliveries: [del(daysAgo(7), 1)], rules: [{ at: day(8), count: 1 }, { at: daysAgo(90), count: 5 }] }),
+  ], now);
+  assert.equal(total.rounds, 2); // (1 + 4 + 1) / 3, not a mean of the weekly means
+  assert.equal(total.bugs, 2);
+  assert.equal(total.rules, 3);
+});
+
+test('the summary has no figure where nothing was measured', () => {
+  const { total } = qualityRows([project({ deliveries: [del(day(8), null)] })], now);
+  assert.deepEqual([total.rounds, total.bugs, total.rules], [null, 0, null]);
+});
+
+test('a week with no delivery, no bug and no hunt is idle', () => {
+  const { rows } = qualityRows([project({ deliveries: [del(day(8), null)], bugs: [daysAgo(7)], rules: [{ at: daysAgo(14), count: 0 }] })], now);
+  assert.deepEqual(rows.slice(0, 4).map((r) => r.idle), [false, false, false, true]);
+});
