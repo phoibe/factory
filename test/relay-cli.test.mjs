@@ -100,3 +100,18 @@ test('a stranger\'s comment ends at once: no lock, no write, nothing to start', 
   assert.equal(owner.status, 0, owner.stderr);
   assert.doesNotMatch(owner.stdout, /GitHub usage: \d+ counted reads, \d+ free \(304\), 0 writes/, 'the owner\'s comment still takes the lock');
 });
+
+// Issue #726: the checks job says « denied » when GitHub refused the workflow a right: the command line passes it to
+// the report as such, like « server », instead of reading it as a plain outage.
+test('report passes --transient denied through to the relay', () => {
+  const src = readFileSync(RELAY, 'utf8');
+  const call = src.slice(src.indexOf('relay.report({'), src.indexOf('}));', src.indexOf('relay.report({')));
+  const parse = /transient: ([^\n]*?), *\n/.exec(call)?.[1] || /transient: (.*?), flaky/.exec(call)?.[1];
+  assert.ok(parse, 'transient is parsed');
+  // The expression is evaluated on the three values the checks job can send.
+  const read = (value) => new Function('arg', `return ${parse};`)((name) => (name === 'transient' ? value : ''));
+  assert.equal(read('denied'), 'denied');
+  assert.equal(read('server'), 'server');
+  assert.equal(read('true'), true);
+  assert.equal(read(''), false);
+});

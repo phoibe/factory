@@ -757,6 +757,19 @@ export function eventsPart(ctx) {
   // With none planned yet, the first retry is left to the tick itself, due after the short delay with no margin.
   async function onOutage(pr, nowMs, cause, { fromTick = false } = {}) {
     const known = readOutage(pr.body);
+    // GitHub refused the workflow a right it needs (issue #726): retrying will not help, the owner must fix the
+    // rights. Blocked at once, like a long outage, so that « réessaie » relaunches the checks once it is fixed.
+    if (cause === 'denied') {
+      const same = known?.sha === pr.head.sha ? known : null;
+      if (same?.blocked) { log('checks could not start: GitHub refused the workflow a right -> already blocked for this commit'); return; }
+      await gh.updateIssue(pr.number, { body: writeOutage(pr.body, { sha: pr.head.sha, since: same?.since ?? nowMs, tries: same?.tries ?? 0, next: null, blocked: true }) });
+      log('checks could not start: GitHub refused the workflow a right -> block');
+      const issueNumber = linkedIssue(pr.body) || branchIssue(pr);
+      for (const l of [L.checks, L.fixing]) await gh.removeLabel(pr.number, l);
+      await gh.addLabels(issueNumber || pr.number, [L.blocked]);
+      await gh.comment(issueNumber || pr.number, say(`Les contrôles automatiques de la PR #${pr.number} n'ont pas pu démarrer : GitHub a refusé à la factory un accès dont elle a besoin (droits du workflow). Ce n'est ni un problème de code ni une panne passagère, donc je n'ai pas envoyé l'agent corriger.\n\nRépondez « réessaie » ici quand c'est réglé.`));
+      return;
+    }
     const step = outageStep(known, { sha: pr.head.sha, now: nowMs });
     let st = step.state;
     const server = cause === 'server' || (cause === true && st.server);

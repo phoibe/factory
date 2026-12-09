@@ -182,6 +182,7 @@ jobs:
       sha: ${{ steps.head.outputs.sha }}
       started: ${{ steps.head.outputs.started }}
       # « true » when the checks failed on a passing outage (network, GitHub), not on the code: see lib/outage.mjs.
+      # « denied » when GitHub refused the workflow a right it needs: not a passing outage, the card is blocked.
       transient: ${{ steps.run.outputs.transient || steps.retry.outputs.transient || steps.outage.outputs.transient }}
       # The checks that failed, then passed when re-run (hex JSON list, lib/job-output.mjs).
       flaky: ${{ steps.retry.outputs.flaky }}
@@ -235,7 +236,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ needs.decide.outputs.pr }}
         run: |
-          branch=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .base.ref)
+          # A right GitHub refuses the workflow is not a passing outage (issue #726): said as « denied ». Only that
+          # message: a rate limit answers 403 too, and stays a passing outage.
+          if ! branch=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .base.ref 2> "$RUNNER_TEMP/err"); then
+            cat "$RUNNER_TEMP/err"
+            if grep -q 'Resource not accessible by integration' "$RUNNER_TEMP/err"; then
+              echo "::error::GitHub refuse au workflow l'accès à la PR (droits du job) : ce n'est ni le code ni une panne passagère."
+              echo "denied=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 1
+          fi
           git update-ref refs/factory/head HEAD
           git fetch -q origin "$branch"
           echo "base=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
@@ -269,7 +279,10 @@ jobs:
       # conflicting mix is not an outage either, nor a red re-run (the first pass then ran).
       - id: outage
         if: failure() && steps.run.outcome == 'skipped' && steps.mix.outputs.conflict != 'true'
-        run: echo "transient=true" >> "$GITHUB_OUTPUT"
+        env:
+          DENIED: ${{ steps.mix.outputs.denied }}
+        run: |
+          if [ "$DENIED" = true ]; then echo "transient=denied" >> "$GITHUB_OUTPUT"; else echo "transient=true" >> "$GITHUB_OUTPUT"; fi
 
   report:
     needs: [decide, checks]
