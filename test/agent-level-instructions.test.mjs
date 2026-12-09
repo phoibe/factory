@@ -54,3 +54,22 @@ test('the questions publish their variants locally at the Préparer level, and p
   assert.match(p, /tels? qu/);
   assert.match(grilling, /publiées avec `shots\.mjs publish --pr <numéro de l'issue>` \(sans `--before`\)/);
 });
+
+// Review of #735: at the Répondre level the agent writes nothing on GitHub. Its answer goes in the file its job hands over
+// (relay.yml, agent-answer), and the factory posts it; the Cloud Claude text of the step is unchanged.
+test('a question at the Répondre level writes its answer in the file the factory posts, and nothing on GitHub', async () => {
+  const yml = read('.github/workflows/relay.yml');
+  const file = /path: \$\{\{ runner\.temp \}\}\/(answer)\/\n/.exec(yml.slice(yml.indexOf('  agent-answer:'), yml.indexOf('  agent-prepare:')));
+  assert.ok(file);
+  const { ANSWER_FILE } = await import('../scripts/relay/answer-save.mjs');
+  const where = `$RUNNER_TEMP/${file[1]}/${ANSWER_FILE}`;
+  const question = read('agent/stages/question.md');
+  const p = paragraph(question, '**Agent de secours au niveau Répondre**');
+  assert.ok(p.includes(`\`${where}\``), p);
+  assert.match(p, /mkdir -p/);
+  assert.match(p, /n'écris rien sur GitHub/);
+  assert.match(p, /factory:running/);
+  assert.match(question, /Écris-le dans un fichier puis\n {3}`gh api repos\/<repo>\/issues\/<n>\/comments -F body=@fichier\.md`/);
+  const section = paragraph(read('agent/AGENT.md'), '## Agent de secours : niveau de droits');
+  assert.ok(section.includes(where), section);
+});

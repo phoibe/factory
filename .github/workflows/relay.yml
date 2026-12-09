@@ -108,9 +108,10 @@ jobs:
     if: needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel != 'build' && needs.decide.outputs.agentLevel != 'prepare'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    # No write right at all (review of #735): one label put by a deceived agent would be enough to start a build.
     permissions:
       contents: read
-      issues: write
+      issues: read
       pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -136,10 +137,19 @@ jobs:
             Tu es l'agent de la software factory de ce dépôt. Voici le JSON de ce run :
             ${{ steps.payload.outputs.json }}
             Lis .factory/AGENT.md, puis suis l'étape indiquée dans "stage".
-            Niveau de droits de ce run : Répondre (lire le projet, écrire ta réponse). Si GitHub te refuse une action, n'essaie aucun autre chemin : dis-le dans ta réponse et termine.
+            Niveau de droits de ce run : Répondre (lire le projet ; tu n'écris rien sur GitHub : écris ta réponse, telle que tu l'aurais postée, dans le fichier $RUNNER_TEMP/answer/answer.md, la factory la poste sur la carte). Si GitHub te refuse une action, n'essaie aucun autre chemin : dis-le dans ta réponse et termine.
           claude_args: >-
             --max-turns 300
             --allowedTools "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Skill,TodoWrite"
+      # The answer of this run (review of #735): the agent may not post it. Its file is handed over as it is, and the
+      # answer-save job posts it on the issue of the payload.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: factory-answer
+          path: ${{ runner.temp }}/answer/
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Préparer: writes on the requests; its documents stay in a local commit that docs-save judges and saves.
   agent-prepare:
@@ -300,9 +310,44 @@ jobs:
         if: steps.save.outputs.ratelimited == 'true'
         run: exit 1
 
+  # The answer of a Répondre run (review of #735): a key job the agent never touches posts the answer file of its
+  # artifact on the issue of the payload, never elsewhere (scripts/relay/answer-save.mjs).
+  answer-save:
+    needs: [decide, agent-answer]
+    if: always() && needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel != 'build' && needs.decide.outputs.agentLevel != 'prepare'
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      # No artifact: the agent left no answer.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: factory-answer
+          path: ${{ runner.temp }}/answer
+      - id: save
+        run: node .factory-src/scripts/relay.mjs answer-save --dir "$RUNNER_TEMP/answer"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PAYLOAD: ${{ needs.decide.outputs.payload }}
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.save.outputs.ratelimited == 'true'
+        run: exit 1
+
   # Releases the lock if the agent did not, and asks for a replay of messages written during the run.
   release:
-    needs: [decide, agent-answer, agent-prepare, agent-build, docs-save]
+    needs: [decide, agent-answer, agent-prepare, agent-build, docs-save, answer-save]
     if: always() && needs.decide.outputs.agent == 'true'
     runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     # Waits for the queue lock (up to 13 min, scripts/lib/lock.mjs) since it may start a queued card (issue #384).

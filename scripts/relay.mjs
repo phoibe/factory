@@ -4,6 +4,7 @@
 //   node scripts/relay.mjs report --result success|failure --pr 12
 //   node scripts/relay.mjs release            (end of an Actions agent run: PAYLOAD env)
 //   node scripts/relay.mjs docs-save --bundle <file> --branch <name>   (documents of a « Préparer » run: PAYLOAD env)
+//   node scripts/relay.mjs answer-save --dir <folder>                    (answer of a « Répondre » run: PAYLOAD env)
 import { appendFileSync, readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -25,6 +26,7 @@ import { takeoverPart } from './relay/takeover.mjs';
 import { pausePart } from './relay/pause.mjs';
 import { huntPart } from './relay/hunt.mjs';
 import { docsSavePart } from './relay/docs-save.mjs';
+import { answerSavePart } from './relay/answer-save.mjs';
 import { agentEndPart } from './relay/agent-end.mjs';
 import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
 
@@ -35,9 +37,9 @@ export { eventFromPayload, strangerMessage };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const ctx = { gh, repo, config, env, fetchImpl, now, log, sleep };
-  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, agentEndPart]) Object.assign(ctx, part(ctx));
-  const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, outputs } = ctx;
-  return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, outputs };
+  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart]) Object.assign(ctx, part(ctx));
+  const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, answerSave, outputs } = ctx;
+  return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, answerSave, outputs };
 }
 
 // The smoke check's result file (smoke.mjs --out). A missing or broken file means the check could not run.
@@ -126,6 +128,12 @@ async function main() {
     const gitEnv = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: header };
     const result = await relay.docsSave({ bundlePath: resolve(String(arg('bundle') || '')), branch: arg('branch'), issue: Number(payload.issue), stage: String(payload.stage || ''), origin: `https://github.com/${repo}.git`, workDir, gitEnv });
     console.log(`docs save: ${JSON.stringify(result)}`);
+    return;
+  } else if (command === 'answer-save') {
+    // Review of #735: the answer an agent at the « Répondre » level wrote in its artifact, posted on the payload's issue.
+    const payload = JSON.parse(fromJobOutput(process.env.PAYLOAD) || '{}') || {};
+    const result = await relay.answerSave({ dir: resolve(String(arg('dir') || '')), issue: Number(payload.issue) });
+    console.log(`answer save: ${JSON.stringify(result)}`);
     return;
   } else if (command === 'relaunch-soon') {
     // Its own job after a decision whose launch failed for a passing reason (issue #383): the first relaunch, 2 min later.

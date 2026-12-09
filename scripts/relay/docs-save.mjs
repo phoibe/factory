@@ -85,7 +85,7 @@ export function docsSavePart(ctx) {
     if (refused.length) return refuse(refused);
     if (!diff) { log(`docs save: ${branch} changes nothing`); return { saved: false, refused: [] }; }
     try {
-      return await store({ git, kind, branch, issue, base, def, target, origin });
+      return await storeDocs({ git, kind, branch, issue, base, def, target, origin });
     } catch (e) {
       // Past the judgement, any failure is told on the card and blocks it, as a refusal does.
       log(`docs save of ${branch} failed: ${String(e.stderr || e.message).trim().slice(0, 200)}`);
@@ -96,7 +96,7 @@ export function docsSavePart(ctx) {
   }
 
   // The branch judged good: one commit of the factory pushed, its PR opened, then merged (documents) or checked (stack).
-  async function store({ git, kind, branch, issue, base, def, target, origin }) {
+  async function storeDocs({ git, kind, branch, issue, base, def, target, origin }) {
     const message = kind === 'docs' ? `docs: glossary and decisions (#${issue})` : `docs: stack sheet (#${issue})`;
     const commit = git(...BOT, 'commit-tree', 'refs/factory/incoming^{tree}', '-p', base, '-m', message).trim();
     git('push', '-q', '--force', origin, `${commit}:refs/heads/${branch}`);
@@ -208,5 +208,5 @@ export function docsSavePart(ctx) {
     }
   }
 
-  return { docsSave, assetsSave };
+  return { docsSave, storeDocs, assetsSave, storeAssets };
 }

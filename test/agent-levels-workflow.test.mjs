@@ -87,9 +87,16 @@ test('the old single agent job is refused by the same rules', () => {
 });
 
 test('each level has exactly its rights', () => {
-  assert.deepEqual(perms(job('agent-answer')), { contents: 'read', issues: 'write', 'pull-requests': 'read' });
+  assert.deepEqual(perms(job('agent-answer')), { contents: 'read', issues: 'read', 'pull-requests': 'read' });
   assert.deepEqual(perms(job('agent-prepare')), { contents: 'read', issues: 'write', 'pull-requests': 'read' });
   assert.deepEqual(perms(job('agent-build')), { contents: 'write', issues: 'write', 'pull-requests': 'write', actions: 'read' });
+});
+
+// Review of #735: one label put by a deceived answer agent (issues: write) was enough to start a build.
+test('answer level: no write right at all', () => {
+  const p = perms(job('agent-answer'));
+  assert.ok(p && Object.keys(p).length > 0);
+  for (const [k, v] of Object.entries(p)) assert.ok(['read', 'none'].includes(v), `${k}: ${v}`);
 });
 
 const cond = (name) => /^ {4}if: (.*)$/m.exec(job(name))?.[1];
@@ -110,9 +117,10 @@ test('one agent job runs for each decided level, the lowest for an unknown one',
 
 const LEVEL_LINE = /^ {12}Niveau de droits de ce run : .*\n/m;
 const SAVE_STEPS = /\n {6}# The documents of this run[\s\S]*$/;
+const ANSWER_STEPS = /\n {6}# The answer of this run[\s\S]*$/;
 test('the three agent jobs run the same steps but for their level line and the save of the documents', () => {
   // The comments above the next job (two-space indent) are part of a job's text: taken out first.
-  const steps = (name) => job(name).slice(job(name).indexOf('    steps:')).replace(/^ {2}#.*\n?/gm, '').replace(LEVEL_LINE, '').replace(SAVE_STEPS, '\n').trimEnd();
+  const steps = (name) => job(name).slice(job(name).indexOf('    steps:')).replace(/^ {2}#.*\n?/gm, '').replace(LEVEL_LINE, '').replace(SAVE_STEPS, '\n').replace(ANSWER_STEPS, '\n').trimEnd();
   assert.equal(steps('agent-answer'), steps('agent-build'));
   assert.equal(steps('agent-prepare'), steps('agent-build'));
   for (const name of LEVEL_JOBS) {
@@ -122,6 +130,8 @@ test('the three agent jobs run the same steps but for their level line and the s
   }
   assert.doesNotMatch(job('agent-answer'), SAVE_STEPS);
   assert.doesNotMatch(job('agent-build'), SAVE_STEPS);
+  assert.doesNotMatch(job('agent-prepare'), ANSWER_STEPS);
+  assert.doesNotMatch(job('agent-build'), ANSWER_STEPS);
 });
 
 test('the prepare job bundles the documents branches but runs no factory script', () => {
@@ -149,8 +159,37 @@ test('the save of the documents is a key job the agent never touches', () => {
   assert.equal(/^ {4}runs-on: (.*)$/m.exec(save)[1], "${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}");
 });
 
-test('the end of the run waits for every agent job and the save', () => {
-  assert.match(job('release'), /needs: \[decide, agent-answer, agent-prepare, agent-build, docs-save\]/);
+test('the end of the run waits for every agent job and the saves', () => {
+  assert.match(job('release'), /needs: \[decide, agent-answer, agent-prepare, agent-build, docs-save, answer-save\]/);
+});
+
+// Review of #735: the answer agent writes nothing on GitHub; its answer goes in a file of its artifact, posted by a key job.
+test('the answer job hands its answer over as an artifact, and runs no factory script', () => {
+  const answer = job('agent-answer');
+  assert.match(answer, ANSWER_STEPS);
+  assert.doesNotMatch(answer, /\.factory-src/);
+  assert.match(answer, /actions\/upload-artifact@[0-9a-f]{40} # v\d/);
+  assert.match(answer, /name: factory-answer\n/);
+  assert.match(answer, /path: \$\{\{ runner\.temp \}\}\/answer\/\n/);
+  assert.match(LEVEL_LINE.exec(answer)[0], /\$RUNNER_TEMP\/answer\/answer\.md/);
+});
+
+test('the answer is posted by a key job the agent never touches, on the issue of the payload', () => {
+  const save = job('answer-save');
+  assert.doesNotMatch(save, /claude-code-action/);
+  assert.doesNotMatch(save, /CLAUDE_CODE_OAUTH_TOKEN/);
+  for (const checkout of save.split('- uses: ').filter((s) => s.startsWith('actions/checkout@'))) {
+    assert.match(checkout, /repository: phoibe\/factory/);
+  }
+  assert.match(save, /needs: \[decide, agent-answer\]/);
+  assert.equal(cond('answer-save'), "always() && needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel != 'build' && needs.decide.outputs.agentLevel != 'prepare'");
+  assert.deepEqual(perms(save), { contents: 'read', issues: 'write' });
+  assert.match(save, /name: factory-answer\n/);
+  assert.match(save, /node \.factory-src\/scripts\/relay\.mjs answer-save --dir /);
+  assert.match(save, /PAYLOAD: \$\{\{ needs\.decide\.outputs\.payload \}\}/);
+  const at = save.indexOf('relay.mjs answer-save');
+  assert.ok(save.indexOf(RATE_LIMIT_STEP, at) > at);
+  assert.equal(/^ {4}runs-on: (.*)$/m.exec(save)[1], "${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}");
 });
 
 test("the prepare job's bundle of a documents branch is one the save can read", async () => {

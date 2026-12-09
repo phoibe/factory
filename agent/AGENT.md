@@ -369,6 +369,8 @@ phrase simple sur la carte (dans ta réponse même pour une question), mets `fac
 retire `factory:running`, et n'essaie jamais un autre chemin (autre jeton, API au lieu de git, autre branche, autre outil).
 Seule exception : `usage.mjs` et ses semblables peuvent échouer à pousser aux niveaux Répondre et Préparer ; ce n'est
 pas un refus à signaler, continue.
+Au niveau Répondre, tu n'écris rien sur GitHub (ni commentaire, ni label) : ta réponse va dans le fichier
+`$RUNNER_TEMP/answer/answer.md`, que la factory poste sur la carte à la fin du run ; elle retire aussi `factory:running`.
 
 ## Interdits
 

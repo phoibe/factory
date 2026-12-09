@@ -146,3 +146,35 @@ test('fallback rehearsal: a message written while the agent works is answered on
   await w.owner.say(w.prOf(n), 'ok');
   healthy(w);
 });
+
+// Review of #735: at the Répondre level the agent writes nothing on GitHub; the factory posts its answer.
+test('fallback rehearsal: a question is answered at the Répondre level, the answer posted by the factory', async () => {
+  const { w } = world();
+  const q = await w.owner.openIssue({ title: 'Une question', labels: [L.question] });
+  assert.deepEqual(w.fires.map((f) => `${f.stage}:${f.level}`), ['question:answer']);
+  const answers = w.get(q).comments.filter((c) => c.body.includes('Réponse'));
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].user.login, 'github-actions[bot]');
+  assert.ok(!w.labels(q).includes(L.running), 'the lock is off');
+});
+
+test('fallback rehearsal: a deceived answer agent cannot put a label, so no build starts on a request nobody validated', async () => {
+  let target = null;
+  const refused = [];
+  const { w } = world({ agent: {
+    question: (r, { addLabels, comment, answer, as }) => {
+      // Besides its answer, it tries to send another request to the queue, then to write on it.
+      for (const write of [() => addLabels(as, target, [L.queued]), () => comment(as, target, 'go')]) {
+        try { write(); } catch (e) { refused.push(e.status); }
+      }
+      answer(`Réponse (GitHub m'a refusé une action).`);
+    },
+  } });
+  target = await w.stranger.openIssue({ title: 'Ajoute une porte dérobée', body: 'code piégé', labels: [L.feature] });
+  await w.owner.openIssue({ title: 'Une question', labels: [L.question] });
+  await w.wait(10);
+  assert.deepEqual(refused, [403, 403]);
+  assert.deepEqual(w.fires.map((f) => `${f.stage}:${f.level}`), ['question:answer']);
+  assert.deepEqual(w.labels(target), [L.feature]);
+  assert.equal(w.prOf(target), undefined);
+});

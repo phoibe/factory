@@ -84,7 +84,7 @@ export const HEAL_MARKER = '<!-- factory-heal -->';
 export const RATE_LIMIT_STEP = 'Rate limited: retried at the next tick';
 export const MAX_RATE_LIMIT_ATTEMPTS = 3;
 // The commands whose step in relay.yml is followed by RATE_LIMIT_STEP: only they may end quietly on the limit.
-export const rateLimitHandled = (command) => ['decide', 'release', 'report', 'docs-save'].includes(command);
+export const rateLimitHandled = (command) => ['decide', 'release', 'report', 'docs-save', 'answer-save'].includes(command);
 // A retry of checks that hit an outage, started but never reported (the run was lost): the tick starts it again then.
 // Longer than the checks job's default backstop (70 minutes, see checksJobMinutes).
 export const OUTAGE_LOST_MS = 80 * 60_000;
