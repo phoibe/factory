@@ -26,6 +26,12 @@ export async function ensureRunnersBranch(api) {
   await api('/repos/phoibe/factory/git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/factory-runners', sha: commit.sha }) }).catch((e) => { if (e.status !== 422) throw e; });
 }
 
+// ---- A « projet à sécuriser » (issue #734) ------------------------------------------------------------------------------
+// A private project the dev server serves without its key runners: the owner reruns the install command on the server.
+export const SECURE_TEXT = "À sécuriser : relancez la commande d'installation sur le serveur";
+// Same command as dev_server_reminder in scripts/factory.sh.
+export const installCommand = (fullName) => `bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) ${fullName}`;
+
 // The « Machine des tâches » line of the settings (issue #271), from the dev server check's status file.
 // `hash`: the project's key in that file (repoKey); `project`: its own setting, `default` follows `general`.
 // `created`: the repository's creation date; `now`: for tests (issue #504).
@@ -41,6 +47,8 @@ export function machineLine({ status, hash, isPrivate, general, project, created
   }
   if (status.key !== 'ok') return { text: "Serveur de dev : clé d'accès manquante. Les tâches tournent sur les machines GitHub.", tone: 'warn' };
   if (!entry && missedBy(status, created, now)) return { text: `Ce projet ${NOT_SEEN}`, tone: 'warn', keys: true };
+  // Issue #734: on the server without its key runners, whether the server is on or off.
+  if (entry?.toSecure === true) return { text: SECURE_TEXT, tone: 'warn', secure: true };
   if (entry?.error) return { text: "Serveur de dev : la bascule n'a pas pu se faire, nouvel essai au prochain contrôle (15 minutes au plus).", tone: 'warn' };
   const reason = entry?.reason;
   const space = freeText(diskOf(status, now).free);

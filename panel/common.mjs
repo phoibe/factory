@@ -68,6 +68,28 @@ export function toast(msg) {
   toast.t = setTimeout(() => t.classList.remove('show'), Math.max(4000, msg.length * 80));
 }
 
+// ---- Copy button (issue #460; the settings use it too since issue #734) --------------------------------------------
+// Issue #460: one click copies a command or a whole answer; a short word on the button confirms it.
+async function copyText(btn, text) {
+  const label = btn.querySelector('.copy-label');
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {}
+  btn.classList.toggle('copied', ok);
+  label.textContent = ok ? 'Copié ✓' : 'Copie impossible';
+  clearTimeout(btn.reset);
+  btn.reset = setTimeout(() => { btn.classList.remove('copied'); label.textContent = btn.dataset.label; }, 2000);
+}
+
+const COPY_ICON = () => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '16'); svg.setAttribute('height', '16'); svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = '<rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+  return svg;
+};
+
+export const copyButton = (label, cls, getText) => el('button', { type: 'button', class: `copy ${cls}`, 'data-label': label, onclick: (e) => copyText(e.currentTarget, getText()) },
+  COPY_ICON(), el('span', { class: 'copy-label', 'aria-live': 'polite' }, label));
+
 export const MACHINE_CHOICES = [['dev-server', 'Serveur de dev'], ['github', 'Machines GitHub']];
 
 export const machineRadios = (name, choices, value, onpick, disabled = false) => choices.map(([v, t]) => el('div', { class: 'row' },

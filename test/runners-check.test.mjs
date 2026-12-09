@@ -57,7 +57,10 @@ function store(files = {}) {
 const ids = { app: 101, 'secret-app': 102, site: 103, tool: 104, notes: 105 };
 const priv = (name, config = {}) => ({ id: ids[name], full_name: `pierre/${name}`, name, private: true, config });
 const online = [{ status: 'online', labels: [{ name: 'self-hosted' }] }];
-const run = (deps) => checkRunners({ now: () => NOW, sleep: async () => {}, log: () => {}, topic: 'topic', ...deps });
+// No real phone alert from a test: a check that has something to announce gets a fake ntfy by default.
+// The install script of the stable branch (what the owner's install command downloads): able to install key runners.
+const STABLE_READY = async () => 'register factory-cles runners';
+const run = (deps) => checkRunners({ now: () => NOW, sleep: async () => {}, log: () => {}, topic: 'topic', fetchImpl: async () => ({ ok: true }), stableScript: STABLE_READY, ...deps });
 
 test('without the key, nothing is touched and the status says the key is missing', async () => {
   const s = store();
@@ -142,52 +145,232 @@ test('server down: the variable goes, the stuck runs are cancelled and re-run on
   assert.equal(res.status.projects[key].reason, 'offline');
 });
 
-// The light runner (scripts/dev-server.sh): the short jobs go to it only while it is online.
-const light = [{ status: 'online', labels: [{ name: 'factory-leger' }] }];
+// The two families of runners (ADR 0048): the code runners take the jobs that run the project's code, the key runners
+// (account and label factory-cles) the jobs that hold a key. Only the key jobs read FACTORY_RUNS_ON_KEYS.
+const keys = [{ status: 'online', labels: [{ name: 'factory-cles' }] }];
+const keysOff = [{ status: 'offline', labels: [{ name: 'factory-cles' }] }];
+const codeOff = [{ status: 'offline', labels: [{ name: 'self-hosted' }] }];
+const oldLight = [{ status: 'online', labels: [{ name: 'factory-leger' }] }];
+const paths = (a) => a.calls.map(([m, p]) => `${m} ${p}`);
+const keysWritten = (a) => a.calls.some(([m, p, b]) => (m === 'POST' && b?.name === 'FACTORY_RUNS_ON_KEYS') || (m === 'PATCH' && p.endsWith('/FACTORY_RUNS_ON_KEYS')));
 
-test('a light runner online gets the short jobs its own variable', async () => {
-  const a = account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...light] } });
-  const res = await run({ keyApi: a.keyApi, store: store() });
-  assert.equal(a.state.vars['pierre/app'], '["self-hosted"]', 'the light runner is not counted as a main runner');
-  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], '["factory-leger"]');
-  assert.equal(res.status.projects[await repoKey('101')].light, true);
-});
-
-test('a light runner alone does not keep the project on the server', async () => {
-  const a = account({ repos: [priv('app')], runners: { 'pierre/app': light } });
-  const res = await run({ keyApi: a.keyApi, store: store() });
-  assert.equal(a.state.vars['pierre/app'], undefined);
-  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
-  assert.equal(res.status.projects[await repoKey('101')].reason, 'offline');
-});
-
-test('light runner down: its variable goes and only its stuck runs are cancelled and re-run', async () => {
-  const a = account({
-    repos: [priv('app')],
-    runners: { 'pierre/app': online },
-    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_LIGHT': '["factory-leger"]' },
-    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }, { id: 8, status: 'in_progress', event: 'pull_request' }] },
-    jobs: { 7: [{ status: 'queued', labels: ['factory-leger'] }], 8: [{ status: 'in_progress', labels: ['self-hosted'] }] },
-  });
-  await run({ keyApi: a.keyApi, store: store() });
-  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
+test('a project with code runners and no key runner is to secure: its key jobs stay on GitHub', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => ({ ok: true }) });
   assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
-  const paths = a.calls.map(([m, p]) => `${m} ${p}`);
-  assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/cancel'));
-  assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
-  assert.ok(!paths.some((p) => p.includes('/runs/8/')), 'a test suite running on a main runner is never cut');
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
+  const entry = res.status.projects[await repoKey('101')];
+  assert.equal(entry.toSecure, true);
+  assert.equal(entry.keys, false);
+  assert.equal('light' in entry, false);
 });
 
-test('server down: the light variable goes too, and the light runner\'s jobs are moved with the others', async () => {
+test('old light runners still online get no job: their variable goes and what waited on them is re-run', async () => {
   const a = account({
     repos: [priv('app')],
+    runners: { 'pierre/app': [...online, ...oldLight] },
     vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_LIGHT': '["factory-leger"]' },
     runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }] },
     jobs: { 7: [{ status: 'queued', labels: ['factory-leger'] }] },
   });
-  await run({ keyApi: a.keyApi, store: store({ 'status.json': { key: 'ok', projects: {} } }) });
+  await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => ({ ok: true }) });
   assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
-  assert.ok(a.calls.some(([m, p]) => m === 'POST' && p === '/repos/pierre/app/actions/runs/7/cancel'));
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/cancel'));
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
+  assert.equal(keysWritten(a), false, 'the key jobs never go to an old light runner');
+});
+
+test('key runners online: the key jobs get their own variable and the project is no longer to secure', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...keys] } });
+  const res = await run({ keyApi: a.keyApi, store: store() });
+  assert.equal(a.state.vars['pierre/app'], '["self-hosted"]', 'a key runner is not counted as a code runner');
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], '["factory-cles"]');
+  const entry = res.status.projects[await repoKey('101')];
+  assert.equal(entry.keys, true);
+  assert.equal('toSecure' in entry, false);
+});
+
+test('key runners down, code runners up: only the key jobs move', async () => {
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': [...online, ...keysOff] },
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_KEYS': '["factory-cles"]' },
+    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }, { id: 8, status: 'in_progress', event: 'pull_request' }] },
+    jobs: { 7: [{ status: 'queued', labels: ['factory-cles'] }], 8: [{ status: 'in_progress', labels: ['self-hosted'] }] },
+  });
+  const res = await run({ keyApi: a.keyApi, store: store() });
+  assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/cancel'));
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
+  assert.ok(!paths(a).some((p) => p.includes('/runs/8/')), 'a test suite running on a code runner is never cut');
+  const entry = res.status.projects[await repoKey('101')];
+  assert.equal(entry.keys, false);
+  assert.equal('toSecure' in entry, false);
+});
+
+test('code runners down, key runners up: only the code jobs move', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': [...codeOff, ...keys] },
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_KEYS': '["factory-cles"]' },
+    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }, { id: 8, status: 'queued', event: 'pull_request' }] },
+    jobs: { 7: [{ status: 'queued', labels: ['factory-cles'] }], 8: [{ status: 'queued', labels: ['self-hosted'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
+  const res = await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: true }) });
+  assert.equal(a.state.vars['pierre/app'], undefined);
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], '["factory-cles"]');
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/8/cancel'));
+  assert.ok(!paths(a).some((p) => p.includes('/runs/7/')), 'a run waiting on a key runner is left alone');
+  assert.equal(res.status.projects[key].keys, true);
+});
+
+test('server down: both variables go', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': [...codeOff, ...keysOff] },
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_KEYS': '["factory-cles"]' },
+  });
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
+  await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: true }) });
+  assert.equal(a.state.vars['pierre/app'], undefined);
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
+});
+
+test('runners unreadable with a 4xx: counted as none, so the key jobs leave the server', async () => {
+  const a = account({ repos: [priv('app')], vars: { 'pierre/app:FACTORY_RUNS_ON_KEYS': '["factory-cles"]' } });
+  const request = a.keyApi.request;
+  a.keyApi.request = async (method, path, body) => {
+    if (/\/actions\/runners/.test(path)) throw new Error(`GitHub ${method} ${path} -> 403`);
+    return request(method, path, body);
+  };
+  await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => ({ ok: true }) });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
+});
+
+test('a project set to GitHub, or never installed on the server, is not to secure', async () => {
+  const a = account({
+    repos: [priv('app'), priv('tool', { machine: 'github' })],
+    runners: { 'pierre/tool': online },
+  });
+  const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => assert.fail('nothing to announce') });
+  for (const id of ['101', '104']) {
+    const entry = res.status.projects[await repoKey(id)];
+    assert.equal('toSecure' in entry, false, id);
+    assert.equal(entry.keys, false, id);
+  }
+  assert.equal(res.status.secureNotified, undefined);
+});
+
+test('the « à sécuriser » notification is sent once, for all projects together', async () => {
+  const a = account({ repos: [priv('app'), priv('secret-app')], runners: { 'pierre/app': online, 'pierre/secret-app': online } });
+  const s = store();
+  const sent = [];
+  const fetchImpl = async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; };
+  const first = await run({ keyApi: a.keyApi, store: s, fetchImpl });
+  const second = await run({ keyApi: a.keyApi, store: s, fetchImpl });
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(JSON.stringify(sent[0]), /app|pierre/);
+  assert.equal(first.status.secureNotified, true);
+  assert.equal(second.status.secureNotified, true);
+});
+
+test('no project to secure: no notification, and nothing is marked as sent', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...keys] } });
+  const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => assert.fail('nothing to announce') });
+  assert.equal(res.status.secureNotified, undefined);
+});
+
+// Right after a merge, the install command still downloads the old script (stable is promoted later): no project is
+// flagged and the one-time alert is kept until that script can install key runners.
+for (const [why, stableScript] of [
+  ['an old install script', async () => 'register self-hosted runners only'],
+  ['an unreadable install script', async () => { throw new Error('GET stable -> 502'); }],
+  ['a missing install script', async () => null],
+]) {
+  test(`stable branch with ${why}: no project to secure, no alert, nothing marked as sent`, async () => {
+    const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+    const res = await run({ keyApi: a.keyApi, store: store(), stableScript, fetchImpl: async () => assert.fail('nothing to announce') });
+    const entry = res.status.projects[await repoKey('101')];
+    assert.equal('toSecure' in entry, false);
+    assert.equal(entry.keys, false);
+    assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
+    assert.equal(res.status.secureNotified, undefined);
+  });
+}
+
+test('stable branch not ready: an alert already sent stays marked as sent', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  const s = store({ 'status.json': { key: 'ok', secureNotified: true, projects: {} } });
+  const res = await run({ keyApi: a.keyApi, store: s, stableScript: async () => 'old', fetchImpl: async () => assert.fail('nothing to announce') });
+  assert.equal(res.status.secureNotified, true);
+});
+
+test('stable branch ready: the project is to secure and the alert is sent', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  let sent = 0;
+  const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => { sent++; return { ok: true }; } });
+  assert.equal(res.status.projects[await repoKey('101')].toSecure, true);
+  assert.equal(sent, 1);
+  assert.equal(res.status.secureNotified, true);
+});
+
+test('key runners gone and the cleanup cut halfway: the key runs are cancelled again at the next check', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': online },
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_KEYS': '["factory-cles"]' },
+    runs: { 'pierre/app': [{ id: 21, status: 'queued', event: 'issue_comment' }] },
+    jobs: { 21: [{ status: 'queued', labels: ['factory-cles'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1, keys: true } } } });
+  const request = a.keyApi.request;
+  const flaky = { ...a.keyApi, request: async (m, p, b) => {
+    if (m === 'POST' && p.endsWith('/runs/21/cancel')) throw new Error(`${m} ${p} -> 502`);
+    return request(m, p, b);
+  } };
+  const first = await run({ keyApi: flaky, store: s });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
+  assert.equal(first.status.projects[key].error, true);
+  await run({ keyApi: a.keyApi, store: s });
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/21/cancel'));
+});
+
+test('old light variable removed and the cleanup cut halfway: what waited on them is cancelled again at the next check', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': [...online, ...keys] },
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_LIGHT': '["factory-leger"]' },
+    runs: { 'pierre/app': [{ id: 22, status: 'queued', event: 'issue_comment' }] },
+    jobs: { 22: [{ status: 'queued', labels: ['factory-leger'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1, keys: true } } } });
+  const request = a.keyApi.request;
+  const flaky = { ...a.keyApi, request: async (m, p, b) => {
+    if (m === 'POST' && p.endsWith('/runs/22/cancel')) throw new Error(`${m} ${p} -> 502`);
+    return request(m, p, b);
+  } };
+  await run({ keyApi: flaky, store: s });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
+  await run({ keyApi: a.keyApi, store: s });
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/22/cancel'));
+});
+
+test('a notification that could not be sent is tried again at the next check', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  const s = store();
+  let calls = 0;
+  const first = await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => { calls++; return { ok: false }; } });
+  assert.equal(calls, 1);
+  assert.equal(first.status.secureNotified, undefined);
+  const second = await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => { calls++; return { ok: true }; } });
+  assert.equal(calls, 2);
+  assert.equal(second.status.secureNotified, true);
 });
 
 test('a run that will not stop yet is re-run at the next check', async () => {
@@ -330,13 +513,16 @@ const disk = (free, ageMs = 0) => JSON.stringify({ free, at: (NOW - ageMs) / 100
 const FULL_ALERT = /presque plein \(4 % de place libre\)/;
 const alertsOf = (sent) => async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; };
 const switchCalls = (a) => a.calls.filter(([m, p]) => m === 'POST' && /\/runs\/\d+\/(cancel|force-cancel|rerun-failed-jobs)$/.test(p));
+// Tests written before the key runners (#734): their projects have code runners only, so the stable branch is said
+// not ready to install key runners, and no « à sécuriser » alert mixes with the space alerts.
+const runDisk = (deps) => run({ stableScript: async () => null, ...deps });
 
 test('without a reading the space is unknown, nothing moves and nothing is said', async () => {
   const key = await repoKey('101');
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online }, vars: { 'pierre/app': '["self-hosted"]' } });
   const prev = { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } };
   const sent = [];
-  const res = await run({ keyApi: a.keyApi, store: store({ 'status.json': prev }), fetchImpl: alertsOf(sent) });
+  const res = await runDisk({ keyApi: a.keyApi, store: store({ 'status.json': prev }), fetchImpl: alertsOf(sent) });
   assert.deepEqual(res.status.disk, { free: null, low: false, full: false });
   assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['dev-server', 'online']);
   assert.deepEqual(sent, []);
@@ -348,11 +534,11 @@ test('low space: one alert, the projects stay on the server, and no repeat while
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online }, vars: { 'pierre/app': '["self-hosted"]' } });
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
   const sent = [];
-  const first = await run({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
+  const first = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
   assert.deepEqual(sent.map((m) => m.message), ['Serveur de dev : il reste 12 % de place libre.']);
   assert.equal(first.status.projects[key].machine, 'dev-server');
   assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
-  await run({ keyApi: a.keyApi, store: s, disk: disk(13), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(13), fetchImpl: alertsOf(sent) });
   assert.equal(sent.length, 1);
 });
 
@@ -367,7 +553,7 @@ test('almost full: new jobs go to GitHub, nothing running or queued on the serve
   });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 22, low: false, full: false }, projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
   const sent = [];
-  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  const res = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
   assert.equal(a.state.vars['pierre/app'], undefined);
   assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['github', 'full']);
   assert.deepEqual(switchCalls(a), []);
@@ -382,15 +568,15 @@ test('almost full stays until the space is back above 10 %, then the server take
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1 } } } });
   const sent = [];
-  const at7 = await run({ keyApi: a.keyApi, store: s, disk: disk(7), fetchImpl: alertsOf(sent) });
+  const at7 = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(7), fetchImpl: alertsOf(sent) });
   assert.deepEqual([at7.status.projects[key].machine, at7.status.projects[key].reason], ['github', 'full']);
   assert.deepEqual(a.calls, []);
   assert.deepEqual(sent, []);
-  const at11 = await run({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf(sent) });
+  const at11 = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf(sent) });
   assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
   assert.deepEqual([at11.status.projects[key].machine, at11.status.projects[key].reason], ['dev-server', 'online']);
   assert.deepEqual(sent, []);
-  await run({ keyApi: a.keyApi, store: s, disk: disk(22), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(22), fetchImpl: alertsOf(sent) });
   assert.deepEqual(sent.map((m) => m.message), ['Serveur de dev : la place est revenue (22 % de place libre).']);
 });
 
@@ -399,7 +585,7 @@ test('the reading lost while almost full keeps the projects on GitHub, silently'
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1 } } } });
   const sent = [];
-  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(30, 31 * 60_000), fetchImpl: alertsOf(sent) });
+  const res = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(30, 31 * 60_000), fetchImpl: alertsOf(sent) });
   assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['github', 'full']);
   assert.equal(res.status.disk.free, null);
   assert.equal(res.status.disk.full, true);
@@ -416,7 +602,7 @@ test('almost full, then the server goes off: the runs left on it are cancelled a
   });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1 } } } });
   const sent = [];
-  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  const res = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
   assert.equal(res.status.projects[key].reason, 'offline');
   const paths = a.calls.map(([m, p]) => `${m} ${p}`);
   assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/cancel'));
@@ -431,19 +617,19 @@ test('an outage ended while almost full is announced as over once the server tak
   const s = store({ 'status.json': { key: 'ok', disk: { free: 22, low: false, full: false }, projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
   const sent = [];
   // Off: « hors ligne » (and the space alert of the reading taken meanwhile).
-  await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
   assert.equal(sent.filter((m) => /hors ligne/.test(m.message)).length, 1);
   sent.length = 0;
   // Back, but still almost full: the jobs stay on GitHub, nothing said yet.
-  const back = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  const back = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
   assert.equal(back.status.projects[key].reason, 'full');
-  await run({ keyApi: a.keyApi, store: s, disk: disk(7), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(7), fetchImpl: alertsOf(sent) });
   assert.deepEqual(sent, []);
   // Space back above 10 %: the jobs return, « de nouveau en ligne » once.
-  await run({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf(sent) });
   assert.equal(sent.length, 1);
   assert.match(sent[0].message, /de nouveau en ligne/);
-  await run({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
   assert.equal(sent.length, 1);
 });
 
@@ -451,8 +637,8 @@ test('off, back almost full, then off again: « hors ligne » is not repeated', 
   const key = await repoKey('101');
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'offline' } } } });
   const sent = [];
-  await run({ keyApi: account({ repos: [priv('app')], runners: { 'pierre/app': online } }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
-  await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: account({ repos: [priv('app')], runners: { 'pierre/app': online } }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
   assert.deepEqual(sent, []);
 });
 
@@ -461,12 +647,12 @@ test('almost full leaves the projects set to GitHub and the public ones alone, a
     repos: [{ ...priv('site'), private: false }, priv('tool', { machine: 'github' })],
     runners: { 'pierre/site': online, 'pierre/tool': online },
   });
-  const res = await run({ keyApi: a.keyApi, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: disk(4), fetchImpl: async () => ({ ok: true }) });
+  const res = await runDisk({ keyApi: a.keyApi, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: disk(4), fetchImpl: async () => ({ ok: true }) });
   assert.equal(res.status.projects[await repoKey('103')].reason, 'public');
   assert.equal(res.status.projects[await repoKey('104')].reason, 'setting');
   assert.deepEqual(a.calls, []);
   const sent = [];
-  const keyless = await run({ keyApi: null, store: store({ 'status.json': { key: 'missing', projects: {} } }), disk: disk(4), fetchImpl: alertsOf(sent) });
+  const keyless = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'missing', projects: {} } }), disk: disk(4), fetchImpl: alertsOf(sent) });
   assert.equal(keyless.status.disk.full, true);
   assert.equal(sent.length, 1);
   assert.match(sent[0].message, FULL_ALERT);
@@ -482,4 +668,49 @@ test('the space check never names a project in the status or the logs', async ()
   assert.doesNotMatch(JSON.stringify(s.data), /secret|pierre/);
   assert.ok(lines.length > 0);
   for (const l of lines) assert.doesNotMatch(l, /secret|pierre/, l);
+});
+
+// ---- #745 with #734: the key runners are on the same server, so an almost full server takes no key job either --------
+test('almost full: the key jobs go to GitHub too, without cancelling what waits on the key runners', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': [...online, ...keys] },
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_KEYS': '["factory-cles"]' },
+    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }] },
+    jobs: { 7: [{ status: 'queued', labels: ['factory-cles'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 22, low: false, full: false }, projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1, keys: true } } } });
+  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf([]) });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
+  assert.deepEqual(switchCalls(a), []);
+  const entry = res.status.projects[key];
+  assert.equal(entry.keys, false);
+  assert.equal(entry.keysFull, true);
+  assert.equal(entry.rerun, undefined);
+});
+
+test('almost full no more: the key jobs return to the key runners', async () => {
+  const key = await repoKey('101');
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...keys] } });
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1, keys: false, keysFull: true } } } });
+  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf([]) });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], '["factory-cles"]');
+  assert.equal(res.status.projects[key].keys, true);
+  assert.equal('keysFull' in res.status.projects[key], false);
+});
+
+test('almost full, then the key runners go off: what waited on them is cancelled and re-run on GitHub', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': [...online, ...keysOff] },
+    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }] },
+    jobs: { 7: [{ status: 'queued', labels: ['factory-cles'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1, keys: false, keysFull: true } } } });
+  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf([]) });
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/cancel'));
+  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
+  assert.equal('keysFull' in res.status.projects[key], false);
 });

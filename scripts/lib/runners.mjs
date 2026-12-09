@@ -4,11 +4,14 @@ export const MACHINES = ['dev-server', 'github'];
 export const DEFAULT_LABELS = ['self-hosted'];
 // The variable each workflow's `runs-on` reads in the project (relay.yml, sync.yml). Absent = GitHub's machines.
 export const RUNS_ON_VAR = 'FACTORY_RUNS_ON';
-// The light runner: registered without the default labels (scripts/dev-server.sh), so it never takes a test suite.
-// The short jobs of relay.yml (decide, report, the final merge…) read LIGHT_VAR first: set by the 15-minute check
-// only while a runner carrying LIGHT_LABEL is online, so that they never wait behind a 25-minute suite.
-export const LIGHT_LABEL = 'factory-leger';
-export const LIGHT_VAR = 'FACTORY_RUNS_ON_LIGHT';
+// The key runners (ADR 0048): a second account of the dev server, registered with the label KEY_LABEL only, that runs
+// the jobs holding a key (relay.yml, sync.yml) and never the project's code. Those jobs read KEYS_VAR, set by the
+// 15-minute check only while a key runner is online: absent = GitHub's machines, never a code runner.
+export const KEY_LABEL = 'factory-cles';
+export const KEYS_VAR = 'FACTORY_RUNS_ON_KEYS';
+// The old light runners ran under the code account: no job goes to them any more. Kept only to clean them up.
+export const LEGACY_LIGHT_LABEL = 'factory-leger';
+export const LEGACY_LIGHT_VAR = 'FACTORY_RUNS_ON_LIGHT';
 // Where the factory keeps the general setting and the last check (a branch of the factory, never main).
 export const STATUS_BRANCH = 'factory-runners';
 export const EXPIRY_WARN_MS = 7 * 24 * 3600_000;
@@ -33,9 +36,16 @@ export function readNight(raw) {
 }
 
 // Runners connected to GitHub that carry every wanted label. A busy runner is online: its jobs wait their turn.
+const carries = (r, want) => want.every((w) => (r.labels || []).some((l) => lower(l.name ?? l) === w));
 export function onlineRunners(runners, labels) {
   const want = labels.map(lower);
-  return (runners || []).filter((r) => r.status === 'online' && want.every((w) => (r.labels || []).some((l) => lower(l.name ?? l) === w))).length;
+  return (runners || []).filter((r) => r.status === 'online' && carries(r, want)).length;
+}
+
+// Runners installed for the project, online or not.
+export function registeredRunners(runners, labels) {
+  const want = labels.map(lower);
+  return (runners || []).filter((r) => carries(r, want)).length;
 }
 
 // The free space of the dev server (#745, docs/adr/0051): the server writes `{"free":<0-100>,"at":<epoch s>}` in
@@ -88,23 +98,42 @@ export function decideMachine({ isPrivate, project, general, key, online, full =
   return full ? { machine: 'github', reason: 'full' } : { machine: 'dev-server', reason: 'online' };
 }
 
+// Where the key jobs of a project run. `onServer`: on its key runners (they are online). `toSecure`: the project uses
+// the server for its code but has no key runner yet (installed before ADR 0048): its key jobs stay on GitHub's
+// machines until the owner runs the install command again.
+export function decideKeys({ isPrivate, project, general, key, codeRegistered, keysRegistered, keysOnline }) {
+  const wanted = MACHINES.includes(project) ? project : general;
+  if (!isPrivate || wanted !== 'dev-server' || key !== 'ok') return { onServer: false, toSecure: false };
+  return { onServer: keysOnline > 0, toSecure: keysRegistered === 0 && codeRegistered > 0 };
+}
+
 export const runsOnValue = (labels) => JSON.stringify(labels);
 
 // Jobs of a run still waiting for (or held by) a self-hosted runner: cancelled and re-run on GitHub after a switch.
 // `labels`: those the project's jobs asked for (its FACTORY_RUNS_ON); a job asking for all of them, or for any
-// self-hosted runner, is one of the server's.
+// self-hosted runner, is one of the server's. A job asking for a key runner (or an old light runner) is not: the
+// code runners going down never cancels a run that only waits on a key runner.
+const UNFINISHED = ['queued', 'in_progress', 'waiting', 'pending'];
 export function stuckJobs(jobs, labels = DEFAULT_LABELS) {
   const want = labels.map(lower);
   return (jobs || []).filter((j) => {
-    if (!['queued', 'in_progress', 'waiting', 'pending'].includes(j.status)) return false;
+    if (!UNFINISHED.includes(j.status)) return false;
     const has = (j.labels || []).map(lower);
-    return has.includes('self-hosted') || has.includes(LIGHT_LABEL) || want.every((w) => has.includes(w));
+    if (has.includes(KEY_LABEL) || has.includes(LEGACY_LIGHT_LABEL)) return false;
+    return has.includes('self-hosted') || want.every((w) => has.includes(w));
   });
 }
 
-// Jobs of a run still waiting for (or held by) the light runner: cancelled and re-run when it goes offline.
-export function lightStuckJobs(jobs) {
-  return (jobs || []).filter((j) => ['queued', 'in_progress', 'waiting', 'pending'].includes(j.status) && (j.labels || []).map(lower).includes(LIGHT_LABEL));
+// Jobs of a run still waiting for (or held by) a runner carrying `label`: cancelled and re-run when its variable goes.
+export function labelStuckJobs(jobs, label) {
+  return (jobs || []).filter((j) => UNFINISHED.includes(j.status) && (j.labels || []).map(lower).includes(lower(label)));
+}
+
+// The one-time phone alert for the projects whose key jobs wait for the key runners. Never names a project.
+export function secureAlert(prev, next) {
+  if (prev?.secureNotified) return null;
+  if (!Object.values(next?.projects || {}).some((p) => p.toSecure)) return null;
+  return "Des projets privés sont à sécuriser : leurs tâches qui utilisent vos clés tournent sur les machines GitHub en attendant. Relancez la commande d'installation sur le serveur de dev : elle est dans le panneau, « Paramètres », « Avancé », « Machine des tâches ».";
 }
 
 // The phone alerts between two checks: a project losing or getting back its server, a key lost or about to expire.

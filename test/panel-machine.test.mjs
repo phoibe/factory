@@ -166,3 +166,44 @@ test('the settings line carries the free space', () => {
   assert.match(line({ free: null, low: true, full: true }, 'full').text, /presque plein : place libre inconnue/);
 });
 
+// ---- Issue #734: a private project on the server without key runners is « à sécuriser » ------------------------------
+import { SECURE_TEXT, installCommand } from '../panel/machine.mjs';
+
+test('a private project on the server without key runners is to secure', () => {
+  assert.equal(SECURE_TEXT, "À sécuriser : relancez la commande d'installation sur le serveur");
+  for (const reason of ['online', 'offline']) {
+    const l = machineLine({ ...base, status: status({ h: { reason, machine: 'dev-server', toSecure: true } }) });
+    assert.equal(l.secure, true);
+    assert.equal(l.text, SECURE_TEXT);
+    assert.equal(l.tone, 'warn');
+  }
+});
+
+test('once its key runners are seen, the line is « Serveur de dev : en ligne. » again', () => {
+  const l = machineLine({ ...base, status: status({ h: { reason: 'online', machine: 'dev-server', keys: true } }) });
+  assert.equal(l.text, 'Serveur de dev : en ligne.');
+  assert.ok(!l.secure);
+});
+
+test('a public project, a project set to GitHub, and a project the check never saw are never to secure', () => {
+  const stale = status({ h: { reason: 'online', toSecure: true } });
+  assert.ok(!machineLine({ ...base, isPrivate: false, status: stale }).secure);
+  assert.ok(!machineLine({ ...base, project: 'github', status: stale }).secure);
+  assert.ok(!machineLine({ ...base, general: 'github', status: stale }).secure);
+  assert.ok(!machineLine({ ...base, status: null }).secure);
+  assert.ok(!machineLine({ ...base, status: status({}) }).secure);
+});
+
+test('a lost key speaks first', () => {
+  const l = machineLine({ ...base, status: status({ h: { reason: 'online', machine: 'dev-server', toSecure: true } }, 'refused') });
+  assert.ok(!l.secure);
+  assert.notEqual(l.text, SECURE_TEXT);
+  assert.equal(l.tone, 'warn');
+});
+
+test('the command is the install command filled in for the project', () => {
+  const cmd = installCommand('phoibe/mon-appli');
+  assert.ok(cmd.endsWith('dev-server.sh) phoibe/mon-appli'));
+  assert.ok(!cmd.includes('--leger'));
+});
+

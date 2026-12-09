@@ -1,1 +1,7 @@
-logonly
+#!/usr/bin/env bash
+# Stand-in for « chown -R ACCOUNT: DIR »: logs, and writes the new owner in DIR/.owner (read by the stat stand-in).
+echo "chown $*" >> "$FAKE/log"
+owner="" dir=""
+for a in "$@"; do case "$a" in -*) ;; *) if [ -z "$owner" ]; then owner=${a%%:*}; else dir=$a; fi ;; esac; done
+[ -d "$dir" ] && echo "$owner" > "$dir/.owner"
+exit 0

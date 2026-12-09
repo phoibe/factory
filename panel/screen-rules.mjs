@@ -1,10 +1,10 @@
 import { toggleSkill, setPath, toBase64, fromBase64, mergeConfig } from './lib.mjs';
 import { resolveConfig, parseRawConfig, effectiveProduction, MAX_EXTRA_CHECKS } from './config-core.mjs';
 import { errorText, saidError } from './errors.mjs';
-import { machineLine, repoKey, forgottenProjects, runnerAlertText, RUNNER_KEYS_URL, RUNNER_KEYS_HELP, readRunnersFile, diskBanner, diskCardNote } from './machine.mjs';
+import { machineLine, installCommand, repoKey, forgottenProjects, runnerAlertText, RUNNER_KEYS_URL, RUNNER_KEYS_HELP, readRunnersFile, diskBanner, diskCardNote } from './machine.mjs';
 import { TRIGGER_FILE, upgradeTrigger, knownTrigger, wakeErrorText, TRIGGER_REFUSED } from './trigger.mjs';
 import { advancedSummary, effectiveMachine, ADVANCED_KEY } from './settings.mjs';
-import { FACTORY_REPO, MACHINE_CHOICES, $, store, app, el, toast, machineRadios, onReset, onUnsaved, selectTab, boardFirst, provide, call } from './common.mjs';
+import { FACTORY_REPO, MACHINE_CHOICES, $, store, app, el, toast, copyButton, machineRadios, onReset, onUnsaved, selectTab, boardFirst, provide, call } from './common.mjs';
 import { api } from './github.mjs';
 
 provide('renderRules', renderRules);
@@ -148,13 +148,21 @@ export async function refreshRunnerAlert() {
   call('renderProjectList');
 }
 
-// This project's machine. A warning is shown above « Avancé » instead (issue #342), never twice.
+// A « projet à sécuriser » (issue #734): the same orange box, inside the section, with the command to copy.
+const secureBox = (text) => el('div', { class: 'runner-alert', role: 'status' },
+  el('p', { class: 'runner-alert-text' }, text),
+  el('pre', { class: 'runner-alert-command' }, installCommand(app.current.repo.full_name)),
+  copyButton('Copier la commande', 'copy-command', () => installCommand(app.current.repo.full_name)));
+
+// This project's machine. A warning is shown above « Avancé » instead (issue #342), never twice; the « à sécuriser » one
+// is shown here, in place of the status line (issue #734).
 function machineFieldset(update, line) {
   const c = app.current.config;
   const general = machine.general;
   const generalName = MACHINE_CHOICES.find(([v]) => v === general)[1].toLowerCase();
   return el('fieldset', { class: 'machine' }, el('legend', {}, 'Machine des tâches'),
-    ...(line.tone === 'warn' ? [] : [el('p', { class: `machine-status ${line.tone}`, role: 'status' }, line.text)]),
+    ...(line.secure ? [secureBox(line.text)]
+      : line.tone === 'warn' ? [] : [el('p', { class: `machine-status ${line.tone}`, role: 'status' }, line.text)]),
     el('div', { role: 'radiogroup', 'aria-label': 'Machine des tâches de ce projet' },
       ...machineRadios('machine-project', [['default', `Comme le réglage de tous les projets (${generalName})`], ...MACHINE_CHOICES], c.machine || 'default', (v) => update(setPath(c, 'machine', v)))));
 }
@@ -260,7 +268,7 @@ export function renderRules() {
   const line = currentMachineLine();
   machine.shown = JSON.stringify(line);
   const alert = line.keys ? [runnerAlertBox(line.text, { role: 'status' })]
-    : line.tone === 'warn' ? [el('p', { class: 'machine-status machine-alert warn', role: 'status' }, line.text)] : [];
+    : line.tone === 'warn' && !line.secure ? [el('p', { class: 'machine-status machine-alert warn', role: 'status' }, line.text)] : [];
   const summary = advancedSummary({
     machine: effectiveMachine({ isPrivate: app.current.repo.private, project: c.machine, general: machine.general }),
     checksOn: CHECKS.filter(([k]) => c.checks[k]).length, checksTotal: CHECKS.length,

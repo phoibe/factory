@@ -1,3 +1,6 @@
 #!/usr/bin/env bash
+# Stand-in for useradd: logs; the account (its name is the last argument) exists from then on, in its own group.
 echo "useradd $*" >> "$FAKE/log"
-touch "$FAKE/user-created"
+name=${!#}
+if [ "$name" = factory-runner ]; then touch "$FAKE/user-created"
+else mkdir -p "$FAKE/users"; echo "$name" > "$FAKE/users/$name"; fi

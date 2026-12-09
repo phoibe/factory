@@ -3,13 +3,16 @@
 // With the owner's key (secret FACTORY_RUNNERS_TOKEN) it reads, for each private project, whether its self-hosted
 // runners are connected to GitHub, and sets the project's FACTORY_RUNS_ON variable that every factory job's
 // `runs-on` reads (relay.yml, sync.yml): set = the dev server, absent = GitHub's machines. After a switch to GitHub,
-// the runs stuck on the dead server are cancelled and re-run. The owner gets a phone alert on each switch, and the
-// panel reads the result (status.json on the factory-runners branch). See docs/adr/0001 and docs/serveur-de-dev.md.
+// the runs stuck on the dead server are cancelled and re-run. The jobs holding a key read FACTORY_RUNS_ON_KEYS instead,
+// set only while the project's key runners (second account of the server, label factory-cles) are online: each family
+// moves on its own. A project on the server without key runners is « à sécuriser » (one phone alert for all of them).
+// The owner gets a phone alert on each switch, and the panel reads the result (status.json on the factory-runners
+// branch). See docs/adr/0001, docs/adr/0048 and docs/serveur-de-dev.md.
 import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
-import { readSettings, onlineRunners, decideMachine, runsOnValue, stuckJobs, lightStuckJobs, alertsFor, readDisk, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, LIGHT_LABEL, LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -78,7 +81,10 @@ const parseLabels = (value) => { try { const l = JSON.parse(value); return Array
 // `store`: the status branch ({ read(path), write(path, json) }). Returns { status, alerts }; status null when GitHub
 // did not answer (nothing is changed then: the next check tries again). `disk`: the raw text of the FACTORY_DEV_DISK
 // variable (the dev server's free space), undefined when it is not set.
-export async function checkRunners({ keyApi, store, topic, disk, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
+// `stableScript`: reads scripts/dev-server.sh on the factory's stable branch (what the owner's install command
+// downloads; text, or null when missing). A project is « à sécuriser », and the one-time alert sent, only once that
+// script can install key runners: right after a merge it cannot yet. Any doubt (unreadable, missing) = not ready.
+export async function checkRunners({ keyApi, store, topic, disk, stableScript = async () => null, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
   const settings = readSettings(await store.read('settings.json'));
   const prev = await store.read('status.json');
   const next = { checkedAt: new Date(now()).toISOString(), key: 'missing', general: settings.machine, labels: settings.labels, projects: {} };
@@ -96,6 +102,8 @@ export async function checkRunners({ keyApi, store, topic, disk, fetchImpl = fet
     if (listed.expires) next.keyExpires = listed.expires;
     if (!listed.ok) log(`key refused by GitHub (${listed.status})`);
     const api = keyApi.request;
+    let keysInstallable;
+    const canInstallKeys = () => (keysInstallable ??= Promise.resolve().then(stableScript).then((t) => typeof t === 'string' && t.includes(KEY_LABEL), () => false));
     for (const repo of listed.ok ? listed.repos : []) {
       const r = repo.full_name;
       const k = await repoKey(String(repo.id));
@@ -111,12 +119,11 @@ export async function checkRunners({ keyApi, store, topic, disk, fetchImpl = fet
       names[k] = repo.name;
       const project = parseRawConfig(file.content ? Buffer.from(file.content, 'base64').toString('utf8') : null).raw.machine || 'default';
       let online = 0;
-      let lightOnline = 0;
+      let runners = [];
       if (repo.private) {
         try {
-          const runners = (await api('GET', `/repos/${r}/actions/runners?per_page=100`))?.runners; // one page: a project has one or two self-hosted runners
+          runners = (await api('GET', `/repos/${r}/actions/runners?per_page=100`))?.runners || []; // one page: a project has a few self-hosted runners
           online = onlineRunners(runners, settings.labels);
-          lightOnline = onlineRunners(runners, [LIGHT_LABEL]);
         }
         catch (e) {
           // GitHub having a hiccup says nothing about the server: switching would cancel the work running on it.
@@ -130,11 +137,27 @@ export async function checkRunners({ keyApi, store, topic, disk, fetchImpl = fet
         }
       }
       const { machine, reason } = decideMachine({ isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok', online, full: next.disk.full });
-      const entry = { machine, reason, online, light: machine === 'dev-server' && lightOnline > 0, since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
+      const { onServer, toSecure } = decideKeys({
+        isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok',
+        codeRegistered: registeredRunners(runners, settings.labels), keysRegistered: registeredRunners(runners, [KEY_LABEL]), keysOnline: onlineRunners(runners, [KEY_LABEL]),
+        // Almost full: the key runners are on the same disk, so their jobs go to GitHub too.
+        ...(next.disk.full ? { keysOnline: 0 } : {}),
+      });
+      // `keysFull`: the key runners are online and would take the key jobs, but the server is almost full. They finish
+      // what they hold, so nothing waiting on them is cancelled. (`reason` is full or offline exactly when the project
+      // wants the server, is private and the key works: decideKeys' own conditions.)
+      const keysFull = next.disk.full && ['full', 'offline'].includes(reason) && onlineRunners(runners, [KEY_LABEL]) > 0;
+      const flagged = toSecure && (await canInstallKeys());
+      const entry = { machine, reason, online, keys: onServer, ...(flagged ? { toSecure: true } : {}), since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
+      if (keysFull) entry.keysFull = true;
       // Back from an outage but almost full: « de nouveau en ligne » waits until the jobs return (alertsFor).
       if (reason === 'full' && (was.reason === 'offline' || was.outage)) entry.outage = true;
       let rerun = was.rerun || [];
-      const keep = (list, cancelled) => { const known = new Set(list.map((x) => x.id)); return [...list, ...cancelled.filter((c) => !known.has(c.id)).map((c) => ({ ...c, since: now() }))]; };
+      const moveStuck = async (labels, pick) => {
+        const cancelled = await cancelStuck(api, r, labels, k, log, pick);
+        const known = new Set(rerun.map((x) => x.id));
+        rerun = [...rerun, ...cancelled.filter((c) => !known.has(c.id)).map((c) => ({ ...c, since: now() }))];
+      };
       try {
         const current = (await api('GET', `/repos/${r}/actions/variables/${RUNS_ON_VAR}`))?.value ?? null;
         if (machine === 'dev-server') {
@@ -147,29 +170,41 @@ export async function checkRunners({ keyApi, store, topic, disk, fetchImpl = fet
           log(`${k}: now on GitHub's machines (${reason})`);
           // Almost full: the server is fine and finishes what it holds, so nothing is cancelled.
           if (reason !== 'full') {
-            const cancelled = await cancelStuck(api, r, (current && parseLabels(current)) || settings.labels, k, log);
-            rerun = keep(rerun, cancelled);
+            await moveStuck((current && parseLabels(current)) || settings.labels);
           }
         } else if (was.reason === 'full' && reason !== 'full') {
           // Almost full, then off (or set to GitHub): no variable is left, but the runs queued on the server before
           // the switch to GitHub are stuck there now.
           log(`${k}: now on GitHub's machines (${reason})`);
-          const cancelled = await cancelStuck(api, r, settings.labels, k, log);
-          rerun = keep(rerun, cancelled);
+          await moveStuck(settings.labels);
         }
-        // The light runner: its short jobs go to it while it is online, and back to the main runners when it is not.
-        const light = (await api('GET', `/repos/${r}/actions/variables/${LIGHT_VAR}`))?.value ?? null;
-        if (machine === 'dev-server' && lightOnline > 0) {
-          const value = runsOnValue([LIGHT_LABEL]);
-          if (light === null) await api('POST', `/repos/${r}/actions/variables`, { name: LIGHT_VAR, value });
-          else if (light !== value) await api('PATCH', `/repos/${r}/actions/variables/${LIGHT_VAR}`, { name: LIGHT_VAR, value });
-        } else if (light !== null) {
-          await api('DELETE', `/repos/${r}/actions/variables/${LIGHT_VAR}`);
-          log(`${k}: light runner off`);
-          if (machine === 'dev-server') {
-            const cancelled = await cancelStuck(api, r, [LIGHT_LABEL], k, log, lightStuckJobs);
-            rerun = keep(rerun, cancelled);
+        // The key runners: the jobs holding a key go to them only while they are online, whatever the code family does.
+        const keysVar = (await api('GET', `/repos/${r}/actions/variables/${KEYS_VAR}`))?.value ?? null;
+        if (onServer) {
+          const value = runsOnValue([KEY_LABEL]);
+          if (keysVar === null) await api('POST', `/repos/${r}/actions/variables`, { name: KEYS_VAR, value });
+          else if (keysVar !== value) await api('PATCH', `/repos/${r}/actions/variables/${KEYS_VAR}`, { name: KEYS_VAR, value });
+        } else if (keysVar !== null || was.keys || was.error) {
+          // Also when the last check stopped halfway through: the runs waiting on the key runners are looked for again.
+          if (keysVar !== null) await api('DELETE', `/repos/${r}/actions/variables/${KEYS_VAR}`);
+          if (keysVar !== null || was.keys) log(`${k}: key jobs now on GitHub's machines`);
+          // Almost full: the key runners finish what they hold, so nothing waiting on them is cancelled.
+          if (!keysFull) {
+            await moveStuck([KEY_LABEL], (jobs) => labelStuckJobs(jobs, KEY_LABEL));
           }
+        } else if (was.keysFull && !keysFull) {
+          // Almost full, then the key runners went off: no variable is left, but what was queued on them is stuck there.
+          log(`${k}: key jobs now on GitHub's machines`);
+          await moveStuck([KEY_LABEL], (jobs) => labelStuckJobs(jobs, KEY_LABEL));
+        }
+        // The old light runners ran under the code account: their variable goes, and what waited on them is re-run.
+        const legacy = (await api('GET', `/repos/${r}/actions/variables/${LEGACY_LIGHT_VAR}`))?.value ?? null;
+        if (legacy !== null || was.error) {
+          if (legacy !== null) {
+            await api('DELETE', `/repos/${r}/actions/variables/${LEGACY_LIGHT_VAR}`);
+            log(`${k}: old light runner variable removed`);
+          }
+          await moveStuck([LEGACY_LIGHT_LABEL], (jobs) => labelStuckJobs(jobs, LEGACY_LIGHT_LABEL));
         }
         if (rerun.length) rerun = await rerunStopped(api, r, rerun, { sleep, now, log, budget, tag: k });
       } catch (e) {
@@ -198,6 +233,14 @@ export async function checkRunners({ keyApi, store, topic, disk, fetchImpl = fet
   for (const message of alerts) {
     const sent = await sendAlert({ topic, message, title: 'Factory · serveur de dev', fetchImpl });
     log(`alert ${sent ? 'sent' : 'not sent'}`);
+  }
+  // The projects « à sécuriser »: one alert for all of them, once; a failed send is tried again at the next check.
+  const secure = secureAlert(prev, next);
+  if (prev?.secureNotified) next.secureNotified = true;
+  else if (secure) {
+    const sent = await sendAlert({ topic, message: secure, title: 'Factory · serveur de dev', fetchImpl });
+    log(`projects to secure: alert ${sent ? 'sent' : 'not sent'}`);
+    if (sent) next.secureNotified = true;
   }
   const stale = !prev?.checkedAt || now() - Date.parse(prev.checkedAt) >= REWRITE_MS;
   if (!prev || stale || comparable(prev) !== comparable(next)) await store.write('status.json', next);
@@ -254,7 +297,11 @@ export function branchStore(gh) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const key = (process.env.FACTORY_RUNNERS_TOKEN || '').trim();
   const gh = github({ token: process.env.GITHUB_TOKEN, repo: process.env.GITHUB_REPOSITORY });
-  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), topic: (process.env.NTFY_TOPIC || '').trim(), disk: process.env.FACTORY_DEV_DISK })
-    .then(({ status: s }) => console.log(s ? `key: ${s.key}; projects: ${Object.values(s.projects).map((p) => `${p.machine}/${p.reason}`).join(', ') || 'none'}; disk: ${s.disk.free ?? 'unknown'}` : 'not checked'))
+  const stableScript = async () => {
+    const file = await gh.getContent('scripts/dev-server.sh', 'stable');
+    return file?.content ? Buffer.from(file.content, 'base64').toString('utf8') : null;
+  };
+  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), stableScript, topic: (process.env.NTFY_TOPIC || '').trim(), disk: process.env.FACTORY_DEV_DISK })
+    .then(({ status: s }) => console.log(s ? `key: ${s.key}; projects: ${Object.values(s.projects).map((p) => `${p.machine}/${p.reason}${p.keys ? '+keys' : ''}${p.toSecure ? '/to-secure' : ''}`).join(', ') || 'none'}; disk: ${s.disk.free ?? 'unknown'}` : 'not checked'))
     .catch((e) => { console.error(e); process.exit(1); });
 }
