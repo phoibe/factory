@@ -216,7 +216,7 @@ test('the journal check lists the fast-lane steps', () => {
   const opts = { stage: 'bugfix', current: journal };
   const four = [F1, 'src/a.js', 'src/b.js', 'src/c.js', 'src/d.js'];
   assert.match(report(four, () => journal, stages, opts), /lane exit files/);
-  assert.equal(report(four.slice(0, 3), () => journal, stages, opts), 'Journal : rien ne manque ✅');
+  assert.equal(report([...four.slice(0, 3), 'docs/notes/7.md'], () => journal, stages, opts), 'Journal : rien ne manque ✅');
 });
 
 // Task 3: the stage texts.
