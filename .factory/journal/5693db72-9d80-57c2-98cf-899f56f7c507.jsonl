@@ -1,0 +1,10 @@
+{"t":"2026-12-09T11:14:26.042Z","kind":"run","stage":"build","issue":714,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"},"economy":true}
+{"t":"2026-12-09T11:14:38.658Z","kind":"design","scope":"retouche","id":"toolu_01RPk3AT9riDAXfFnsE9rBff"}
+{"t":"2026-12-09T11:14:38.795Z","kind":"lane","lane":"fast"}
+{"t":"2026-12-09T11:14:39.217Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"fable","role":"plan"}]}
+{"t":"2026-12-09T11:14:53.936Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Carte modification + demande","id":"toolu_01NKjuaN33EafmT2nhVQKA3W"}
+{"t":"2026-12-09T11:14:54.794Z","kind":"skill","name":"test-driven-development","id":"toolu_01Q8MHmif7szaKPSUP1nHCwY"}
+{"t":"2026-12-09T11:16:09.890Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'EOF'\np=…\ns=…\nanchor=…\nadd=…'\ntest('a change card also names the request it delivers (issue #714)', () => {\n  assert.equal(kindText('Bug', true, 625, undefined, 622)","ok":false,"id":"toolu_01V97KD3h3uFFCn8XGYRhrut"}
+{"t":"2026-12-09T11:16:57.918Z","kind":"skill","name":"requesting-code-review","id":"toolu_01VWcBH2A8s1xPWefWQU2yET"}
+{"t":"2026-12-09T11:16:58.940Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-09T11:17:27.141Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'EOF'\np=…\ns=…\ns=… function kindText(kind, isPr, number, size) {\n  return kindParts(kind, isPr, number, size).map''','''export function kindText(kind, isPr, number, s","ok":true,"id":"toolu_01UQpvuCdrRCr2ik3bSp8X9J"}
