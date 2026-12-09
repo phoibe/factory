@@ -12,8 +12,19 @@ Deux choses à faire :
 2. **Pour chaque projet privé** : installer ses runners sur le serveur, avec une seule commande (5 minutes la
    première fois, 1 minute pour chaque projet suivant).
 
-Un « runner », c'est un petit programme qui attend sur votre serveur et exécute les tâches du projet. Chaque projet
-privé en a **2** sur le serveur, pour qu'une tâche n'attende pas la fin d'une autre.
+Un « runner », c'est un petit programme qui attend sur votre serveur et exécute les tâches du projet. Ces tâches
+sont de deux familles :
+
+- celles qui font tourner le **code du projet** (ses contrôles, ses tests) ;
+- celles qui utilisent **vos clés** (prendre en compte votre réponse, publier le rapport, mettre en ligne) et ne
+  font jamais tourner le code du projet.
+
+Les deux familles ne se mélangent jamais : chacune a ses runners, sous son propre compte du serveur. Le **compte du
+code** fait tourner le code des projets ; le **compte des clés** fait les tâches qui utilisent vos clés, et le compte
+du code ne peut pas entrer chez lui. Ainsi, un code de projet qui se comporterait mal ne peut jamais lire vos clés.
+
+Chaque projet privé a donc **4 runners** sur le serveur : 2 pour le code et 2 pour les clés, pour qu'une tâche
+n'attende pas la fin d'une autre.
 
 ## 1. Créer la clé d'accès des runners (une seule fois)
 
@@ -64,20 +75,24 @@ choisissez par numéro.
    Appuyez sur Entrée, ouvrez https://github.com/login/device sur votre Mac ou votre téléphone, tapez le code,
    validez. Ensuite elle installe les logiciels
    dont les tâches ont besoin, y compris ceux des contrôles qui ouvrent un navigateur. Cela prend quelques minutes.
-2. Elle regarde les runners que le projet a déjà, et **ajoute seulement ce qui manque** pour arriver à 2.
-3. Elle fait démarrer les runners tout seuls à chaque redémarrage du serveur. Les nouveaux runners tournent sous
-   un compte à part du serveur, qui n'a pas accès à votre connexion GitHub.
-4. Elle affiche « C'est prêt » avec le lien pour vérifier.
+2. Elle prépare les deux comptes du serveur : le compte du code et le compte des clés. Aucun des deux n'a accès à
+   votre connexion GitHub.
+3. Elle regarde les runners que le projet a déjà, et **ajoute seulement ce qui manque** pour arriver à 4 : 2 pour
+   le code, sous le compte du code, et 2 pour les clés, sous le compte des clés.
+4. Elle fait démarrer les runners tout seuls à chaque redémarrage du serveur.
+5. Elle vérifie elle-même que le compte du code ne peut pas entrer chez le compte des clés, et l'écrit :
+   « Séparation vérifiée ». Si ce n'est pas le cas, elle s'arrête et dit pourquoi.
+6. Elle affiche « C'est prêt » avec le lien pour vérifier.
 
 ### Vérifier que ça marche
 
 Ouvrez la page des runners du projet (remplacez `mon-appli`) :
 `https://github.com/phoibe/mon-appli/settings/actions/runners`
 
-Vous devez y voir 2 runners avec un point vert et le mot **« Idle »** : ils sont connectés et attendent du travail.
+Vous devez y voir 4 runners avec un point vert et le mot **« Idle »** : ils sont connectés et attendent du travail.
 Quand une tâche tourne, ils affichent « Active ».
 
-Au plus tard 15 minutes après, le panneau (onglet « Paramètres », section « Machine des tâches ») affiche
+Au plus tard 15 minutes après, le panneau (onglet « Paramètres », « Avancé », section « Machine des tâches ») affiche
 « Serveur de dev : en ligne » pour ce projet.
 
 ## Ce qui se passe ensuite
@@ -87,24 +102,28 @@ Au plus tard 15 minutes après, le panneau (onglet « Paramètres », section «
 - Serveur éteint ou déconnecté : le projet passe sur les machines GitHub, les tâches coincées sur le serveur sont
   annulées puis relancées sur GitHub, et vous recevez une notification. Il revient sur le serveur, avec une
   notification, dès qu'il est de nouveau connecté : rien ne reste bloqué.
+- Chaque famille suit ses propres runners : les tâches du code vont sur les runners du code, celles qui utilisent
+  vos clés sur les runners des clés. Si les runners des clés sont éteints, leurs tâches passent sur les machines
+  GitHub, jamais sur les runners du code.
 - Serveur allumé mais occupé : les tâches attendent leur tour sur le serveur.
+- L'agent de secours (un projet réglé pour travailler dans GitHub) tourne toujours sur les machines GitHub, jamais
+  sur votre serveur.
 - Sans clé, clé expirée ou refusée : tout reste sur les machines GitHub, et le panneau affiche « clé d'accès
   manquante ». Une clé qui expire alors qu'un projet est sur le serveur ne peut plus le remettre sur GitHub : d'où
   l'alerte une semaine avant l'expiration.
 
-## Un runner léger, quand les étapes attendent
+## Projets installés avant la séparation
 
-Quand plusieurs demandes passent leurs contrôles en même temps, les deux runners sont pris par les suites de tests
-(20 minutes et plus chacune). Les petites étapes de la factory (prendre en compte votre réponse, publier le rapport,
-mettre en ligne) ne durent que quelques secondes, mais attendent derrière. Deux runners légers s'en chargent :
+Un projet privé installé avant l'arrivée du compte des clés n'a pas encore ses runners des clés. Si vous ne faites rien,
+rien ne bloque : ses tâches qui utilisent vos clés tournent sur les machines GitHub en attendant, et vous recevez
+une seule notification. Ses autres tâches restent sur le serveur.
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) mon-appli --leger
-```
+Le panneau (onglet « Paramètres », « Avancé », section « Machine des tâches ») affiche alors pour ce projet :
+« À sécuriser : relancez la commande d'installation sur le serveur », avec la commande et un bouton pour la copier.
 
-Ils ne prennent jamais de suite de tests et ne consomment presque rien. Deux, pour qu'une petite étape qui attend
-(un aperçu, son tour) ne bloque jamais les autres. Relancer la commande ajoute ce qui manque. La factory y envoie
-les petites étapes dans le quart d'heure qui suit, et les renvoie vers les runners de tests s'ils s'arrêtent.
+Lancez la commande une fois pour chaque projet privé concerné : elle garde les runners du code et ajoute les 2
+runners des clés. Au plus tard 15 minutes après, les tâches qui utilisent vos clés reviennent sur le serveur et
+l'avertissement disparaît.
 
 ## Un passage de contrôles à la fois
 
@@ -134,21 +153,22 @@ tient à la fois, tous projets confondus. Les autres attendent leur tour, dans l
 ## Questions fréquentes
 
 **Le projet avait déjà un runner sur le serveur.** Il est gardé tel quel et réutilisé. La commande lui ajoute
-seulement l'étiquette de la factory et le démarrage automatique, puis installe ce qui manque pour arriver à 2
-(un seul runner de plus s'il y en avait un).
+seulement l'étiquette de la factory et le démarrage automatique, puis installe ce qui manque pour arriver à 4
+(2 pour le code, 2 pour les clés).
 
 **Le serveur avait déjà ses runners, sous un compte à part et protégés par un pare-feu (comme pour Pulsar Wheel).**
 La commande les garde tels quels : leur démarrage automatique, écrit à la main, n'est pas réécrit. Elle leur ajoute
-seulement l'étiquette de la factory, et installe sur le serveur ce que les contrôles de la factory demandent. Les
-nouveaux runners rejoignent ce même compte à part, pour rester derrière les mêmes protections, au lieu d'en créer un
-second. Un compte qui aurait accès à l'administrateur ou à Docker n'est jamais repris.
+seulement l'étiquette de la factory, et installe sur le serveur ce que les contrôles de la factory demandent. Ce
+compte protégé reste le compte du code : les runners du code qui manquent le rejoignent, derrière les mêmes
+protections. Seul le compte des clés est ajouté, avec ses 2 runners. Un compte qui aurait accès à l'administrateur ou
+à Docker n'est jamais repris, ni pour le code ni pour les clés : la commande s'arrête et le dit.
 
 **Un runner qui n'est pas sur ce serveur (un ancien, ou sur une autre machine) ?** La commande le laisse tel quel chez
-GitHub, mais ne le compte pas : elle installe 2 runners sur le serveur. Vous pouvez le supprimer depuis la page des runners.
+GitHub, mais ne le compte pas : elle installe 4 runners sur le serveur. Vous pouvez le supprimer depuis la page des runners.
 
 **Les runners sont numérotés 2 et 3, ou un runner « hors ligne » de ce serveur traîne dans la liste ?** C'est la trace
 d'une installation interrompue. Relancez la commande : elle retire chez GitHub le runner hors ligne qui n'a plus de
-dossier sur le serveur, puis remet les runners sous les numéros 1 et 2 (le nouveau est ajouté avant que l'ancien parte).
+dossier sur le serveur, puis remet les runners sous leurs numéros 1 et 2 (le nouveau est ajouté avant que l'ancien parte).
 Un runner occupé par une tâche n'est pas touché : relancez simplement la commande un peu plus tard.
 
 **Je ne sais plus si je l'ai déjà lancée.** Relancez-la sans crainte : elle ne change rien si tout est déjà en place,
@@ -170,12 +190,18 @@ même commande.
 - Le réglage général et l'état du dernier contrôle sont sur la branche `factory-runners` de la factory
   (`settings.json`, `status.json`). Les projets y sont désignés par une empreinte, jamais par leur nom.
 - Les étiquettes demandées aux runners se changent dans `settings.json` (`"labels": ["self-hosted", "…"]`). La
-  commande d'installation donne à chaque runner l'étiquette `factory-dev`.
-- Les runners légers (`--leger`, deux) sont enregistrés sans les étiquettes par défaut, avec la seule étiquette
-  `factory-leger` : aucun travail qui demande `self-hosted` ne peut y tomber. Tant qu'un est en ligne, la
-  vérification du quart d'heure pose la variable `FACTORY_RUNS_ON_LIGHT` (`["factory-leger"]`), lue d'abord par les
-  tâches courtes de `relay.yml` (decide, relaunch-soon, release, report, preview-wait, preview, production-step, production). Hors
-  ligne, la variable est retirée et ses tâches en attente sont annulées puis relancées ailleurs.
+  commande d'installation donne à chaque runner du code l'étiquette `factory-dev`.
+- Les tâches du code lisent `FACTORY_RUNS_ON`. Les tâches à clés lisent `FACTORY_RUNS_ON_KEYS` (`["factory-cles"]`) :
+  decide, relaunch-soon, release, report, preview-wait, preview, production-step, production (`relay.yml`) et sync
+  (`sync.yml`). Sans cette variable, elles tournent sur les machines GitHub, jamais sur un runner du code.
+- Les runners des clés tournent sous le compte `factory-cles` et sont enregistrés sans les étiquettes par défaut,
+  avec la seule étiquette `factory-cles` : aucun travail qui demande `self-hosted` ou `factory-dev` ne peut y tomber,
+  et la vérification du quart d'heure ne les compte jamais parmi les runners du code. Elle pose
+  `FACTORY_RUNS_ON_KEYS` tant qu'un runner des clés est en ligne, et la retire sinon.
+- Un projet qui a des runners du code mais aucun runner des clés porte `toSecure: true` dans `status.json` : c'est
+  ce qui fait afficher l'avertissement « À sécuriser » dans le panneau.
+- La règle (une tâche à clés ne tourne jamais sur un runner du code, une tâche du code ne porte jamais de clé) est
+  dans « Pièges connus » de `CLAUDE.md`, et tenue par le test `test/job-families.test.mjs`.
 - Réservation de la machine (issue #740, ADR 0048 à 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
   sous `.factory/scripts/machine-turn.mjs`. La machine est tenue par un `flock` sur `/run/lock/factory-machine.lock`
   (le fichier de la factory, distinct de `/run/lock/pulsar-suites.lock` des Pulsars) ; l'état est dans le dossier

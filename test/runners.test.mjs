@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, decideMachine, runsOnValue, stuckJobs, lightStuckJobs, alertsFor, repoKey, DEFAULT_LABELS } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
@@ -59,14 +59,62 @@ test('stuck jobs are the unfinished ones waiting for a self-hosted runner', () =
   assert.deepEqual(stuckJobs([{ id: 6, status: 'queued', labels: ['Factory', 'linux'] }, { id: 7, status: 'queued', labels: ['linux'] }], ['factory', 'linux']).map((j) => j.id), [6]);
 });
 
-test('the light runner\'s jobs move too when the whole server goes, and alone when only it goes', () => {
+test('the names shared with the workflows and the install command', () => {
+  assert.equal(KEY_LABEL, 'factory-cles');
+  assert.equal(KEYS_VAR, 'FACTORY_RUNS_ON_KEYS');
+  assert.equal(LEGACY_LIGHT_LABEL, 'factory-leger');
+  assert.equal(LEGACY_LIGHT_VAR, 'FACTORY_RUNS_ON_LIGHT');
+});
+
+test('registered runners count whatever their status', () => {
+  const runners = [runner('online', ['self-hosted']), runner('offline', ['Self-Hosted']), runner('online', ['factory-cles'])];
+  assert.equal(registeredRunners(runners, ['self-hosted']), 2);
+  assert.equal(registeredRunners(runners, ['factory-cles']), 1);
+  assert.equal(registeredRunners(undefined, ['self-hosted']), 0);
+});
+
+test('the key jobs go to the key runners only for a private project on the server with its key runners online', () => {
+  const base = { isPrivate: true, project: 'default', general: 'dev-server', key: 'ok', codeRegistered: 1, keysRegistered: 1, keysOnline: 1 };
+  const none = { onServer: false, toSecure: false };
+  assert.deepEqual(decideKeys({ ...base, isPrivate: false }), none, 'public');
+  assert.deepEqual(decideKeys({ ...base, project: 'github' }), none, 'project set to GitHub');
+  assert.deepEqual(decideKeys({ ...base, project: 'default', general: 'github' }), none, 'general setting on GitHub');
+  assert.deepEqual(decideKeys({ ...base, key: 'missing' }), none, 'no key');
+  assert.deepEqual(decideKeys({ ...base, codeRegistered: 0, keysRegistered: 0, keysOnline: 0 }), none, 'never installed');
+  assert.deepEqual(decideKeys({ ...base, keysRegistered: 0, keysOnline: 0 }), { onServer: false, toSecure: true }, 'installed without key runners');
+  assert.deepEqual(decideKeys({ ...base, keysOnline: 0 }), none, 'key runners offline');
+  assert.deepEqual(decideKeys(base), { onServer: true, toSecure: false }, 'key runners online');
+});
+
+test('the jobs waiting on a label are the unfinished ones asking for it', () => {
   const jobs = [
-    { id: 1, status: 'queued', labels: ['factory-leger'] },
+    { id: 1, status: 'queued', labels: ['factory-cles'] },
     { id: 2, status: 'queued', labels: ['self-hosted'] },
-    { id: 3, status: 'completed', labels: ['factory-leger'] },
+    { id: 3, status: 'completed', labels: ['factory-cles'] },
+    { id: 4, status: 'in_progress', labels: ['Factory-Cles'] },
+    { id: 5, status: 'queued', labels: ['factory-leger'] },
   ];
-  assert.deepEqual(stuckJobs(jobs).map((j) => j.id), [1, 2]);
-  assert.deepEqual(lightStuckJobs(jobs).map((j) => j.id), [1]);
+  assert.deepEqual(labelStuckJobs(jobs, 'factory-cles').map((j) => j.id), [1, 4]);
+  assert.deepEqual(labelStuckJobs(jobs, 'factory-leger').map((j) => j.id), [5]);
+});
+
+test('the code family going down never takes the jobs waiting on a key or light runner', () => {
+  const jobs = [
+    { id: 1, status: 'queued', labels: ['factory-cles'] },
+    { id: 2, status: 'queued', labels: ['self-hosted'] },
+    { id: 3, status: 'queued', labels: ['factory-leger'] },
+  ];
+  assert.deepEqual(stuckJobs(jobs).map((j) => j.id), [2]);
+});
+
+test('the « à sécuriser » notification: only with a project to secure, and only once', () => {
+  const secure = { projects: { a: { keys: false, toSecure: true } } };
+  const fine = { projects: { a: { keys: true } } };
+  assert.equal(secureAlert(null, fine), null);
+  assert.equal(secureAlert({ projects: {} }, fine), null);
+  assert.equal(typeof secureAlert(null, secure), 'string');
+  assert.equal(typeof secureAlert({ projects: {} }, secure), 'string');
+  assert.equal(secureAlert({ secureNotified: true, projects: {} }, secure), null);
 });
 
 test('alerts only on a switch between online and offline, never at the first check', () => {
