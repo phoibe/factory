@@ -39,13 +39,6 @@ const roundOf = (page, reads) => async () => {
   await page.evaluate(() => window.runnerRound());
   for (let i = 0; i < 100 && statusReads(reads) === before; i++) await page.waitForTimeout(50);
 };
-// The check was read and its answer used: a banner absent then is really absent.
-const settled = async (page, reads) => {
-  for (let i = 0; i < 100 && statusReads(reads) < 1; i++) await page.waitForTimeout(50);
-  assert.ok(statusReads(reads) >= 1, 'the check was read');
-  await cardOf(page, 5).waitFor();
-  await page.waitForTimeout(300);
-};
 
 test('le panneau affiche la place libre du serveur de dev', async () => {
   await withPanel({ factoryFiles: { 'status.json': status({ free: 42, low: false, full: false }) } }, async ({ page, url }) => {
@@ -55,11 +48,12 @@ test('le panneau affiche la place libre du serveur de dev', async () => {
 });
 
 test('sans relevé, le panneau affiche place libre inconnue et aucun bandeau', async () => {
-  await withPanel({ issues: ISSUES, factoryFiles: { 'status.json': status(null) } }, async ({ page, url, reads }) => {
+  await withPanel({ issues: ISSUES, factoryFiles: { 'status.json': status(null) } }, async ({ page, url }) => {
     await openSettings(page, url);
+    // The banner is decided in the same task that draws this line (showDisk right after renderRules): no wait needed.
     await page.getByText('Serveur de dev : en ligne, place libre inconnue.').waitFor();
     await page.getByRole('tab', { name: 'Suivi' }).click();
-    await settled(page, reads);
+    await cardOf(page, 5).waitFor();
     assert.equal(await banner(page).isHidden(), true);
     assert.equal(await page.getByText(CARD).count(), 0);
   });

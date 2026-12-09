@@ -34,7 +34,7 @@ let forgotten = new Set(), runnerTimer = null, runnerRound = 0;
 
 // The dev server's free space (issue #745): the check's status kept for the cards, the banner's text on screen, and the
 // card mention last drawn (with the project it was drawn for).
-let diskStatus = null, diskShown = '', diskNote = null;
+let diskStatus = null, diskShown = '', diskNote = '';
 // The mention on this project's cards at the checks, only when the kept status was read for the project on screen.
 provide('diskCardNote', () => (app.current && machine.hash && machine.repo === app.current.repo.full_name ? diskCardNote(diskStatus, machine.hash) : null));
 
@@ -86,7 +86,9 @@ function showDisk(status) {
     box.hidden = !text;
     box.replaceChildren(...(text ? [el('div', { class: 'runner-alert' }, el('p', { class: 'runner-alert-text' }, text))] : []));
   }
-  const note = app.current ? `${app.current.repo.full_name}\n${call('diskCardNote') || ''}` : null;
+  // Redrawn only when a mention appears, goes, or moves to another project: never for a project without one.
+  const mention = app.current && call('diskCardNote');
+  const note = mention ? `${app.current.repo.full_name}\n${mention}` : '';
   if (note === diskNote) return;
   diskNote = note;
   if (app.current) call('renderBoard').catch(() => {});
@@ -396,7 +398,7 @@ export async function updateTrigger(repo) {
 onReset(() => {
   triggers.done.clear(); triggers.fresh.clear();
   forgotten = new Set(); clearTimeout(runnerTimer); $('runner-alert').hidden = true;
-  diskStatus = null; diskShown = ''; diskNote = null; $('disk-alert').hidden = true; $('disk-alert').replaceChildren();
+  diskStatus = null; diskShown = ''; diskNote = ''; $('disk-alert').hidden = true; $('disk-alert').replaceChildren();
   Object.assign(machine, MACHINE_START); runnersReading = null;
 });
 onUnsaved('settings', () => app.current && JSON.stringify(app.current.config) !== app.current.saved);
