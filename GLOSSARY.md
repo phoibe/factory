@@ -136,6 +136,26 @@ _À éviter_ : contrôle instable (qui vient d'un test du projet), erreur résea
 La modification d'une demande réunie avec la version du moment du projet, c'est-à-dire avec tout ce qui a été intégré depuis qu'elle a été écrite ; c'est lui que les contrôles automatiques vérifient et qui est intégré.
 _À éviter_ : résultat de la fusion, merge, branche à jour
 
+**Passage de contrôles** :
+L'ensemble des contrôles automatiques d'une modification menés d'une traite, de la première étape jusqu'à la relance des rouges comprise.
+_À éviter_ : run, job, tour de contrôles
+
+**Réservation de la machine** :
+Le fait, pour un passage de contrôles qui tourne sur le serveur de dev, de garder ce serveur pour lui seul du début à la fin ; un seul passage la tient à la fois, tous projets confondus. Sur les machines GitHub, rien n'est réservé.
+_À éviter_ : verrou, lock, sémaphore
+
+**Attente de la machine** :
+L'état d'une modification dont le passage de contrôles n'a pas encore commencé parce qu'un autre tient le serveur de dev. Ce n'est ni un contrôle rouge ni une panne passagère, et ce temps ne compte pas dans la durée maximale des contrôles.
+_À éviter_ : file d'attente (qui désigne les demandes en attente d'une place), attente dépassée, timeout
+
+**Suite de branche** :
+Les tests qu'un projet lance lui-même sur une de ses branches (`main`, `preprod`), en dehors de toute modification en cours. Sur le serveur de dev, elle passe après les modifications qui attendent la machine, sauf la nuit.
+_À éviter_ : suite de main, contrôles de branche
+
+**Nuit** :
+La plage horaire, de 22 h à 7 h heure de Paris sauf réglage contraire, pendant laquelle une suite de branche prend la machine à son tour, dans l'ordre d'arrivée, sans laisser passer les modifications.
+_À éviter_ : heures creuses
+
 ## Vérification de portée
 
 **Vérification de portée** :
