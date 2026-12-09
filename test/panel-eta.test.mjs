@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { labelIntervals, stageMinutes, estimate, etaText, humanMinutes, DEFAULT_MINUTES, parseEstimate, rangeText, buildingMinutes, BUILD_DEFAULTS, kindText, kindParts } from '../panel/eta.mjs';
+import { labelIntervals, stageMinutes, estimate, etaText, humanMinutes, DEFAULT_MINUTES, parseEstimate, rangeText, buildingMinutes, BUILD_DEFAULTS, kindText, kindParts, situationStart } from '../panel/eta.mjs';
 
 const T0 = Date.parse('2026-11-03T18:00:00Z');
 const at = (min) => new Date(T0 + min * 60_000).toISOString();
@@ -216,4 +216,78 @@ test('humanMinutes never shows « 60 » minutes: it rounds before splitting hour
   assert.equal(humanMinutes(119.6), '2 h');
   assert.equal(humanMinutes(59.6), '1 h');
   assert.equal(humanMinutes(90.4), '1 h 30');
+});
+
+// Issue #722: « depuis … » counts from the moment the card entered its current situation.
+const sinceOf = (column, labels, evs, nowMin, marks) => estimate({ number: 9, labels, column }, evs, DEFAULT_MINUTES, T0 + nowMin * 60_000, null, marks).since;
+const mark = (min) => T0 + min * 60_000;
+
+test('since restarts at each resumption', () => {
+  const evs = [ev(9, 'labeled', 'factory:building', 0), ev(9, 'labeled', 'factory:running', 0), ev(9, 'unlabeled', 'factory:running', 20),
+    ev(9, 'labeled', 'factory:blocked', 20), ev(9, 'unlabeled', 'factory:blocked', 158), ev(9, 'labeled', 'factory:running', 159)];
+  const e = estimate({ number: 9, labels: ['factory:feature', 'factory:building', 'factory:running'], column: 'building' }, evs, DEFAULT_MINUTES, T0 + 209 * 60_000);
+  assert.equal(e.since, 50);
+  // The estimate line is untouched (values computed before issue #722).
+  assert.deepEqual([e.overrun, e.next, e.nextLow, e.nextHigh, e.total], [false, 25, 18, 35, 36]);
+});
+
+test('since of an agent that resumed after an answer', () => {
+  const evs = [ev(9, 'labeled', 'factory:grilling', 0), ev(9, 'labeled', 'factory:running', 0), ev(9, 'unlabeled', 'factory:running', 5), ev(9, 'labeled', 'factory:running', 297)];
+  assert.equal(sinceOf('grilling', ['factory:grilling', 'factory:running'], evs, 300), 3);
+});
+
+test("since of a card waiting for the owner counts from the agent's last message", () => {
+  const evs = [ev(9, 'labeled', 'factory:grilling', 0), ev(9, 'labeled', 'factory:running', 0), ev(9, 'unlabeled', 'factory:running', 5),
+    ev(9, 'labeled', 'factory:running', 280), ev(9, 'unlabeled', 'factory:running', 289)];
+  assert.equal(sinceOf('grilling', ['factory:grilling'], evs, 300, { handedBackAt: mark(290) }), 10);
+  assert.equal(sinceOf('grilling', ['factory:grilling'], evs, 300), 11);
+});
+
+test("a column entry later than the agent's last message wins", () => {
+  const evs = [ev(9, 'labeled', 'factory:acceptance', 100)];
+  const e = estimate({ number: 9, labels: ['factory:acceptance'], column: 'acceptance', pull_request: {} }, evs, DEFAULT_MINUTES, T0 + 105 * 60_000, null, { handedBackAt: mark(40) });
+  assert.equal(e.since, 5);
+});
+
+test("since out of the queue counts from the agent's start", () => {
+  const evs = [ev(9, 'labeled', 'factory:queued', 0), ev(9, 'unlabeled', 'factory:queued', 120), ev(9, 'labeled', 'factory:building', 120), ev(9, 'labeled', 'factory:running', 121)];
+  assert.equal(sinceOf('building', ['factory:building', 'factory:running'], evs, 123), 2);
+  assert.equal(sinceOf('queued', ['factory:queued'], [ev(9, 'labeled', 'factory:queued', 0)], 60), 60);
+});
+
+test('checks count from their start', () => {
+  const evs = [ev(9, 'labeled', 'factory:running', 45), ev(9, 'labeled', 'factory:checks', 50), ev(9, 'unlabeled', 'factory:running', 52)];
+  assert.equal(estimate({ number: 9, labels: ['factory:checks'], column: 'checks', pull_request: {} }, evs, DEFAULT_MINUTES, T0 + 60 * 60_000).since, 10);
+});
+
+test('a card waiting for another request counts from its wait', () => {
+  const evs = [ev(9, 'labeled', 'factory:building', 0), ev(9, 'labeled', 'factory:running', 0), ev(9, 'unlabeled', 'factory:running', 20), ev(9, 'labeled', 'factory:blocked', 20)];
+  assert.equal(sinceOf('blocked', ['factory:building', 'factory:blocked'], evs, 158), 138);
+});
+
+test('a paused card counts from its pause', () => {
+  const evs = [ev(9, 'labeled', 'factory:building', 0), ev(9, 'labeled', 'factory:running', 0), ev(9, 'unlabeled', 'factory:running', 29)];
+  assert.equal(sinceOf('building', ['factory:building'], evs, 45, { pausedAt: mark(30) }), 15);
+});
+
+test('not started yet', () => {
+  assert.equal(sinceOf('building', ['factory:building'], [ev(9, 'labeled', 'factory:building', 10)], 14), 4);
+});
+
+test('running without a known run falls back to the stay', () => {
+  assert.equal(sinceOf('building', ['factory:building', 'factory:running'], [ev(9, 'labeled', 'factory:building', 0)], 15), 15);
+  assert.equal(sinceOf('building', ['factory:building', 'factory:running'], [], 15), null);
+  assert.equal(situationStart({ number: 9, labels: ['factory:building'], column: 'building' }, [], T0), null);
+});
+
+test('a quiet agent', () => {
+  // Issue #674: the board strips « running » from a quiet agent while its run is still open.
+  const evs = [ev(9, 'labeled', 'factory:grilling', 0), ev(9, 'labeled', 'factory:running', 0)];
+  assert.equal(sinceOf('grilling', ['factory:grilling'], evs, 400, { handedBackAt: mark(30) }), 370);
+});
+
+test('marks in the future or not finite are ignored', () => {
+  const evs = [ev(9, 'labeled', 'factory:grilling', 0), ev(9, 'labeled', 'factory:running', 0), ev(9, 'unlabeled', 'factory:running', 5)];
+  assert.equal(sinceOf('grilling', ['factory:grilling'], evs, 60, { handedBackAt: mark(120), pausedAt: NaN }), sinceOf('grilling', ['factory:grilling'], evs, 60));
+  assert.equal(sinceOf('grilling', ['factory:grilling'], evs, 60, { handedBackAt: mark(120), pausedAt: NaN }), 55);
 });

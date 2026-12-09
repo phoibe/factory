@@ -103,12 +103,34 @@ const around = (m) => {
   return [low, Math.max(low + 1, Math.round(m * 1.4))];
 };
 
-// What a card shows about time. `item` has number, labels, column and pull_request (truthy for a PR).
-// `agent` is the agent's estimate for this issue (see parseEstimate), used while the issue is being built.
-export function estimate(item, events, minutes, now, agent = null) {
+// Issue #722: when the card entered its current situation (ms), or null. « depuis … » counts from there and restarts at
+// each resumption: a running card from the start of its open run; checks, queue and release from their column stay;
+// any other card from the latest of its column stay, the end of its last run, its pause (`pausedAt`) and, in a column
+// that waits for the owner, the agent's last message (`handedBackAt`). Marks missing, not finite or ahead are ignored.
+export function situationStart(item, events, now, { handedBackAt = null, pausedAt = null } = {}) {
   const col = item.column;
   const stay = labelIntervals(events, item.number, labelOf(col), now).at(-1);
-  const since = stay ? Math.max(0, Math.round((now - stay.start) / MIN)) : null;
+  const runs = labelIntervals(events, item.number, RUNNING, now);
+  if (item.labels.includes(RUNNING)) {
+    const open = runs.findLast((r) => r.open);
+    return open ? open.start : stay?.start ?? null;
+  }
+  if (['checks', 'queued', 'release'].includes(col)) return stay?.start ?? null;
+  const lastEnd = runs.findLast((r) => !r.open)?.end;
+  const yours = COLUMNS.find((c) => c.id === col)?.yours;
+  const times = [stay?.start, lastEnd, pausedAt, yours ? handedBackAt : null]
+    .filter((t) => typeof t === 'number' && Number.isFinite(t) && t <= now);
+  return times.length ? Math.max(...times) : null;
+}
+
+// What a card shows about time. `item` has number, labels, column and pull_request (truthy for a PR).
+// `agent` is the agent's estimate for this issue (see parseEstimate), used while the issue is being built.
+// `marks` ({ handedBackAt, pausedAt }) tell when the card's situation began, see situationStart.
+export function estimate(item, events, minutes, now, agent = null, marks = {}) {
+  const col = item.column;
+  const stay = labelIntervals(events, item.number, labelOf(col), now).at(-1);
+  const start = situationStart(item, events, now, marks);
+  const since = start === null ? null : Math.max(0, Math.round((now - start) / MIN));
   const running = item.labels.includes(RUNNING);
   const isBug = ['factory:bug', 'factory:audit', 'factory:ui-polish', 'factory:stack', 'factory:hunt'].some((l) => item.labels.includes(l)); // no questions, no spec
   if (col === 'queued') return { since, status: 'queued' };
