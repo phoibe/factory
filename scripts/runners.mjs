@@ -221,7 +221,7 @@ export async function checkRunners({ keyApi, store, topic, stableScript = async 
 }
 
 // The owner's key: lists the repositories it can see, and reads its expiry date from GitHub's answer.
-function keyClient(token, fetchImpl = fetch) {
+export function keyClient(token, fetchImpl = fetch) {
   const gh = github({ token, repo: '' });
   const request = (method, path, body) => gh.request(method, path, body);
   async function repos() {
