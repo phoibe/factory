@@ -34,7 +34,6 @@ export function hookCommand(script) {
   return `for d in "$CLAUDE_PROJECT_DIR" "$CLAUDE_PROJECT_DIR"/*; do if [ -f "$d/${rel}" ]; then exec node "$d/${rel}"; fi; done; exit 0`;
 }
 
-
 // Issue #733: the gate hook leaves a witness of its session each time it runs, so thread.mjs can tell whether the lock
 // is loaded in this session (it is not when a routine serving several projects starts in their parent folder).
 const witness = (session) => join(tmpdir(), 'factory-runs', `${sessionId(session)}.gate`);

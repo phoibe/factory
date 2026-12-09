@@ -46,7 +46,14 @@ test('the hook command never fails when no factory script is there', () => {
 // Issue #733: the gate leaves a witness of its session each time it runs; thread.mjs reads only when it is there.
 import { gateWitnessed, witnessGate } from '../agent/scripts/run-root.mjs';
 
-test('the witness of the gate holds for its own session and only while recent', () => {
+// Witnesses go to a temp dir of their own, never to the machine's shared one.
+function inOwnTmp(fn) {
+  const prev = process.env.TMPDIR;
+  process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'witness-'));
+  try { fn(); } finally { if (prev === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = prev; }
+}
+
+test('the witness of the gate holds for its own session and only while recent', () => inOwnTmp(() => {
   const session = `w${process.pid}${Math.random().toString(36).slice(2, 8)}`;
   const t = 1_000_000_000_000;
   assert.equal(gateWitnessed(session, t), false);
@@ -54,13 +61,13 @@ test('the witness of the gate holds for its own session and only while recent', 
   assert.equal(gateWitnessed(session, t + 1000), true);
   assert.equal(gateWitnessed(session, t + 11 * 60_000), false);
   assert.equal(gateWitnessed(`${session}x`, t + 1000), false);
-});
+}));
 
-test('without a session id, only a witness of the last minute counts', () => {
+test('without a session id, only a witness of the last minute counts', () => inOwnTmp(() => {
   const session = `w${process.pid}${Math.random().toString(36).slice(2, 8)}`;
-  const t = Date.now() + 365 * 24 * 3600_000; // later than any witness left by another run
+  const t = Date.now();
   witnessGate(session, t);
   assert.equal(gateWitnessed(null, t + 59_000), true);
   assert.equal(gateWitnessed('', t + 59_000), true);
   assert.equal(gateWitnessed(undefined, t + 61_000), false);
-});
+}));
