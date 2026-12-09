@@ -106,6 +106,31 @@ Ils ne prennent jamais de suite de tests et ne consomment presque rien. Deux, po
 (un aperçu, son tour) ne bloque jamais les autres. Relancer la commande ajoute ce qui manque. La factory y envoie
 les petites étapes dans le quart d'heure qui suit, et les renvoie vers les runners de tests s'ils s'arrêtent.
 
+## Un passage de contrôles à la fois
+
+Les suites de tests de deux projets qui tournent ensemble sur le serveur se ralentissent et peuvent échouer sans
+raison. La factory réserve donc la machine : le passage de contrôles d'une modification (de la première étape
+jusqu'à la relance des rouges comprise) garde le serveur pour lui seul du début à la fin, et un seul passage la
+tient à la fois, tous projets confondus. Les autres attendent leur tour, dans l'ordre d'arrivée.
+
+- **Ce que montre la carte.** Tant que son passage attend, la carte d'une modification affiche « En attente de la
+  machine », avec, quand le panneau le sait, qui la tient (« En attente de la machine, tenue par la PR #629 de Pulsar
+  Wheel »). Au-delà d'une heure, elle le dit : « Attend la machine depuis 1 h 10, tenue par la PR #629 de Pulsar
+  Wheel ». Dès que le passage commence, elle affiche « Contrôles automatiques en cours », et son temps repart de zéro.
+- **Attendre n'est jamais un échec.** Une modification qui attend la machine n'a pas de contrôle rouge, ne part pas
+  en correction, et ce temps ne compte pas dans la « Durée maximale des contrôles ». Si l'attente dépasse 6 heures,
+  le passage est arrêté puis relancé tout seul quelques minutes plus tard, sans rien vous demander.
+- **Les suites de branche.** Les tests qu'un projet lance lui-même sur `main` ou `preprod` passent, le jour, après les
+  modifications qui attendent. Une ligne discrète au-dessus des colonnes le dit : « La suite de main attend la machine
+  depuis 2 h 10 : les PR passent d'abord ».
+- **La nuit.** De 22 h à 7 h (heure de Paris), une suite de branche prend la machine à son tour, dans l'ordre
+  d'arrivée, sans laisser passer les modifications. La plage se règle dans « Réglages généraux », section « Nuit des
+  suites de branche », la même pour tous les projets.
+- **La case à décocher.** Dans « Paramètres », section « Contrôles automatiques », la case « Réserver le serveur de
+  dev pendant les contrôles » est cochée par défaut. Décochée, ce projet ne réserve plus rien et n'attend plus
+  personne : ses contrôles partent aussitôt, quitte à tourner en même temps que d'autres.
+- Sur les machines GitHub, rien n'est réservé : chaque tâche y a sa propre machine.
+
 ## Questions fréquentes
 
 **Le projet avait déjà un runner sur le serveur.** Il est gardé tel quel et réutilisé. La commande lui ajoute
@@ -151,3 +176,32 @@ même commande.
   vérification du quart d'heure pose la variable `FACTORY_RUNS_ON_LIGHT` (`["factory-leger"]`), lue d'abord par les
   tâches courtes de `relay.yml` (decide, relaunch-soon, release, report, preview-wait, preview, production-step, production). Hors
   ligne, la variable est retirée et ses tâches en attente sont annulées puis relancées ailleurs.
+- Réservation de la machine (issue #740, ADR 0048 à 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
+  sous `.factory/scripts/machine-turn.mjs`. La machine est tenue par un `flock` sur `/run/lock/factory-machine.lock`
+  (le fichier de la factory, distinct de `/run/lock/pulsar-suites.lock` des Pulsars) ; l'état est dans le dossier
+  `/run/lock/factory-machine.lock.d` : `queue/` (un ticket par passage qui attend) et `holder/` (qui tient la
+  machine). Chaque fichier est tenu par son propriétaire vivant : un fichier libre est mort et ignoré. Tout est vidé
+  au redémarrage du serveur.
+- Voir qui tient la machine et qui attend, sur le serveur : `node .factory/scripts/machine-turn.mjs status` (depuis
+  un projet ; dans la factory, `node agent/scripts/machine-turn.mjs status`). Réponse en JSON :
+  `{ "holder": { "id", "kind", "label", "since", "pid" } | null, "queue": [ … ] }`, la file dans l'ordre d'arrivée.
+- Dans `relay.yml`, la tâche des contrôles commence par l'étape `Machine turn (PR #<n>)`
+  (`machine-turn.mjs reserve --kind pr`) et finit par `Give the machine back` (`machine-turn.mjs release`, toujours
+  jouée). La réservation est confiée à un petit processus détaché qui vit jusqu'à la fin de la tâche (ou au plus la
+  durée maximale des contrôles) : le noyau libère la machine quand il s'arrête. Elle pose `FACTORY_MACHINE_RESERVED=1`
+  pour toutes les étapes suivantes et les scripts du projet : un script qui voit cette variable ne doit pas prendre
+  la machine lui-même. Le panneau lit l'étape `Machine turn` des tâches en cours pour afficher l'attente.
+- Sans `flock`, ou sans droit d'écrire dans `/run/lock`, les contrôles tournent sans réservation, avec un
+  avertissement. Sur les machines GitHub (`RUNNER_ENVIRONMENT` différent de `self-hosted`) ou case décochée
+  (`"reserveMachine": false` dans `factory.config.json`), rien n'est réservé. Après 6 h d'attente, l'étape échoue
+  avec `gaveup=true` ; la tâche rapporte `transient=machine` et le relais relance les contrôles 2 minutes plus tard,
+  sans rouge ni compteur.
+- La nuit est le champ `night` de `settings.json` (`{ "from": 22, "to": 7 }`, heures de Paris) ;
+  `FACTORY_MACHINE_NIGHT` (par exemple `22-7`) le remplace pour un essai.
+- Suite de branche d'un projet (`main`, `preprod`) : pour prendre son tour, sa tâche ajoute deux étapes. En premier,
+  une étape nommée exactement `Machine turn` qui lance
+  `node .factory/scripts/machine-turn.mjs reserve --kind branch --label "suite de <branche> de <projet>"` ; en
+  dernier, une étape toujours jouée (`if: always()`) qui lance `node .factory/scripts/machine-turn.mjs release`. Le
+  jour, elle passe après les modifications qui attendent ; la nuit, à son tour. Tant que Pulsar Wheel et Pulsar Novae
+  n'ont pas fait ce branchement (et ne sautent pas leur propre réservation quand `FACTORY_MACHINE_RESERVED=1`), leur
+  suite de `main` peut encore se glisser entre deux étapes d'un passage, comme avant.
