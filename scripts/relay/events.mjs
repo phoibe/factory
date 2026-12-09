@@ -9,6 +9,7 @@ import { readOutage, writeOutage, outageStep, isRetry, OUTAGE_TOLD, SERVER_TOLD 
 import { toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
+import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
 import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview } from './shared.mjs';
 
@@ -549,11 +550,45 @@ export function eventsPart(ctx) {
     return Object.assign(alerts, { missing, ui: uiChanged(changed) });
   }
 
+  // Unstable checks (issue #706): one message each on the PR, and a bug issue that makes the check reliable (a line
+  // added to the one already open for it). A report replayed for the same run says nothing twice.
+  async function tellFlaky(pr, labels, { runId, proceeds }) {
+    const prNumber = pr.number;
+    const request = prIssue(pr) || prNumber;
+    const url = runId ? `https://github.com/${repo}/actions/runs/${runId}` : null;
+    const comments = (await gh.listComments(prNumber)) || [];
+    for (const label of labels) {
+      const seen = flakySeenMark(runId, label);
+      if (comments.some((c) => (c.body || '').includes(seen))) continue;
+      let issue = null;
+      let existing = false;
+      try {
+        const found = ((await gh.listOpenIssues()) || []).find((i) => !i.pull_request && names(i.labels).includes(L.bug) && String(i.body || '').includes(flakyIssueMark(label)));
+        if (found) {
+          await gh.comment(found.number, say(flakySeenLine({ request, url })));
+          issue = found.number;
+          existing = true;
+        } else {
+          ({ number: issue } = await gh.createIssue(flakyTitle(label), flakyIssueBody({ label, request, url }), [L.bug, L.kept]));
+          await handle({ kind: 'issue', event: 'issues', action: 'opened', number: issue, labels: [L.bug, L.kept], fromOwner: true, fromAgent: false, openedRecently: false })
+            .catch((e) => log(`unstable check issue #${issue}: ${e.message}`));
+        }
+      } catch (e) {
+        if (isRateLimited(e)) throw e;
+        log(`unstable check « ${label} »: ${e.message}`);
+        issue = null;
+      }
+      await gh.comment(prNumber, `${seen}\n${say(flakyMessage({ label, issue, existing, opened: Boolean(issue) && !existing, proceeds, url }))}`);
+    }
+  }
+
   // `preview`: the result of the preview check ({ result: passed|failed|skipped, url }) when this report follows it.
   // `transient`: the checks failed on a passing outage (network, GitHub), not on the code (issue #213); 'server' when the
   // project's own machine was away (a check that only runs there).
   // `fromTick`: made again by the tick (reportLost), so no report job follows to start the first retry after an outage.
-  async function report({ result, pr: prNumber, runId, sha, started = null, now: nowMs = now(), preview = null, transient = false, fromTick = false }) {
+  // `flaky`: labels of the checks red on the first pass and green on the relance (issue #706).
+  // `timedOut`: the checks job says a step hit its time limit (only believed with a `failure` result).
+  async function report({ result, pr: prNumber, runId, sha, started = null, now: nowMs = now(), preview = null, transient = false, fromTick = false, flaky = [], timedOut: hitLimit = false }) {
     let pr = await gh.getPr(prNumber);
     if (!pr) return log(`report: PR #${prNumber} no longer exists`);
     // A PR from a fork is never the factory's: none of the notes in its description is read, nothing is merged.
@@ -580,7 +615,7 @@ export function eventsPart(ctx) {
       pr = { ...pr, body: writeWatch(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
-    const timedOut = result === 'cancelled';
+    const timedOut = result === 'cancelled' || (result === 'failure' && hitLimit);
     if (timedOut) result = 'failure';
     if (result === 'failure' && transient && !timedOut) return onOutage(pr, nowMs, transient, { fromTick });
     // Any other result ends the outage: a later one starts a new schedule.
@@ -588,6 +623,7 @@ export function eventsPart(ctx) {
       pr = { ...pr, body: writeOutage(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
+    if (flaky?.length) await tellFlaky(pr, flaky, { runId, proceeds: result === 'success' });
     let missing = [];
     let ui = false;
     try { ({ missing, ui } = await fabrication(prNumber, pr)); } catch (e) { log(`fabrication: ${e.message}`); }
@@ -798,5 +834,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, onOutage, blockOnRed, release, retrySoon, relaunchSoon, refilling, refill };
+  return { postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, tellFlaky, onOutage, blockOnRed, release, retrySoon, relaunchSoon, refilling, refill };
 }
