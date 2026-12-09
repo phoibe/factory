@@ -324,3 +324,162 @@ test('the status branch unreadable for a moment stops the check instead of readi
   const missing = branchStore({ getContent: async () => null });
   assert.equal(await missing.read('settings.json'), null);
 });
+
+// The free space of the dev server (#745): FACTORY_DEV_DISK, read by the check as an env value.
+const disk = (free, ageMs = 0) => JSON.stringify({ free, at: (NOW - ageMs) / 1000 });
+const FULL_ALERT = /presque plein \(4 % de place libre\)/;
+const alertsOf = (sent) => async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; };
+const switchCalls = (a) => a.calls.filter(([m, p]) => m === 'POST' && /\/runs\/\d+\/(cancel|force-cancel|rerun-failed-jobs)$/.test(p));
+
+test('without a reading the space is unknown, nothing moves and nothing is said', async () => {
+  const key = await repoKey('101');
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online }, vars: { 'pierre/app': '["self-hosted"]' } });
+  const prev = { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } };
+  const sent = [];
+  const res = await run({ keyApi: a.keyApi, store: store({ 'status.json': prev }), fetchImpl: alertsOf(sent) });
+  assert.deepEqual(res.status.disk, { free: null, low: false, full: false });
+  assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['dev-server', 'online']);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(a.calls, []);
+});
+
+test('low space: one alert, the projects stay on the server, and no repeat while it stays low', async () => {
+  const key = await repoKey('101');
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online }, vars: { 'pierre/app': '["self-hosted"]' } });
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
+  const sent = [];
+  const first = await run({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
+  assert.deepEqual(sent.map((m) => m.message), ['Serveur de dev : il reste 12 % de place libre.']);
+  assert.equal(first.status.projects[key].machine, 'dev-server');
+  assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
+  await run({ keyApi: a.keyApi, store: s, disk: disk(13), fetchImpl: alertsOf(sent) });
+  assert.equal(sent.length, 1);
+});
+
+test('almost full: new jobs go to GitHub, nothing running or queued on the server is cancelled, one alert', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runners: { 'pierre/app': online },
+    vars: { 'pierre/app': '["self-hosted"]' },
+    runs: { 'pierre/app': [{ id: 7, status: 'in_progress', event: 'issues' }, { id: 8, status: 'queued', event: 'issue_comment' }] },
+    jobs: { 7: [{ status: 'in_progress', labels: ['self-hosted'] }], 8: [{ status: 'queued', labels: ['self-hosted'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 22, low: false, full: false }, projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
+  const sent = [];
+  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  assert.equal(a.state.vars['pierre/app'], undefined);
+  assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['github', 'full']);
+  assert.deepEqual(switchCalls(a), []);
+  assert.equal(res.status.projects[key].rerun, undefined);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, FULL_ALERT);
+  assert.deepEqual(res.status.disk, { free: 4, low: true, full: true });
+});
+
+test('almost full stays until the space is back above 10 %, then the server takes the jobs again', async () => {
+  const key = await repoKey('101');
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1 } } } });
+  const sent = [];
+  const at7 = await run({ keyApi: a.keyApi, store: s, disk: disk(7), fetchImpl: alertsOf(sent) });
+  assert.deepEqual([at7.status.projects[key].machine, at7.status.projects[key].reason], ['github', 'full']);
+  assert.deepEqual(a.calls, []);
+  assert.deepEqual(sent, []);
+  const at11 = await run({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf(sent) });
+  assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
+  assert.deepEqual([at11.status.projects[key].machine, at11.status.projects[key].reason], ['dev-server', 'online']);
+  assert.deepEqual(sent, []);
+  await run({ keyApi: a.keyApi, store: s, disk: disk(22), fetchImpl: alertsOf(sent) });
+  assert.deepEqual(sent.map((m) => m.message), ['Serveur de dev : la place est revenue (22 % de place libre).']);
+});
+
+test('the reading lost while almost full keeps the projects on GitHub, silently', async () => {
+  const key = await repoKey('101');
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1 } } } });
+  const sent = [];
+  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(30, 31 * 60_000), fetchImpl: alertsOf(sent) });
+  assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['github', 'full']);
+  assert.equal(res.status.disk.free, null);
+  assert.equal(res.status.disk.full, true);
+  assert.equal(a.state.vars['pierre/app'], undefined);
+  assert.deepEqual(sent, []);
+});
+
+test('almost full, then the server goes off: the runs left on it are cancelled and re-run, « hors ligne » is sent', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }] },
+    jobs: { 7: [{ status: 'queued', labels: ['self-hosted'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1 } } } });
+  const sent = [];
+  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  assert.equal(res.status.projects[key].reason, 'offline');
+  const paths = a.calls.map(([m, p]) => `${m} ${p}`);
+  assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/cancel'));
+  assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /hors ligne/);
+});
+
+test('an outage ended while almost full is announced as over once the server takes the jobs again', async () => {
+  const key = await repoKey('101');
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 22, low: false, full: false }, projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
+  const sent = [];
+  // Off: « hors ligne » (and the space alert of the reading taken meanwhile).
+  await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  assert.equal(sent.filter((m) => /hors ligne/.test(m.message)).length, 1);
+  sent.length = 0;
+  // Back, but still almost full: the jobs stay on GitHub, nothing said yet.
+  const back = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  assert.equal(back.status.projects[key].reason, 'full');
+  await run({ keyApi: a.keyApi, store: s, disk: disk(7), fetchImpl: alertsOf(sent) });
+  assert.deepEqual(sent, []);
+  // Space back above 10 %: the jobs return, « de nouveau en ligne » once.
+  await run({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf(sent) });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /de nouveau en ligne/);
+  await run({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
+  assert.equal(sent.length, 1);
+});
+
+test('off, back almost full, then off again: « hors ligne » is not repeated', async () => {
+  const key = await repoKey('101');
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'offline' } } } });
+  const sent = [];
+  await run({ keyApi: account({ repos: [priv('app')], runners: { 'pierre/app': online } }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  assert.deepEqual(sent, []);
+});
+
+test('almost full leaves the projects set to GitHub and the public ones alone, and is announced even without the key', async () => {
+  const a = account({
+    repos: [{ ...priv('site'), private: false }, priv('tool', { machine: 'github' })],
+    runners: { 'pierre/site': online, 'pierre/tool': online },
+  });
+  const res = await run({ keyApi: a.keyApi, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: disk(4), fetchImpl: async () => ({ ok: true }) });
+  assert.equal(res.status.projects[await repoKey('103')].reason, 'public');
+  assert.equal(res.status.projects[await repoKey('104')].reason, 'setting');
+  assert.deepEqual(a.calls, []);
+  const sent = [];
+  const keyless = await run({ keyApi: null, store: store({ 'status.json': { key: 'missing', projects: {} } }), disk: disk(4), fetchImpl: alertsOf(sent) });
+  assert.equal(keyless.status.disk.full, true);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, FULL_ALERT);
+});
+
+test('the space check never names a project in the status or the logs', async () => {
+  const key = await repoKey('102');
+  const a = account({ repos: [priv('secret-app')], runners: { 'pierre/secret-app': online }, vars: { 'pierre/secret-app': '["self-hosted"]' } });
+  const lines = [];
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
+  await checkRunners({ keyApi: a.keyApi, store: s, topic: 't', disk: disk(4), now: () => NOW, sleep: async () => {}, log: (l) => lines.push(l), fetchImpl: async () => ({ ok: true }) });
+  assert.equal(s.data['status.json'].projects[key].reason, 'full');
+  assert.doesNotMatch(JSON.stringify(s.data), /secret|pierre/);
+  assert.ok(lines.length > 0);
+  for (const l of lines) assert.doesNotMatch(l, /secret|pierre/, l);
+});
