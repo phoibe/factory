@@ -105,3 +105,7 @@
 {"t":"2026-12-09T11:16:54.294Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\"","ok":true,"id":"toolu_01N1JLd7sHChesdMUYoRcU9E"}
 {"t":"2026-12-09T11:17:15.230Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"review-round","label":"Tour 3","id":"toolu_01LcGsbJycddyDJqV93FiktY"}
 {"t":"2026-12-09T11:17:17.428Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"fable","role":"plan"}]}
+{"t":"2026-12-09T11:17:21.281Z","kind":"test","cmd":"sed -n 1,140p scripts/relay/hunt.mjs; S=… ls $S; node --test test/relay-hunt.test.mjs 2>&1 | tail -12; node --test $S/round2.test.mjs 2>&1 | tail -60","ok":true,"id":"toolu_01HwNHA7XNjvvA55ZAnvMn28"}
+{"t":"2026-12-09T11:17:27.676Z","kind":"test","cmd":"S=… node --test $S/round2.test.mjs 2>&1 | grep -v -E '^\\s+(---|duration_ms|type|\\.\\.\\.)' | head -60; grep -n \"listComments\\|test(\" $S/round2.test.mjs | head -40; grep -rn \"startIssue\" scripts/relay.mj","ok":true,"id":"toolu_01So6HYXLjG5nqAQGWfmauTq"}
+{"t":"2026-12-09T11:18:29.084Z","kind":"test","cmd":"S=… \nsed -e \"s|    listComments: async () => \\[\\],|    listComments: async (n) => (world.comments \\|\\|= []).filter((c) => c.n === n),\\n    updateComment: async (id, body) => { const c = world.comments","ok":true,"id":"toolu_01VEMaHHgoqM2K5nE4rvoD6w"}
+{"t":"2026-12-09T11:19:56.186Z","kind":"test","cmd":"grep -n '\"test\"\\|\"lint\"\\|\"check\"' package.json; (npm test 2>&1 | tail -8); git status --short","ok":true,"id":"toolu_018yLgY6Kmq1Yt3bxGMHC89F"}
