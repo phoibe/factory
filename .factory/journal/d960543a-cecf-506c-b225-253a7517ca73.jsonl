@@ -1,3 +1,9 @@
 {"t":"2026-12-09T20:49:08.563Z","kind":"run","stage":"build","issue":735,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"},"economy":true}
 {"t":"2026-12-09T20:50:10.122Z","kind":"agent","model":"fable","effort":"medium","role":"plan","task":"plan","label":"Plan","id":"toolu_016hr4gHt2XjjnAg4UraifVb"}
 {"t":"2026-12-09T20:50:11.448Z","kind":"skill","name":"writing-plans","id":"toolu_015zjX4yFEeCKXRvuFXnrKQR"}
+{"t":"2026-12-09T20:55:21.078Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Construction #735","id":"toolu_01Bh9KGAZqz9Tx2bWJMcaHm4"}
+{"t":"2026-12-09T20:55:22.062Z","kind":"skill","name":"executing-plans","id":"toolu_01BYwjv9dV1rjYz6a3rq7AmH"}
+{"t":"2026-12-09T20:55:23.058Z","kind":"skill","name":"test-driven-development","id":"toolu_01UhWEpQBL5wN9ATsd1BTcjb"}
+{"t":"2026-12-09T20:57:15.793Z","kind":"test","cmd":"cat > test/agent-level.test.mjs <<'EOF'\nimport { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { readdirSync, readFileSync } from 'node:fs';\nimport { L } from '../scripts/li","ok":false,"id":"toolu_014TBwwkwDAMVAx5vcsVweYV"}
+{"t":"2026-12-09T20:57:22.588Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-09T20:57:22.663Z","kind":"test","cmd":"cat > scripts/lib/agent-level.mjs <<'EOF'\n// Issue #735 (ADR 0054): on the « GitHub Actions » engine, each agent run gets one of three fixed rights levels, chosen by\n// the factory from the stage alon","ok":true,"id":"toolu_01XavbUgQw5Jh9qqFMVRjfGD"}
