@@ -92,7 +92,7 @@ Ouvrez la page des runners du projet (remplacez `mon-appli`) :
 Vous devez y voir 4 runners avec un point vert et le mot **« Idle »** : ils sont connectés et attendent du travail.
 Quand une tâche tourne, ils affichent « Active ».
 
-Au plus tard 15 minutes après, le panneau (onglet « Paramètres », section « Machine des tâches ») affiche
+Au plus tard 15 minutes après, le panneau (onglet « Paramètres », « Avancé », section « Machine des tâches ») affiche
 « Serveur de dev : en ligne » pour ce projet.
 
 ## Ce qui se passe ensuite
@@ -114,14 +114,14 @@ Au plus tard 15 minutes après, le panneau (onglet « Paramètres », section «
 
 ## Projets installés avant la séparation
 
-Un projet privé installé avant l'arrivée du compte des clés n'a que ses 2 runners du code. Si vous ne faites rien,
+Un projet privé installé avant l'arrivée du compte des clés n'a pas encore ses runners des clés. Si vous ne faites rien,
 rien ne bloque : ses tâches qui utilisent vos clés tournent sur les machines GitHub en attendant, et vous recevez
 une seule notification. Ses autres tâches restent sur le serveur.
 
 Le panneau (onglet « Paramètres », « Avancé », section « Machine des tâches ») affiche alors pour ce projet :
 « À sécuriser : relancez la commande d'installation sur le serveur », avec la commande et un bouton pour la copier.
 
-Lancez la commande une fois pour chaque projet privé concerné : elle garde les 2 runners du code et ajoute les 2
+Lancez la commande une fois pour chaque projet privé concerné : elle garde les runners du code et ajoute les 2
 runners des clés. Au plus tard 15 minutes après, les tâches qui utilisent vos clés reviennent sur le serveur et
 l'avertissement disparaît.
 
@@ -165,7 +165,7 @@ même commande.
 - Le réglage général et l'état du dernier contrôle sont sur la branche `factory-runners` de la factory
   (`settings.json`, `status.json`). Les projets y sont désignés par une empreinte, jamais par leur nom.
 - Les étiquettes demandées aux runners se changent dans `settings.json` (`"labels": ["self-hosted", "…"]`). La
-  commande d'installation donne à chaque runner l'étiquette `factory-dev`.
+  commande d'installation donne à chaque runner du code l'étiquette `factory-dev`.
 - Les tâches du code lisent `FACTORY_RUNS_ON`. Les tâches à clés lisent `FACTORY_RUNS_ON_KEYS` (`["factory-cles"]`) :
   decide, relaunch-soon, release, report, preview-wait, preview, production-step, production (`relay.yml`) et sync
   (`sync.yml`). Sans cette variable, elles tournent sur les machines GitHub, jamais sur un runner du code.
