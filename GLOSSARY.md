@@ -13,7 +13,7 @@ Les machines prêtées par GitHub pour les tâches automatiques ; gratuites pour
 _À éviter_ : cloud, runners hébergés
 
 **Secours GitHub** :
-L'état d'un projet privé dont les tâches passent sur les machines GitHub parce que le serveur de dev est éteint ou déconnecté.
+L'état d'un projet privé dont les tâches passent sur les machines GitHub parce que le serveur de dev est éteint, déconnecté ou presque plein.
 _À éviter_ : fallback, repli
 
 **Clé d'abonnement Claude** :
@@ -47,6 +47,30 @@ _À éviter_ : runner léger
 **Projet à sécuriser** :
 Un projet privé installé sur le serveur de dev qui n'a pas encore ses runners des clés. Ses tâches à clés tournent sur les machines GitHub jusqu'à ce que le propriétaire relance la commande d'installation sur le serveur.
 _À éviter_ : projet non migré, projet à risque
+
+**Place libre du serveur de dev** :
+La part encore vide du disque où sont installés les runners, relevée par le serveur de dev lui-même. Sans relevé récent, elle est « inconnue ».
+_À éviter_ : espace disque, stockage restant
+
+**Alerte de place** :
+L'état du serveur de dev dont la place libre est passée sous 15 % : le propriétaire en est averti, et les tâches continuent d'y tourner.
+_À éviter_ : alerte disque, disque saturé
+
+**Serveur de dev presque plein** :
+L'état du serveur de dev dont la place libre est passée sous 5 %, et qui dure jusqu'à ce qu'elle repasse au-dessus de 10 % : ses projets sont en secours GitHub.
+_À éviter_ : disque plein (il ne l'est pas encore), serveur saturé
+
+**Copie partagée du logiciel des runners** :
+L'unique installation du logiciel des runners d'un serveur de dev, dont tous ses runners se servent au lieu d'en avoir chacun une. Elle appartient à l'administrateur du serveur : les tâches des projets la lisent sans pouvoir la modifier.
+_À éviter_ : installation commune, lien, copie légère
+
+**Ménage du serveur de dev** :
+Le retrait automatique, dans le compte du code et le compte des clés seulement, de ce qui ne sert plus parmi une courte liste d'endroits connus ; rien d'autre n'est touché sur le serveur.
+_À éviter_ : nettoyage, purge, grand nettoyage
+
+**Passage à blanc** :
+Le premier ménage d'un serveur de dev, qui montre ce qu'il retirerait et la place gagnée sans rien effacer ; le ménage ne devient automatique qu'après l'accord du propriétaire.
+_À éviter_ : simulation, dry run, essai
 
 ## Mise en production
 

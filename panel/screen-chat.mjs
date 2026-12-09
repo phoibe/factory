@@ -150,7 +150,8 @@ const slowKey = (key) => typeof key === 'number';
 const readOnly = () => Boolean(chat.server) && (slowKey(chat.open) || Boolean(chat.pending?.fellBack));
 
 async function chatGet(path) {
-  const hit = chat.etags.get(path);
+  const cache = chat.etags; // this project's: the owner may open another one before the answer (#581)
+  const hit = cache.get(path);
   const res = await fetch(API + path, {
     cache: 'no-store',
     headers: { authorization: `Bearer ${app.token}`, accept: 'application/vnd.github+json', ...(hit ? { 'if-none-match': hit.etag } : {}) },
@@ -160,7 +161,7 @@ async function chatGet(path) {
   if (!res.ok) throw httpError(res.status, (await res.json().catch(() => ({}))).message);
   const data = guardRead(path, await res.json());
   const etag = res.headers.get('etag');
-  if (etag) chat.etags.set(path, { etag, data });
+  if (etag) cache.set(path, { etag, data });
   return data;
 }
 
@@ -305,7 +306,7 @@ async function refreshChat() {
   try {
     // Both paths in one list (issue #642): the live chat's index, and the slow conversations (about a hundred in three weeks).
     const [index, issues] = await Promise.all([chat.server ? branchJson(repo, 'index.json', chat.etags) : null,
-      chatGet(`/repos/${repo}/issues?labels=${encodeURIComponent(CHAT_LABEL)}&state=all&sort=updated&direction=desc&per_page=100`)]);
+      chatGet(`/repos/${repo}/issues?labels=${encodeURIComponent(CHAT_LABEL)}&state=all&sort=updated&direction=desc&per_page=100`)]); // one page: the 100 most recently active conversations are listed; older ones stay on GitHub
     if (chat.repo !== repo) return;
     chat.list = chatList(index, issues);
     chat.error = false;
@@ -545,6 +546,7 @@ function keepUnsent(key, message, again, failure) {
 // On a touch screen the composer would open the on-screen keyboard: the focus goes to the conversation instead.
 async function resend(key, id) {
   if (answering()) return;
+  const repo = chat.repo;
   const m = chat.unsent.get(key, id);
   if (!m) return;
   const input = $('chat-input');
@@ -552,6 +554,7 @@ async function resend(key, id) {
   const sent = sendChat(m.text, true, m);
   if (document.activeElement === document.body) landing.focus();
   await sent;
+  if (chat.repo !== repo) return; // the owner opened another project meanwhile: nothing of this one is on screen
   const again = chat.unsent.get(unsentKey(chat.open), id);
   const button = again && $('chat-messages').querySelector(`.msg.unsent[data-unsent="${id}"] button.resend`);
   if (button && document.activeElement === landing && !input.value) button.focus();
@@ -1120,6 +1123,7 @@ async function sendChat(text, withImages = true, again = null) {
 // `run` is the live send's, so leaving the project still stops what it shows. A failure keeps it on its live conversation.
 async function sendSlow(text, files, { again = null, withImages = true, run = null, fallback = null } = {}) {
   const repo = chat.repo;
+  const marks = chat.later; // this project's marks, even once the owner went to another one
   const btn = $('chat-send');
   if (!run) run = chat.run = {};
   const gone = () => chat.run !== run; // the owner switched project: nothing below may touch the new one
@@ -1128,7 +1132,7 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
   const sentTo = fallback ? fallback.key : chat.open;
   let key = fallback ? fallback.key : unsentKey(chat.open);
   if (again && !fallback) chat.unsent.retry(key, again.id); // a fallback's was already marked by the live send
-  chat.later.delete(sentTo); // writing again carries the conversation on: no end on the agent's previous turn (#521)
+  marks.delete(sentTo); // writing again carries the conversation on: no end on the agent's previous turn (#521)
   // The composer empties at once and the message shows as being sent, in a new conversation too (issue #580).
   if (withImages && !again && !fallback) clearComposer();
   chat.pending = fallback
@@ -1174,7 +1178,7 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
   } catch (e) {
     if (gone()) return;
     chat.pending = null;
-    chat.later.delete(sentTo); // the turn never happened: no end of conversation on top of this error (#521)
+    marks.delete(sentTo); // the turn never happened: no end of conversation on top of this error (#521)
     chat.sending = false; // « Renvoyer » is drawn active
     keepUnsent(key, { text, files }, again, { kind: 'unsent', reason: errorText(e) });
   } finally {
@@ -1419,7 +1423,7 @@ const closeServerConversation = (id) => writeChatFile(chat.repo, 'index.json', (
 // « Terminer », or the end of a conversation once a request is created from it (issues #516, #655): then the
 // conversation stays on screen (`stay`) and says how it ended (`said`).
 async function closeConversation({ id = chat.open, stay = false, said } = {}) {
-  const open = id;
+  const open = id, repo = chat.repo; // the conversation's project, even if the owner opens another one meanwhile
   const server = !slowKey(open); // a live conversation is closed in the branch's index
   if (open == null || open === 'new' || (server && !chat.server)) return;
   try {
@@ -1430,7 +1434,7 @@ async function closeConversation({ id = chat.open, stay = false, said } = {}) {
       drawChat();
     }
     else {
-      await api(`/repos/${chat.repo}/issues/${open}`, { method: 'PATCH', body: JSON.stringify({ state: 'closed', state_reason: 'completed' }) });
+      await api(`/repos/${repo}/issues/${open}`, { method: 'PATCH', body: JSON.stringify({ state: 'closed', state_reason: 'completed' }) });
       chat.etags.clear();
       if (chat.issue?.number === open) { chat.issue = { ...chat.issue, state: 'closed' }; drawChat(); }
     }
@@ -1492,6 +1496,7 @@ $('tab-chat').addEventListener('click', (e) => selectTab('chat', e.isTrusted));
 
 onReset(() => {
   clearTimeout(chat.timer);
+  stepSaid = null; announced = { id: null, count: 0 };
 });
 onView((e) => {
   if (e.what === 'screen' && e.screen !== 'project-view' && document.body.classList.contains('chat-fullscreen')) setChatFull(false);

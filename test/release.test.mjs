@@ -116,11 +116,21 @@ test('releaseRun frees the lock of an agent that handed the card back since its 
     ['acceptance-fix', { 562: { labels: ['factory:feature', 'factory:building', RUNNING], events: [labeled(RUNNING, '09:40')] }, 570: { labels: ['factory:checks', RUNNING], events: [labeled(RUNNING, '09:40'), labeled('factory:checks', '10:00')] } }, 570, [562, 570]],
     ['build', { 562: { labels: ['factory:feature', 'factory:building', 'factory:blocked', RUNNING], events: [labeled(RUNNING, '09:40'), labeled('factory:blocked', '10:00')] } }, null, [562]],
     ['spec', { 562: { labels: ['factory:feature', 'factory:spec-review', RUNNING], events: [labeled(RUNNING, '09:40'), labeled('factory:spec-review', '10:00')] } }, null, [562]],
-    ['grilling', { 562: { labels: ['factory:feature', 'factory:grilling', RUNNING], events: [labeled('factory:grilling', '09:00'), labeled(RUNNING, '09:40')], comments: [{ body: 'Questions <!-- factory-upstream stage=grilling model=m role=plan -->', created_at: at('10:00') }] } }, null, [562]],
+    ['grilling', { 562: { labels: ['factory:feature', 'factory:grilling', RUNNING], events: [labeled('factory:grilling', '09:00'), labeled(RUNNING, '09:40')], comments: [{ body: 'Questions <!-- factory-upstream stage=grilling model=m role=plan -->', created_at: at('10:00'), user: { login: 'claude[bot]' } }] } }, null, [562]],
   ];
   for (const [stage, cards, pr, freed] of handed) {
     const f = fakeGh({ cards });
     assert.deepEqual(releaseRun({ repo: 'o/r', stage, issue: 562, pr }, f.gh), freed, stage);
+  }
+});
+
+// Security pass #732: only a trusted author's round of questions hands the card back.
+test("an outsider's comment with the questions marker does not free the lock", () => {
+  for (const user of [{ login: 'stranger' }, { login: 'dependabot[bot]' }]) {
+    const f = fakeGh({ cards: { 562: { labels: ['factory:feature', 'factory:grilling', RUNNING], events: [labeled('factory:grilling', '09:00'), labeled(RUNNING, '09:40')],
+      comments: [{ body: 'x <!-- factory-upstream stage=grilling model=m role=plan -->', created_at: at('10:00'), user, author_association: 'NONE' }] } } });
+    assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'grilling', issue: 562, pr: null }, f.gh), [], user.login);
+    assert.deepEqual(f.deleted(), [], user.login);
   }
 });
 
@@ -175,9 +185,10 @@ esac
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
     writeFileSync(join(dir, 'page.tsx'), 'export {};\n');
   }
+  const ownTmp = mkdtempSync(join(tmpdir(), 'gate-release-tmp-')); // the gate's witness (#733) stays out of the shared temp dir
   const stop = () => spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
     input: JSON.stringify({ hook_event_name: 'Stop', session_id: session, cwd: dir }), encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: ownTmp, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
   const calls = () => { try { return readFileSync(log, 'utf8'); } catch { return ''; } };
   return { stop, calls };
 }

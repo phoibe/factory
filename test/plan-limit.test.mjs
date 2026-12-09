@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   planLimitOf, fromHook, pauseActive, claimPause, endPause, markPlanLimit, readPlanLimitNote,
-  UNKNOWN_PAUSE_MS, PLAN_LIMIT_NOTE,
+  UNKNOWN_PAUSE_MS, PLAN_LIMIT_NOTE, projectKey,
 } from '../agent/scripts/plan-limit.mjs';
 import { aliveAt } from '../agent/scripts/alive.mjs';
 
@@ -94,12 +94,12 @@ test('the first card of a pause is the one that rings', () => {
   assert.equal(a.first, true);
   assert.equal(a.changed, true);
   assert.deepEqual(a.firstCard, card);
-  assert.deepEqual(a.hub, { v: 1, since: new Date(now).toISOString(), until: now + 2 * H, scope: 'model', family: 'fable', first: card });
+  assert.deepEqual(a.hub, { v: 1, since: new Date(now).toISOString(), until: now + 2 * H, scope: 'model', family: 'fable', first: { key: projectKey(card.repo), issue: 12 } });
 
   const b = claimPause(a.hub, limit, other, now + 60_000);
   assert.equal(b.first, false);
   assert.equal(b.changed, false);
-  assert.deepEqual(b.firstCard, card);
+  assert.deepEqual(b.firstCard, { key: projectKey(card.repo), issue: 12 }, 'another project\'s card, by its key only');
   assert.deepEqual(b.hub, a.hub);
 
   const c = claimPause(a.hub, { ...limit, until: now + 5 * H }, other, now + 60_000);

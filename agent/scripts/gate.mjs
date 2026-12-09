@@ -6,7 +6,7 @@
 // the agent through (the relay's catch-up run and the PR alert remain), so a run can never be stuck.
 // When it lets the agent stop, it takes off the run's lock if the card is at rest (release.mjs, issue #674).
 // It also refuses, in every factory run and without limit, reading the messages of a thread other than through
-// thread.mjs (issue #565).
+// thread.mjs (issue #565), and leaves the witness that it runs in this session, without which thread.mjs reads nothing (issue #733).
 // It refuses a `git push` whose update with the base branch was imitated or lost base changes (merge-guard.mjs,
 // issue #731), up to MERGE_GUARD_MAX times per run, on a count of its own.
 import { execFileSync } from 'node:child_process';
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { UNPROVED_HOW } from './fabrication.mjs';
 import { baseRef, branchFiles, GATED, problems } from './journal-check.mjs';
 import { guardDecision, mergeFindings, pushes } from './merge-guard.mjs';
-import { sessionRoot } from './run-root.mjs';
+import { sessionRoot, witnessGate } from './run-root.mjs';
 import { brokenShotRows } from './shots.mjs';
 
 export const MAX_DENIALS = 3;
@@ -80,8 +80,16 @@ const curlElsewhere = (c) => /^curl\b/.test(c) && /\bhttps?:\/\/[^/\s'"]/i.test(
 // Each `gh issue …` / `gh pr …` call on its own arguments.
 const ghCalls = (cmd) => cmd.split('\n').flatMap((l) => l.split(/(?=\bgh\s+(?:issue|pr)\b)/)).map(ownArgs);
 const MCP_THREAD_TOOLS = /(get_issue_comments|get_pull_request_comments|get_pull_request_reviews|get_pull_request_review_comments)$/;
+// Security pass #732: the web page of an issue or PR shows every message, and so does the API's address of its thread.
+const WEB_THREAD = /^(?:https?:\/\/)?(?:www\.)?github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/\d+(?:[/?#]|$)/i;
+const API_HOST = /^(?:https?:\/\/)?api\.github\.com\//i;
+function fetchesThread(url) {
+  const u = String(url || '').trim();
+  return WEB_THREAD.test(u) || (API_HOST.test(u) && THREAD_ADDRESS.test(u));
+}
 export function readsThread(tool, input = {}) {
   const name = tool || '';
+  if (name === 'WebFetch') return fetchesThread(input?.url);
   if (MCP_THREAD_TOOLS.test(name)) return true;
   if (/issue_read$/.test(name)) return input?.method === 'get_comments';
   if (/pull_request_read$/.test(name)) return ['get_comments', 'get_review_comments', 'get_reviews'].includes(input?.method);
@@ -217,6 +225,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
     const session = String(input.session_id || 'session').replace(/[^\w-]/g, '').slice(0, 36);
+    // Issue #733: first, the witness that the lock runs in this session (thread.mjs reads nothing without it).
+    try { if (input.session_id) witnessGate(session); } catch { /* best effort */ }
     const root = sessionRoot(session, process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
     const sessionPath = join(root, '.factory/journal', `${session}.jsonl`);
     if (existsSync(sessionPath)) {

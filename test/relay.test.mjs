@@ -4289,3 +4289,25 @@ test('the marker quoted in the middle of a request, or a request from someone el
   assert.equal(stranger.action.type, 'ignore');
   assert.ok(!other.gh.calls.some((c) => c[0] === 'updateRef' || (c[0] === 'add' && c.includes(L.production))));
 });
+
+// Issue #732: the framing form puts its label for any author. Only the owner's (or the factory's) framing card holds
+// the automatic cards back; an outsider's issue with that label changes nothing.
+const outsiderFraming = { number: 2, labels: [L.project], user: { login: 'stranger' }, author_association: 'NONE' };
+test('an outsider\'s issue labelled as framing does not hold back the stack, delivery and version tag cards', async () => {
+  const worlds = {
+    stack: stackWorld({ issues: [outsiderFraming] }).gh,
+    delivery: deliveryWorld({ issues: [outsiderFraming] }).gh,
+  };
+  for (const [name, gh] of Object.entries(worlds)) {
+    await guardTick(gh, []);
+    assert.ok(gh.calls.some((c) => c[0] === 'create'), name);
+  }
+  const tag = tagWorld({ html: '<html></html>', issues: [outsiderFraming] });
+  await tag.tick();
+  assert.ok(tag.gh.calls.some((c) => c[0] === 'create'), 'version tag');
+  // The owner's own framing card still holds them.
+  const mine = { ...outsiderFraming, user: { login: 'r' }, author_association: 'OWNER' };
+  const held = stackWorld({ issues: [mine] }).gh;
+  await guardTick(held, []);
+  assert.ok(!held.calls.some((c) => c[0] === 'create'), 'owner framing');
+});

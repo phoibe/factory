@@ -4,14 +4,18 @@
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { huntStep, countHistory, isDelivery } from '../lib/hunt.mjs';
 import { branchIssue, linkedIssue, names } from './shared.mjs';
+import { trustedCard } from '../lib/trust.mjs';
 
 export const HUNT_TITLE = 'Chasse aux erreurs répétées';
 const HUNT_BODY = [AGENT_MARKER,
   "La factory cherche les erreurs que les agents refont d'une demande à l'autre dans les dernières demandes livrées, et met en place pour chacune une protection qui l'empêche de revenir.",
   'Son résumé liste les erreurs ainsi évitées et ce qui a été nettoyé dans les Pièges connus.'].join('\n\n');
 
+// Only the project's own cards count: the forms put their label for any author (issue #732).
+const ownCard = (i, repo) => trustedCard(i, String(repo || '').split('/')[0]);
+
 export function huntPart(ctx) {
-  const { gh, log, now } = ctx;
+  const { gh, repo, log, now } = ctx;
   const planPause = (...a) => ctx.planPause(...a);
   const liveLabels = (...a) => ctx.liveLabels(...a);
   const fromFork = (...a) => ctx.fromFork(...a);
@@ -19,8 +23,15 @@ export function huntPart(ctx) {
 
   const startHuntCard = (number, labels) => handle({ kind: 'issue', event: 'issues', action: 'opened', number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
 
-  const closedOf = (label) => gh.paginate(`/repos/{repo}/issues?state=closed&labels=${encodeURIComponent(label)}&per_page=100`);
-  const openCards = async (label) => ((await gh.listIssues({ labels: label })) || []).filter((i) => !i.pull_request);
+  const closedOf = async (label) => ((await gh.paginate(`/repos/{repo}/issues?state=closed&labels=${encodeURIComponent(label)}&per_page=100`)) || []).filter((i) => ownCard(i, repo));
+  const openCards = async (label) => ((await gh.listIssues({ labels: label })) || []).filter((i) => !i.pull_request && ownCard(i, repo));
+
+  // Whether a hunt card was opened after `since` (ISO): only read when a hunt is due.
+  async function huntSince(since) {
+    const t = Date.parse(since || '');
+    if (!Number.isFinite(t)) return false;
+    return ((await closedOf(L.hunt)) || []).some((i) => !i.pull_request && Date.parse(i.created_at || '') > t);
+  }
 
   // The first count (no counter yet): the requests delivered since the latest hunt, read once from the history.
   async function firstCount() {
@@ -58,6 +69,14 @@ export function huntPart(ctx) {
         seen.push({ mergedAt: p.merged_at, delivery });
       }
       step = huntStep(saved, { merged: seen, busy });
+      // A hunt card opened after the last merge counted means its counter reset was lost (the write failed after the
+      // card was created, issue #732): the count is taken again from the history since that hunt, never a second card.
+      if (step.due && await huntSince(saved.last)) {
+        const newest = merged.map((p) => p.merged_at).sort().at(-1) || saved.last;
+        step = huntStep({ count: await firstCount(), last: newest }, { busy });
+        step.changed = true;
+        log(`hunt: counter not reset after the last hunt, counted again (${step.state.count})`);
+      }
     }
     if (step.changed) await gh.setState('hunt', step.state);
     if (!step.due) return;
@@ -93,5 +112,5 @@ export function huntPart(ctx) {
     }
   }
 
-  return { ensureHunt, startStranded, startHuntCard, firstCount, closedOf, openCards };
+  return { ensureHunt, startStranded, startHuntCard, huntSince, firstCount, closedOf, openCards };
 }

@@ -5,7 +5,7 @@ import { LABEL_DEFS } from './lib/labels.mjs';
 import { github } from './lib/github.mjs';
 
 export async function ensureLabels(gh) {
-  const existing = new Set(((await gh.request('GET', '/repos/{repo}/labels?per_page=100')) || []).map((l) => l.name));
+  const existing = new Set(((await gh.request('GET', '/repos/{repo}/labels?per_page=100')) || []).map((l) => l.name)); // one page: past the first 100 labels, creating an existing one answers 422 and it is updated below
   for (const [name, color, description] of LABEL_DEFS) {
     const update = () => gh.request('PATCH', `/repos/{repo}/labels/${encodeURIComponent(name)}`, { color, description });
     if (existing.has(name)) { await update(); continue; }

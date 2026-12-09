@@ -41,7 +41,8 @@ function checkbox(id, checked, onchange) {
 
 // ---- Machine of the factory jobs (issue #271) -------------------------------------------------------------------------
 // `held`: a status read while the focus was in « Paramètres », shown when it leaves; `shown`: the line on screen.
-const machine = { settings: null, sha: null, general: 'dev-server', status: null, hash: null, repo: null, held: null, shown: null };
+const MACHINE_START = { settings: null, sha: null, general: 'dev-server', status: null, hash: null, repo: null, held: null, shown: null };
+const machine = { ...MACHINE_START };
 
 // One read of the runner files, past the browser cache (review #556): see machine.mjs.
 const runnersFile = (path) => readRunnersFile(api, path);
@@ -309,26 +310,28 @@ async function writeRules() {
   toast(released ? `Paramètres enregistrés. ${released} modification${released > 1 ? 's' : ''} mise${released > 1 ? 's' : ''} en ligne.` : 'Paramètres enregistrés. Ils s\'appliquent dans une minute environ.');
 }
 async function writeProjectRules() {
-  const fresh = await api(`/repos/${app.current.repo.full_name}/contents/factory.config.json`);
+  // The project whose rules are saved, even if the owner opens another one before GitHub answers.
+  const project = app.current;
+  const fresh = await api(`/repos/${project.repo.full_name}/contents/factory.config.json`);
   if (!fresh) throw saidError('Les paramètres de ce projet ont disparu de GitHub\u00a0: rechargez la page.');
   // The file changed since it was loaded (the factory, or another device): keep those changes and apply only
   // what was modified here, instead of overwriting them.
-  if (fresh.sha !== app.current.file.sha) {
+  if (fresh.sha !== project.file.sha) {
     const theirs = resolveConfig(parseRawConfig(fromBase64(fresh.content)).raw, app.catalog, app.defaults).config;
-    app.current.config = mergeConfig(JSON.parse(app.current.saved), app.current.config, theirs);
+    project.config = mergeConfig(JSON.parse(project.saved), project.config, theirs);
   }
-  const body = JSON.stringify(app.current.config, null, 2) + '\n';
-  const res = await api(`/repos/${app.current.repo.full_name}/contents/factory.config.json`, {
+  const body = JSON.stringify(project.config, null, 2) + '\n';
+  const res = await api(`/repos/${project.repo.full_name}/contents/factory.config.json`, {
     method: 'PUT',
     body: JSON.stringify({ message: 'chore(factory): update rules from the panel', content: toBase64(body), sha: fresh.sha }),
   });
-  const before = JSON.parse(app.current.saved || '{}').maxParallel;
-  app.current.file = { ...res.content, content: toBase64(body) };
-  app.current.saved = JSON.stringify(app.current.config);
+  const before = JSON.parse(project.saved || '{}').maxParallel;
+  project.file = { ...res.content, content: toBase64(body) };
+  project.saved = JSON.stringify(project.config);
   // The next visit opens with these settings, and reads the file again (its push date is not known yet).
-  call('settingsSaved', app.current);
+  call('settingsSaved', project);
   // More places: ask the factory to look at the queue now instead of at its next regular check.
-  if (app.current.config.maxParallel > (before || 0)) wakeFactory(app.current.repo);
+  if (project.config.maxParallel > (before || 0)) wakeFactory(project.repo);
 }
 
 // Asks the factory to look at its free places now rather than at its next regular check (« tick »).
@@ -376,6 +379,7 @@ export async function updateTrigger(repo) {
 onReset(() => {
   triggers.done.clear(); triggers.fresh.clear();
   forgotten = new Set(); clearTimeout(runnerTimer); $('runner-alert').hidden = true;
+  Object.assign(machine, MACHINE_START); runnersReading = null;
 });
 onUnsaved('settings', () => app.current && JSON.stringify(app.current.config) !== app.current.saved);
 

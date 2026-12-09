@@ -213,8 +213,9 @@ body:has(#chat:not([hidden])) #toast { bottom: var(--toast-bottom, calc(96px + e
 @media (max-width: 600px) { .tickets { grid-template-columns: 1fr; } .actions .button { flex: 1 1 auto; text-align: center; } }
 
 /* ---- Phone sign-in ---- */
-dialog#phone { max-width: 380px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 24px; box-shadow: var(--shadow); }
-dialog#phone::backdrop { background: rgb(0 0 0 / .45); }
+dialog#phone, dialog#link-token { max-width: 380px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 24px; box-shadow: var(--shadow); }
+dialog#phone::backdrop, dialog#link-token::backdrop { background: rgb(0 0 0 / .45); }
+#link-token .dialog-actions { flex-wrap: wrap; }
 #phone-qr { width: 240px; max-width: 100%; margin: 16px auto; padding: 8px; background: #fff; border-radius: 10px; }
 #phone-qr svg { display: block; width: 100%; height: auto; }
 .small { font-size: .8125rem; }

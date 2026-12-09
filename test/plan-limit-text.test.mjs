@@ -64,7 +64,7 @@ test('the roles of a family, in the order of the page', () => {
 
 test('another card hit by the same limit', () => {
   assert.equal(otherCardMessage({ firstCard: { repo: 'phoibe/pulsar-wheel', issue: 12 }, repo: 'phoibe/factory' }),
-    "Limite du forfait atteinte (voir la [carte #12 de pulsar-wheel](https://github.com/phoibe/pulsar-wheel/issues/12)) : j'ai arrêté cette tâche, elle reprendra avec les autres. Rien à faire de votre côté.");
+    "Limite du forfait atteinte (signalée sur une autre carte) : j'ai arrêté cette tâche, elle reprendra avec les autres. Rien à faire de votre côté.");
   assert.equal(otherCardMessage({ firstCard: { repo: 'phoibe/pulsar-wheel', issue: 12 }, repo: 'phoibe/pulsar-wheel' }),
     "Limite du forfait atteinte (voir la carte #12) : j'ai arrêté cette tâche, elle reprendra avec les autres. Rien à faire de votre côté.");
   assert.equal(otherCardMessage({ firstCard: null, repo: 'phoibe/factory' }),
@@ -77,5 +77,14 @@ test('one example of each message, in plain French with « vous »', () => {
   for (const { name, text } of list) {
     assert.ok(name && text, name);
     assert.doesNotMatch(text, /quota|\btu\b/i, name);
+  }
+});
+
+// Issue #732: the message is posted on a card of this project, which may be public: another project is never named.
+test('another project\'s card is never named nor linked', () => {
+  for (const firstCard of [{ repo: 'phoibe/secret-app', issue: 12 }, { key: '0123456789abcdef', issue: 12 }]) {
+    const text = otherCardMessage({ firstCard, repo: 'phoibe/factory' });
+    assert.ok(!/secret-app|github\.com|#12/.test(text), text);
+    assert.match(text, /une autre carte/);
   }
 });

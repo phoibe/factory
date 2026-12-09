@@ -13,6 +13,7 @@
 //
 // Every failure is silent: the hook and --end always exit 0, --model exits 1 only to say it is not the plan limit.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,18 +137,30 @@ export function pauseActive(p, now) {
   return p.until != null ? now < p.until : now - Date.parse(p.since) < UNKNOWN_PAUSE_MS;
 }
 
+// The hub lives on a public branch of the factory (issue #732): it never names a project, a private one included.
+// It keeps a key of the project's name instead, as the dev server's status file does (scripts/runners.mjs).
+export const projectKey = (repo) => createHash('sha256').update(`factory-pause:${String(repo || '').toLowerCase()}`).digest('hex').slice(0, 16);
+
+// The hub's first card as one project sees it: its own card named, another project's card by its key only. A hub
+// written before #732 named the project in clear: read the same way.
+export function firstCardFor(first, repo) {
+  if (!first) return null;
+  const key = first.key ?? (first.repo ? projectKey(first.repo) : null);
+  return key === projectKey(repo) ? { repo, issue: first.issue } : { key, issue: first.issue };
+}
+
 // Records a refusal in the hub. The first card of a pause is the one that rings the owner.
 export function claimPause(hub, limit, card, now) {
   if (pauseActive(hub, now)) {
     const later = hub.until != null && limit?.until != null && limit.until > hub.until;
-    return { hub: later ? { ...hub, until: limit.until } : hub, changed: later, first: false, firstCard: hub.first };
+    return { hub: later ? { ...hub, until: limit.until } : hub, changed: later, first: false, firstCard: firstCardFor(hub.first, card.repo) };
   }
-  const first = { repo: card.repo, issue: card.issue };
+  const first = { key: projectKey(card.repo), issue: card.issue };
   const fresh = {
     v: 1, since: new Date(now).toISOString(), until: limit?.until ?? null,
     scope: limit?.scope ?? 'all', family: limit?.family ?? null, first,
   };
-  return { hub: fresh, changed: true, first: true, firstCard: first };
+  return { hub: fresh, changed: true, first: true, firstCard: { repo: card.repo, issue: card.issue } };
 }
 
 // Ends the pause that started at `since` (a later pause is left alone).
@@ -254,7 +267,7 @@ export function saveWork(git) {
 function noteCard(gh, repo, n, note) {
   const owner = String(repo).split('/')[0];
   try {
-    const comments = JSON.parse(gh(['api', `repos/${repo}/issues/${n}/comments?per_page=100`]) || '[]');
+    const comments = JSON.parse(gh(['api', `repos/${repo}/issues/${n}/comments?per_page=100`]) || '[]'); // one page: the relay posts this comment at the card's first launch, so it is among the first 100
     const mine = comments.find((c) => String(c.body || '').includes(SESSION_MARKER) && trusted(c, owner));
     if (mine) gh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${mine.id}`, '-f', `body=${markPlanLimit(mine.body, note)}`]);
     else gh(['api', '-X', 'POST', `repos/${repo}/issues/${n}/comments`, '-f', `body=${markPlanLimit(`${SESSION_MARKER}\n<!-- factory-agent -->`, note)}`]);
@@ -274,7 +287,7 @@ export function stopForPlanLimit({ limit, run, root = process.cwd(), gh = defaul
   if (claim.written && claim.result) res = { first: claim.result.first, firstCard: claim.result.firstCard, hubSince: claim.result.hub.since };
   else {
     const active = pauseActive(claim.read, now);
-    res = { first: !active, firstCard: active ? claim.read.first : { repo: card.repo, issue: card.issue }, hubSince: null };
+    res = { first: !active, firstCard: active ? firstCardFor(claim.read.first, card.repo) : { repo: card.repo, issue: card.issue }, hubSince: null };
   }
   // (3) The work done so far.
   saveWork(git);

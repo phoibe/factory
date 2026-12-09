@@ -166,7 +166,7 @@ les 50 demandes livrées (`.factory/stages/hunt.md`). Les règles sont les même
    d'office) : titre et texte en français simple, l'erreur en une phrase, d'où elle vient dans les consignes, avec les
    liens des cas ; le texte commence par `<!-- factory-agent -->` puis `<!-- factory-hunt-idea -->` (seul label :
    `factory:feature`). Avant, liste les idées déjà ouvertes ainsi, ouvertes ou fermées :
-   `gh api --paginate "repos/<factory>/issues?labels=factory:feature&state=all&per_page=100" --jq '.[] | select(.body // "" | contains("<!-- factory-hunt-idea -->")) | "#\(.number) \(.state) \(.state_reason) \(.title)"'`.
+   `gh api --paginate "repos/<factory>/issues?labels=factory:feature&state=all&per_page=100" --jq '.[] | select((.body // "" | contains("<!-- factory-hunt-idea -->")) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "#\(.number) \(.state) \(.state_reason) \(.title)"'`.
    Une idée ne s'ouvre jamais deux fois pour la même erreur (si elle y est déjà, ouverte ou fermée, n'en ouvre pas
    d'autre), et jamais une idée déjà refusée (fermée `not_planned`). Si GitHub refuse la création, dis-le dans le résumé et continue. Sauf
    pour la factory elle-même (`repo` et `factory` du payload sont le même dépôt) : corrige alors la source dans

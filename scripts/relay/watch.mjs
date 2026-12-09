@@ -11,6 +11,10 @@ import { readOutage, writeOutage, syncStep, OUTAGE_GIVE_UP_MS } from '../lib/out
 import { waitedFor } from '../lib/waits.mjs';
 import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue } from './shared.mjs';
 
+// The factory's files never change while it runs: their fingerprint is read from disk once per process.
+let factoryFingerprint = null;
+const ownFingerprint = () => (factoryFingerprint ||= syncFingerprint(ROOT));
+
 // A decision whose job stopped while getting ready (GitHub down: the factory's code or Node not downloaded) never
 // read its event: re-run like a rate limit (issue #490). A failure of the relay step itself is the code's: not re-run.
 const SETUP_STEP = /^(Set up job|Run actions\/(checkout|setup-node)@)/;
@@ -310,7 +314,7 @@ export function watchPart(ctx) {
   async function syncIfBehind() {
     if (!gh.getContent) return;
     let mine;
-    try { mine = syncFingerprint(ROOT); } catch { return; }
+    try { mine = ownFingerprint(); } catch { return; }
     const file = await gh.getContent('.factory/synced.json').catch(() => null);
     let theirs = null;
     try { theirs = file?.content ? JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')).fingerprint : null; } catch { /* resync */ }

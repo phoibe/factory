@@ -42,3 +42,42 @@ test('the hook command never fails when no factory script is there', () => {
   const r = spawnSync('sh', ['-c', hookCommand('gate.mjs')], { input: '{}', env: { ...process.env, CLAUDE_PROJECT_DIR: mkdtempSync(join(tmpdir(), 'empty-')) } });
   assert.equal(r.status, 0);
 });
+
+// Issue #733: the gate leaves a witness of its session each time it runs; thread.mjs reads only when it is there.
+import { gateWitnessed, witnessGate } from '../agent/scripts/run-root.mjs';
+
+// Witnesses go to a temp dir of their own, never to the machine's shared one.
+function inOwnTmp(fn) {
+  const prev = process.env.TMPDIR;
+  process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'witness-'));
+  try { fn(); } finally { if (prev === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = prev; }
+}
+
+test('the witness of the gate holds for its own session and only while recent', () => inOwnTmp(() => {
+  const session = `w${process.pid}${Math.random().toString(36).slice(2, 8)}`;
+  const t = 1_000_000_000_000;
+  assert.equal(gateWitnessed(session, t), false);
+  witnessGate(session, t);
+  assert.equal(gateWitnessed(session, t + 1000), true);
+  assert.equal(gateWitnessed(session, t + 11 * 60_000), false);
+  assert.equal(gateWitnessed(`${session}x`, t + 1000), false);
+}));
+
+test('without a session id, no witness counts, not even a fresh one (fail closed)', () => inOwnTmp(() => {
+  const session = `w${process.pid}${Math.random().toString(36).slice(2, 8)}`;
+  const t = Date.now();
+  witnessGate(session, t);
+  assert.equal(gateWitnessed(session, t + 1000), true);
+  assert.equal(gateWitnessed(null, t + 1000), false);
+  assert.equal(gateWitnessed('', t + 1000), false);
+  assert.equal(gateWitnessed('   ', t + 1000), false);
+  assert.equal(gateWitnessed(undefined, t + 1000), false);
+}));
+
+test('an id with nothing left after sanitising has no witness, even after witnessGate of an empty id (fail closed)', () => inOwnTmp(() => {
+  const t = Date.now();
+  witnessGate('', t);
+  witnessGate('!!!', t);
+  for (const id of ['session', '!!!', '', '@@ @@']) assert.equal(gateWitnessed(id, t + 1000), false, id);
+  assert.equal(existsSync(join(tmpdir(), 'factory-runs', 'session.gate')), false);
+}));

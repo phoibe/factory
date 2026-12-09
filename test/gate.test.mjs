@@ -219,10 +219,13 @@ test('a read is spotted however the shell wraps it, and a later write sign does 
 });
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MERGE_GUARD_MAX } from '../agent/scripts/merge-guard.mjs';
+
+// A spawned gate leaves its witness in tmpdir()/factory-runs (#733): each spawn gets a temp dir of its own.
+const ownTmp = () => mkdtempSync(join(tmpdir(), 'gate-tmp-'));
 
 test('the hook refuses a thread read even when git fails, and journals nothing for it', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gate-nogit-')); // not a git repository: reading the branch throws
@@ -232,7 +235,7 @@ test('the hook refuses a thread read even when git fails, and journals nothing f
   writeFileSync(journal, `${JSON.stringify(run('build'))}\n`);
   const input = { ...bash('gh api repos/o/r/issues/5/comments'), session_id: session, tool_use_id: 'tu1', cwd: dir };
   const res = spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
-    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, TMPDIR: ownTmp(), CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
   assert.equal(res.status, 0);
   assert.equal(JSON.parse(res.stdout || '{}').hookSpecificOutput?.permissionDecision, 'deny', res.stdout + res.stderr);
   assert.equal(readFileSync(journal, 'utf8'), `${JSON.stringify(run('build'))}\n`);
@@ -278,7 +281,7 @@ test('a corrupt configuration does not let a thread read through', () => {
   writeFileSync(join(dir, '.factory/config.resolved.json'), '{ not json');
   const input = { ...bash('gh api repos/o/r/issues/5/comments'), session_id: session, tool_use_id: 'tu1', cwd: dir };
   const res = spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
-    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, TMPDIR: ownTmp(), CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
   assert.equal(JSON.parse(res.stdout || '{}').hookSpecificOutput?.permissionDecision, 'deny', res.stdout + res.stderr);
 });
 
@@ -294,6 +297,35 @@ test('the lock refuses the PR while a short check stands for a full review outsi
   const res = decide(bash('gh pr create --body "Essayé en vrai : la page en ligne."'), env(text));
   assert.equal(res.out.hookSpecificOutput.permissionDecision, 'deny');
   assert.match(res.out.hookSpecificOutput.permissionDecisionReason, /un contrôle court ne suffit que sur la voie rapide/);
+});
+
+// Issue #733: the hook leaves its witness, even in a session that is not a factory run (no journal).
+import { gateWitnessed } from '../agent/scripts/run-root.mjs';
+
+test('the hook leaves the witness of its session whenever it runs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-witness-'));
+  const tmp = mkdtempSync(join(tmpdir(), 'gate-witness-tmp-'));
+  const session = `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+  const res = spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
+    input: JSON.stringify({ ...bash('ls'), session_id: session, tool_use_id: 'tu1', cwd: dir }), encoding: 'utf8',
+    env: { ...process.env, TMPDIR: tmp, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+  assert.equal(res.status, 0);
+  assert.equal(res.stdout, '');
+  const prev = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
+  try { assert.equal(gateWitnessed(session), true); } finally { if (prev === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = prev; }
+});
+
+test('a hook input without session_id leaves no witness at all (fail closed)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-witness-'));
+  const tmp = mkdtempSync(join(tmpdir(), 'gate-witness-tmp-'));
+  const res = spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
+    input: JSON.stringify({ ...bash('ls'), tool_use_id: 'tu1', cwd: dir }), encoding: 'utf8',
+    env: { ...process.env, TMPDIR: tmp, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, '');
+  const runs = join(tmp, 'factory-runs');
+  assert.deepEqual(existsSync(runs) ? readdirSync(runs).filter((f) => f.endsWith('.gate')) : [], []);
 });
 
 // Issue #731: the merge guard.

@@ -18,15 +18,28 @@ export const store = {
 
 // A phone opened from the QR code receives the token in the fragment: keep it, then wipe it from the address bar.
 // The link also carries the chat's read-only token (issue #395).
+// A link with another token than the one this browser already holds is never taken silently (security pass #732):
+// the stored one stays, and `otherLink` waits for the owner's answer (screen-login.mjs asks before anything starts).
 const linked = tokenFromHash(location.hash);
-if (linked) {
+const linkedRead = readTokenFromHash(location.hash);
+const keepLink = () => {
   store.set(TOKEN_KEY, linked);
-  const read = readTokenFromHash(location.hash);
-  if (read) store.set(READ_TOKEN_KEY, read); else store.del(READ_TOKEN_KEY);
-  history.replaceState(null, '', location.pathname + location.search);
-}
+  if (linkedRead) store.set(READ_TOKEN_KEY, linkedRead); else store.del(READ_TOKEN_KEY);
+};
+const heldToken = store.get(TOKEN_KEY);
+export const otherLink = linked && heldToken && heldToken !== linked ? { token: linked, read: linkedRead } : null;
+if (linked && !otherLink) keepLink();
+if (linked) history.replaceState(null, '', location.pathname + location.search);
 // `readToken`: the only token the chat server ever receives: it can read the projects, never change them (issue #395).
 export const app = { token: store.get(TOKEN_KEY), readToken: store.get(READ_TOKEN_KEY), catalog: undefined, defaults: undefined, projects: [], current: null };
+// The owner said yes to the link's token: the previous account is left as on « Se déconnecter », then the link is kept.
+export function takeOtherLink() {
+  if (!otherLink) return;
+  resetSession({ forget: true });
+  keepLink();
+  app.token = store.get(TOKEN_KEY);
+  app.readToken = store.get(READ_TOKEN_KEY);
+}
 // Ask the browser not to clear the token when it tidies its storage (mobile browsers do).
 if (app.token) navigator.storage?.persist?.().catch(() => {});
 
