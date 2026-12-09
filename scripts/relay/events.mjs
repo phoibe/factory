@@ -1,6 +1,6 @@
 // Part of the relay engine (scripts/relay.mjs): reacting to events (a message, a « go », a label, the end of a run), previews, captures and the end-of-run report.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
-import { decide, afterChecks } from '../lib/decide.mjs';
+import { decide, afterChecks, isDocsBranch } from '../lib/decide.mjs';
 import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PRODUCTION_MARKER, startsWithMarker } from '../lib/labels.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
@@ -872,16 +872,34 @@ export function eventsPart(ctx) {
       : `Les contrôles automatiques échouent encore après ${config.review.maxLoops} tentatives de correction, donc je m'arrête pour ne pas tourner en rond.\n\nLe détail technique est dans la PR #${prNumber}. Vous pouvez répondre ici par « réessaie » pour relancer une tentative, ou me dire de simplifier la feature.`));
   }
 
-  // End of an agent run on GitHub Actions. Releases the lock if the agent did not, and asks for a replay of
-  // deferred messages in a fresh workflow run (which has the checks and report jobs a replay may need).
+  // End of an agent run on GitHub Actions. Releases the lock if the agent did not, then replays in a fresh workflow run
+  // (which has the checks and report jobs a replay may need) what the agent's own writes no longer trigger: since issue
+  // #735 it writes with the workflow's token, which starts no workflow. Its lock's removal is replayed as an `unlabeled
+  // factory:running` (close requests, deferred messages, auto-go), the PR it left with `factory:checks` gets its checks,
+  // and its documents PR is merged. Each step stands alone: one failing is logged and the others go on.
   async function release(payload) {
-    for (const n of [payload.issue, payload.pr].filter(Boolean)) {
+    const ref = (await gh.getRepo())?.default_branch || 'main';
+    const step = async (what, write) => {
+      try { await inPlace({ sleep, log }, what, write); } catch (e) {
+        if (isRateLimited(e)) throw e;
+        log(`release, ${what}: ${e.message}`);
+      }
+    };
+    const own = [payload.issue, payload.pr].map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    for (const n of own) {
       const labels = await liveLabels(n);
-      if (!labels.includes(L.running)) continue; // the agent released it itself: its unlabeled event replays
-      await gh.removeLabel(n, L.running);
-      if (labels.includes(L.pending)) {
-        const ref = (await gh.getRepo())?.default_branch || 'main';
-        await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ replay: n }) });
+      if (labels.includes(L.running)) await gh.removeLabel(n, L.running);
+      await step(`replay of #${n}`, () => gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ replay: n }) }));
+    }
+    const issue = Number(payload.issue);
+    if (!Number.isInteger(issue) || issue <= 0) return;
+    const owner = String(repo || '').split('/')[0];
+    const prs = ((await gh.listPulls?.()) || []).filter((p) => !own.includes(p.number) && !fromFork(p) && trustedAuthor(p, owner) && (prIssue(p) === issue || p.head?.ref === `claude/docs-${issue}`));
+    for (const p of prs) {
+      const labels = names(p.labels);
+      if (isDocsBranch(p.head?.ref)) await step(`docs PR #${p.number}`, () => mergeDocsPr(p.number));
+      else if (labels.includes(L.checks) && !labels.includes(L.running)) {
+        await step(`checks of #${p.number}`, () => gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ checksFor: p.number }) }));
       }
     }
   }

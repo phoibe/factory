@@ -406,10 +406,11 @@ Spec v1`, created_at: new Date(Date.now() - 5 * 60_000).toISOString() },
   assert.ok(!(await gh.getIssue(3)).labels.some((l) => l.name === L.pending));
 });
 
-test('release does nothing when the agent already removed its lock', async () => {
+test('release takes off no lock the agent already removed, and still replays the card (its token starts no workflow, #735)', async () => {
   const gh = fakeGh({ issues: [{ number: 3, labels: [L.specReview, L.pending] }], prs: [] });
   await createRelay({ gh, repo: 'r', config, env, log: quiet }).release({ issue: 3, pr: null });
-  assert.equal(gh.calls.length, 0);
+  assert.equal(gh.calls.filter((c) => c[0] === 'remove').length, 0);
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'dispatch').map((c) => JSON.parse(c[3].payload)), [{ replay: 3 }]);
 });
 
 test('a permanent merge refusal blocks with an explanation instead of looping', async () => {
