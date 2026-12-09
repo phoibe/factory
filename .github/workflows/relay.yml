@@ -174,7 +174,9 @@ jobs:
     timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksJobMinutes || '70') }}
     permissions:
       contents: read
-      pull-requests: read # the PR's base branch (stack sheet check, mix): a 403 on a private repository without it
+      # The mix and stack sheet steps read the PR (its base branch): on a private repository, without this
+      # the read answers 403 and the checks fail in seconds, taken for an outage (factory#726).
+      pull-requests: read
     outputs:
       # The PR's own head (not the mix the checks ran on).
       sha: ${{ steps.head.outputs.sha }}
