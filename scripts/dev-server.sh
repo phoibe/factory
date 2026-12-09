@@ -235,19 +235,16 @@ own_number() {
 }
 
 # Runners this command made on this server that are offline on GitHub and have no folder here any more (an install
-# that failed halfway): deleted on GitHub, so that their number is used again instead of a new one.
-prune_dead() {
-  local id name labels status busy pruned=0
+# that failed halfway): « id name », to delete on GitHub so that their number is used again instead of a new one.
+dead_runners() {
+  local id name labels status busy
   while read -r id name labels status busy <&3; do
     [ -n "$id" ] && own_name "$name" && [ "$status" != online ] || continue
     [ -z "$(local_dir "$name")" ] || continue
-    gh api -X DELETE "repos/$REPO/actions/runners/$id" >/dev/null
-    warn "Runner $name retiré chez GitHub : hors ligne, il n'avait plus de dossier sur ce serveur"
-    pruned=1; CHANGED=1
+    printf '%s %s\n' "$id" "$name"
   done 3<<EOF
 $RUNNER_LIST
 EOF
-  if [ "$pruned" = 1 ]; then RUNNER_LIST=$(list_runners); fi
 }
 
 # Unregisters runner $2 (GitHub id $1) of folder $3, stops its service and deletes its folder.
@@ -263,7 +260,7 @@ remove_runner() {
 free_number() {
   local n
   for n in $(seq 1 "$WANTED"); do
-    if ! on_github "$PREFIX$n" && ! exists "$RUNNER_HOME/$SLUG-$n"; then printf '%s' "$n"; return; fi
+    if ! on_github "$PREFIX$n" && ! planned_dir "$RUNNER_HOME/$SLUG-$n"; then printf '%s' "$n"; return; fi
   done
 }
 
@@ -389,35 +386,41 @@ start_on_boot() {
   ok "Runner $(runner_name "$dir") : il garde son démarrage automatique ($unit)"
 }
 
-ensure_runners() {
-  say "Runners de $REPO sur le serveur"
-  local count=0 id name labels status busy dir n extras=""
-  CHANGED=0
-  # Read again here, not reused from the start: a runner may have taken a job during the install steps (minutes), and
-  # one busy with a job is never removed below.
-  RUNNER_LIST=$(list_runners)
-  prune_dead
-  # The list comes on fd 3: the commands inside the loop keep the terminal as their input.
+# A folder of this server, or one the plan being made adds (MADE, set by plan_runners only).
+MADE=""
+planned_dir() { exists "$1" || [[ $'\n'"$MADE"$'\n' == *$'\n'"$1"$'\n'* ]]; }
+
+# Everything ensure_runners does to the project's runners, light ones too when $1 is 1, one tab-separated action per
+# line, worked out from RUNNER_LIST and the folders of this server without changing anything. The space check counts
+# the « add » and « light-add » lines of this same plan (count_additions), so it counts exactly what the run adds.
+# GitHub's list and the folders change as the plan goes (runners pruned, added, removed) in local copies only.
+plan_runners() {
+  local light=$1 RUNNER_LIST=$RUNNER_LIST MADE="" count=0 id name labels status busy dir n extras="" here
+  local tab='	'
+  # Runners left by an install that failed halfway (offline, no folder here): deleted on GitHub first.
+  while read -r id name <&3; do
+    [ -n "$id" ] || continue
+    printf 'prune\t%s\t%s\n' "$id" "$name"
+    RUNNER_LIST=$(printf '%s\n' "$RUNNER_LIST" | awk -v n="$name" '$2!=n')
+  done 3<<EOF
+$(dead_runners)
+EOF
   while read -r id name labels status busy <&3; do
     [ -n "$id" ] || continue
-    # The light runner is not one of the two: never counted, never given the factory label (ensure_light_runner).
+    # The light runner is not one of the two: never counted, never given the factory label (light actions below).
     case ",$labels," in *",$LIGHT_LABEL,"*) continue ;; esac
     dir=$(local_dir "$name")
     if [ -z "$dir" ]; then
       if [ "$status" = online ]; then status="en ligne"; else status="hors ligne"; fi
-      warn "Runner $name ($status) pas sur ce serveur : je le laisse chez GitHub, sans le compter"
+      printf 'skip\t%s\t%s\n' "$name" "$status"
       continue
     fi
     count=$((count + 1))
-    case ",$labels," in
-      *",$LABEL,"*) ok "Runner $name déjà là, je le garde" ;;
-      *) gh api -X POST "repos/$REPO/actions/runners/$id/labels" -f "labels[]=$LABEL" >/dev/null
-         ok "Runner $name déjà là, je le garde (étiquette de la factory ajoutée)"; CHANGED=1 ;;
-    esac
-    start_on_boot "$dir"
+    case ",$labels," in *",$LABEL,"*) here=labelled ;; *) here=unlabelled ;; esac
+    printf 'keep\t%s\t%s\t%s\t%s\n' "$id" "$name" "$dir" "$here"
     n=$(own_number "$name")
     if [ -n "$n" ] && [ "$n" -gt "$WANTED" ] && [ "$dir" = "$RUNNER_HOME/$SLUG-$n" ]; then
-      extras="$extras$n $id $name ${busy:-false} $dir
+      extras="$extras$n$tab$id$tab$name$tab${busy:-false}$tab$dir
 "
     fi
   done 3<<EOF
@@ -426,63 +429,89 @@ EOF
   n=1
   while [ "$count" -lt "$WANTED" ]; do
     name="$PREFIX$n"
-    if on_github "$name" || exists "$RUNNER_HOME/$SLUG-$n"; then n=$((n + 1)); continue; fi
-    add_runner "$name" "$RUNNER_HOME/$SLUG-$n"
-    start_on_boot "$RUNNER_HOME/$SLUG-$n"
-    finish_install "$RUNNER_HOME/$SLUG-$n"
-    count=$((count + 1)); CHANGED=1; n=$((n + 1))
+    if on_github "$name" || planned_dir "$RUNNER_HOME/$SLUG-$n"; then n=$((n + 1)); continue; fi
+    plan_add "$name" "$RUNNER_HOME/$SLUG-$n"
+    count=$((count + 1)); n=$((n + 1))
   done
   # Numbers above $WANTED (left by an earlier install that went wrong): the project keeps runners 1 to $WANTED. Such a
   # runner moves to the lowest free number (the new one is added first), or simply goes when the project has enough.
   # One busy with a job is left alone, so that no work is cut off.
-  while read -r n id name busy dir <&4; do
+  while IFS="$tab" read -r n id name busy dir <&4; do
     [ -n "$n" ] || continue
-    if [ "$busy" = true ]; then
-      warn "Runner $name occupé par une tâche : je le laisse, relancez la commande plus tard pour le retirer"
-      continue
-    fi
+    if [ "$busy" = true ]; then printf 'busy\t%s\n' "$name"; continue; fi
     if [ "$count" -le "$WANTED" ]; then
       n=$(free_number)
       [ -n "$n" ] || continue
-      add_runner "$PREFIX$n" "$RUNNER_HOME/$SLUG-$n"
-      start_on_boot "$RUNNER_HOME/$SLUG-$n"
-      finish_install "$RUNNER_HOME/$SLUG-$n"
-      RUNNER_LIST=$(list_runners)
+      plan_add "$PREFIX$n" "$RUNNER_HOME/$SLUG-$n"
       count=$((count + 1))
     fi
-    remove_runner "$id" "$name" "$dir"
+    printf 'remove\t%s\t%s\t%s\n' "$id" "$name" "$dir"
+    RUNNER_LIST=$(printf '%s\n' "$RUNNER_LIST" | awk -v n="$name" '$2!=n')
     count=$((count - 1))
   done 4<<EOF
 $(printf '%s' "$extras" | sort -rn)
 EOF
-  if [ "$CHANGED" -eq 0 ]; then ok "Rien à ajouter : le projet a déjà ses $WANTED runners"; fi
-}
-
-# The light runners of the project on this server (« <host>-<project>-leger », then « …-leger-2 »): added once, then kept
-# and started on boot. Two, so that a short job waiting for something (the queue lock, a preview) never holds them all.
-ensure_light_runner() {
-  say "Runners légers de $REPO"
-  local n name dir here
+  printf 'numbered-done\n'
+  [ "$light" = 1 ] || return 0
+  # The light runners (« <prefix>leger », then « <prefix>leger-2 »): added once, then kept and started on boot.
+  printf 'light\n'
   for n in $(seq 1 "$WANTED_LIGHT"); do
     if [ "$n" = 1 ]; then name="${PREFIX}leger"; dir="$RUNNER_HOME/$SLUG-leger"
     else name="${PREFIX}leger-$n"; dir="$RUNNER_HOME/$SLUG-leger-$n"; fi
     here=$(local_dir "$name")
-    if on_github "$name" && [ -n "$here" ]; then
-      ok "Runner léger $name déjà là, je le garde"
-      start_on_boot "$here"
-      continue
-    fi
-    if on_github "$name"; then
-      warn "Un runner $name existe chez GitHub mais pas sur ce serveur : je n'y touche pas"
-      continue
-    fi
-    # A folder left by an install cut halfway: no runner on GitHub uses it.
-    if exists "$dir"; then remove_unit "$dir"; root rm -rf "$dir"; fi
-    add_runner "$name" "$dir" --no-default-labels --labels "$LIGHT_LABEL"
-    start_on_boot "$dir"
-    finish_install "$dir"
+    if on_github "$name" && [ -n "$here" ]; then printf 'light-keep\t%s\t%s\n' "$name" "$here"; continue; fi
+    if on_github "$name"; then printf 'light-foreign\t%s\n' "$name"; continue; fi
+    printf 'light-add\t%s\t%s\n' "$name" "$dir"
   done
-  echo "  La factory y envoie les petites étapes dans le quart d'heure (vérification automatique des runners)."
+  printf 'light-done\n'
+}
+
+# In plan_runners: runner $1 is added in folder $2, which GitHub then lists and this server then holds.
+plan_add() {
+  printf 'add\t%s\t%s\n' "$1" "$2"
+  RUNNER_LIST="$RUNNER_LIST
+0 $1 $LABEL offline false"
+  MADE="$MADE
+$2"
+}
+
+# The project's runners on this server: the plan of plan_runners carried out, light runners too when $1 is 1 (two,
+# so that a short job waiting for something, the queue lock or a preview, never holds them all).
+ensure_runners() {
+  say "Runners de $REPO sur le serveur"
+  local plan action a b c d
+  CHANGED=0
+  # Read again here, not reused from the start: a runner may have taken a job during the install steps (minutes), and
+  # one busy with a job is never removed.
+  RUNNER_LIST=$(list_runners)
+  plan=$(plan_runners "${1:-0}")
+  # The plan comes on fd 3: the commands inside the loop keep the terminal as their input.
+  while IFS='	' read -r action a b c d <&3; do
+    case "$action" in
+      prune) gh api -X DELETE "repos/$REPO/actions/runners/$a" >/dev/null
+             warn "Runner $b retiré chez GitHub : hors ligne, il n'avait plus de dossier sur ce serveur"; CHANGED=1 ;;
+      skip) warn "Runner $a ($b) pas sur ce serveur : je le laisse chez GitHub, sans le compter" ;;
+      keep) if [ "$d" = labelled ]; then ok "Runner $b déjà là, je le garde"
+            else gh api -X POST "repos/$REPO/actions/runners/$a/labels" -f "labels[]=$LABEL" >/dev/null
+                 ok "Runner $b déjà là, je le garde (étiquette de la factory ajoutée)"; CHANGED=1; fi
+            start_on_boot "$c" ;;
+      add) add_runner "$a" "$b"; start_on_boot "$b"; finish_install "$b"; CHANGED=1 ;;
+      busy) warn "Runner $a occupé par une tâche : je le laisse, relancez la commande plus tard pour le retirer" ;;
+      remove) remove_runner "$a" "$b" "$c" ;;
+      numbered-done) if [ "$CHANGED" -eq 0 ]; then ok "Rien à ajouter : le projet a déjà ses $WANTED runners"; fi ;;
+      light) say "Runners légers de $REPO" ;;
+      light-keep) ok "Runner léger $a déjà là, je le garde"; start_on_boot "$b" ;;
+      light-foreign) warn "Un runner $a existe chez GitHub mais pas sur ce serveur : je n'y touche pas" ;;
+      # A folder left by an install cut halfway: no runner on GitHub uses it.
+      light-add) if exists "$b"; then remove_unit "$b"; root rm -rf "$b"; fi
+                 add_runner "$a" "$b" --no-default-labels --labels "$LIGHT_LABEL"
+                 start_on_boot "$b"; finish_install "$b" ;;
+      light-done) echo "  La factory y envoie les petites étapes dans le quart d'heure (vérification automatique des runners)." ;;
+      *) die "Étape inconnue « $action » : rien de plus n'a été fait. Signalez-le." ;;
+    esac
+  done 3<<EOF
+$plan
+EOF
 }
 
 # ---- Place et installations interrompues (issue #745) -------------------------------------------
@@ -593,38 +622,12 @@ EOF
   fi
 }
 
-# The number of runners this run will add (add_runner calls of ensure_runners and ensure_light_runner), light
-# runners included when $1 is 1.
+# The number of runners this run will add, light runners included when $1 is 1: the « add » lines of the very plan
+# ensure_runners carries out, so the space check and the install cannot tell two stories.
 count_additions() {
-  local light=$1 count=0 add=0 slots=$WANTED extras=0 id name labels status busy dir n
-  while read -r id name labels status busy <&3; do
-    [ -n "$id" ] || continue
-    case ",$labels," in *",$LIGHT_LABEL,"*) continue ;; esac
-    dir=$(local_dir "$name")
-    [ -n "$dir" ] || continue
-    count=$((count + 1))
-    n=$(own_number "$name")
-    [ -n "$n" ] || continue
-    if [ "$n" -le "$WANTED" ]; then slots=$((slots - 1))
-    elif [ "$dir" = "$RUNNER_HOME/$SLUG-$n" ] && [ "${busy:-false}" != true ]; then extras=$((extras + 1)); fi
-  done 3<<EOF
-$RUNNER_LIST
-EOF
-  # The two the project lacks, then one per runner numbered above $WANTED that moves to a free number.
-  if [ "$count" -lt "$WANTED" ]; then add=$((WANTED - count)); slots=$((slots - add)); count=$WANTED; fi
-  while [ "$extras" -gt 0 ]; do
-    if [ "$count" -le "$WANTED" ]; then
-      if [ "$slots" -gt 0 ]; then add=$((add + 1)); slots=$((slots - 1)); fi
-    else count=$((count - 1)); fi
-    extras=$((extras - 1))
-  done
-  if [ "$light" = 1 ]; then
-    for n in $(seq 1 "$WANTED_LIGHT"); do
-      if [ "$n" = 1 ]; then name="${PREFIX}leger"; else name="${PREFIX}leger-$n"; fi
-      on_github "$name" || add=$((add + 1))
-    done
-  fi
-  printf '%s' "$add"
+  local plan
+  plan=$(plan_runners "$1")
+  printf '%s\n' "$plan" | awk -F'\t' '$1 == "add" || $1 == "light-add" { n++ } END { printf "%d", n }'
 }
 
 # The nearest folder that exists on the way to $RUNNER_HOME: the disk the runners are (or will be) written to.
@@ -762,8 +765,7 @@ main() {
   check_space "$additions"
   ensure_user
   install_software
-  ensure_runners
-  if [ "$light" = 1 ]; then ensure_light_runner; fi
+  ensure_runners "$light"
   say "C'est prêt 🎉 $WANTED runners prêts pour ${REPO#*/}"
   echo "  Ils apparaissent « Idle » (connectés) dans les réglages du projet : https://github.com/$REPO/settings/actions/runners"
   echo "  Ils redémarrent tout seuls avec le serveur. Pour un autre projet privé, relancez la même commande avec son nom."

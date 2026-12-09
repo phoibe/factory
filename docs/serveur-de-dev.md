@@ -70,11 +70,13 @@ choisissez par numéro.
      touche jamais un runner qui fonctionne, ni un runner occupé par une tâche, ni un runner installé à la main.
    - Avant d'ajouter quoi que ce soit, elle vérifie qu'il y a la place pour **tous** les runners à ajouter, en
      gardant 5 % du disque libre. Sinon, elle s'arrête avec trois chiffres : la place libre, la place nécessaire et
-     ce qu'il manque. Rien n'est écrit sur le serveur et aucun runner n'est inscrit chez GitHub : faites de la
-     place, puis relancez la commande.
+     ce qu'il manque. Aucun runner n'est écrit sur le serveur ni inscrit chez GitHub (seul le relevé de la place,
+     quelques petits fichiers, est mis en place, voir l'étape 4) : faites de la place, puis relancez la commande.
 3. Elle fait démarrer les runners tout seuls à chaque redémarrage du serveur. Les nouveaux runners tournent sous
    un compte à part du serveur, qui n'a pas accès à votre connexion GitHub.
 4. Elle met en place le relevé de la place libre du serveur (voir plus bas) et en envoie un premier tout de suite.
+   Elle le fait avant de vérifier la place, même quand l'ajout est ensuite refusé : le panneau montre ainsi la place
+   libre d'un serveur trop plein.
 5. Elle affiche « C'est prêt » avec le lien pour vérifier.
 
 ### Vérifier que ça marche
@@ -199,9 +201,9 @@ relevé en place et en envoie un tout de suite. Si elle dit que la place libre n
 connexion GitHub du serveur ne marche pas pour le relevé (expirée, ou valable seulement dans ce terminal) : tapez
 `gh auth login` sur le serveur, connectez-vous comme la première fois, puis relancez la commande.
 
-**La commande refuse d'ajouter un runner par manque de place, et c'est mon premier projet sur ce serveur.** Le relevé
-de la place n'est mis en place qu'une fois cette vérification passée : le panneau affiche donc « place libre
-inconnue » jusque-là. Faites de la place, puis relancez la commande.
+**La commande refuse d'ajouter un runner par manque de place, et c'est mon premier projet sur ce serveur.** Aucun
+runner n'a été écrit ni inscrit, mais le relevé de la place est déjà en place : le panneau montre la place libre du
+serveur dans les minutes qui suivent. Faites de la place, puis relancez la commande.
 
 **Je ne sais plus si je l'ai déjà lancée.** Relancez-la sans crainte : elle ne change rien si tout est déjà en place,
 et le dit (« Rien à ajouter »).
@@ -247,7 +249,9 @@ même commande.
   runner est en fait en ligne, seul le repère est retiré. Ce ménage, et celui des dossiers laissés par une version
   plus ancienne, passent avant la mesure de la place : la place qu'ils libèrent est comptée. Le relevé de la place
   est installé avant ce contrôle, même quand l'ajout est ensuite refusé (il n'écrit que de petits fichiers de
-  l'administrateur, aucun runner).
+  l'administrateur, aucun runner). Le nombre de runners à ajouter que ce contrôle compte vient du plan même que
+  la commande suit ensuite (`plan_runners` : runners hors ligne sans dossier retirés chez GitHub, numéros libres,
+  runners en trop, runners légers), si bien que le contrôle et l'installation ne peuvent pas compter autrement.
 - Réservation de la machine (issue #740, ADR 0048 à 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
   sous `.factory/scripts/machine-turn.mjs`. La machine est tenue par un `flock` sur `/run/lock/factory-machine.lock`
   (le fichier de la factory, distinct de `/run/lock/pulsar-suites.lock` des Pulsars) ; l'état est dans le dossier

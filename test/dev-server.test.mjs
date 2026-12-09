@@ -494,6 +494,29 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.doesNotMatch(again.log, /config\.sh|DELETE|disable --now/);
   });
 
+  test('light runners offline on GitHub with no folder here are counted: they are installed again, so the room is checked for them', async () => {
+    const first = await run(['phoibe/prive', '--leger']);
+    for (const d of ['phoibe-prive-leger', 'phoibe-prive-leger-2']) rmSync(join(first.fake, 'runners', d), { recursive: true });
+    writeFileSync(join(first.fake, 'runners.txt'), first.runners.replace(/^(\d+ devbox-prive-leger\S* factory-leger) online$/gm, '$1 offline'));
+    // 72 GB, archive cached: two runners need 1.4 GB + 3.6 GB kept free = 5.0 GB; 4.0 GB free.
+    disk(72 * GB, 4 * GB, first.fake);
+    const r = await run(['phoibe/prive', '--leger'], { fake: first.fake });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /Pas assez de place sur le serveur pour ajouter 2 runners/);
+    assert.doesNotMatch(r.log, /config\.sh|registration-token/);
+  });
+
+  test('a runner of this server\'s name on GitHub only, beside one numbered above two: nothing to add, a full disk is no refusal', async () => {
+    const fake = await threeRunners();
+    // Runner 1 stays online on GitHub (same host name on another machine) but has no folder here.
+    rmSync(join(fake, 'runners', 'phoibe-prive-1'), { recursive: true });
+    rmSync(join(fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-1.service'));
+    disk(72 * GB, Math.floor(0.01 * 72 * GB), fake);
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, /config\.sh|registration-token/);
+  });
+
   test('the room is enough when it is exactly what is needed, not one MB less', async () => {
     const total = 72 * GB;
     const fit = await run(['phoibe/prive'], { fake: disk(total, required(2, total)) });
