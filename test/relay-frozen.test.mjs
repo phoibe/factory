@@ -78,6 +78,39 @@ test('a vanished run on the dev server is noted with its cause', async () => {
   assert.equal(notesOf(seen, pr)[0]?.cause, 'server');
 });
 
+// A relaunch is dispatched on the default branch: its jobs hang on main's commit, not on the PR's (like GitHub).
+test("a relaunch that vanished on the dev server is the cause of the next one", async () => {
+  const { seen, spy } = spying();
+  const w = createWorld({ config: base, spy, lost: () => [`no-run`, 'vanished'][seen.dispatched.length] ?? null });
+  const n = await w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] });
+  const pr = w.prOf(n);
+  await until(w, () => seen.dispatched.length === 2);
+  const second = notesOf(seen, pr).filter((s) => s.tries === 2);
+  assert.ok(second.length, JSON.stringify(notesOf(seen, pr)));
+  assert.ok(second.every((s) => s.cause === 'server'), JSON.stringify(second));
+  await w.settle();
+  assert.ok(w.get(pr).merged_at);
+});
+
+// After green checks with a recette, the card keeps factory:checks while its preview is checked (a preview watch
+// note): that is the preview stage, never a frozen checks stage.
+test('a card waiting for its preview check is not a frozen checks stage', async () => {
+  const seen = { checksFor: [], previews: 0 };
+  const spy = (gh) => ({ ...gh, dispatch: async (wf, ref, inputs) => {
+    const p = JSON.parse(inputs?.payload || '{}');
+    if (p.previewCheck) { seen.previews++; return undefined; } // the preview run waits for the dev server
+    if (p.checksFor) seen.checksFor.push(p.checksFor);
+    return gh.dispatch(wf, ref, inputs);
+  } });
+  const w = createWorld({ config: base, previews: true, spy });
+  const n = await w.owner.openIssue({ title: 'Export', labels: [L.feature] });
+  await w.owner.say(n, 'go');
+  const pr = w.prOf(n);
+  assert.ok(seen.previews >= 1 && w.labels(pr).includes(L.checks), 'the card waits for its preview check');
+  await w.wait(60);
+  assert.deepEqual(seen.checksFor, [], w.log.filter((l) => /frozen/.test(l)).join('\n'));
+});
+
 test('a queued job with no step is not frozen', async () => {
   const { w, pr, seen } = await lostOnce('queued');
   await w.wait(60);

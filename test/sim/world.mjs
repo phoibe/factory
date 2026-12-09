@@ -196,6 +196,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     openRuns: async () => runs.filter(isOpen).map(({ id, status, head_sha }) => ({ id, status: status || 'in_progress', head_sha })),
     runJobs: async (id) => runs.find((r) => r.id === id)?.jobs || [],
     commitJobs: async (sha) => jobRuns.get(sha) || [],
+    runsSince: async (wf, since) => runs.filter((r) => !isOpen(r) && Date.parse(r.created_at || 0) >= Date.parse(since)).map(({ id, status, conclusion, event, head_sha, created_at }) => ({ id, status: status || 'completed', conclusion, event, head_sha, created_at })),
     jobAnnotations: async () => [],
     ...(chaos ? {
       failedRuns: async () => runs.filter((r) => r.conclusion === 'failure').map(({ id, event, created_at, updated_at, run_attempt }) => ({ id, event, created_at, updated_at, run_attempt })),
@@ -273,7 +274,11 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       return undefined;
     }
   }
-  const jobRun = (sha, entry) => jobRuns.set(sha, [...(jobRuns.get(sha) || []), { id: ++seq, status: 'completed', started_at: iso(), completed_at: iso(), ...entry }]);
+  const jobRun = (sha, entry) => {
+    const job = { id: ++seq, status: 'completed', started_at: iso(), completed_at: iso(), ...entry };
+    jobRuns.set(sha, [...(jobRuns.get(sha) || []), job]);
+    return job;
+  };
   // A run GitHub still shows as under way: an explicit status, else one whose jobs have not all ended (chaos's runs).
   const isOpen = (r) => (r.status ? r.status !== 'completed' : r.conclusion === null && (r.jobs || []).length > 0);
 
@@ -291,7 +296,14 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       const attempt = (checksAsked.get(pr.number) || 0) + 1;
       checksAsked.set(pr.number, attempt);
       const gone = pr.dirty ? null : lost(pr.number, attempt);
-      if (gone === 'vanished') jobRun(pr.sha, { name: 'checks', conclusion: 'cancelled', labels: ['self-hosted'], steps: [] });
+      // A run started by a PR event hangs on the PR's commit; a dispatched one (`checksFor`) on the default branch's.
+      // Only the lost passes are put there: the checks and report jobs that ran stay on the PR's commit, where
+      // reportLost looks for a lost report (gh.checkRuns), so that the chaos passages keep their replay.
+      const onCommit = name === 'workflow_dispatch' ? tipSha() : pr.sha;
+      if (gone === 'vanished') {
+        const lostJob = jobRun(onCommit, { name: 'checks', conclusion: 'cancelled', labels: ['self-hosted'], steps: [] });
+        runs.push({ id: runs.length + 1, status: 'completed', conclusion: 'cancelled', event: name, head_sha: onCommit, created_at: iso(), jobs: [lostJob] });
+      }
       if (gone === 'queued') runs.push({ id: runs.length + 1, status: 'queued', head_sha: tipSha(), jobs: [{ id: ++seq, name: 'checks', status: 'queued', conclusion: null, labels: ['self-hosted'], steps: [] }] });
       const result = pr.dirty || gone ? null : checks(pr); // GitHub starts no checks on a conflicted PR
       if (result) jobRun(pr.sha, { name: 'checks', conclusion: result });

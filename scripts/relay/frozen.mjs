@@ -7,7 +7,8 @@ import { isRateLimited } from '../lib/ratelimit.mjs';
 import { isLostTurn } from '../lib/lock.mjs';
 import { trustedCard } from '../lib/trust.mjs';
 import { readOutage } from '../lib/outage.mjs';
-import { readFrozen, writeFrozen, frozenStep, frozenCause, FROZEN_MAX_TRIES } from '../lib/frozen.mjs';
+import { readWatch } from '../lib/watch.mjs';
+import { readFrozen, writeFrozen, frozenStep, frozenCause, FROZEN_MAX_TRIES, FROZEN_MS } from '../lib/frozen.mjs';
 import { PROJECT_WORKFLOW, turnStepName, prIssue, names, inPlace } from './shared.mjs';
 
 // The jobs of each machine stage, by name: « checks », or « <caller> / checks » from a reusable workflow.
@@ -62,10 +63,30 @@ export function frozenPart(ctx) {
     }
   }
 
-  // Why the stage froze, from its latest jobs on the commit (one per name) and their annotations (refused on a private
-  // project without the « checks » right: then none).
-  async function causeOf(kind, sha) {
-    const jobs = ((await gh.commitJobs?.(sha).catch(() => null)) || []).filter(inFamily(kind));
+  // The stage's jobs of this PR in the runs that ended since `since` and do not hang on its commit: a pass dispatched
+  // on the default branch (`checksFor` from the end of an agent run, a delivery, this guard's relaunches) hangs on
+  // main's commit. Such a job is the PR's when it carries its « Machine turn » step, or when it has no step at all
+  // (lost before starting: its PR is unknown, and whatever lost it, a dead dev server, lost the PR's too).
+  async function dispatchedJobs(kind, { pr, sha, since }) {
+    if (!gh.runsSince || !gh.runJobs) return [];
+    const turn = turnStepName(pr);
+    const out = [];
+    for (const run of (await gh.runsSince(PROJECT_WORKFLOW, new Date(since).toISOString())) || []) {
+      if (run.head_sha === sha) continue; // already read with the commit's jobs
+      for (const j of (await gh.runJobs(run.id)) || []) {
+        if (inFamily(kind)(j) && (!(j.steps || []).length || j.steps.some((s) => s.name === turn))) out.push(j);
+      }
+    }
+    return out;
+  }
+
+  // Why the stage froze, from its latest jobs (one per name: on the PR's commit, or dispatched for it since `since`)
+  // and their annotations (refused on a private project without the « checks » right: then none). An unreadable list
+  // gives what could be read.
+  async function causeOf(kind, { pr, sha, since }) {
+    const onCommit = ((await gh.commitJobs?.(sha).catch(() => null)) || []).filter(inFamily(kind));
+    const dispatched = await dispatchedJobs(kind, { pr, sha, since }).catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; return []; });
+    const jobs = [...onCommit, ...dispatched];
     const latest = new Map();
     for (const j of jobs) {
       const key = String(j.name || '').replace(/^.*\/ /, '');
@@ -107,15 +128,21 @@ export function frozenPart(ctx) {
     // A recognised passing outage has its own schedule (retryOutages), and its block its own « réessaie ».
     const outage = readOutage(pr.body);
     if (outage?.sha === sha && (outage.next || outage.blocked)) return;
+    // Green checks whose preview is being checked keep factory:checks: that is the preview stage, not this one.
+    const watch = readWatch(pr.body);
+    if (watch?.kind === 'preview' && watch.sha === sha) return;
     const running = await stageRunning('checks', { pr: n, sha }, pass);
     const lastEventAt = Date.parse(pr.updated_at || '') || 0;
-    const { action, state } = frozenStep(readFrozen(pr.body), { sha, now: now(), running, lastEventAt });
+    const noted = readFrozen(pr.body);
+    const { action, state } = frozenStep(noted, { sha, now: now(), running, lastEventAt });
     if (action === 'wait' || action === 'blocked') return;
     if (action === 'block') return log(`guard: checks of #${n} frozen after ${state.tries} tries: not blocked yet`);
     let body = pr.body;
     let note = { ...state, kind: 'checks' };
     if (action === 'retry') {
-      note = { ...note, cause: await causeOf('checks', sha) };
+      // The passes of this stage since a little before its last move (or its last relaunch).
+      const since = Math.min(lastEventAt, noted?.sha === sha && Number(noted.at) ? Number(noted.at) : Infinity) - FROZEN_MS;
+      note = { ...note, cause: await causeOf('checks', { pr: n, sha, since }) };
       body = writeFrozen(body, note);
       // Written before the dispatch (started: false): a failed dispatch is made again next pass without a try more.
       await gh.updateIssue(n, { body });
@@ -147,5 +174,5 @@ export function frozenPart(ctx) {
     }
   }
 
-  return { frozenStages, stageRunning, clearFrozen, openRunJobs, causeOf, frozenChecks };
+  return { frozenStages, stageRunning, clearFrozen, openRunJobs, dispatchedJobs, causeOf, frozenChecks };
 }

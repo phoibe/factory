@@ -366,6 +366,8 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
       }
       return [...runs.values()];
     },
+    // The runs of a workflow ended since `since` (ISO time), newest first.
+    runsSince: (workflow, since) => paginate(`/repos/{repo}/actions/workflows/${workflow}/runs?status=completed&created=${enc(`>=${since}`)}&per_page=100`, undefined, 'workflow_runs'),
     // Every job of every run made on one commit (all workflows; each run's latest attempt), flattened.
     commitJobs: async (sha) => {
       const jobs = [];

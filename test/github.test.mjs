@@ -601,3 +601,10 @@ test("jobAnnotations reads a job's annotations", async () => {
   assert.equal((await gh.jobAnnotations(70))[0].message, 'No space left on device');
   assert.ok(urls[0].includes('/check-runs/70/annotations'));
 });
+
+test('runsSince reads the ended runs of a workflow created since a time, on all their pages', async () => {
+  const urls = [];
+  const gh = recording([listed({ total_count: 2, workflow_runs: [{ id: 4 }] }, '<https://api.github.com/next>; rel="next"'), listed({ total_count: 2, workflow_runs: [{ id: 5 }] })], urls);
+  assert.deepEqual((await gh.runsSince('factory.yml', '2026-12-09T20:00:00.000Z')).map((r) => r.id), [4, 5]);
+  assert.ok(urls[0].includes('/actions/workflows/factory.yml/runs?status=completed&created=%3E%3D2026-12-09T20%3A00%3A00.000Z'), urls[0]);
+});
