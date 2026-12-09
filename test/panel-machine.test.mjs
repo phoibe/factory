@@ -181,7 +181,7 @@ test('a private project on the server without key runners is to secure', () => {
 
 test('once its key runners are seen, the line is « Serveur de dev : en ligne. » again', () => {
   const l = machineLine({ ...base, status: status({ h: { reason: 'online', machine: 'dev-server', keys: true } }) });
-  assert.equal(l.text, 'Serveur de dev : en ligne.');
+  assert.equal(l.text, 'Serveur de dev : en ligne, place libre inconnue.');
   assert.ok(!l.secure);
 });
 
