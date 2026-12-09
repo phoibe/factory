@@ -161,3 +161,21 @@ test('lost lines alone are refused once per set of lines; files or other lines a
   assert.ok(guardDecision(text, () => found({ lines: LOST, files: ['other.js'] })));
   assert.ok(guardDecision(text, () => found({ lines: [{ file: 'shared.js', line: 'other line' }] })));
 });
+
+// Real data (#731): the hook journals during the merge, so the merge commit carries journal files.
+test('journal files committed inside the merge commit are not a loss', () => {
+  const r = scenario();
+  r.git('merge', '-q', '--no-commit', 'origin/main');
+  r.write('.factory/journal/run.jsonl', '{"kind":"test","ok":true}\n');
+  r.commit('fusionne main');
+  assert.equal(findings(r), null);
+});
+
+test('a run on the base branch itself is not judged', () => {
+  const r = scenario();
+  r.git('checkout', '-q', '-b', 'main');
+  r.git('merge', '-q', '--no-commit', 'origin/main');
+  r.git('checkout', 'HEAD', '--', 'other.js');
+  r.commit('fusionne main');
+  assert.equal(findings(r), null);
+});

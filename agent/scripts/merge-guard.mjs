@@ -8,6 +8,8 @@ import { createHash } from 'node:crypto';
 export const MERGE_GUARD_MAX = 3;
 // Files the factory rebuilds itself after an update: never counted as a loss.
 export const REGENERATED = ['docs/specs/README.md'];
+// The run's own journal: the hook writes it during the merge too, so the merge commit carries it.
+const ignored = (f) => REGENERATED.includes(f) || f.startsWith('.factory/journal/');
 
 // Quoted strings are text, not commands (`echo "git push"`, `git commit -m "then git push"`).
 const QUOTED = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
@@ -46,6 +48,8 @@ export function mergeFindings(git, baseRef) {
   const branch = out(['rev-parse', '--abbrev-ref', 'HEAD']);
   if (branch === 'HEAD') return null; // detached
   out(['rev-parse', '--verify', '--quiet', baseRef]);
+  // The base branch itself (origin/HEAD names it through its symbolic ref): not an update.
+  if ([baseRef, out(['rev-parse', '--abbrev-ref', baseRef])].includes(`origin/${branch}`)) return null;
   if (isAncestor('HEAD', baseRef)) return null; // the base branch itself, or nothing of its own
   const not = [baseRef];
   try { out(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`]); not.push(`refs/remotes/origin/${branch}`); } catch { /* never pushed */ }
@@ -74,8 +78,8 @@ export function mergeFindings(git, baseRef) {
     if (old !== p) {
       const request = new Set([...list(git(['diff', '--name-only', '--no-renames', old, before])),
         ...list(git(['log', '--no-merges', '--name-only', '--format=', 'HEAD', '--not', baseRef, before]))]);
-      files = list(git(['diff', '--name-only', '--no-renames', p, 'HEAD'])).filter((f) => !request.has(f) && !REGENERATED.includes(f));
-      const bothSides = list(git(['diff', '--name-only', '--no-renames', old, p])).filter((f) => request.has(f) && !REGENERATED.includes(f));
+      files = list(git(['diff', '--name-only', '--no-renames', p, 'HEAD'])).filter((f) => !request.has(f) && !ignored(f));
+      const bothSides = list(git(['diff', '--name-only', '--no-renames', old, p])).filter((f) => request.has(f) && !ignored(f));
       for (const file of bothSides) {
         const added = [...new Set(String(git(['diff', '-U0', '--no-renames', old, p, '--', file])).split('\n')
           .filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1).trim()).filter(Boolean))];
@@ -112,7 +116,9 @@ export function guardRefusal(findings, refusalNumber) {
   if (files.length) {
     parts.push('', 'Ces fichiers, que la demande ne touchait pas, ne sont plus identiques à la version commune :',
       ...files.slice(0, SHOWN_FILES).map((f) => `- ${f}`), ...(files.length > SHOWN_FILES ? [`- … et ${files.length - SHOWN_FILES} autres`] : []),
-      `Remets-les comme dans la version commune : \`git checkout ${base} -- <fichier>\`, puis committe.`);
+      `Remets-les comme dans la version commune : \`git checkout ${base} -- <fichier>\`, puis committe. `
+      + 'Si le changement appartient vraiment à la demande (par exemple du code de la demande que la version commune a déplacé '
+      + 'dans ce fichier), fais-le dans un commit séparé après la fusion, pas dans le commit de fusion.');
   }
   if (lines.length) {
     parts.push('', 'Ces lignes apportées par la version commune ont disparu de fichiers modifiés des deux côtés :',
