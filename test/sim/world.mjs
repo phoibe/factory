@@ -291,6 +291,12 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     const decided = await job(run, 'decide', 'decide', () => relayFor().handle(eventFromPayload(name, p, now), { ownerLogin: OWNER }));
     if (!decided) return;
     const { outputs } = decided;
+    // A run that asks for no checks still lists its checks and report jobs, skipped, with no step (like GitHub): a
+    // tick every 5 minutes, and every event. Kept as an ended run (a PR event's on the PR's commit, else on main's).
+    if (outputs.checks !== 'true') {
+      const skipped = (job) => ({ id: ++seq, name: job, status: 'completed', conclusion: 'skipped', started_at: iso(), completed_at: iso(), steps: [] });
+      runs.push({ id: runs.length + 1, status: 'completed', conclusion: 'success', event: name, head_sha: name === 'pull_request' ? p.pull_request?.head?.sha : tipSha(), created_at: iso(), jobs: [skipped('checks'), skipped('report')] });
+    }
     if (outputs.checks === 'true') {
       const pr = get(outputs.pr);
       const attempt = (checksAsked.get(pr.number) || 0) + 1;
@@ -457,7 +463,10 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       }
     },
     // One wake-up of the guard (a tick), not played yet: `settle` plays it.
-    tick: () => { events.push({ eventName: 'schedule', p: { repository } }); },
+    // `dispatched`: a tick asked by the relay itself (`{"tick":true}` dispatch), not GitHub's schedule.
+    tick: ({ dispatched = false } = {}) => {
+      events.push(dispatched ? { eventName: 'workflow_dispatch', p: { inputs: { payload: JSON.stringify({ tick: true }) }, repository, sender: sender('bot') } } : { eventName: 'schedule', p: { repository } });
+    },
     // Time passes with no tick at all: GitHub's schedule runs only a few times a day (issue #674).
     idle: (minutes) => { now += minutes * MIN; },
     // An idea the agent files during a build or a general review: it waits for the owner's sorting.

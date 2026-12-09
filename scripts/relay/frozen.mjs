@@ -21,6 +21,8 @@ export const FAMILIES = {
 const named = (name) => (j) => new RegExp(`(^|/ )${name}$`).test(j?.name || '');
 const inFamily = (kind) => (j) => FAMILIES[kind].some((name) => named(name)(j));
 const open = (j) => j?.status !== 'completed';
+// How far back the cause of a frozen stage is looked for in the runs dispatched on the default branch.
+export const CAUSE_WINDOW_MS = 2 * 60 * 60_000;
 
 export function frozenPart(ctx) {
   const { gh, repo, env, now, log, sleep } = ctx;
@@ -67,12 +69,15 @@ export function frozenPart(ctx) {
   // on the default branch (`checksFor` from the end of an agent run, a delivery, this guard's relaunches) hangs on
   // main's commit. Such a job is the PR's when it carries its « Machine turn » step, or when it has no step at all
   // (lost before starting: its PR is unknown, and whatever lost it, a dead dev server, lost the PR's too).
+  // GitHub's schedule never asks for checks: its runs are not read (a tick every 5 minutes). Never further back than
+  // CAUSE_WINDOW_MS: a pass lost earlier is not what froze the stage, and a card frozen for days would read every run.
   async function dispatchedJobs(kind, { pr, sha, since }) {
     if (!gh.runsSince || !gh.runJobs) return [];
     const turn = turnStepName(pr);
     const out = [];
-    for (const run of (await gh.runsSince(PROJECT_WORKFLOW, new Date(since).toISOString())) || []) {
-      if (run.head_sha === sha) continue; // already read with the commit's jobs
+    const from = Math.max(since, now() - CAUSE_WINDOW_MS);
+    for (const run of (await gh.runsSince(PROJECT_WORKFLOW, new Date(from).toISOString())) || []) {
+      if (run.head_sha === sha || run.event === 'schedule') continue; // on the commit: already read with its jobs
       for (const j of (await gh.runJobs(run.id)) || []) {
         if (inFamily(kind)(j) && (!(j.steps || []).length || j.steps.some((s) => s.name === turn))) out.push(j);
       }
@@ -86,7 +91,8 @@ export function frozenPart(ctx) {
   async function causeOf(kind, { pr, sha, since }) {
     const onCommit = ((await gh.commitJobs?.(sha).catch(() => null)) || []).filter(inFamily(kind));
     const dispatched = await dispatchedJobs(kind, { pr, sha, since }).catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; return []; });
-    const jobs = [...onCommit, ...dispatched];
+    // A skipped job never ran: every run that asks for no checks lists its checks job so (a tick, any event).
+    const jobs = [...onCommit, ...dispatched].filter((j) => j.conclusion !== 'skipped');
     const latest = new Map();
     for (const j of jobs) {
       const key = String(j.name || '').replace(/^.*\/ /, '');
