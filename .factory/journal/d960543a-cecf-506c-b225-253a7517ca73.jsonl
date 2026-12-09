@@ -115,3 +115,4 @@
 {"t":"2026-12-09T22:02:19.108Z","kind":"test","cmd":"(npm test 2>&1 | tail -25) ","ok":true,"id":"toolu_01JH7XYgK8ndV7yR7z5b6X9Q"}
 {"t":"2026-12-09T22:07:17.398Z","kind":"skill","name":"security-review","id":"toolu_01WdLHo12hxPMYaVWs5TpkCV"}
 {"t":"2026-12-09T22:07:29.879Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"security","label":"Sécurité","id":"toolu_0111Y9THvhiUyQQKiHtY4QaD"}
+{"t":"2026-12-09T22:13:26.333Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nanchor=…\nadd=…\nassert anchor in s\ns=…\nopen(p,'w',encoding='utf-8').write(s)\nEOF\ntimeout 900 npm test 2>&1 | grep -E \"^# (tests|pass|fail)\" ","ok":true,"id":"toolu_01QA3Diuu8VjVBv71bvh41Sq"}
