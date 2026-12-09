@@ -1,0 +1,67 @@
+// Issue #734: the guide, the stack sheet, the « Pièges connus » rule, the workflows, the 15-minute check and the
+// install command all describe the same split (code runners, key runners) with the same names.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import * as families from '../scripts/lib/job-families.mjs';
+import * as runners from '../scripts/lib/runners.mjs';
+import { installCommand } from '../panel/machine.mjs';
+
+const read = (path) => readFileSync(path, 'utf8');
+
+test('the guide describes the two accounts and the 4 runners, and no longer the light runner option', () => {
+  const guide = read('docs/serveur-de-dev.md');
+  assert.match(guide, /compte des clés/i);
+  assert.match(guide, /compte du code/i);
+  assert.match(guide, /4 runners/);
+  assert.ok(guide.includes('Séparation vérifiée'));
+  assert.ok(guide.includes('C\'est prêt'));
+  assert.ok(guide.includes('À sécuriser : relancez la commande d\'installation sur le serveur'));
+  assert.doesNotMatch(guide, /--leger|runners? légers?/i);
+});
+
+test('the « Pièges connus » rule cites a protection that exists', () => {
+  const claude = read('CLAUDE.md');
+  const parts = claude.split(/^## /m);
+  const last = parts[parts.length - 1];
+  assert.match(last, /^Pièges connus\s*\n/);
+  const line = last.split('\n').find((l) => l.includes('Cas : #734'));
+  assert.ok(line, 'a rule for #734');
+  const cited = line.match(/Tenue par :[^`]*`([^`]+\.test\.mjs)`/);
+  assert.ok(cited, 'the rule names its test file');
+  assert.ok(existsSync(cited[1]), `${cited[1]} exists`);
+});
+
+test('the workflows, the check and the install command agree on the names', () => {
+  assert.equal(families.KEYS_VAR, runners.KEYS_VAR);
+  const script = read('scripts/dev-server.sh');
+  assert.match(script, new RegExp(`^KEY_LABEL=${runners.KEY_LABEL}$`, 'm'));
+  assert.match(script, new RegExp(`^LIGHT_LABEL=${runners.LEGACY_LIGHT_LABEL}$`, 'm'));
+  assert.ok(read('.github/workflows/relay.yml').includes(runners.KEYS_VAR));
+});
+
+test('the key runners are always registered without the default labels, so the check never counts them as code runners', () => {
+  const script = read('scripts/dev-server.sh');
+  const keyCalls = script.split('\n').filter((l) => /^\s*add_runner\b/.test(l) && l.includes('$KEY_LABEL'));
+  assert.ok(keyCalls.length > 0, 'the script registers key runners');
+  for (const call of keyCalls) assert.match(call, /--no-default-labels/);
+  // Every registration as the key account carries the key label.
+  for (const call of script.split('\n').filter((l) => /^\s*add_runner\s+"\$KEY_USER"/.test(l))) assert.match(call, /--labels "\$KEY_LABEL"/);
+  // A key runner as the command registers it (its one label) is never counted as a code runner by the check.
+  const keyRunner = { status: 'online', labels: [{ name: runners.KEY_LABEL }] };
+  assert.equal(runners.onlineRunners([keyRunner], runners.DEFAULT_LABELS), 0);
+  assert.equal(runners.onlineRunners([keyRunner], [runners.KEY_LABEL]), 1);
+});
+
+test('the panel and the Mac tools give the same install command', () => {
+  const line = read('scripts/factory.sh').split('\n').find((l) => /^\s*local cmd=/.test(l));
+  assert.ok(line, 'factory.sh builds the command');
+  const built = line.replace(/^\s*local cmd="/, '').replace(/"\s*$/, '').replace('$REPO', 'phoibe/mon-appli');
+  assert.equal(installCommand('phoibe/mon-appli'), built);
+});
+
+test('the stack sheet says 4 runners per private project', () => {
+  const stack = read('STACK.md');
+  assert.match(stack, /4 runners par projet/);
+  assert.doesNotMatch(stack, /2 runners par projet/);
+});
