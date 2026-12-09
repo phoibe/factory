@@ -886,6 +886,7 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .usage-quality { margin-top: 24px; }
 .usage-quality .usage-field { width: max-content; min-width: 14em; margin: 0 0 12px; }
 .usage-quality .usage-empty, .usage-quality .usage-note { margin: 12px 0 0; }
+.usage-quality .usage-empty { max-width: 640px; }
 .quality-error { margin: 0 0 8px; color: var(--danger); }
 #quality-retry { margin: 0 0 12px; }
 .quality-table { table-layout: fixed; max-width: 640px; }

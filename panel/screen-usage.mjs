@@ -265,7 +265,7 @@ const NOTES_KEY = 'factory.quality.notes'; // blob sha → rounds (or null): a n
 const NOTES_KEPT = 500;
 const PULL_PAGES = 3;
 const QUALITY_EMPTY = 'Aucune demande livrée ces 8 dernières semaines.';
-const NOT_ENOUGH = 'Pas encore assez de semaines pour comparer.';
+const NOT_ENOUGH = 'Pas encore assez de semaines à montrer.';
 const NO_DATA = 'aucune donnée'; // an empty cell, for screen readers only
 
 const freshQuality = () => ({ seq: 0, loading: true, repos: [], read: [], selected: 'all', retrying: false, focusRetry: false });

@@ -130,7 +130,7 @@ test('un projet sans demande livrée récente affiche un message clair au lieu d
   });
 });
 
-test('le bloc dit qu il n a pas encore assez de semaines pour comparer, tant que c est le cas', async () => {
+test('le bloc dit qu il n a pas encore assez de semaines à montrer, tant que c est le cas', async () => {
   await withPanel({ repos: ['o/r', 'o/s'], quality: { 'o/r': R(), 'o/s': S() } }, async ({ page, url }) => {
     await openUsage(page, url);
     assert.ok(await page.locator('#quality .usage-note').isVisible());
