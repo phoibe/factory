@@ -88,3 +88,7 @@
 {"t":"2026-12-09T21:04:36.203Z","kind":"test","cmd":"sed -i \"s/step('Machine turn (PR #12)', 'waiting', 70)), 'o\\/wheel'/step('Machine turn (PR #12)', 'waiting', 5)), 'o\\/wheel'/\" e2e/machine-turn.e2e.mjs && grep -c \"'waiting', 70\" e2e/machine-turn.e2e.","ok":false,"id":"toolu_01BbLcGeNQ75fAMkfG3dGgnm"}
 {"t":"2026-12-09T21:05:02.940Z","kind":"test","cmd":"S=… npm test > $S/npmtest.txt 2>&1; echo \"exit $?\"; grep -E \"^# (tests|pass|fail)\" $S/npmtest.txt; grep -E \"^not ok|^    not ok\" $S/npmtest.txt | head","ok":true,"id":"toolu_01KQ26ZeEWTJop6quMiBSpw1"}
 {"t":"2026-12-09T21:06:44.456Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 590 node --test e2e/machine-turn.e2e.mjs e2e/dev-disk.e2e.mjs e2e/machine.e2e.mjs e2e/phone-widths.e2e.mjs e2e/board-first.e2e.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)|error:","ok":true,"id":"toolu_01KHDswqEKuo6yePujhogCAL"}
+{"t":"2026-12-09T21:07:30.830Z","kind":"skill","name":"requesting-code-review","id":"toolu_01LhURFmwdMUtG7JdBBjPRmD"}
+{"t":"2026-12-09T21:07:39.857Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"final-review","label":"Relecture finale","id":"toolu_01CxXqgM9hhPCudP2PAEY1Hv"}
+{"t":"2026-12-09T21:07:44.665Z","kind":"skill","name":"security-review","id":"toolu_01P2on5suuTn1ADkshAJWz1o"}
+{"t":"2026-12-09T21:07:57.533Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"security","label":"Sécurité","id":"toolu_01N5bBjh1hai3hdKhNv7VtcG"}
