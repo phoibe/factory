@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Prépare le serveur de dev et y ajoute les 2 runners d'un projet privé de la factory.
+# Prépare le serveur de dev et y ajoute les 4 runners d'un projet privé de la factory, sous deux comptes séparés :
+#   - 2 runners pour le code du projet (contrôles, aperçus), sous le compte « factory-runner » (ou le compte isolé déjà
+#     en place sur le serveur) ;
+#   - 2 runners pour les clés (les petites étapes de la factory, qui tiennent les clés du projet et ne lancent jamais
+#     son code), sous le compte « factory-cles », dont le dossier est fermé à tous les autres comptes.
+# À la fin, il vérifie que le compte du code ne peut pas entrer chez le compte des clés (« Séparation vérifiée »).
 # À lancer dans un terminal du serveur de dev (Linux), pas sur le Mac :
 #
 #   bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) mon-appli
 #
-# Avec « --leger » après le nom du projet, il ajoute aussi deux runners légers : ils ne prennent que les petites étapes de la
-# factory (quelques secondes chacune), qui n'attendent alors plus derrière une suite de tests.
+# Les runners légers des versions précédentes (option « --leger », qui n'existe plus) sont remplacés par les runners des
+# clés : un runner léger occupé par une tâche reste en place jusqu'à la prochaine fois que la commande est lancée.
 #
 # Sans nom de projet, le script liste vos projets privés de la factory et vous fait choisir.
 # La première fois, il installe ce qu'il faut (GitHub CLI, Node.js, logiciels des contrôles avec navigateur).
@@ -18,10 +23,16 @@ shopt -s inherit_errexit
 # The label every factory workflow targets on the dev server (see docs/adr/0001-serveur-de-dev-avec-secours-github.md).
 LABEL=factory-dev
 WANTED=2
-# The light runner's only label (scripts/lib/runners.mjs, LIGHT_LABEL): registered without the default labels, so no
-# job asking for « self-hosted » (a test suite) ever lands on it; only the short relay jobs ask for it.
+# The key runners' only label: registered without the default labels, so no job asking for « self-hosted » or
+# « factory-dev » (project code) ever lands on them; only the factory's short jobs, which hold the keys, ask for it.
+KEY_LABEL=factory-cles
+WANTED_KEYS=2
+# The second account, that owns and starts the key runners: it never runs project code, and the code account can
+# neither read nor write its folders.
+KEY_USER=factory-cles
+KEY_HOME=${DEV_SERVER_KEY_ROOT:-/home/$KEY_USER/actions-runners}
+# The light runners of earlier versions (one account for everything): only looked for, to be replaced.
 LIGHT_LABEL=factory-leger
-WANTED_LIGHT=2
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1
@@ -35,16 +46,20 @@ ask()  { local a; printf '%s ' "$1" >&2; read -r a || die "Pas de réponse : rie
 
 # Commands that need the administrator: directly as root, otherwise through sudo.
 root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
-# Commands run as the dedicated user that owns the runners (runuser as root: a root-only server may have no sudo).
-as_runner() {
-  if [ "$(id -u)" = 0 ]; then runuser -u "$RUNNER_USER" -- env HOME="$(getent passwd "$RUNNER_USER" | cut -d: -f6)" "$@"
-  else sudo -u "$RUNNER_USER" "$@"; fi
+# Commands run as account $1, that owns runners (runuser as root: a root-only server may have no sudo). The runner's
+# registration key, when set, goes through the environment: runuser keeps it, sudo is asked to keep it.
+as_user() {
+  local user=$1
+  shift
+  if [ "$(id -u)" = 0 ]; then runuser -u "$user" -- env HOME="$(getent passwd "$user" | cut -d: -f6)" "$@"
+  elif [ -n "${ACTIONS_RUNNER_INPUT_TOKEN:-}" ]; then sudo -u "$user" --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN "$@"
+  else sudo -u "$user" "$@"; fi
 }
 # The dedicated user's home is closed to the owner (0750 on Ubuntu): every look inside it goes through root.
 exists() { root test -e "$1"; }
-# Runs « $2… » inside folder $1, as root (in_dir) or as the dedicated user (in_dir_as_runner).
+# Runs « $2… » inside folder $1 as root (in_dir), or « $3… » inside folder $2 as account $1 (in_dir_as).
 in_dir() { local d=$1; shift; root bash -c 'cd "$1" && shift && exec "$@"' _ "$d" "$@"; }
-in_dir_as_runner() { local d=$1; shift; as_runner bash -c 'cd "$1" && shift && exec "$@"' _ "$d" "$@"; }
+in_dir_as() { local u=$1 d=$2; shift 2; as_user "$u" bash -c 'cd "$1" && shift && exec "$@"' _ "$d" "$@"; }
 
 check_machine() {
   # A root shell opened with plain « su » lacks the administrator commands (useradd, runuser).
@@ -76,7 +91,8 @@ pick_user() {
     [ -n "$f" ] || continue
     d=${f%/.runner}
     owner=$(root stat -c %U "$d" 2>/dev/null || true)
-    case "$owner" in ''|root|"$me"|"$DEDICATED_USER") continue ;; esac
+    # The key account is isolated too, but it is never the code account: its runners hold the keys.
+    case "$owner" in ''|root|"$me"|"$DEDICATED_USER"|"$KEY_USER") continue ;; esac
     if isolated "$owner"; then RUNNER_USER=$owner; break; fi
   done <<EOF
 $(root find $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null || true)
@@ -85,13 +101,29 @@ EOF
   if [ "$RUNNER_USER" != "$DEDICATED_USER" ]; then ok "Les runners tournent sous le compte isolé déjà en place sur ce serveur : $RUNNER_USER"; fi
 }
 
-# User $1 is in none of the groups that would open the owner's files, the administrator or Docker to the jobs.
+# User $1 is in none of the groups that would open the owner's files, the administrator, the disks or Docker to the
+# jobs, and no administrator right was given to the account itself (a sudoers entry outside any group). Any doubt
+# (the rights cannot be listed) counts as not isolated.
 isolated() {
-  local g me
+  local g me rights
   me=$(id -un)
   for g in $(id -nG "$1" 2>/dev/null || echo sudo); do
-    case "$g" in sudo|wheel|admin|adm|docker|lxd|root|"$me") return 1 ;; esac
+    case "$g" in sudo|wheel|admin|adm|docker|lxd|root|disk|shadow|kmem|"$me") return 1 ;; esac
   done
+  if command -v sudo >/dev/null 2>&1; then
+    rights=$(root env LC_ALL=C sudo -n -l -U "$1" 2>/dev/null) || return 1
+    case "$rights" in *"may run the following commands"*) return 1 ;; esac
+  fi
+  return 0
+}
+
+# Accounts $1 and $2 have a group in common (it would open the files of one to the other).
+shares_group() {
+  local g h
+  for g in $(id -nG "$1" 2>/dev/null || true); do
+    for h in $(id -nG "$2" 2>/dev/null || true); do [ "$g" != "$h" ] || return 0; done
+  done
+  return 1
 }
 
 # ---- GitHub CLI ---------------------------------------------------------------------------------
@@ -147,7 +179,28 @@ EOF
 # ---- Logiciels (une fois par serveur) -----------------------------------------------------------
 ensure_user() {
   id "$RUNNER_USER" >/dev/null 2>&1 || root useradd --create-home --shell /bin/bash "$RUNNER_USER"
-  as_runner mkdir -p "$RUNNER_HOME"
+  as_user "$RUNNER_USER" mkdir -p "$RUNNER_HOME"
+}
+
+# The key account: created with its own group the first time, its home closed to every other account (mode 700). An
+# account of that name that could reach the administrator, Docker, the owner's files or the code account's files is
+# never reused: the command stops.
+ensure_key_user() {
+  local home
+  if id "$KEY_USER" >/dev/null 2>&1; then
+    isolated "$KEY_USER" || die "Le compte $KEY_USER existe déjà sur ce serveur, mais il a trop de droits (administrateur ou accès à vos fichiers) : je ne le réutilise jamais pour les clés. Demandez à la personne qui gère le serveur de le supprimer, puis relancez la commande."
+    if shares_group "$KEY_USER" "$RUNNER_USER"; then
+      die "Le compte $KEY_USER existe déjà sur ce serveur, mais il partage des droits avec le compte qui fait tourner le code des projets : je ne le réutilise jamais pour les clés. Demandez à la personne qui gère le serveur de le supprimer, puis relancez la commande."
+    fi
+  else
+    root useradd --create-home --user-group --shell /bin/bash "$KEY_USER"
+    ok "Compte séparé pour les clés créé ($KEY_USER)"
+    CHANGED=1
+  fi
+  home=$(getent passwd "$KEY_USER" | cut -d: -f6 || true)
+  if [ -n "$home" ]; then root chmod 700 "$home"; fi
+  as_user "$KEY_USER" mkdir -p "$KEY_HOME"
+  as_user "$KEY_USER" chmod 700 "$KEY_HOME"
 }
 
 install_software() {
@@ -164,7 +217,7 @@ install_software() {
   fi
   # System libraries Chromium needs for the browser checks (accessibility and journey tests).
   root npx -y "playwright@$PLAYWRIGHT_VERSION" install-deps chromium
-  as_runner touch "$marker"
+  as_user "$RUNNER_USER" touch "$marker"
   ok "Logiciels installés (Node.js $NODE_MAJOR, Git, bibliothèques du navigateur des contrôles)"
 }
 
@@ -186,7 +239,7 @@ local_dir() {
     d=${f%/.runner}
     if [ "$(runner_name "$d")" = "$1" ] && of_this_project "$d"; then printf '%s' "$d"; return; fi
   done <<EOF
-$(root find "$RUNNER_HOME" $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null || true)
+$(root find "$RUNNER_HOME" "$KEY_HOME" $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null || true)
 EOF
 }
 
@@ -224,12 +277,22 @@ own_number() {
   printf '%s' "$suffix"
 }
 
+# Runner $1 is a key runner (« <host>-<project>-cles », « …-cles-2 ») or an old light runner of this server.
+own_family() {
+  case "${1#"$PREFIX"}" in
+    "$1") return 1 ;;
+    cles|cles-[0-9]*|leger|leger-[0-9]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Runners this command made on this server that are offline on GitHub and have no folder here any more (an install
-# that failed halfway): deleted on GitHub, so that their number is used again instead of a new one.
+# that failed halfway): deleted on GitHub, so that their number (or name) is used again instead of a new one.
 prune_dead() {
   local id name labels status busy pruned=0
   while read -r id name labels status busy <&3; do
-    [ -n "$id" ] && [ -n "$(own_number "$name")" ] && [ "$status" != online ] || continue
+    [ -n "$id" ] && [ "$status" != online ] || continue
+    [ -n "$(own_number "$name")" ] || own_family "$name" || continue
     [ -z "$(local_dir "$name")" ] || continue
     gh api -X DELETE "repos/$REPO/actions/runners/$id" >/dev/null
     warn "Runner $name retiré chez GitHub : hors ligne, il n'avait plus de dossier sur ce serveur"
@@ -240,12 +303,12 @@ EOF
   if [ "$pruned" = 1 ]; then RUNNER_LIST=$(list_runners); fi
 }
 
-# Unregisters runner $2 (GitHub id $1) of folder $3, stops its service and deletes its folder.
+# Unregisters runner $2 (GitHub id $1) of folder $3, stops its service and deletes its folder; $4 is the line shown.
 remove_runner() {
   remove_unit "$3"
   gh api -X DELETE "repos/$REPO/actions/runners/$1" >/dev/null
   root rm -rf "$3"
-  ok "Runner $2 retiré (numéro en trop)"
+  ok "${4:-Runner $2 retiré (numéro en trop)}"
   CHANGED=1
 }
 
@@ -285,17 +348,23 @@ runner_dependencies() {
   root rm -rf "$tmp"
 }
 
-# Registers runner $1 in folder $2. Its labels: the factory label, or the flags given after (the light runner).
+# Registers runner $2 in folder $3, owned by account $1, unpacked fresh from the administrator's archive. Its labels:
+# the factory label, or the flags given after (the key runners).
 add_runner() {
-  local name=$1 dir=$2 archive token
-  shift 2
+  local user=$1 name=$2 dir=$3 archive token
+  shift 3
   [ $# -gt 0 ] || set -- --labels "$LABEL"
   archive=$(runner_archive)
   runner_dependencies "$archive"
   token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
-  as_runner mkdir -p "$dir"
-  as_runner tar -xzf "$archive" -C "$dir"
-  in_dir_as_runner "$dir" ./config.sh --unattended --url "https://github.com/$REPO" --token "$token" --name "$name" "$@" --replace >/dev/null
+  as_user "$user" mkdir -p "$dir"
+  as_user "$user" tar -xzf "$archive" -C "$dir"
+  # The key is given through the environment (config.sh reads ACTIONS_RUNNER_INPUT_TOKEN), never on the command line:
+  # any account of the server can read the command lines of running programs, and could register its own runner.
+  (
+    export ACTIONS_RUNNER_INPUT_TOKEN=$token
+    in_dir_as "$user" "$dir" ./config.sh --unattended --url "https://github.com/$REPO" --name "$name" "$@" --replace >/dev/null
+  )
   ok "Runner $name ajouté"
 }
 
@@ -351,15 +420,15 @@ remove_unit() {
 # found, or written, and driven by systemctl only.
 start_on_boot() {
   local dir=$1 owner unit
+  owner=$(root stat -c %U "$dir")
   # The service starts runsvc.sh from the runner's root, where svc.sh used to copy it: copied by the runner's own
-  # user, like any other file of its folder.
-  if ! exists "$dir/runsvc.sh" && exists "$dir/bin/runsvc.sh" && [ "$(root stat -c %U "$dir")" != root ]; then
-    in_dir_as_runner "$dir" cp bin/runsvc.sh runsvc.sh
+  # account, like any other file of its folder.
+  if ! exists "$dir/runsvc.sh" && exists "$dir/bin/runsvc.sh" && [ -n "$owner" ] && [ "$owner" != root ]; then
+    in_dir_as "$owner" "$dir" cp bin/runsvc.sh runsvc.sh
   fi
   unit=$(hand_unit "$dir")
   [ -n "$unit" ] || unit=$(svc_unit "$dir")
   if [ -z "$unit" ]; then
-    owner=$(root stat -c %U "$dir")
     if [ "$owner" = root ]; then
       warn "Runner $(runner_name "$dir") installé par l'administrateur : je n'y touche pas, il garde son propre démarrage"
       return 0
@@ -381,21 +450,24 @@ ensure_runners() {
   host=$(hostname | tr -c 'A-Za-z0-9-\n' '-')
   PREFIX="$host-${REPO#*/}-"
   SLUG=$(printf '%s' "$REPO" | tr '/' '-')
-  CHANGED=0
   RUNNER_LIST=$(list_runners)
   prune_dead
   clean_leftovers
   # The list comes on fd 3: the commands inside the loop keep the terminal as their input.
   while read -r id name labels status busy <&3; do
     [ -n "$id" ] || continue
-    # The light runner is not one of the two: never counted, never given the factory label (ensure_light_runner).
-    case ",$labels," in *",$LIGHT_LABEL,"*) continue ;; esac
+    # Key runners and old light runners are not among the two: never counted, never given the factory label
+    # (ensure_key_runners).
+    case ",$labels," in *",$KEY_LABEL,"*|*",$LIGHT_LABEL,"*) continue ;; esac
     dir=$(local_dir "$name")
     if [ -z "$dir" ]; then
       if [ "$status" = online ]; then status="en ligne"; else status="hors ligne"; fi
       warn "Runner $name ($status) pas sur ce serveur : je le laisse chez GitHub, sans le compter"
       continue
     fi
+    # A runner of the key account never becomes a code runner, whatever its labels.
+    case "$dir" in "$KEY_HOME"/*) continue ;; esac
+    if [ "$(root stat -c %U "$dir" 2>/dev/null || true)" = "$KEY_USER" ]; then continue; fi
     count=$((count + 1))
     case ",$labels," in
       *",$LABEL,"*) ok "Runner $name déjà là, je le garde" ;;
@@ -415,7 +487,7 @@ EOF
   while [ "$count" -lt "$WANTED" ]; do
     name="$PREFIX$n"
     if on_github "$name" || exists "$RUNNER_HOME/$SLUG-$n"; then n=$((n + 1)); continue; fi
-    add_runner "$name" "$RUNNER_HOME/$SLUG-$n"
+    add_runner "$RUNNER_USER" "$name" "$RUNNER_HOME/$SLUG-$n"
     start_on_boot "$RUNNER_HOME/$SLUG-$n"
     count=$((count + 1)); CHANGED=1; n=$((n + 1))
   done
@@ -431,7 +503,7 @@ EOF
     if [ "$count" -le "$WANTED" ]; then
       n=$(free_number)
       [ -n "$n" ] || continue
-      add_runner "$PREFIX$n" "$RUNNER_HOME/$SLUG-$n"
+      add_runner "$RUNNER_USER" "$PREFIX$n" "$RUNNER_HOME/$SLUG-$n"
       start_on_boot "$RUNNER_HOME/$SLUG-$n"
       RUNNER_LIST=$(list_runners)
       count=$((count + 1))
@@ -441,20 +513,24 @@ EOF
   done 4<<EOF
 $(printf '%s' "$extras" | sort -rn)
 EOF
-  if [ "$CHANGED" -eq 0 ]; then ok "Rien à ajouter : le projet a déjà ses $WANTED runners"; fi
 }
 
-# The light runners of the project on this server (« <host>-<project>-leger », then « …-leger-2 »): added once, then kept
-# and started on boot. Two, so that a short job waiting for something (the queue lock, a preview) never holds them all.
-ensure_light_runner() {
-  say "Runners légers de $REPO"
-  local n name dir here
-  for n in $(seq 1 "$WANTED_LIGHT"); do
-    if [ "$n" = 1 ]; then name="${PREFIX}leger"; dir="$RUNNER_HOME/$SLUG-leger"
-    else name="${PREFIX}leger-$n"; dir="$RUNNER_HOME/$SLUG-leger-$n"; fi
+# The name and folder of key runner number $1 (« <host>-<project>-cles », then « …-cles-2 »).
+key_name() { if [ "$1" = 1 ]; then printf '%scles' "$PREFIX"; else printf '%scles-%s' "$PREFIX" "$1"; fi; }
+key_dir() { if [ "$1" = 1 ]; then printf '%s/%s-cles' "$KEY_HOME" "$SLUG"; else printf '%s/%s-cles-%s' "$KEY_HOME" "$SLUG" "$1"; fi; }
+
+# The key runners of the project on this server, owned and started by the key account: added once, then kept and started
+# on boot. Two, so that a short job waiting for something (the queue lock, a preview) never holds them all. Then the
+# light runners of earlier versions go. Their folder was open to the code account: nothing of them is moved or kept,
+# the key runners were unpacked fresh above; a light runner busy with a job stays until the next run.
+ensure_key_runners() {
+  say "Runners des clés de $REPO (compte séparé)"
+  local n name dir here id labels status busy
+  for n in $(seq 1 "$WANTED_KEYS"); do
+    name=$(key_name "$n"); dir=$(key_dir "$n")
     here=$(local_dir "$name")
     if on_github "$name" && [ -n "$here" ]; then
-      ok "Runner léger $name déjà là, je le garde"
+      ok "Runner des clés $name déjà là, je le garde"
       start_on_boot "$here"
       continue
     fi
@@ -464,32 +540,86 @@ ensure_light_runner() {
     fi
     # A folder left by an install cut halfway: no runner on GitHub uses it.
     if exists "$dir"; then remove_unit "$dir"; root rm -rf "$dir"; fi
-    add_runner "$name" "$dir" --no-default-labels --labels "$LIGHT_LABEL"
+    add_runner "$KEY_USER" "$name" "$dir" --no-default-labels --labels "$KEY_LABEL"
     start_on_boot "$dir"
+    CHANGED=1
   done
-  echo "  La factory y envoie les petites étapes dans le quart d'heure (vérification automatique des runners)."
+  RUNNER_LIST=$(list_runners)
+  # The list comes on fd 3: the commands inside the loop keep the terminal as their input.
+  while read -r id name labels status busy <&3; do
+    [ -n "$id" ] || continue
+    case ",$labels," in *",$LIGHT_LABEL,"*) ;; *) continue ;; esac
+    dir=$(local_dir "$name")
+    if [ -z "$dir" ]; then
+      warn "Ancien runner léger $name pas sur ce serveur : je le laisse chez GitHub"
+      continue
+    fi
+    if [ "$busy" = true ]; then
+      warn "Ancien runner léger $name occupé par une tâche : je le laisse, relancez la commande un peu plus tard pour le retirer"
+      continue
+    fi
+    remove_runner "$id" "$name" "$dir" "Ancien runner léger $name retiré (remplacé par les runners des clés)"
+  done 3<<EOF
+$RUNNER_LIST
+EOF
+}
+
+# Proves the separation before saying it is ready: the key account is isolated, shares no group with the code account,
+# and the code account can neither read, write nor enter the key account's folder and its runners' folders.
+verify_separation() {
+  say "Vérification de la séparation des deux comptes"
+  local n dir paths=$KEY_HOME m
+  isolated "$KEY_USER" || die "Le compte des clés a trop de droits sur ce serveur (administrateur ou accès à vos fichiers) : les clés ne seraient pas à l'abri. Demandez à la personne qui gère le serveur de le supprimer, puis relancez la commande."
+  if shares_group "$KEY_USER" "$RUNNER_USER"; then
+    die "Le compte des clés partage des droits avec le compte qui fait tourner le code des projets : les clés ne seraient pas à l'abri. Demandez à la personne qui gère le serveur de le supprimer, puis relancez la commande."
+  fi
+  isolated "$RUNNER_USER" || die "Le compte qui fait tourner le code des projets a des droits d'administrateur sur ce serveur : il pourrait ouvrir les clés. Demandez à la personne qui gère le serveur de lui retirer ces droits, puis relancez la commande."
+  # Control: the code account can look into its own folder. Otherwise its failures below would prove nothing.
+  as_user "$RUNNER_USER" test -r "$RUNNER_HOME" 2>/dev/null || die "Je n'arrive pas à faire la vérification avec le compte qui fait tourner le code des projets : je ne peux pas prouver que les clés sont à l'abri, je m'arrête. Relancez la commande ; si ce message revient, demandez de l'aide à la personne qui gère le serveur."
+  for n in $(seq 1 "$WANTED_KEYS"); do
+    dir=$(local_dir "$(key_name "$n")")
+    if [ -n "$dir" ]; then paths="$paths
+$dir"; fi
+  done
+  # The list comes on fd 3: sudo and runuser inside the loop never eat it.
+  while IFS= read -r dir <&3; do
+    [ -n "$dir" ] || continue
+    for m in r w x; do
+      if as_user "$RUNNER_USER" test "-$m" "$dir" 2>/dev/null; then
+        die "Le compte qui fait tourner le code des projets peut entrer dans le dossier des clés : les clés ne seraient pas à l'abri, je m'arrête. Relancez la commande ; si ce message revient, demandez de l'aide à la personne qui gère le serveur."
+      fi
+    done
+  done 3<<EOF
+$paths
+EOF
+  ok "Séparation vérifiée : le compte du code ne peut pas entrer chez le compte des clés"
 }
 
 main() {
   check_machine
   need_gh
-  local light=0 arg
+  local old_light=0 arg
   REPO=""
   for arg in "$@"; do
     case "$arg" in
-      --leger) light=1 ;;
-      -*) die "Option inconnue : $arg (la seule possible est --leger)" ;;
+      --leger) old_light=1 ;;
+      -*) die "Option inconnue : $arg (la commande se lance avec le nom du projet seulement)" ;;
       *) REPO=$arg ;;
     esac
   done
+  if [ "$old_light" = 1 ]; then ok "L'option --leger n'est plus nécessaire : la commande installe maintenant tout ce qu'il faut d'elle-même"; fi
   if [ -z "$REPO" ]; then choose_project; else case "$REPO" in */*) ;; *) REPO="$OWNER_LOGIN/$REPO" ;; esac; fi
   check_project
+  CHANGED=0
   pick_user
   ensure_user
+  ensure_key_user
   install_software
   ensure_runners
-  if [ "$light" = 1 ]; then ensure_light_runner; fi
-  say "C'est prêt 🎉 $WANTED runners prêts pour ${REPO#*/}"
+  ensure_key_runners
+  verify_separation
+  if [ "$CHANGED" = 0 ]; then ok "Rien à ajouter : le projet a déjà ses $((WANTED + WANTED_KEYS)) runners"; fi
+  say "C'est prêt 🎉 $((WANTED + WANTED_KEYS)) runners prêts pour ${REPO#*/}"
   echo "  Ils apparaissent « Idle » (connectés) dans les réglages du projet : https://github.com/$REPO/settings/actions/runners"
   echo "  Ils redémarrent tout seuls avec le serveur. Pour un autre projet privé, relancez la même commande avec son nom."
 }
