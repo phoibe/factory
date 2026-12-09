@@ -75,3 +75,4 @@
 {"t":"2026-12-09T12:58:55.504Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"review-round","label":"Tour 3","id":"toolu_01JWa6cf2abH9niYiHY6dPYd"}
 {"t":"2026-12-09T12:59:11.146Z","kind":"test","cmd":"node --test test/panel-quality.test.mjs 2>&1 | tail -15; CHROMIUM_PATH=… timeout 300 node --test e2e/quality.e2e.mjs 2>&1 | tail -25","ok":true,"id":"toolu_01QQ2LTLczUEtnWhxbpro3p1"}
 {"t":"2026-12-09T12:59:48.001Z","kind":"skill","name":"verification-before-completion","id":"toolu_015HostMCqXfwSq6RBt9UZrM"}
+{"t":"2026-12-09T12:59:53.635Z","kind":"test","cmd":"S=… && (npm run typecheck && npm run lint && npm test 2>&1 | tail -8 && npm run build && CHROMIUM_PATH=… timeout 300 npm run test:a11y 2>&1 | tail -8 && CHROMIUM_PATH=… timeout 900 npm run test:e2e 2>","ok":true,"id":"toolu_01219aU99EBsQy79chnsgwrF"}
