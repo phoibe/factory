@@ -279,6 +279,31 @@ test('without flock or a writable folder the checks go on unreserved', NEEDS_FLO
   }
 });
 
+// #740: the checks job reads the pass's start from this step whenever it ran; a pass that goes on unreserved has one too.
+test('a pass that goes on without reserving still gets its start time', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const plain = join(m.dir, 'plain');
+  writeFileSync(plain, '');
+  const empty = mkdtempSync(join(tmpdir(), 'machine-turn-path-'));
+  const cases = {
+    'GitHub machine': { RUNNER_ENVIRONMENT: 'github-hosted' },
+    'already reserved': { FACTORY_MACHINE_RESERVED: '1' },
+    'no flock': { PATH: empty },
+    'folder not writable': { FACTORY_MACHINE_LOCK: join(plain, 'machine.lock') },
+  };
+  for (const [what, extra] of Object.entries(cases)) {
+    const r = await m.reserve('x', 'pr', extra).done;
+    assert.equal(r.code, 0, what);
+    assert.match(r.output, /^started=\d+$/m, what);
+    assert.doesNotMatch(r.output, /reserved=|gaveup=/, what);
+  }
+  // A give-up never started a pass.
+  const first = await m.reserve('first').done;
+  const late = await m.reserve('late', 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '100' }).done;
+  assert.doesNotMatch(late.output, /started=/);
+  await m.release(first);
+});
+
 test('the label is never printed', NEEDS_FLOCK, async () => {
   const m = machine();
   const secret = 'Private Project Name 4242';
