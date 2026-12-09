@@ -190,3 +190,37 @@ test('a docs-only PR is merged without looking at the note', async () => {
   assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 98));
   assert.deepEqual(checksAsked(gh), []);
 });
+
+test('the PR could not be moved onto preprod: compared with the branch it is really on, no endless round', async () => {
+  const state = world({ kind: L.bug, tips: { main: 'm1', preprod: 'p1' }, pr: { base: { ref: 'main' } } });
+  const gh = fakeGh(state);
+  gh.setPrBase = async () => { throw new Error('422 Validation Failed'); };
+  const { relay } = make(gh, { ...config, production: 'approval' });
+  // The workflow mixes the PR with its own base (main, tip m1), every time.
+  for (let round = 1; round <= 3; round++) await relay.report({ result: 'success', pr: 10, sha: 'abc', base: 'm1' });
+  assert.ok(merged(gh));
+  assert.deepEqual(movedSaid(gh), []);
+  assert.deepEqual(checksAsked(gh), []);
+});
+
+test('the PR was moved onto preprod: one round on the new mix, then merged', async () => {
+  const state = world({ labels: [L.acceptance], note: { sha: 'abc', base: 'm1' }, tips: { main: 'm1', preprod: 'p1' }, pr: { base: { ref: 'main' } } });
+  const gh = fakeGh(state);
+  gh.setPrBase = async (n, ref) => { state.prs[0].base = { ref }; };
+  const { relay } = make(gh, { ...config, production: 'approval' });
+  await relay.handle(okOn10);
+  assert.ok(!merged(gh));
+  assert.equal(movedSaid(gh).length, 1);
+  await relay.report({ result: 'success', pr: 10, sha: 'abc', base: 'p1', preview: passed });
+  assert.ok(merged(gh));
+  assert.equal(movedSaid(gh).length, 1);
+});
+
+test('the checks could not be started again: the owner is not told they restarted', async () => {
+  const state = world({ labels: [L.acceptance], note: { sha: 'abc', base: 'm1' }, tips: { main: 'm2' } });
+  const gh = fakeGh(state);
+  gh.dispatch = async () => { throw new Error('500'); };
+  await make(gh).relay.handle(okOn10).catch(() => {});
+  assert.ok(!merged(gh));
+  assert.deepEqual(movedSaid(gh), []);
+});

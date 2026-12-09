@@ -65,26 +65,32 @@ export function deliveryPart(ctx) {
     const held = already ? pr?.base?.ref === PREPROD_BRANCH : mode === 'approval' && (!isUndo || await othersWait());
     const def = (await gh.getRepo?.().catch(() => null))?.default_branch || 'main';
     const target = held ? PREPROD_BRANCH : def;
+    // The branch the PR is really based on, hence the one its checks mixed with (#706): its own, unless moved below.
+    let base = pr?.base?.ref || target;
     // A PR opened before the mode changed is moved onto the right branch before its merge.
     if (!already && pr?.base?.ref && pr.base.ref !== target && [def, PREPROD_BRANCH].includes(pr.base.ref) && gh.setPrBase) {
       try {
         if (held) await ensurePreprod(def);
         await gh.setPrBase(prNumber, target);
+        base = target;
         log(`PR #${prNumber} moved from ${pr.base.ref} to ${target}`);
       } catch (e) { log(`PR #${prNumber} not moved to ${target}: ${e.message || e}`); }
     }
-    // Another change was merged into the target since the green checks: they ran on a mix that no longer exists.
-    // They run again first; their green report merges (`merging`), without asking the owner again (#706).
+    // Another change was merged into the PR's base since the green checks: they ran on a mix that no longer exists.
+    // They run again first; their green report merges (`merging`), without asking the owner again (#706). The tip is
+    // read on the branch the checks mix with (the PR's base after the move above), never on a branch the PR is not
+    // on: otherwise the note could never match it and every green report would start another round.
     if (!already && config.stages.checks) {
       const note = readChecked(pr.body);
-      const tip = note && (await gh.getBranch?.(target).catch(() => null))?.object?.sha;
+      const tip = note && (await gh.getBranch?.(base).catch(() => null))?.object?.sha;
       if (note && note.sha === (sha || pr.head.sha) && tip && note.base !== tip) {
         await gh.updateIssue(prNumber, { body: writeChecked(pr.body, { ...note, merging: true }) });
         await gh.removeLabel(prNumber, L.acceptance);
         await gh.addLabels(prNumber, [L.checks]);
-        await gh.comment(prNumber, say(MIX_MOVED));
+        // Started before the message, so the owner is never told the checks restarted when they did not.
         await gh.dispatch(PROJECT_WORKFLOW, def, { payload: JSON.stringify({ checksFor: prNumber }) });
-        log(`PR #${prNumber}: ${target} moved since its checks (${note.base} -> ${tip}), checks again before the merge`);
+        await gh.comment(prNumber, say(MIX_MOVED));
+        log(`PR #${prNumber}: ${base} moved since its checks (${note.base} -> ${tip}), checks again before the merge`);
         return;
       }
     }
