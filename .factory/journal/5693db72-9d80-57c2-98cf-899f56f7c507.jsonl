@@ -14,3 +14,4 @@
 {"t":"2026-12-09T11:21:23.383Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Parcours e2e carte modification","id":"toolu_019QjHh4cZffUh9F9e5vbEbW"}
 {"t":"2026-12-09T11:21:58.169Z","kind":"test","cmd":"cd /home/user/factory; CHROMIUM_PATH=… timeout 300 node --test e2e/change-card-request.e2e.mjs 2>&1 | tail -40","ok":true,"id":"toolu_019XsWA3WAiFz43md7oqy14A"}
 {"t":"2026-12-09T11:31:45.349Z","kind":"test","cmd":"cd /home/user/factory; git status --short; CHROMIUM_PATH=… timeout 600 npm run test:e2e > /tmp/claude-0/-home-user-factory/5693db72-9d80-57c2-98cf-899f56f7c507/scratchpad/e2e.log 2>&1; echo exit $?; t","ok":true,"id":"toolu_01VaYNz9BbMmJMriCM3CgpMV"}
+{"t":"2026-12-09T11:32:28.220Z","kind":"agent","model":"sonnet","effort":"low","role":"simple","task":"screenshots","label":"Captures tableau","id":"toolu_01GT4KABgwzBHYyhGhgpmTEr"}
