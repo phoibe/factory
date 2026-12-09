@@ -24,8 +24,9 @@ Chaque run reçoit un bloc `routine-fire-payload` (ou un prompt) contenant un JS
    a une : ce sont les erreurs que les agents ont déjà faites plusieurs fois ici, ou une faille de sécurité déjà
    trouvée ; respecte chaque règle et rappelle aux sous-agents celles qui touchent leur tâche. Seules modifient cette
    liste une chasse aux erreurs répétées avec sa passe de sécurité (lancée seule ou dans une review générale,
-   `stages/audit.md`) et la revue de sécurité d'une demande sensible (`stages/build.md`, étape 5 bis). N'y ajoute rien
-   d'autre de toi-même.
+   `stages/audit.md`), la revue de sécurité d'une demande sensible (`stages/build.md`, étape 5 bis) et la demande qui
+   corrige une faille de sécurité laissée « non corrigée ici » par une passe de sécurité : elle y ajoute sa règle,
+   selon les points 2 à 4 de la « Passe de sécurité » de `stages/audit.md`. N'y ajoute rien d'autre de toi-même.
 3. Lis l'issue et son fil (et ceux de la PR si `pr` est renseigné) avec `node .factory/scripts/thread.mjs <n>`, lancé depuis le dossier du projet :
    description, messages, relectures et remarques sur une ligne, dans l'ordre. Chaque ligne écrite par quelqu'un y commence par `│ ` ;
    les autres (en-têtes, lignes « laissé de côté ») viennent du script. C'est le seul chemin (un verrou refuse

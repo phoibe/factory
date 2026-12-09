@@ -15,3 +15,11 @@
 {"t":"2026-12-09T11:49:26.697Z","kind":"gate","event":"Stop"}
 {"t":"2026-12-09T11:49:57.506Z","kind":"test","cmd":"python3 - <<'EOF'\ndef edit(p, pairs):\n    s=…\n    for a,b in pairs:\n        assert s.count(a)==1,(p,a)\n        s=…\n    open(p,'w',encoding='utf8').write(s)\nedit('agent/stages/build.md',[(\"\"\"   Corrige","ok":false,"id":"toolu_016vLZdcyJ8YTij1XDxeurw5"}
 {"t":"2026-12-09T11:51:12.587Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… de sécurité, passe de sécurité d'une chasse, synthèse\",\"revue de sécurité, synthèse\",1)\na=…\nassert s.count(a)==1\ns=… des preuves de sa chasse aux erreurs répétées, passe ","ok":true,"id":"toolu_01RPHpeeaNQVRrscAt34fnNy"}
+{"t":"2026-12-09T11:53:22.014Z","kind":"skill","name":"requesting-code-review","id":"toolu_01QsramYDm7rzJrjDJZvhPAv"}
+{"t":"2026-12-09T11:53:31.697Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"final-review","label":"Relecture finale","id":"toolu_01JZGuPW2hWybu4bba8iKudA"}
+{"t":"2026-12-09T11:54:49.785Z","kind":"test","cmd":"(npm test 2>&1 | tail -15); git status --short; git diff --stat cb12baa3980f160904925e341b5061363677a06e 64ebefe470d08be24ed0bda97fc3ab822e56aa03 -- test | cat; git diff cb12baa3980f160904925e341b5061","ok":true,"id":"toolu_018HuzL4dfDEkq2fURVYGvyP"}
+{"t":"2026-12-09T11:55:47.754Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"review-fix","label":"Corrections relecture","id":"toolu_01UpUaVVsPGq8W6WXPEQg5tA"}
+{"t":"2026-12-09T11:55:48.747Z","kind":"skill","name":"receiving-code-review","id":"toolu_019CNoSHXkfGCVs5VsnMAjUN"}
+{"t":"2026-12-09T11:55:48.961Z","kind":"skill","name":"test-driven-development","id":"toolu_01JLXgn27EMifsPQav9z9cTt"}
+{"t":"2026-12-09T11:56:03.997Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"  for (const s of ['étape 4 « Hors périmètre »', 'sans `factory:kept`', '« non corrigée ici »', 'jamais passée sous silence'])\n    assert.ok(five.includes(s), `missing:","ok":false,"id":"toolu_0182sq1p5bzdgo7JyT8Au8mc"}
+{"t":"2026-12-09T11:57:31.157Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"   était avant sa correction (elle était rouge avant le commit de correction) et accepter le code corrigé. Un\n   sous-agent du rôle `review` vérifie chaque preuve.\"\"\"\nn","ok":true,"id":"toolu_01R9xTQ2XnJfhoLH1uJSUMD8"}

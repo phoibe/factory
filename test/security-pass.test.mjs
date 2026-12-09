@@ -35,7 +35,7 @@ test('a finding becomes a rule from the first case, with a proven protection, ou
 test('a finding too big is a separate request, said in the summary, with no exploitable detail (issue #712)', () => {
   assert.ok(flat.includes('## Passe de sécurité'), 'section missing');
   const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
-  for (const s of ['étape 4 « Hors périmètre »', 'sans `factory:kept`', '« non corrigée ici »', 'jamais passée sous silence'])
+  for (const s of ['étape 4 « Hors périmètre »', '« non corrigée ici »', 'jamais passée sous silence'])
     assert.ok(five.includes(s), `missing: ${s}`);
   const six = pass.slice(pass.indexOf('6. **Résumé « Sécurité »'));
   for (const s of ['la correction', 'la protection posée', 'Aucune faille trouvée par la passe de sécurité.',
@@ -73,4 +73,23 @@ test('a sensitive request turns each security finding into a rule, and AGENT.md 
     "N'y ajoute rien d'autre", 'faille de sécurité']) assert.ok(traps.includes(s), `missing: ${s}`);
   assert.ok(agent.includes('`security` (revue de sécurité, passe de sécurité)'));
   assert.ok(read('stages/code-review.md').includes('passe de sécurité'));
+});
+
+test('a security finding left « non corrigée ici » is kept, and its fixing request adds the rule (issue #712)', () => {
+  const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
+  for (const s of ['avec le label `factory:kept`', 'pas une idée à trier', 'même si elle ressemble à une idée refusée',
+    'sa correction doit ajouter', '« Pièges connus »', 'protection prouvée'])
+    assert.ok(five.includes(s), `missing: ${s}`);
+  assert.ok(!five.includes('sans `factory:kept`'), 'a security hole is never left to sort');
+  const agent = read('AGENT.md');
+  const traps = agent.slice(agent.indexOf('Lis aussi la partie « Pièges connus »'), agent.indexOf("3. Lis l'issue et son fil"));
+  for (const s of ['« non corrigée ici »', 'points 2 à 4 de la « Passe de sécurité »'])
+    assert.ok(traps.includes(s), `missing: ${s}`);
+  assert.ok(traps.indexOf('« non corrigée ici »') < traps.indexOf("N'y ajoute rien d'autre"), 'named before the ban');
+});
+
+test('a finding already fixed in review step 3 is proven on the commit before its fix (issue #712)', () => {
+  const three = pass.slice(pass.indexOf('3. **Preuve.**'), pass.indexOf('4. **Liste « Pièges connus »'));
+  for (const s of ["déjà corrigée à l'étape 3", 'rejoue la protection', 'commit qui précède sa correction', 'point 5 de la chasse'])
+    assert.ok(three.includes(s), `missing: ${s}`);
 });

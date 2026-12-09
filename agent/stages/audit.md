@@ -207,17 +207,21 @@ règles sont les mêmes.
    « Pièges connus ». Les trouvailles ne comptent pas parmi les 5 familles de la chasse et ne sont jamais laissées
    « à traiter à la prochaine chasse ». Ne désactive et n'affaiblis jamais un test ou un contrôle existant.
 3. **Preuve.** Le cas est le code d'aujourd'hui : pas besoin de worktree. La protection doit refuser le code tel qu'il
-   était avant sa correction (elle était rouge avant le commit de correction) et accepter le code corrigé. Un
-   sous-agent du rôle `review` vérifie chaque preuve. Une trouvaille qui ne peut recevoir qu'une consigne écrite est
+   était avant sa correction (elle était rouge avant le commit de correction) et accepter le code corrigé. Pour une
+   trouvaille déjà corrigée à l'étape 3 de la review générale, rejoue la protection sur le commit qui précède sa
+   correction, dans un `git worktree` à part comme au point 5 de la chasse : elle doit le refuser, et accepter le
+   code d'aujourd'hui. Un sous-agent du rôle `review` vérifie chaque preuve. Une trouvaille qui ne peut recevoir qu'une consigne écrite est
    livrée « consigne seulement », avec son seul cas.
 4. **Liste « Pièges connus ».** Une ligne par trouvaille, dès le premier cas, au format et à la place du point 6 de la
    chasse. `Cas :` est le numéro de la demande où elle a été trouvée (la demande sensible, la carte de la chasse ou de
    la review générale). Crée cette partie si elle n'existe pas encore : c'est alors la première règle posée. La règle
    dit quoi faire, jamais comment exploiter la faille.
 5. **Trop gros pour être corrigé ici.** Une trouvaille qui demande un vrai chantier devient une demande à part,
-   ouverte comme à l'étape 4 « Hors périmètre » (« Ouvrir une issue » dans AGENT.md, sans `factory:kept`), et citée
+   ouverte comme à l'étape 4 « Hors périmètre » (« Ouvrir une issue » dans AGENT.md), mais avec le label `factory:kept` :
+   c'est une faille, pas une idée à trier, et elle s'ouvre même si elle ressemble à une idée refusée. Elle est citée
    dans le résumé avec son lien, sous les mots « non corrigée ici » : elle n'est jamais passée sous silence. Pas encore
-   de ligne dans la liste (aucune protection à citer) : la règle sera ajoutée par la demande qui la corrige.
+   de ligne dans la liste (aucune protection à citer) : le texte de l'issue dit que sa correction doit ajouter sa règle
+   aux « Pièges connus », avec sa protection prouvée (points 2 à 4 ci-dessus).
 6. **Résumé « Sécurité »** (dans la PR, étape 6, ou étape « PR » de `.factory/stages/hunt.md`), en français simple,
    après « Erreurs répétées ». Pour chaque trouvaille : la faille en une phrase simple, la correction, la protection
    posée. Puis les trouvailles « non corrigée ici », avec le lien de leur demande. Rien trouvé : une seule phrase
