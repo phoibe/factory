@@ -22,7 +22,7 @@ export const TASK_TYPES = [
   { id: 'simple', name: 'Tâches simples', kinds: [{ id: 'research', name: 'recherches' }, { id: 'screenshots', name: 'captures' }, other] },
   { id: 'pilot', name: 'Agent qui pilote', kinds: [
     { id: 'questions', name: 'questions et fiche' }, { id: 'build', name: 'construction' }, { id: 'fixes', name: 'corrections' },
-    { id: 'audit', name: 'review générale et amélioration UI' }, other] },
+    { id: 'audit', name: 'review générale, amélioration UI et chasse aux erreurs répétées' }, other] },
 ];
 
 export const EFFORT_NAMES = { low: 'faible', medium: 'moyen', high: 'élevé', xhigh: 'très élevé' };

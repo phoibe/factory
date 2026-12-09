@@ -175,6 +175,12 @@ test('a stack sheet card has no questions and no spec, like a bug', async () => 
   assert.deepEqual(stepsFor(['factory:stack']), stepsFor(['factory:bug']));
 });
 
+// Issue #708: the repeated-error hunt card asks nothing and writes no spec, like a review générale.
+test('a repeated-error hunt card has no questions and no spec, like a bug', async () => {
+  const { stepsFor } = await import('../panel/live.mjs');
+  assert.deepEqual(stepsFor(['factory:hunt']), stepsFor(['factory:bug']));
+});
+
 // Issue #298: a card blocked only while it waits for another request's merge asks nothing of the owner.
 import { waitsText, waitsEta, stillWaited } from '../panel/live.mjs';
 test('a blocked card that waits for a merge sits in the queue lane, not in « À vous »', () => {
