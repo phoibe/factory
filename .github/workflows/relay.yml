@@ -17,15 +17,18 @@ on:
       NTFY_TOPIC:
         required: false
 
-# Two kinds of jobs. The short ones (a few seconds of relay work: decide, report, the final merge…) run on the light
-# runner when the project has one (FACTORY_RUNS_ON_LIGHT, set by scripts/runners.mjs only while it is online), else
-# where the others run: they never wait behind a test suite. The others (checks, agent, previews and their browser
-# checks) run on the project's main machine (FACTORY_RUNS_ON), else on GitHub.
+# Two families of jobs, never mixed (issue #734, ADR 0048; held by test/job-families.test.mjs).
+# - Key jobs hold a factory secret or a right to change the project (decide, report, the final merge…). They run on
+#   the key runners, a second account of the dev server that never runs a project's code (FACTORY_RUNS_ON_KEYS, set
+#   by scripts/runners.mjs only while they are online), else on GitHub. The fallback agent holds the Claude key and
+#   runs the project's code: it always runs on GitHub.
+# - Code jobs run the project's code with read rights only (checks, the opening of previews and of the live site):
+#   they run on the project's code runners (FACTORY_RUNS_ON), else on GitHub.
 jobs:
   decide:
     # No `concurrency` here: GitHub keeps one waiting run per group and cancels the others, which lost events.
     # Runs queue up on a repository-wide lock instead (scripts/lib/lock.mjs), one decision at a time.
-    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: write
@@ -72,7 +75,7 @@ jobs:
   relaunch-soon:
     needs: decide
     if: needs.decide.outputs.relaunchInMs != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       actions: write
@@ -94,7 +97,9 @@ jobs:
   agent:
     needs: decide
     if: needs.decide.outputs.agent == 'true'
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    # It holds the Claude key and runs the project's code: always on GitHub's machines, never on the dev server
+    # (ADR 0048, key jobs under a second account of the dev server).
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
       contents: write
@@ -133,7 +138,7 @@ jobs:
   release:
     needs: [decide, agent]
     if: always() && needs.decide.outputs.agent == 'true'
-    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     # Waits for the queue lock (up to 13 min, scripts/lib/lock.mjs) since it may start a queued card (issue #384).
     timeout-minutes: 15
     permissions:
@@ -291,7 +296,7 @@ jobs:
     concurrency:
       group: factory-report-${{ github.repository }}-${{ needs.decide.outputs.pr }}
       cancel-in-progress: false
-    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: write
@@ -333,12 +338,12 @@ jobs:
   # scripts/smoke.mjs). A broken or empty preview goes back to the agent; then the report goes on as usual.
   # Opening it runs the project's own dependencies (Playwright from its node_modules): that job may only read, with
   # no credentials left behind; the result travels as an artifact to the job that writes.
-  # The wait for the preview: a few API reads, on the light runner. Split from its opening (issue of 08/12 on Pulsar
+  # The wait for the preview: a few API reads, with the short jobs. Split from its opening (issue of 08/12 on Pulsar
   # Wheel: the wait queued 30 to 50 min behind test suites, for a preview that was not there and opened nothing).
   preview-wait:
     needs: decide
     if: needs.decide.outputs.preview != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     # The wait for the preview (5 min).
     timeout-minutes: 8
     permissions:
@@ -408,7 +413,7 @@ jobs:
   preview:
     needs: [decide, preview-wait, preview-open]
     if: always() && needs.decide.outputs.preview != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     # The report and the alert, each waiting its turn on the queue lock (13 at worst, seconds in practice).
     timeout-minutes: 30
     permissions:
@@ -517,7 +522,7 @@ jobs:
   production-step:
     needs: [decide, production-open]
     if: always() && needs.decide.outputs.releaseIssue != '' && needs.production-open.outputs.url != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       issues: write
@@ -542,7 +547,7 @@ jobs:
   production:
     needs: [decide, production-open, production-smoke]
     if: always() && needs.decide.outputs.production != '' && (needs.production-open.outputs.url != '' || needs.production-open.outputs.deployFailed == 'true' || needs.decide.outputs.releaseIssue != '')
-    runs-on: ${{ vars.FACTORY_RUNS_ON_LIGHT && fromJSON(vars.FACTORY_RUNS_ON_LIGHT) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     # Waits for the queue lock (up to 13 min, scripts/lib/lock.mjs).
     timeout-minutes: 15
     permissions:
