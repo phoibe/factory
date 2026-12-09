@@ -116,3 +116,56 @@ test('a give-up read with a time limit stays a time limit', async () => {
   assert.equal(readOutage(w.pr.body), null);
   assert.ok(sent.length > 0 || w.gh.calls.some((c) => c[0] === 'comment'), 'the time-limit path ran (fix agent or message)');
 });
+
+// A retry after an outage is a dispatched run on the default branch: its check runs hang on main's commit, never on
+// the PR's. The pass it started is found through the runs in progress and their checks job's « Machine turn » step.
+test('a retried pass waiting for the machine is found through the runs in progress, not the PR commit', async () => {
+  const checksFor = (gh) => gh.calls.filter((c) => c[0] === 'dispatch' && JSON.parse(c[3].payload).checksFor === 10).length;
+  const due = { sha: 'abc', since: T, tries: 1, next: T + 82 * 60_000, machine: true };
+  const jobsOf = (pr, status) => [{ name: 'relay / decide', status: 'completed', steps: [] }, { name: 'relay / checks', status, steps: [{ name: 'Set up job', status: 'completed' }, { name: `Machine turn (PR #${pr})`, status: status === 'completed' ? 'completed' : 'in_progress' }] }];
+  const tickWith = async (runs) => {
+    const w = world(due);
+    w.gh.checkRuns = async () => []; // nothing on the PR's commit
+    w.gh.activeRuns = async () => runs.map((r) => ({ id: r.id }));
+    w.gh.runJobs = async (id) => runs.find((r) => r.id === id)?.jobs || [];
+    await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => T + 2 * HOUR, log: quiet, sleep: async () => {} }).handle(tick);
+    return checksFor(w.gh);
+  };
+  assert.equal(await tickWith([{ id: 7, jobs: jobsOf(10, 'in_progress') }]), 0, 'the waiting pass is left alone');
+  assert.equal(await tickWith([{ id: 7, jobs: jobsOf(101, 'in_progress') }, { id: 8, jobs: jobsOf(1, 'in_progress') }]), 1, 'another PR\'s pass does not hold this one');
+  assert.equal(await tickWith([{ id: 7, jobs: jobsOf(10, 'completed') }]), 1, 'a finished pass does not hold it');
+  assert.equal(await tickWith([]), 1, 'no run in progress: the retry starts');
+});
+
+test('runs that cannot be read never hold a retry forever', async () => {
+  const w = world({ sha: 'abc', since: T, tries: 1, next: T + 82 * 60_000, machine: true });
+  w.gh.checkRuns = async () => [];
+  w.gh.activeRuns = async () => { throw new Error('GET runs -> 403'); };
+  await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => T + 2 * HOUR, log: quiet, sleep: async () => {} }).handle(tick);
+  assert.equal(w.gh.calls.filter((c) => c[0] === 'dispatch' && JSON.parse(c[3].payload).checksFor === 10).length, 1);
+});
+
+// The first give-up whose report job died: the tick makes the report again. The checks job never got its turn on the
+// machine, so no pass ran: it is a wait, never a red.
+const lostRuns = (started) => async () => [
+  { id: 31, name: 'relay / checks', status: 'completed', conclusion: 'failure', started_at: started, completed_at: '2026-11-06T10:00:00Z' },
+  { id: 32, name: 'relay / report', status: 'completed', conclusion: 'failure', started_at: '2026-11-06T10:01:00Z' },
+];
+test('a lost report of a pass that never got the machine is made again as a wait, not a red', async () => {
+  const w = world();
+  const sent = [];
+  w.gh.checkRuns = lostRuns('2026-11-06T04:00:00Z');
+  w.gh.getJob = async (id) => (id === 31 ? { id, steps: [{ name: 'Machine turn (PR #10)', conclusion: 'failure' }, { name: 'Run the checks', conclusion: 'skipped' }] } : null);
+  await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), now: () => T + 15 * 60_000, log: quiet, sleep: async () => {} }).handle(tick);
+  assertQuiet({ ...w, sent });
+  assert.equal(readOutage(w.pr.body)?.sha, 'abc', 'a retry is planned');
+  assert.ok(!readOutage(w.pr.body).blocked);
+});
+
+test('a lost report of a pass that got the machine and went red stays red', async () => {
+  const w = world();
+  w.gh.checkRuns = lostRuns('2026-11-06T09:00:00Z');
+  w.gh.getJob = async (id) => ({ id, steps: [{ name: 'Machine turn (PR #10)', conclusion: 'success' }, { name: 'Run the checks', conclusion: 'failure' }] });
+  await createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => T + 15 * 60_000, log: quiet, sleep: async () => {} }).handle(tick);
+  assert.equal(readOutage(w.pr.body), null, 'not taken for a wait');
+});

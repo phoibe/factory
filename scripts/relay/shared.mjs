@@ -21,6 +21,10 @@ export const checksTimeoutMs = (minutes) => (checksJobMinutes(minutes) - 2) * 60
 // this long; then it gives up and says so (`transient=machine`), and the relay starts it again MACHINE_RETRY_MS later.
 export const MACHINE_WAIT_MAX_MINUTES = 360;
 export const MACHINE_RETRY_MS = 2 * 60_000;
+// The checks job's step that waits for the dev server, named `Machine turn (PR #<n>)` in relay.yml (the same constant
+// as TURN_STEP in panel/turn.mjs, which reads it too): it carries the job's PR, also for a run dispatched on main.
+export const TURN_STEP = 'Machine turn';
+export const turnStepName = (pr) => `${TURN_STEP} (PR #${pr})`;
 // The checks job's backstop when it may wait for the machine: the wait comes on top of its passes. Only used on the dev
 // server, where GitHub's 360-minute cap on its own machines does not apply.
 export const checksWaitJobMinutes = (minutes) => checksJobMinutes(minutes) + MACHINE_WAIT_MAX_MINUTES + 10;
