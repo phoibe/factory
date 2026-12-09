@@ -23,10 +23,10 @@ test('the hunt section says what to read, what counts, how to protect, prove and
   for (const s of ['50 au moins et 100 au plus', 'les 100 dernières', 'moins de 50 modifications : toutes', 'branche `claude/…`',
     'node .factory/scripts/thread.mjs <n>', 'ne comptent pas', '`[role:audit] Historique : …`', '`models.audit`',
     'un contrôle automatique existant', "changement d'avis", 'au moins 2 fois', 'au plus 5 familles',
-    '« à traiter à la prochaine review »', 'Une famille par commit', "n'affaiblis jamais", "accepter le code d'aujourd'hui",
+    '« à traiter à la prochaine chasse »', 'Une famille par commit', "n'affaiblis jamais", "accepter le code d'aujourd'hui",
     '« non protégée »', 'au moins 2 cas réels', '« consigne seulement »', '`## Pièges connus`', '`CLAUDE.md`',
     'jamais dans `.factory/`', 'garde sa place et sa forme', 'seulement à la première règle posée', 'retire les règles',
-    'remets les protections perdues', 'review générale de la factory elle-même', "rien n'est créé"]) {
+    'remets les protections perdues', "rien n'est créé"]) {
     assert.ok(hunt.includes(s), `missing: ${s}`);
   }
 });
@@ -50,7 +50,7 @@ test('review fixes: carried-over families, trusted bugs only, sorted history, fa
     "l'AGENT.md demande à chaque agent de la lire",
     'Sauf pour la factory elle-même (`repo` et `factory` du payload sont le même dépôt) : corrige alors la source dans `agent/` ou `scripts/`, jamais `.factory/`.',
     '(étape 4 « Hors périmètre » plus haut, pas de `factory:kept`)',
-    "plus, s'il y en a, ce que l'entretien a retiré ou remis, et le lien vers la liste si elle existe"]) {
+    "plus, s'il y en a, ce que l'entretien a retiré, remis ou fusionné, les idées ouvertes dans la factory, et le lien vers la liste si elle existe"]) {
     assert.ok(hunt.includes(s), `missing: ${s}`);
   }
   assert.ok(!hunt.includes('sort=updated'), 'the history is sorted by merge date, not by update');
@@ -87,4 +87,72 @@ test('final review fixes: paginated commits, commit diffs via the API, known tra
   }
   assert.ok(!hunt.includes('git show <sha>'), 'PR commits are not in the base history after a squash merge');
   assert.ok(!hunt.includes('gh api R/pulls/<n>/commits --jq'), 'the commit list is paginated');
+});
+
+// Issue #708: the hunt reads the end notes, cleans the list, sends factory ideas upstream, and runs on its own.
+const readStage = () => readFileSync(new URL('../agent/stages/hunt.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+const agent = readFileSync(new URL('../agent/AGENT.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+const point = (a, b) => hunt.slice(hunt.indexOf(a), b ? hunt.indexOf(b) : undefined);
+
+test('the hunt stage runs the shared hunt section alone, without design pass nor full code review (issue #708)', () => {
+  const huntStage = readStage();
+  for (const s of ['`claude/issue-<n>-hunt`', '« Chasse aux erreurs répétées » de `.factory/stages/audit.md`',
+    'Pas de passe design', 'pas de relecture de tout le code', 'factory-estimate',
+    'node .factory/scripts/journal-check.mjs', 'commence par la section « Erreurs répétées »', 'Closes #<n>', '`factory:checks`',
+    'aucune PR', '`factory:close` (sans label de raison)']) {
+    assert.ok(huntStage.includes(s), `missing: ${s}`);
+  }
+  const checks = huntStage.indexOf('`typecheck`'), gate = huntStage.indexOf('journal-check.mjs');
+  assert.ok(checks >= 0 && checks < gate, 'local checks before the journal check');
+  assert.ok(huntStage.indexOf('Closes #<n>') < huntStage.indexOf('`factory:checks`'), 'the PR before factory:checks');
+  assert.ok(huntStage.trimEnd().endsWith("retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire)."));
+  assert.ok(agent.includes('ni une chasse `factory:hunt`, sauf le cas prévu par `stages/hunt.md`'));
+});
+
+test('the hunt reads the end notes first, and the history only for requests without one (issue #708)', () => {
+  const one = point('1. **Historique à lire.**', '2. **Lecture par tranches.**');
+  const notes = one.indexOf('`docs/notes/<n>.md`'), without = one.indexOf('sans note');
+  assert.ok(notes >= 0 && notes < without, 'notes read before the history fallback');
+  for (const s of ['`claude/issue-<n>-hunt`', "porte l'étiquette `factory:hunt`", 'Une note ne pose aucune règle']) {
+    assert.ok(hunt.includes(s), `missing: ${s}`);
+  }
+  assert.ok(point('2. **Lecture par tranches.**', '3. **Familles.**').includes('sans note'), 'slices are for requests without a note');
+});
+
+test('only the notes of the kept modifications are read, never every note of the project (issue #708)', () => {
+  const one = point('1. **Historique à lire.**', '2. **Lecture par tranches.**');
+  assert.ok(one.includes('ne garde que les notes des modifications gardées'), 'notes are limited to the window');
+  assert.ok(!one.includes('cat docs/notes/*.md'), 'old notes, already hunted, are not reread');
+});
+
+test('a hunt that delivers nothing reports unprotected families, and the next hunt rereads them (issue #708)', () => {
+  const stage = readStage();
+  assert.ok(stage.includes("rien n'a été livré ni nettoyé"), 'the no-PR condition');
+  assert.ok(!stage.includes('aucune famille à protéger'), 'ambiguous when families end « non protégée »');
+  for (const s of ['les familles trouvées mais non protégées, avec leur raison', 'la prochaine chasse relira ces mêmes modifications']) {
+    assert.ok(stage.includes(s), `missing: ${s}`);
+  }
+});
+
+test('the hunt cleans the list at every hunt, in a commit the owner can refuse (issue #708)', () => {
+  const seven = point('7. **Entretien de la liste**', '8. **Erreurs venues de la factory.**');
+  for (const s of ['à chaque chasse', 'fusionne les règles qui se contredisent ou font doublon', 'dans un commit à part',
+    'que le propriétaire peut refuser']) {
+    assert.ok(seven.includes(s), `missing: ${s}`);
+  }
+  assert.ok(!hunt.includes('à chaque review générale, même sans'), 'the cleanup is not only for reviews');
+});
+
+test('an error coming from the factory becomes one idea upstream, never twice nor refused (issue #708)', () => {
+  const eight = point('8. **Erreurs venues de la factory.**', '9. **Résumé');
+  for (const s of ['ouvre une idée dans la factory', '<!-- factory-hunt-idea -->', 'sans `factory:kept`', 'avec les liens des cas',
+    'jamais deux fois pour la même erreur', 'jamais une idée déjà refusée',
+    'gh api --paginate "repos/<factory>/issues?labels=factory:feature&state=all&per_page=100"',
+    'Sauf pour la factory elle-même (`repo` et `factory` du payload sont le même dépôt) : corrige alors la source dans `agent/` ou `scripts/`, jamais `.factory/`.']) {
+    assert.ok(eight.includes(s), `missing: ${s}`);
+  }
+  const nine = point('9. **Résumé');
+  for (const s of ["ce que l'entretien a retiré, remis ou fusionné", 'les idées ouvertes dans la factory']) {
+    assert.ok(nine.includes(s), `missing: ${s}`);
+  }
 });
