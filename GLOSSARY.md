@@ -463,8 +463,20 @@ Le second jeton GitHub que le propriétaire crée depuis l'onglet « Agent » et
 _À éviter_ : clé lecture seule, clé de lecture, token de chat
 
 **Jeton complet** :
-Le jeton GitHub avec lequel le propriétaire se connecte au tableau de bord et qui permet de modifier ses projets ; il ne quitte jamais son navigateur.
+Le jeton GitHub avec lequel le propriétaire se connecte au tableau de bord et qui permet de modifier ses projets ; il ne quitte jamais son navigateur. Chaque appareil a le sien.
 _À éviter_ : jeton principal, token du panneau
+
+**Jeton du téléphone** :
+Le jeton complet que le propriétaire crée sur GitHub depuis son téléphone, pour ce téléphone seulement. Il a les mêmes droits que celui de l'ordinateur mais dure 90 jours au lieu d'un an, et se supprime sur GitHub sans toucher à l'ordinateur si le téléphone est perdu.
+_À éviter_ : jeton mobile, jeton court
+
+**Lien du téléphone** :
+Le lien que donnent le code à scanner et le bouton « Copier le lien » de la fenêtre « Sur mon téléphone ». Il ouvre le tableau de bord sur le téléphone et ne contient rien de secret : ni jeton complet, ni jeton de lecture.
+_À éviter_ : lien de connexion, lien magique
+
+**Ancien lien** :
+Un lien du téléphone copié ou photographié avant ce changement, qui contient encore un jeton. Le tableau de bord ne l'accepte plus : il ne connecte personne.
+_À éviter_ : lien périmé, vieux QR code
 
 **Jeton de l'ancien type** :
 Un jeton GitHub de la génération précédente (« classic »), dont les droits sont trop larges et trop peu vérifiables pour servir de jeton de lecture ; la discussion n'en accepte aucun.
