@@ -6,14 +6,14 @@
 // the agent through (the relay's catch-up run and the PR alert remain), so a run can never be stuck.
 // When it lets the agent stop, it takes off the run's lock if the card is at rest (release.mjs, issue #674).
 // It also refuses, in every factory run and without limit, reading the messages of a thread other than through
-// thread.mjs (issue #565).
+// thread.mjs (issue #565), and leaves the witness that it runs in this session, without which thread.mjs reads nothing (issue #733).
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UNPROVED_HOW } from './fabrication.mjs';
 import { branchFiles, GATED, problems } from './journal-check.mjs';
-import { sessionRoot } from './run-root.mjs';
+import { sessionRoot, witnessGate } from './run-root.mjs';
 import { brokenShotRows } from './shots.mjs';
 
 export const MAX_DENIALS = 3;
@@ -206,6 +206,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
     const session = String(input.session_id || 'session').replace(/[^\w-]/g, '').slice(0, 36);
+    // Issue #733: first, the witness that the lock runs in this session (thread.mjs reads nothing without it).
+    try { witnessGate(session); } catch { /* best effort */ }
     const root = sessionRoot(session, process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
     const sessionPath = join(root, '.factory/journal', `${session}.jsonl`);
     if (existsSync(sessionPath)) {
