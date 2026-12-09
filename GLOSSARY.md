@@ -72,6 +72,14 @@ _À éviter_ : nettoyage, purge, grand nettoyage
 Le premier ménage d'un serveur de dev, qui montre ce qu'il retirerait et la place gagnée sans rien effacer ; le ménage ne devient automatique qu'après l'accord du propriétaire.
 _À éviter_ : simulation, dry run, essai
 
+**Agent de secours** :
+L'agent d'un projet dont le réglage « Moteur des agents » est sur « GitHub Actions (vos minutes GitHub) » : il travaille sur les machines GitHub au lieu du Cloud Claude, pour les jours où celui-ci est indisponible. Ses messages sont signés par le robot de la factory.
+_À éviter_ : moteur GitHub Actions (un moteur, dans ce glossaire, est une lignée de modèles), runner de secours, secours GitHub (qui concerne le serveur de dev)
+
+**Niveau de droits** :
+Ce que l'agent de secours a le droit de faire pendant une étape, choisi par la factory d'après l'étape et jamais par l'agent. Il y en a trois : **Répondre** (lire le projet et écrire sa réponse), **Préparer** (écrire sur les demandes et enregistrer les documents du projet, jamais le code) et **Construire** (modifier le code sur une branche de travail, dans une proposition de modification). Une étape qui bute sur son niveau s'arrête et le dit sur la carte.
+_À éviter_ : permissions, rôle (un rôle choisit un modèle), mode
+
 ## Mise en production
 
 **Mise en production automatique** :
