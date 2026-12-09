@@ -147,6 +147,16 @@
       <button id="phone-close" type="button">Fermer</button>
     </div>
   </dialog>
+  <dialog id="link-token" aria-labelledby="link-token-title" aria-describedby="link-token-why">
+    <form method="dialog">
+      <h2 id="link-token-title">Changer de compte GitHub&nbsp;?</h2>
+      <p id="link-token-why">Ce lien contient un autre jeton GitHub que celui déjà enregistré dans ce navigateur. Ne l'utilisez que si vous l'avez créé vous-même.</p>
+      <div class="dialog-actions">
+        <button value="take" class="secondary">Utiliser le jeton du lien</button>
+        <button value="keep" autofocus>Garder mon jeton</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="stack" aria-labelledby="stack-title">
     <div class="stack-head">
       <h2 id="stack-title">Stack technique</h2>
