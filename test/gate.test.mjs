@@ -325,6 +325,13 @@ test('the merge guard judges a push from the run\'s directory, not one from anot
   assert.equal(res?.guard, undefined);
 });
 
+test('the merge guard judges a push back to the run\'s root from a subdirectory session (issue #731, round 3)', () => {
+  const inWeb = (command) => ({ ...bash(command), cwd: '/work/repo/web' });
+  const rooted = { ...guardEnv(j(run('build')), () => GUARD_FINDINGS), root: '/work/repo' };
+  for (const cmd of ['cd .. && git push', 'git -C /work/repo push', 'cd /work/repo && git push']) assert.ok(denied(decide(inWeb(cmd), rooted)), cmd);
+  assert.equal(decide(inWeb('cd /work/other && git push'), rooted)?.guard, undefined);
+});
+
 test('the merge guard and the journal lock count their refusals apart', () => {
   const gates = Array.from({ length: MAX_DENIALS }, () => ({ t: '3', kind: 'gate' }));
   assert.ok(denied(decide(bash('git push'), guardEnv(j(run('build'), ...gates), () => GUARD_FINDINGS))));

@@ -28,6 +28,18 @@ test('pushes() still judges a push from the run\'s own directory, a subdirectory
   assert.equal(pushes('(cd web && git push)', '/repo'), true);
 });
 
+test('pushes() judges a push back to the run\'s root from a subdirectory of it (issue #731, round 3)', () => {
+  for (const cmd of ['cd .. && git push', 'git -C /repo push', 'cd /repo && git push', 'git -C .. push', 'git push', '(cd .. && git push)'])
+    assert.equal(pushes(cmd, '/repo/web', '/repo'), true, cmd);
+  for (const cmd of ['cd ../.. && git push', 'cd /other && git push', 'git -C ../../other push'])
+    assert.equal(pushes(cmd, '/repo/web', '/repo'), false, cmd);
+});
+
+test('pushes() still judges a push from the session directory when the run root is a clone inside it', () => {
+  for (const cmd of ['git push', 'cd clone && git push', 'git -C clone push']) assert.equal(pushes(cmd, '/work', '/work/clone'), true, cmd);
+  assert.equal(pushes('cd /other && git push', '/work', '/work/clone'), false);
+});
+
 test('announcesMerge() recognises a subject that announces an update with the base', () => {
   for (const s of ['fusionne preprod', "Merge remote-tracking branch 'origin/preprod' into claude/issue-1-x", "Merge branch 'main' into x",
     'met à jour avec preprod']) assert.equal(announcesMerge(s), true, s);

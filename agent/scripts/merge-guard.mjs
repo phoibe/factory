@@ -23,9 +23,9 @@ function outside(dir, here) {
   return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
 }
 
-// One chain of commands (no parentheses left): does it run a judged `git push` in `here`? The last `cd`/`pushd` of
+// One chain of commands (no parentheses left): does it run a judged `git push` from `root` or `here`? The last `cd`/`pushd` of
 // the chain before the push sets its directory; `git -C <dir>` moves it again.
-function chainPushes(chain, here, quoted) {
+function chainPushes(chain, here, quoted, root) {
   const unquote = (w) => w.replace(/\0(\d+)\0/g, (_, i) => quoted[Number(i)]);
   let dir = here;
   return chain.split(/&&|\|\||[;|&\n]/).some((segment) => {
@@ -44,16 +44,19 @@ function chainPushes(chain, here, quoted) {
       if (opt === '-C') { const to = unquote(words.shift() || ''); at = /[$~`]/.test(to) || at === '$' ? '$' : resolve(at || '.', to); }
       else if (opt === '-c') words.shift();
     }
-    if (words.shift() !== 'push' || outside(at, here)) return false;
+    if (words.shift() !== 'push' || (outside(at, root) && outside(at, here))) return false;
     return !words.some((w) => NOT_JUDGED.has(w) || /^\+?:./.test(w));
   });
 }
 
-// Does this command (heredocs removed, continuation lines joined) run `git push` of the run's branch, in `here` (the
-// run's directory)? Quoted strings are text, not commands (`echo "git push"`). When unsure, yes. Not judged: a
-// deletion, a rehearsal, tags, or a push from a literal directory outside `here` (`git -C <dir>`, the last `cd <dir>`
-// before it in the same chain; a parenthesised group is its own chain).
-export function pushes(command, here) {
+// Does this command (heredocs removed, continuation lines joined) run `git push` of the run's branch? `here` is the
+// directory the command starts in, `root` the run's project root (default `here`). Quoted strings are text, not
+// commands (`echo "git push"`). When unsure, yes. Judged: a push from `root` or below it, even when `here` is a
+// subdirectory and the command climbs back (`cd .. && git push`), or from `here` or below it. Not judged: a deletion,
+// a rehearsal, tags, or a push from a literal directory outside both (`git -C <dir>`, the last `cd <dir>` before it in
+// the same chain; a parenthesised group is its own chain).
+export function pushes(command, here, root) {
+  root ||= here;
   const quoted = [];
   let text = String(command || '').replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"/g, (_, a, b) => `\0${quoted.push(a ?? b) - 1}\0`)
     .replace(/`[^`]*`/g, '$B');
@@ -63,7 +66,7 @@ export function pushes(command, here) {
     text = text.slice(0, group.index) + ' S ' + text.slice(group.index + group[0].length);
   }
   chains.push(text);
-  return chains.some((chain) => chainPushes(chain, here, quoted));
+  return chains.some((chain) => chainPushes(chain, here, quoted, root));
 }
 
 const VERB = String.raw`(?:merge[sd]?|fusion\p{L}*|sync\p{L}*|update[sd]?\s+(?:with|from)|(?:mise|met|mets|mettre)\s+à\s+jour)`;

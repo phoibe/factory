@@ -158,7 +158,7 @@ const UPSTREAM = 'upstream';
 // The hook's answer for one input, or null to let it through. `env` gives the files and the stages (each a value, or a
 // function that reads it only when needed: the thread refusal must depend neither on git nor on the config), the
 // journal and config.
-export function decide(input, { files: givenFiles, read, stages: givenStages, sessionText, readFile, cwd, mergeGuard }) {
+export function decide(input, { files: givenFiles, read, stages: givenStages, sessionText, readFile, cwd, root, mergeGuard }) {
   let fileList;
   let stageMap;
   const files = () => (fileList ??= typeof givenFiles === 'function' ? givenFiles() : givenFiles);
@@ -171,7 +171,7 @@ export function decide(input, { files: givenFiles, read, stages: givenStages, se
     return { thread: true, out: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: THREAD_REFUSAL } } };
   }
   // Issue #731: its own count, so it neither reads nor spends the MAX_DENIALS. A broken guard lets the push through.
-  if (ev === 'PreToolUse' && input.tool_name === 'Bash' && mergeGuard && pushes(commandOf(input.tool_input), input.cwd || cwd)) {
+  if (ev === 'PreToolUse' && input.tool_name === 'Bash' && mergeGuard && pushes(commandOf(input.tool_input), input.cwd || cwd, root || cwd || input.cwd)) {
     let guarded = null;
     try { guarded = guardDecision(sessionText, mergeGuard); } catch { /* never break a run */ }
     if (guarded) {
@@ -228,7 +228,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const readFile = (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
       const quietGit = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
       const mergeGuard = () => mergeFindings(quietGit, baseRef(quietGit));
-      const res = decide(input, { files: () => branchFiles(git), read, stages, sessionText: read(`.factory/journal/${session}.jsonl`), readFile, cwd: input.cwd || root, mergeGuard });
+      const res = decide(input, { files: () => branchFiles(git), read, stages, sessionText: read(`.factory/journal/${session}.jsonl`), readFile, cwd: input.cwd || root, root, mergeGuard });
       const id = input.tool_use_id ? String(input.tool_use_id) : null;
       const counted = id && read(`.factory/journal/${session}.jsonl`).includes(`"id":${JSON.stringify(id)}`);
       if (res) {
