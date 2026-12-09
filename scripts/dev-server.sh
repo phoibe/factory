@@ -46,11 +46,13 @@ ask()  { local a; printf '%s ' "$1" >&2; read -r a || die "Pas de réponse : rie
 
 # Commands that need the administrator: directly as root, otherwise through sudo.
 root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
-# Commands run as account $1, that owns runners (runuser as root: a root-only server may have no sudo).
+# Commands run as account $1, that owns runners (runuser as root: a root-only server may have no sudo). The runner's
+# registration key, when set, goes through the environment: runuser keeps it, sudo is asked to keep it.
 as_user() {
   local user=$1
   shift
   if [ "$(id -u)" = 0 ]; then runuser -u "$user" -- env HOME="$(getent passwd "$user" | cut -d: -f6)" "$@"
+  elif [ -n "${ACTIONS_RUNNER_INPUT_TOKEN:-}" ]; then sudo -u "$user" --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN "$@"
   else sudo -u "$user" "$@"; fi
 }
 # The dedicated user's home is closed to the owner (0750 on Ubuntu): every look inside it goes through root.
@@ -99,13 +101,20 @@ EOF
   if [ "$RUNNER_USER" != "$DEDICATED_USER" ]; then ok "Les runners tournent sous le compte isolé déjà en place sur ce serveur : $RUNNER_USER"; fi
 }
 
-# User $1 is in none of the groups that would open the owner's files, the administrator or Docker to the jobs.
+# User $1 is in none of the groups that would open the owner's files, the administrator, the disks or Docker to the
+# jobs, and no administrator right was given to the account itself (a sudoers entry outside any group). Any doubt
+# (the rights cannot be listed) counts as not isolated.
 isolated() {
-  local g me
+  local g me rights
   me=$(id -un)
   for g in $(id -nG "$1" 2>/dev/null || echo sudo); do
-    case "$g" in sudo|wheel|admin|adm|docker|lxd|root|"$me") return 1 ;; esac
+    case "$g" in sudo|wheel|admin|adm|docker|lxd|root|disk|shadow|kmem|"$me") return 1 ;; esac
   done
+  if command -v sudo >/dev/null 2>&1; then
+    rights=$(root env LC_ALL=C sudo -n -l -U "$1" 2>/dev/null) || return 1
+    case "$rights" in *"may run the following commands"*) return 1 ;; esac
+  fi
+  return 0
 }
 
 # Accounts $1 and $2 have a group in common (it would open the files of one to the other).
@@ -350,7 +359,12 @@ add_runner() {
   token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
   as_user "$user" mkdir -p "$dir"
   as_user "$user" tar -xzf "$archive" -C "$dir"
-  in_dir_as "$user" "$dir" ./config.sh --unattended --url "https://github.com/$REPO" --token "$token" --name "$name" "$@" --replace >/dev/null
+  # The key is given through the environment (config.sh reads ACTIONS_RUNNER_INPUT_TOKEN), never on the command line:
+  # any account of the server can read the command lines of running programs, and could register its own runner.
+  (
+    export ACTIONS_RUNNER_INPUT_TOKEN=$token
+    in_dir_as "$user" "$dir" ./config.sh --unattended --url "https://github.com/$REPO" --name "$name" "$@" --replace >/dev/null
+  )
   ok "Runner $name ajouté"
 }
 
@@ -451,6 +465,9 @@ ensure_runners() {
       warn "Runner $name ($status) pas sur ce serveur : je le laisse chez GitHub, sans le compter"
       continue
     fi
+    # A runner of the key account never becomes a code runner, whatever its labels.
+    case "$dir" in "$KEY_HOME"/*) continue ;; esac
+    if [ "$(root stat -c %U "$dir" 2>/dev/null || true)" = "$KEY_USER" ]; then continue; fi
     count=$((count + 1))
     case ",$labels," in
       *",$LABEL,"*) ok "Runner $name déjà là, je le garde" ;;
@@ -556,6 +573,9 @@ verify_separation() {
   if shares_group "$KEY_USER" "$RUNNER_USER"; then
     die "Le compte des clés partage des droits avec le compte qui fait tourner le code des projets : les clés ne seraient pas à l'abri. Demandez à la personne qui gère le serveur de le supprimer, puis relancez la commande."
   fi
+  isolated "$RUNNER_USER" || die "Le compte qui fait tourner le code des projets a des droits d'administrateur sur ce serveur : il pourrait ouvrir les clés. Demandez à la personne qui gère le serveur de lui retirer ces droits, puis relancez la commande."
+  # Control: the code account can look into its own folder. Otherwise its failures below would prove nothing.
+  as_user "$RUNNER_USER" test -r "$RUNNER_HOME" 2>/dev/null || die "Je n'arrive pas à faire la vérification avec le compte qui fait tourner le code des projets : je ne peux pas prouver que les clés sont à l'abri, je m'arrête. Relancez la commande ; si ce message revient, demandez de l'aide à la personne qui gère le serveur."
   for n in $(seq 1 "$WANTED_KEYS"); do
     dir=$(local_dir "$(key_name "$n")")
     if [ -n "$dir" ]; then paths="$paths

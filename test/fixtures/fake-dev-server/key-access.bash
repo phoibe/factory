@@ -5,6 +5,8 @@ keys_closed_to() {
   local user=$1 i
   shift
   local a=("$@")
+  # FAKE_TEST_AS_USER_FAILS=1: every « test » run as an account other than the key account fails, whatever it checks.
+  if [ -n "${FAKE_TEST_AS_USER_FAILS:-}" ] && [ -n "$user" ] && [ "$user" != factory-cles ] && [[ " ${a[*]} " == *" test "* ]]; then return 0; fi
   [ -n "$user" ] && [ "$user" != factory-cles ] && [ -z "${FAKE_KEYS_OPEN:-}" ] && [ -n "${DEV_SERVER_KEY_ROOT:-}" ] || return 1
   for ((i = 0; i + 2 < ${#a[@]}; i++)); do
     [ "${a[i]}" = test ] || continue

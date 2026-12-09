@@ -9,6 +9,8 @@ cat > "$dir/config.sh" <<'EOS'
 #!/usr/bin/env bash
 echo "config.sh $*" >> "$FAKE/log"
 [ -n "${FAKE_CONFIG_FAILS:-}" ] && { echo "config failed" >&2; exit 1; }
+# The registration key comes through the environment only (never on the command line, which every account can read).
+[ "${ACTIONS_RUNNER_INPUT_TOKEN:-}" = REGTOKEN ] || { echo "config: no registration key in the environment" >&2; exit 1; }
 name=""; labels=""; URL=""; defaults="self-hosted,Linux,X64,"
 while [ $# -gt 0 ]; do case "$1" in --name) name=$2 ;; --labels) labels=$2 ;; --url) URL=$2 ;; --no-default-labels) defaults="" ;; esac; shift; done
 echo "$((RANDOM + 1000)) $name $defaults$labels online" >> "$FAKE/runners.txt"
