@@ -426,6 +426,14 @@ function releaseDoneCard(d, now) {
 const waitsLine = (waits) => waitsParts(waits, requestTitles()).map((p) => (typeof p === 'string' ? p
   : el('a', { class: 'wait-link', href: `https://github.com/${live.repo}/issues/${p.number}`, target: '_blank', rel: 'noopener' }, p.text)));
 
+// Issue #745: under the status of a card at the checks, when the dev server is almost full and this project's checks
+// run on GitHub's machines (the settings screen answers, from the dev server check it read for the open project).
+function diskLine(c, lane) {
+  if (lane !== 'working' || c.column !== 'checks' || live.repo !== app.current?.repo.full_name) return null;
+  const note = call('diskCardNote');
+  return note ? el('p', { class: 'muted small' }, note) : null;
+}
+
 function card(c, lane, minutes, now, moved) {
   const plan = live.plans.get(c.number);
   const typical = plan && minutes.bySize ? { ...minutes, building: minutes.bySize[plan.size] } : minutes;
@@ -478,6 +486,7 @@ function card(c, lane, minutes, now, moved) {
     el('h3', {}, waiting ? c.title : el('a', { class: 'main', href: live.targets.get(c.number) || c.html_url, target: '_blank', rel: 'noopener', 'data-key': String(c.number) }, c.title)),
     asks && c.column === 'blocked' ? el('span', { class: 'blocked-tag' }, 'Bloqué') : null,
     testIt && preview && !asks ? null : status,
+    diskLine(c, lane),
     c.column === 'release' ? changeList(releaseChanges(c)) : null,
     // On a card that waits for an answer the buttons sit together on one row (within reach, without taking over the card).
     // A questions card whose messages are being read keeps the row empty, at the buttons' height (no jump when they come).
