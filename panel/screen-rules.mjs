@@ -9,6 +9,8 @@ import { api } from './github.mjs';
 
 provide('renderRules', renderRules);
 provide('machineSettings', () => machine.settings);
+// Issue #740: the last dev server check and this project's key in it (the board reads the machine turns from it).
+provide('machineStatus', () => ({ status: machine.status, hash: machine.hash, repo: machine.repo }));
 provide('generalWritten', ({ settings, sha, general }) => Object.assign(machine, { settings, sha, general }));
 provide('wakeFactory', wakeFactory);
 provide('refreshRunnerAlert', refreshRunnerAlert);

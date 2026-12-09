@@ -9,6 +9,9 @@ import { trustNotes } from './trust.mjs';
 import { errorText } from './errors.mjs';
 import { projectDot, blockedNumbers } from './projects.mjs';
 import { $, store, app, el, toast, onReset, shown, selectTab, openBoardGate, provide, call } from './common.mjs';
+import { turnOf, waitText, branchWaitText, isNight } from './turn.mjs';
+import { repoKey } from './machine.mjs';
+import { readNight } from './settings.mjs';
 import { etags, api, cachedGet, mapLimit } from './github.mjs';
 
 provide('renderBoard', renderBoard);
@@ -18,12 +21,14 @@ provide('stopLive', stopLive);
 // ---- Live board -------------------------------------------------------------------------------
 // The board polls GitHub every 8 s while the owner is active (30 s after 2 minutes of calm). Requests carry the last ETag, so an unchanged
 // answer is a 304 that GitHub does not count against the hourly limit.
-const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
+// Issue #740: the machine turns of this project's checks passes (by PR), of its branch suites, and who holds the machine.
+function noTurns() { return { byPr: new Map(), branches: [], holder: null }; }
+const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 
 // Each project's board, kept while this tab stays open (issue #327; never in localStorage: a reload starts over).
 const boards = new Map();
-const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'handed', 'plans', 'releases', 'waits', 'answered', 'read', 'unreadable', 'answering', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
-const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
+const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'handed', 'plans', 'releases', 'waits', 'answered', 'read', 'unreadable', 'answering', 'turns', 'turnsAt', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
+const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
 // The open requests the project list already read in the background for its dot (all pages, or nothing).
 function knownIssues(repo) {
   const issues = [];
@@ -59,7 +64,7 @@ export function enterBoard(repo) {
   // with the project list, which may have fetched a change this board has not drawn yet).
   // `last` comes with the board (when it was read), `failures` starts over: the line under « À vous de jouer » never
   // shows the left project's lost connection or « à jour à l'instant » (issue #397).
-  Object.assign(live, blankBoard(), known, { repo, sigs: null, doneSig: null, yoursSig: null, ideasSig: null, drawn: false, synced: false, failures: 0 });
+  Object.assign(live, blankBoard(), known, { repo, sigs: null, doneSig: null, yoursSig: null, ideasSig: null, waitSig: null, drawn: false, synced: false, failures: 0 });
   slid.clear(); // card numbers repeat from one project to the next
 }
 const LANES = [
@@ -235,8 +240,16 @@ async function refresh() {
         previewsChanged = true;
       });
     };
+    // Issue #740: the machine turns, only for a project the last dev server check puts on the dev server. Any failure
+    // (rate limit, key without the Actions right) leaves them empty, silently: the cards say what they said before.
+    const turns = readTurns(repo, same).catch(() => noTurns()).then((t) => {
+      if (!same()) return;
+      const sig = (x) => JSON.stringify([[...x.byPr], x.branches, x.holder]);
+      if (sig(t) !== sig(live.turns)) previewsChanged = true;
+      live.turns = t;
+    });
     const release = app.current.config.production === 'approval' ? call('refreshRelease').catch(soft(null)) : null;
-    const [eventsChanged] = await Promise.all([deepEvents(), comments, release, doneRead.then(doneReleases), call('refreshGap')]);
+    const [eventsChanged] = await Promise.all([deepEvents(), comments, release, doneRead.then(doneReleases), call('refreshGap'), turns]);
     if (!same()) return;
     call('setDot', repo, projectDot(live.issues, live.waits));
     if (limited) live.pauseMs = Math.min(limited.waitMs, 5 * 60_000);
@@ -265,6 +278,41 @@ async function refresh() {
     }
   }
 }
+
+// ---- Machine turns (issue #740) -----------------------------------------------------------------------------------------
+// The turns of a project's in-progress runs, read from their jobs (the step `Machine turn`).
+async function turnsOf(full) {
+  const runs = (await cachedGet(`/repos/${full}/actions/runs?status=in_progress&per_page=100`)).data?.workflow_runs || [];
+  const turns = await mapLimit(runs, 4, async (r) => turnOf(r, (await cachedGet(`/repos/${full}/actions/runs/${r.id}/jobs?per_page=100`)).data?.jobs));
+  return turns.filter(Boolean);
+}
+const HOLDER_EVERY_MS = 30_000;
+// { byPr, branches, holder }: who holds the machine is looked for only while something of this project waits, at most
+// every 30 s: this project's own pass or suite first, else the owner's other projects on the dev server.
+async function readTurns(repo, same) {
+  const { status, hash, repo: checked } = call('machineStatus');
+  if (checked !== repo || !hash || status?.projects?.[hash]?.machine !== 'dev-server') return noTurns();
+  const own = await turnsOf(repo);
+  const name = app.current.repo.name;
+  const byPr = new Map(own.filter((t) => t.kind === 'pr').map((t) => [t.pr, t]));
+  const branches = own.filter((t) => t.kind === 'branch');
+  if (!own.some((t) => t.state === 'waiting')) return { byPr, branches, holder: null };
+  const mine = own.find((t) => t.state === 'holding');
+  if (mine) return { byPr, branches, holder: { ...mine, project: name } };
+  if (Date.now() - live.turnsAt < HOLDER_EVERY_MS) return { byPr, branches, holder: live.turns.holder };
+  live.turnsAt = Date.now();
+  let holder = null;
+  for (const p of app.projects) {
+    if (p.repo.full_name === repo || !same()) continue;
+    if (status.projects?.[await repoKey(String(p.repo.id))]?.machine !== 'dev-server') continue;
+    const held = (await turnsOf(p.repo.full_name)).find((t) => t.state === 'holding');
+    if (held) { holder = { ...held, project: p.repo.name }; break; }
+  }
+  return { byPr, branches, holder };
+}
+// The PR of a card: its own number for a PR, else the PR that delivers it.
+const prOf = (c) => (c.pull_request ? c.number : (live.issues || []).find((p) => p.pull_request && deliveredIssue(p) === c.number)?.number ?? null);
+const nightNow = (now) => isNight(new Date(now), readNight(call('machineSettings')?.night));
 
 function schedule() {
   clearTimeout(live.timer);
@@ -438,7 +486,10 @@ function card(c, lane, minutes, now, moved) {
   const planLimit = limitState ? planLimitLine(limitState, undefined, now) : null;
   // Issue #722: « depuis … » counts from the card's current situation; a card set aside counts from its pause.
   const pausedAt = relaunch || planLimit ? readRelaunch(c.body)?.since ?? null : null;
-  const e = estimate(c, live.events, typical, now, plan, { handedBackAt: live.handed.get(c.number), pausedAt });
+  // Issue #740: the checks pass of this card waits for the machine (dot off), or its time restarts when the pass starts.
+  const turn = c.column === 'checks' ? live.turns.byPr.get(prOf(c)) ?? null : null;
+  const waitsMachine = !running && turn?.state === 'waiting';
+  const e = estimate(c, live.events, typical, now, plan, { handedBackAt: live.handed.get(c.number), pausedAt, turnAt: turn?.since });
   // Red means « waiting for you to unblock it »: not while an agent is working on it after your answer.
   const blocked = c.column === 'blocked' && !running && !c.waits?.length && !relaunch && (!planLimit || lane === 'yours');
   // Once you have answered it, the card on hold tells « En attente de GitHub » like any other.
@@ -451,6 +502,8 @@ function card(c, lane, minutes, now, moved) {
       ? el('p', { class: 'doing' }, el('span', { class: 'dot on', 'aria-hidden': 'true' }), releaseStep(c))
     : lane === 'working' && relaunch
       ? el('p', { class: 'doing relaunch' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, relaunch))
+    : lane === 'working' && waitsMachine
+      ? el('p', { class: 'doing' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), waitText({ since: turn.since, holder: live.turns.holder, now }))
     : lane === 'working'
       ? el('p', { class: 'doing' }, el('span', { class: `dot${running || c.column === 'checks' ? ' on' : ''}`, 'aria-hidden': 'true' }),
         running ? 'Un agent travaille' : c.column === 'checks' ? 'Contrôles automatiques en cours' : 'Prise en charge imminente',
@@ -793,7 +846,13 @@ function drawBoard() {
   const oldCards = cardsOf(board);
   const before = rectsOf(board);
   const goBefore = actionLayout(board);
+  // Issue #740: this project's branch suites waiting for the machine, one discreet line each above the lanes.
+  const night = live.turns.branches.some((t) => t.state === 'waiting') ? nightNow(now) : false;
+  const machineWaits = live.turns.branches.filter((t) => t.state === 'waiting')
+    .map((t) => el('p', { class: 'machine-wait', role: 'status' }, branchWaitText({ branch: t.branch, since: t.since, now, night })));
+  const waitSig = machineWaits.map((p) => p.textContent).join('|');
   const fresh = [
+    ...machineWaits,
     youCard(yours, headline, sub, minutes, now, movedSet),
     pendingZone(held.pending, minutes, now),
     ...LANES.filter(([id]) => id !== 'yours' && cards.length).map(([id, title, empty]) => el('section', { class: `lane lane-${id}`, 'aria-label': title },
@@ -822,7 +881,7 @@ function drawBoard() {
   const oldIndex = new Map([...oldCards].map(([n, node]) => [n, [...node.parentNode.children].indexOf(node)]));
   // Decided first: reusing a card moves its node out of the board, so nothing may be reused when the board is left as it is
   // (otherwise the cards leave with the discarded draw and the lane stays empty until the next change).
-  const unchanged = fresh.length && !changes.added.length && !changes.removed.length && !changes.changed.length && !moved.length && !doneChanged && board.querySelector('.you-card') && live.yoursSig === yoursSig && live.ideasSig === ideasSig;
+  const unchanged = fresh.length && !changes.added.length && !changes.removed.length && !changes.changed.length && !moved.length && !doneChanged && board.querySelector('.you-card') && live.yoursSig === yoursSig && live.ideasSig === ideasSig && live.waitSig === waitSig;
   // Cards that did not change keep their DOM node: no flicker, no lost hover or focus.
   // (a card that just moved is always redrawn, so that it gets its halo; a card unknown to the previous draw is never reused)
   // Their clocks are brought up to date in place.
@@ -851,6 +910,7 @@ function drawBoard() {
   if (!unchanged) {
     live.yoursSig = yoursSig;
     live.ideasSig = ideasSig;
+    live.waitSig = waitSig;
     board.replaceChildren(...holder.childNodes);
     announceIdea.clear();
     noteLayout(goBefore, actionLayout(board)); // measured before the slides start
