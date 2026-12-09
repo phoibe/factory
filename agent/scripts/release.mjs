@@ -107,7 +107,8 @@ export function handedBack(gh, repo, issue, pr, prLabels = null, stage = null) {
     if (!moved && replied()) return true;
   }
   if (!issue) return false;
-  return comments(issue).some((c) => UPSTREAM.test(c?.body || '') && time(c) >= start);
+  // Security pass #732: only a trusted author's marker counts, anyone can post one on a public project.
+  return comments(issue).some((c) => trusted(c, owner) && UPSTREAM.test(c?.body || '') && time(c) >= start);
 }
 
 const labelsOf = (gh, repo, n) => {
