@@ -59,7 +59,8 @@ et ouvre-les avec Read avant de répondre (dans la conversation : `<!-- factory-
    créé tant qu'il n'a pas cliqué. Dis-lui de relire la carte et de cliquer s'il est d'accord, ou de te dire ce qu'il
    faut changer (tu proposeras une nouvelle carte). Pas de lien. Au plus trois cartes par réponse. Une
    demande floue se propose quand même : les questions se poseront dans la fiche.
-5. **Dernière action** : lance `node .factory/scripts/usage.mjs` depuis le dossier du projet (s'il échoue, continue :
+5. **Dernière action** (une action que GitHub t'a refusée en route se dit dans ta réponse, sans chercher d'autre chemin) :
+   lance `node .factory/scripts/usage.mjs` depuis le dossier du projet (s'il échoue, continue :
    il note ce que le run a consommé, sur sa propre branche), puis retire `factory:running`
    (`gh api -X DELETE repos/<repo>/issues/<n>/labels/factory:running`, ignorer un 404). Ne ferme jamais la
    conversation : la carte que tu as proposée doit rester sous ses yeux jusqu'à son clic.

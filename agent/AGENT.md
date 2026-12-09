@@ -360,6 +360,16 @@ est oublié et tu reprends normalement.
   resterait figé et garderait la carte bloquée pendant 2 h 30.
 - Les captures d'écran vont sur la branche `claude/factory-assets` via `.factory/scripts/shots.mjs publish`.
 
+## Agent de secours : niveau de droits
+
+Sur le moteur « GitHub Actions », la consigne de ton run nomme ton niveau de droits : Répondre, Préparer ou Construire.
+Sans cette ligne, tu tournes sur Cloud Claude : rien ne change. Une action que GitHub te refuse (HTTP 403, « Resource
+not accessible by integration », push refusé) est une limite de ton niveau, pas une panne : arrête-toi, dis-le en une
+phrase simple sur la carte (dans ta réponse même pour une question), mets `factory:blocked` (pas pour une question),
+retire `factory:running`, et n'essaie jamais un autre chemin (autre jeton, API au lieu de git, autre branche, autre outil).
+Seule exception : `usage.mjs` et ses semblables peuvent échouer à pousser aux niveaux Répondre et Préparer ; ce n'est
+pas un refus à signaler, continue.
+
 ## Interdits
 
 - Ne crée jamais de compte, n'ajoute jamais de service payant, de clé d'API ou de dépendance à un service
