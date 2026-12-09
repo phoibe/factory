@@ -37,3 +37,5 @@
 {"t":"2026-12-09T23:16:16.422Z","kind":"test","cmd":"timeout 500 node --test test/dev-server.test.mjs 2>&1 | grep -E \"^# (pass|fail)\"","ok":false,"id":"toolu_01Rx435ZgHmCNVjYemPf328X"}
 {"t":"2026-12-09T23:16:27.029Z","kind":"gate","event":"Stop"}
 {"t":"2026-12-09T23:16:34.926Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 9","copy":true,"id":"toolu_01Kxt2aXwZ5pCAiNVkwZoVN5"}
+{"t":"2026-12-09T23:16:51.134Z","kind":"test","cmd":"node --test test/wake-modal.test.mjs test/vouvoiement.test.mjs test/key-runners-docs.test.mjs test/chat-server.test.mjs 2>&1 | grep -E \"^# (pass|fail)|^not ok\"","ok":true,"id":"toolu_01XFZ5LjzZZTj2mj4qZvngjG"}
+{"t":"2026-12-09T23:16:57.953Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 1","id":"toolu_01Nd1EBAA6iEGUo1Z1q1cvXP"}
