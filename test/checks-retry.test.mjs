@@ -108,3 +108,12 @@ test('the checks job backstop never goes past the 360 minutes GitHub allows a jo
   for (const minutes of [5, 30, 175, 180]) assert.ok(checksTimeoutMs(minutes) < checksJobMinutes(minutes) * 60_000);
   assert.ok(checksTimeoutMs(180) <= 360 * 60_000 - 60_000);
 });
+
+// Issue #740: on the dev server the job also waits for the machine (up to 6 hours) before its passes, never counted in
+// the passes' own limits: its backstop adds that wait. Only used there, so no 360 cap.
+test('the checks job backstop on the dev server adds the wait for the machine', async () => {
+  const { checksWaitJobMinutes, MACHINE_WAIT_MAX_MINUTES } = await import('../scripts/relay/shared.mjs');
+  assert.equal(MACHINE_WAIT_MAX_MINUTES, 360);
+  assert.equal(checksWaitJobMinutes(30), 440);
+  assert.equal(checksWaitJobMinutes(180), 730);
+});

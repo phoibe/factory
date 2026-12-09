@@ -145,3 +145,22 @@ test('checksMinutes defaults to 30 and only an integer from 5 to 180 is kept', (
     assert.ok(warnings.some((w) => w.includes('checksMinutes')));
   }
 });
+
+test('reserveMachine defaults to true and only a boolean is kept', () => {
+  assert.equal(resolveConfig(undefined, catalog).config.reserveMachine, true);
+  assert.equal(resolveConfig({ reserveMachine: false }, catalog).config.reserveMachine, false);
+  assert.equal(resolveConfig({ reserveMachine: true }, catalog).config.reserveMachine, true);
+  for (const bad of ['non', 0]) {
+    const { config, warnings } = resolveConfig({ reserveMachine: bad }, catalog);
+    assert.equal(config.reserveMachine, true, String(bad));
+    assert.ok(warnings.some((w) => w.includes('reserveMachine')), String(bad));
+  }
+});
+
+test('the schema of the rules accepts reserveMachine as a boolean, on by default', async () => {
+  const { readFileSync } = await import('node:fs');
+  const schema = JSON.parse(readFileSync(new URL('../schema/factory.config.schema.json', import.meta.url), 'utf8'));
+  const prop = schema.properties.reserveMachine;
+  assert.equal(prop?.type, 'boolean');
+  assert.equal(prop.default, true);
+});

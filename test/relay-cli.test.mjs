@@ -114,4 +114,24 @@ test('report passes --transient denied through to the relay', () => {
   assert.equal(read('server'), 'server');
   assert.equal(read('true'), true);
   assert.equal(read(''), false);
+  // Issue #740: a pass that gave up waiting for the machine.
+  assert.equal(read('machine'), 'machine');
+});
+
+// Issue #740: the checks job reserves the dev server unless the project's settings say not to, and its backstop on the
+// dev server adds the wait for the machine.
+test('decide tells the checks job whether to reserve the machine and its backstop with the wait', () => {
+  const r = runRelay('decide', { repository: { owner: { login: 'o' } } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.outputs, /^reserveMachine<<(\S+)\ntrue\n\1$/m);
+  assert.match(r.outputs, /^checksWaitJobMinutes<<(\S+)\n440\n\1$/m);
+});
+
+test('the machine is not reserved only when the project unticked it', async () => {
+  const { checksOutputs } = await import('../scripts/relay.mjs');
+  assert.equal(checksOutputs({ reserveMachine: false }).reserveMachine, 'false');
+  assert.equal(checksOutputs({ reserveMachine: true }).reserveMachine, 'true');
+  assert.equal(checksOutputs({}).reserveMachine, 'true');
+  assert.deepEqual(checksOutputs({ checksMinutes: 30 }), { checksMinutes: '30', checksJobMinutes: '70', checksWaitJobMinutes: '440', reserveMachine: 'true' });
+  assert.equal(checksOutputs({ checksMinutes: 180 }).checksWaitJobMinutes, '730');
 });

@@ -56,9 +56,12 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // `delta` / `answer` / `done`; the chat is then a real local server (a page route sends a whole body at once).
 // `gaugeAsks` (issue #651): the body of each request to start the top gauges' reading (gauges.yml), kept out of `writes`;
 // their file is `factoryFiles['gauges.json']`, read at each request (a journey may change it on the way).
+// `actions` (issue #740, read at each request): full name → { runs: [...], jobs: { <runId>: [...] } }, the project's
+// in-progress runs (`/actions/runs?status=in_progress…`) and each run's jobs; without it, empty lists.
+// `names`: full name → the repository name GitHub gives in the list (the name the panel shows).
 // `chatServer.down` (read at each request): the chat server is unreachable, each `/chat` call is recorded in
 // `chatCalls` then refused. `chatServer.saveDelay`: ms GitHub takes to answer a write of the `factory-chat` branch.
-export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {} }, journey) {
+export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {} }, journey) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     try {
@@ -247,7 +250,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         if (offline && offline.has(path)) return route.abort('internetdisconnected');
         return failing && failing.has(path) ? json({ message: 'Server Error' }, 500) : json({});
       }
-      if (path === '/user/repos') return json(repos.map((full, i) => ({ id: i + 1, full_name: full, name: full.split('/')[1], owner: { login: full.split('/')[0] }, private: !publicRepos.includes(full), html_url: `https://github.com/${full}`, homepage: homepages[full] || '', created_at: created[full] || '2026-01-01T00:00:00Z', ...(pushed[full] ? { pushed_at: pushed[full] } : {}) })));
+      if (path === '/user/repos') return json(repos.map((full, i) => ({ id: i + 1, full_name: full, name: names[full] || full.split('/')[1], owner: { login: full.split('/')[0] }, private: !publicRepos.includes(full), html_url: `https://github.com/${full}`, homepage: homepages[full] || '', created_at: created[full] || '2026-01-01T00:00:00Z', ...(pushed[full] ? { pushed_at: pushed[full] } : {}) })));
       // The factory's own branch files (dev server status and general setting, issue #271).
       const own = /^\/repos\/phoibe\/factory\/contents\/(.+)$/.exec(path)?.[1];
       // A file given as a string is served as it is (to test a file that is not valid JSON); `failing` makes its read fail.
@@ -266,6 +269,10 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (path.endsWith('/contents/factory.config.json')) return json({ content: Buffer.from(JSON.stringify(config)).toString('base64'), encoding: 'base64', sha: configMeta.sha });
       if (path.endsWith('/contents/PRODUCT.md')) return framedRepos.some((r) => path === `/repos/${r}/contents/PRODUCT.md`) ? json({ content: '', encoding: 'base64', sha: 'p' }) : json({}, 404);
       if (failing && failing.has(path)) return json({ message: 'Server Error' }, 500);
+      const runsOf = /^\/repos\/([^/]+\/[^/]+)\/actions\/runs$/.exec(path)?.[1];
+      if (runsOf) return json({ total_count: (actions[runsOf]?.runs || []).length, workflow_runs: actions[runsOf]?.runs || [] });
+      const jobsOf = /^\/repos\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)\/jobs$/.exec(path);
+      if (jobsOf) return json({ total_count: (actions[jobsOf[1]]?.jobs?.[jobsOf[2]] || []).length, jobs: actions[jobsOf[1]]?.jobs?.[jobsOf[2]] || [] });
       const file = /^\/repos\/o\/r\/contents\/(.+)$/.exec(path)?.[1];
       // `refFiles`: the files of other branches (ref → path → text); without it a read on any branch gets `files`.
       const onRef = refFiles && new URL(req.url()).searchParams.get('ref');

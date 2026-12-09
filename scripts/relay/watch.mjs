@@ -9,7 +9,7 @@ import { syncFingerprint } from '../lib/fingerprint.mjs';
 import { WAIT_LABELS, waitingCards, alertText, sendAlert, NOTIFIED_MARKER, notifiedKeys, notifiedComment } from '../lib/notify.mjs';
 import { readOutage, writeOutage, syncStep, OUTAGE_GIVE_UP_MS } from '../lib/outage.mjs';
 import { waitedFor } from '../lib/waits.mjs';
-import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue } from './shared.mjs';
+import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue } from './shared.mjs';
 
 // The factory's files never change while it runs: their fingerprint is read from disk once per process.
 let factoryFingerprint = null;
@@ -276,6 +276,23 @@ export function watchPart(ctx) {
     });
   }
 
+  // A checks pass of this PR not finished yet: queued, waiting for the machine, or running. Two routes: a checks job
+  // on the PR's commit (runs started by a PR event), and the runs in progress whose checks job has this PR's
+  // « Machine turn (PR #n) » step (a retry is dispatched on the default branch: its check runs hang on main's commit).
+  // Job names as in reportLost: « checks », or « <caller> / checks » from a reusable workflow. Unknown (no API, an
+  // error) is not running: a retry is never held forever by a read that fails.
+  const isChecksJob = (j) => /(^|\/ )checks$/.test(j?.name || '');
+  async function checksRunning(sha, prNumber) {
+    const runs = (await gh.checkRuns?.(sha).catch(() => null)) || [];
+    if (runs.some((r) => isChecksJob(r) && r.status !== 'completed')) return true;
+    const turn = turnStepName(prNumber);
+    for (const run of (await gh.activeRuns?.(PROJECT_WORKFLOW).catch(() => null)) || []) {
+      const jobs = (await gh.runJobs?.(run.id).catch(() => null)) || [];
+      if (jobs.some((j) => isChecksJob(j) && j.status !== 'completed' && (j.steps || []).some((s) => s.name === turn))) return true;
+    }
+    return false;
+  }
+
   // Checks that failed on an outage (issue #213): the retries due now start here, one per PR, never while an agent
   // works on it or once the card is blocked. A retry not reported after OUTAGE_LOST_MS is started again.
   async function retryOutages() {
@@ -286,6 +303,9 @@ export function watchPart(ctx) {
       if (!labels.includes(L.checks) || labels.includes(L.running)) continue;
       const pr = await gh.getPr(p.number);
       if (pr?.state === 'closed' || pr?.head?.sha !== st.sha) continue; // new code: its own checks run anyway
+      // Issue #740: a pass may wait hours for the dev server, past OUTAGE_LOST_MS. Its run is not lost: a second one
+      // would cancel it (same concurrency group) and wait again from the end of the line. Left alone while it runs.
+      if (await checksRunning(pr.head.sha, p.number)) continue;
       await gh.updateIssue(p.number, { body: writeOutage(pr.body, { ...st, tries: st.tries + 1, next: now() + OUTAGE_LOST_MS }) });
       const ref = (await gh.getRepo())?.default_branch || 'main';
       await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ checksFor: p.number }) });
@@ -350,6 +370,12 @@ export function watchPart(ctx) {
 
   // The checks ran but their report step died (GitHub 503, runner lost): nothing else will ever move the PR, which
   // stays in « contrôles » with green checks. The report is made again from the checks' own result.
+  async function neverGotMachine(jobId) {
+    if (!jobId || !gh.getJob) return false;
+    const job = await gh.getJob(jobId).catch(() => null);
+    const turn = (job?.steps || []).find((st) => String(st.name || '').startsWith(TURN_STEP));
+    return Boolean(turn?.conclusion) && !['success', 'skipped'].includes(turn.conclusion);
+  }
   async function reportLost() {
     const waiting = ((await gh.listIssues({ labels: L.checks })) || []).filter((i) => i.pull_request);
     for (const item of waiting) {
@@ -368,7 +394,13 @@ export function watchPart(ctx) {
       // Red checks on a commit already followed for an outage: the lost report most likely died of the same outage.
       // Never past the 3 hours: a replayed report must not block the card by itself, the usual path takes it then.
       const followed = readOutage(pr.body);
-      const transient = checks.conclusion === 'failure' && followed?.sha === pr.head.sha && now() - followed.since < OUTAGE_GIVE_UP_MS;
+      // Issue #740: a checks job whose « Machine turn » step failed never got the dev server: no pass ran (it gave up
+      // waiting), so it is a wait, never a red. An Actions check run's id is its job's id.
+      if (checks.conclusion === 'failure' && await neverGotMachine(checks.id)) {
+        await report({ result: 'failure', pr: item.number, sha: pr.head.sha, transient: 'machine', fromTick: true });
+        continue;
+      }
+      const transient = checks.conclusion === 'failure' && followed?.sha === pr.head.sha && !followed.machine && now() - followed.since < OUTAGE_GIVE_UP_MS;
       await report({ result: checks.conclusion, pr: item.number, sha: pr.head.sha, transient, fromTick: true });
     }
   }
@@ -534,5 +566,5 @@ export function watchPart(ctx) {
   }
 
 
-  return { unstickConflicts, dropCard, closeAsked, reopenCard, heal, retryRateLimited, releaseOver, noteWatch, retryLostChecks, retryOutages, syncIfBehind, versionWaiting, outageBlockedPr, reportLost, KNOWN, meant, repairLabels, closeMerged, relaunchIdle, releaseStaleLocks, deferredMessage, notifyWaiting };
+  return { unstickConflicts, dropCard, closeAsked, reopenCard, heal, retryRateLimited, releaseOver, noteWatch, retryLostChecks, isChecksJob, checksRunning, neverGotMachine, retryOutages, syncIfBehind, versionWaiting, outageBlockedPr, reportLost, KNOWN, meant, repairLabels, closeMerged, relaunchIdle, releaseStaleLocks, deferredMessage, notifyWaiting };
 }

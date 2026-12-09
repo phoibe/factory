@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'nod
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { TURN_STEP } from '../panel/turn.mjs';
 
 const yml = readFileSync(new URL('../.github/workflows/relay.yml', import.meta.url), 'utf8');
 // The text of one top-level job (two-space indented key) up to the next one.
@@ -71,9 +72,30 @@ test('each pass of the checks may run as long as the project allows, the job is 
     const step = checks.slice(checks.indexOf(`- id: ${id}\n`));
     assert.match(step.slice(0, step.indexOf('\n      - ', 1)), stepLimit, id);
   }
-  assert.match(checks, /^    timeout-minutes: \$\{\{ fromJSON\(needs\.decide\.outputs\.checksJobMinutes \|\| '70'\) \}\}/m);
+  // On the dev server, with the machine reserved, the job also holds the wait for the machine (issue #740).
+  assert.match(checks, /^    timeout-minutes: \$\{\{ fromJSON\(vars\.FACTORY_RUNS_ON && needs\.decide\.outputs\.reserveMachine != 'false' && needs\.decide\.outputs\.checksWaitJobMinutes \|\| needs\.decide\.outputs\.checksJobMinutes \|\| '70'\) \}\}/m);
   assert.match(yml, /checksMinutes: \$\{\{ steps\.relay\.outputs\.checksMinutes \}\}/);
-  assert.match(job('decide'), /checksJobMinutes: \$\{\{ steps\.relay\.outputs\.checksJobMinutes \}\}/);
+  for (const name of ['checksJobMinutes', 'checksWaitJobMinutes', 'reserveMachine']) {
+    assert.match(job('decide'), new RegExp(`${name}: \\$\\{\\{ steps\\.relay\\.outputs\\.${name} \\}\\}`), name);
+  }
+});
+
+// Issue #740: the panel and the tick find the wait for the machine by this step's name.
+test('the machine turn step carries the name the panel reads', () => {
+  const turn = step('turn');
+  const name = /\n\s+name: '([^'\n]+)'/.exec(turn)?.[1];
+  assert.ok(name, 'a quoted name');
+  assert.ok(name.startsWith(TURN_STEP), name);
+  assert.equal(name, `${TURN_STEP} (PR #\${{ needs.decide.outputs.pr }})`);
+  // Only the PR's number: a private project's name is never written in the step (its name, its script) nor printed.
+  assert.doesNotMatch(turn, /github\.repository|echo|printf/);
+});
+
+test('the reservation gets no token', () => {
+  const steps = job('checks').split('\n      - ');
+  const turn = steps.filter((s) => /machine-turn\.mjs (reserve|release)/.test(s));
+  assert.equal(turn.length, 2, 'the reservation and the release');
+  for (const text of turn) assert.doesNotMatch(text, /GH_TOKEN|github\.token|secrets\./, text);
 });
 
 test('a pass that ended without saying so hit its limit: the job says « timedout »', () => {
@@ -123,7 +145,7 @@ test('a red check is re-run once in its own step', () => {
   const checks = job('checks');
   assert.ok(checks.indexOf('- id: run\n') < checks.indexOf('- id: retry\n'));
   assert.match(checks, /flaky: \$\{\{ steps\.retry\.outputs\.flaky \}\}/);
-  assert.match(checks, /transient: \$\{\{ steps\.run\.outputs\.transient \|\| steps\.retry\.outputs\.transient \|\| steps\.outage\.outputs\.transient \}\}/);
+  assert.match(checks, /transient: \$\{\{ [^\n]*steps\.run\.outputs\.transient \|\| steps\.retry\.outputs\.transient \|\| steps\.outage\.outputs\.transient \}\}/);
 });
 
 // Review focus 5: a failure before the checks start stays an outage; a red retry or a conflicting mix never is.

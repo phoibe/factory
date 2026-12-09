@@ -36,7 +36,7 @@ test('le bloc Modèles commence par la liste Mode ; avec des réglages hors gril
 });
 
 test('choisir Économe règle les cinq rôles, enregistré puis rechargé il reste Économe', async () => {
-  const saved = { machine: 'dev-server', models: { plan: 'opus', code: 'sonnet', review: 'opus', audit: 'sonnet', simple: 'haiku' }, efforts: { code: 'high', review: 'medium' }, economy: true };
+  const saved = { machine: 'dev-server', models: { plan: 'opus', code: 'sonnet', review: 'opus', audit: 'sonnet', simple: 'haiku' }, efforts: { code: 'high', review: 'medium' }, economy: true, night: { from: 22, to: 7 } };
   await withPanel({ factoryFiles: { 'settings.json': { machine: 'dev-server' } } }, async ({ page, url, writes }) => {
     await openPage(page, url);
     await mode(page).selectOption({ label: 'Économe' });
