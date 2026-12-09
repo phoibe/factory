@@ -124,6 +124,27 @@ test('rehearsal: a PR put in conflict by another merge is updated and still goes
   healthy(w);
 });
 
+// Issue #706, criterion 6: A's merge moves main after B's green checks, which ran on a mix that no longer exists. B
+// is checked again on the new mix, then merged by the same « ok ».
+test('rehearsal: two features built together: the second is checked again on the mix, then goes live without a second « ok »', async () => {
+  const w = createWorld({ config: base, previews: true });
+  const a = await w.owner.openIssue({ title: 'A', labels: [L.feature] });
+  const b = await w.owner.openIssue({ title: 'B', labels: [L.feature] });
+  await w.owner.say(a, 'go');
+  await w.owner.say(b, 'go');
+  const [pa, pb] = [w.prOf(a), w.prOf(b)];
+  await w.owner.say(pa, 'ok');
+  await w.owner.say(pb, 'ok');
+  const said = (n) => w.get(n).comments.map((c) => c.body).join('\n');
+  assert.match(said(pb), /Une autre modification a été intégrée depuis les derniers contrôles : je les relance sur le nouveau mélange/);
+  assert.doesNotMatch(said(pa), /Une autre modification a été intégrée/);
+  for (const n of [pa, pb]) {
+    assert.ok(w.get(n).merged_at, `PR #${n} merged`);
+    assert.equal(w.get(n).comments.filter((c) => c.body.trim() === 'ok').length, 1, `one « ok » on PR #${n}`);
+  }
+  healthy(w);
+});
+
 test('rehearsal: red checks are fixed by the agent, then the feature goes live', async () => {
   let reds = 1;
   const w = createWorld({ config: base, checks: () => (reds-- > 0 ? 'failure' : 'success') });

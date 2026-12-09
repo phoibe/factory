@@ -1,7 +1,10 @@
 // The relay workflow's jobs, read from the file itself (issue #212).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const yml = readFileSync(new URL('../.github/workflows/relay.yml', import.meta.url), 'utf8');
 // The text of one top-level job (two-space indented key) up to the next one.
@@ -59,10 +62,86 @@ test('only the short relay jobs may run on the light runner', () => {
   }
 });
 
-test('the checks may run as long as the project allows (checksMinutes, 30 by default)', () => {
-  const job = yml.slice(yml.indexOf('\n  checks:'), yml.indexOf('\n  report:'));
-  assert.match(job, /timeout-minutes: \$\{\{ fromJSON\(needs\.decide\.outputs\.checksMinutes \|\| '30'\) \}\}/);
+// Issue #706: each pass of the checks (first run, then the one retry) has the project's limit (checksMinutes, 30 by
+// default); the job's own limit is only a backstop for both (2 × checksMinutes + 10).
+test('each pass of the checks may run as long as the project allows, the job is a backstop', () => {
+  const checks = job('checks');
+  const stepLimit = /timeout-minutes: \$\{\{ fromJSON\(needs\.decide\.outputs\.checksMinutes \|\| '30'\) \}\}/;
+  for (const id of ['run', 'retry']) {
+    const step = checks.slice(checks.indexOf(`- id: ${id}\n`));
+    assert.match(step.slice(0, step.indexOf('\n      - ', 1)), stepLimit, id);
+  }
+  assert.match(checks, /^    timeout-minutes: \$\{\{ fromJSON\(needs\.decide\.outputs\.checksJobMinutes \|\| '70'\) \}\}/m);
   assert.match(yml, /checksMinutes: \$\{\{ steps\.relay\.outputs\.checksMinutes \}\}/);
+  assert.match(job('decide'), /checksJobMinutes: \$\{\{ steps\.relay\.outputs\.checksJobMinutes \}\}/);
+});
+
+test('a pass that ended without saying so hit its limit: the job says « timedout »', () => {
+  const checks = job('checks');
+  assert.match(checks, /timedout: \$\{\{ steps\.limit\.outputs\.timedout \}\}/);
+  const limit = checks.slice(checks.indexOf('- id: limit\n'));
+  assert.match(limit, /if: always\(\) && \(\(steps\.run\.outcome != 'skipped' && steps\.run\.outputs\.done != 'true'\) \|\| \(steps\.retry\.outcome != 'skipped' && steps\.retry\.outputs\.done != 'true'\)\)/);
+  assert.match(limit, /run: echo "timedout=true" >> "\$GITHUB_OUTPUT"/);
+});
+
+// The text of one step of the checks job, from its `- id:` line to the next step.
+const step = (id) => {
+  const checks = job('checks');
+  const at = checks.indexOf(`- id: ${id}\n`);
+  assert.ok(at > 0, `step ${id}`);
+  const end = checks.indexOf('\n      - ', at + 1);
+  return checks.slice(at, end < 0 ? undefined : end);
+};
+
+test('the checks run on the change mixed with its target branch', () => {
+  const checks = job('checks');
+  assert.match(checks.slice(0, checks.indexOf('id: head')), /fetch-depth: 0/);
+  // A shallow fetch in the full clone would cut its history at the stack sheet's merge base.
+  assert.doesNotMatch(checks, /fetch -q --depth/);
+  const mix = step('mix');
+  assert.match(mix, /name: Mix with the current version/);
+  assert.match(mix, /pulls\/\$PR" --jq \.base\.ref/);
+  assert.match(mix, /git update-ref refs\/factory\/head HEAD[\s\S]*git -c user\.name=factory[^\n]* merge /);
+  assert.match(mix, /PR: \$\{\{ needs\.decide\.outputs\.pr \}\}/);
+  const run = mix.slice(mix.indexOf('run: |'));
+  assert.doesNotMatch(run, /\$\{\{/);
+  // `sha` is the PR's own head, and the stack sheet's merge base is taken before the mix.
+  assert.ok(checks.indexOf('id: head') < checks.indexOf('- id: mix'));
+  assert.ok(checks.indexOf('Merge base for the stack sheet check') < checks.indexOf('- id: mix'));
+  assert.ok(checks.indexOf('- id: mix') < checks.indexOf('repository: phoibe/factory'));
+  assert.match(step('run'), /--base refs\/factory\/base --head refs\/factory\/head/);
+  assert.match(checks, /base: \$\{\{ steps\.mix\.outputs\.base \}\}/);
+  assert.match(checks, /conflict: \$\{\{ steps\.mix\.outputs\.conflict \}\}/);
+});
+
+test('a red check is re-run once in its own step', () => {
+  assert.match(step('run'), /--results "\$RUNNER_TEMP\/checks\.json"/);
+  const retry = step('retry');
+  assert.match(retry, /name: Re-run the red checks once/);
+  assert.match(retry, /if: steps\.run\.outputs\.retry == 'true'/);
+  assert.match(retry, /run: node \.factory-src\/scripts\/checks\.mjs \. --retry "\$RUNNER_TEMP\/checks\.json"/);
+  const checks = job('checks');
+  assert.ok(checks.indexOf('- id: run\n') < checks.indexOf('- id: retry\n'));
+  assert.match(checks, /flaky: \$\{\{ steps\.retry\.outputs\.flaky \}\}/);
+  assert.match(checks, /transient: \$\{\{ steps\.run\.outputs\.transient \|\| steps\.retry\.outputs\.transient \|\| steps\.outage\.outputs\.transient \}\}/);
+});
+
+// Review focus 5: a failure before the checks start stays an outage; a red retry or a conflicting mix never is.
+test('a conflict or a red retry is never taken for an outage', () => {
+  const outage = step('outage');
+  assert.match(outage, /if: failure\(\) && steps\.run\.outcome == 'skipped' && steps\.mix\.outputs\.conflict != 'true'/);
+});
+
+test('the report job receives what the checks found', () => {
+  const report = job('report');
+  assert.match(report, /--flaky "\$FLAKY" --timed-out "\$TIMEDOUT" --base "\$BASE" --conflict "\$CONFLICT"/);
+  for (const [env, out] of [['FLAKY', 'flaky'], ['TIMEDOUT', 'timedout'], ['BASE', 'base'], ['CONFLICT', 'conflict']]) {
+    assert.match(report, new RegExp(`${env}: \\$\\{\\{ needs\\.checks\\.outputs\\.${out} \\}\\}`), env);
+  }
+  const checks = job('checks');
+  const perms = checks.slice(checks.indexOf('permissions:'), checks.indexOf('outputs:'));
+  assert.match(perms, /contents: read/);
+  assert.doesNotMatch(perms, /write/);
 });
 
 test('the stack sheet check starts from the PR\'s own base branch, not the default branch', () => {
@@ -71,7 +150,7 @@ test('the stack sheet check starts from the PR\'s own base branch, not the defau
   assert.match(step, /pulls\/\$PR" --jq \.base\.ref/);
   assert.doesNotMatch(step.slice(0, step.indexOf('uses: actions/checkout')), /\.default_branch/);
   assert.match(step, /PR: \$\{\{ needs\.decide\.outputs\.pr \}\}/);
-  const run = step.slice(step.indexOf('run: |'), step.indexOf('uses: actions/checkout'));
+  const run = step.slice(step.indexOf('run: |'), step.indexOf('\n      - '));
   assert.doesNotMatch(run, /\$\{\{/);
 });
 
@@ -91,4 +170,62 @@ test('the agent run description travels in hex between jobs and is read back bef
   assert.doesNotMatch(agent, /\$\{\{ needs\.decide\.outputs\.payload \}\}\n\s+Lis/, 'the prompt must not use the raw job output');
   assert.match(agent, /id: payload\n\s+shell: bash[\s\S]*?PAYLOAD: \$\{\{ needs\.decide\.outputs\.payload \}\}/);
   assert.match(agent, /\$\{\{ steps\.payload\.outputs\.json \}\}/);
+});
+
+// Review point (#706): the mix script itself, run in real git repositories with a stub `gh`. The PR's own head must
+// stay reachable as refs/factory/head once the target is merged in (else the stack sheet check silently skips), and
+// a conflict says so instead of failing like an outage.
+const mixScript = () => {
+  const mix = step('mix');
+  const lines = mix.slice(mix.indexOf('run: |') + 'run: |'.length).split('\n').slice(1);
+  return lines.map((l) => l.replace(/^ {10}/, '')).join('\n');
+};
+function mixWorld({ conflicting }) {
+  const dir = mkdtempSync(join(tmpdir(), 'mix-'));
+  const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...a], { cwd, encoding: 'utf8' }).trim();
+  const origin = join(dir, 'origin');
+  mkdirSync(origin);
+  git(origin, 'init', '-q');
+  writeFileSync(join(origin, 'a.txt'), 'start\n');
+  git(origin, 'add', '.');
+  git(origin, 'commit', '-qm', 'start');
+  git(origin, 'checkout', '-qb', 'feature');
+  writeFileSync(join(origin, conflicting ? 'a.txt' : 'b.txt'), 'feature\n');
+  git(origin, 'add', '.');
+  git(origin, 'commit', '-qm', 'feature');
+  git(origin, 'checkout', '-q', 'main');
+  writeFileSync(join(origin, 'a.txt'), 'other change\n');
+  git(origin, 'commit', '-qam', 'other change merged meanwhile');
+  const work = join(dir, 'work');
+  git(dir, 'clone', '-q', origin, work);
+  git(work, 'checkout', '-q', 'origin/feature');
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho main\n', { mode: 0o755 });
+  const out = join(dir, 'out.txt');
+  writeFileSync(out, '');
+  const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', mixScript()], { cwd: work, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_OUTPUT: out, GITHUB_REPOSITORY: 'o/r', PR: '4', GIT_CONFIG_NOSYSTEM: '1' } });
+  return { dir, r, outputs: readFileSync(out, 'utf8'), head: git(origin, 'rev-parse', 'feature'), main: git(origin, 'rev-parse', 'main'), git: (...a) => git(work, ...a) };
+}
+
+test('the mix keeps the PR\'s own head as refs/factory/head and records the target commit it mixed', () => {
+  const w = mixWorld({ conflicting: false });
+  try {
+    assert.equal(w.r.status, 0, w.r.stderr);
+    assert.equal(w.git('rev-parse', 'refs/factory/head'), w.head);
+    assert.match(w.outputs, new RegExp(`^base=${w.main}$`, 'm'));
+    assert.doesNotMatch(w.outputs, /conflict=/);
+    // The working tree is the mix: both parents are in it.
+    assert.equal(w.git('rev-list', '--parents', '-n', '1', 'HEAD').split(' ').slice(1).sort().join(' '), [w.head, w.main].sort().join(' '));
+  } finally { rmSync(w.dir, { recursive: true, force: true }); }
+});
+
+test('a mix in conflict says so and fails, the PR\'s head still kept', () => {
+  const w = mixWorld({ conflicting: true });
+  try {
+    assert.equal(w.r.status, 1);
+    assert.match(w.outputs, /^conflict=true$/m);
+    assert.match(w.r.stdout, /::error::La modification est en conflit avec la version du moment/);
+    assert.equal(w.git('rev-parse', 'refs/factory/head'), w.head);
+  } finally { rmSync(w.dir, { recursive: true, force: true }); }
 });

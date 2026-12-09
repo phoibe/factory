@@ -755,7 +755,7 @@ test('checks stopped by the time limit count as a failure, so the PR never sits 
   const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: [] } };
   const gh = fakeGh(state);
   const sent = [];
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 31 * 60 });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 71 * 60 });
   assert.equal(payloadOf(sent[0].init.body).stage, 'fix-checks');
   assert.ok(gh.calls.some((c) => c[0] === 'comment' && /dépassé la durée maximale réglée dans Paramètres \(30 min\)/.test(c[2]) && /aucun contrôle n'a échoué/.test(c[2])));
 });
@@ -764,7 +764,7 @@ test('still over the time limit after the last try: the owner reads that the set
   const failed = Array.from({ length: 3 }, () => ({ body: `${CHECKS_FAILED_MARKER}\nx`, user: { login: 'github-actions[bot]' } }));
   const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: failed } };
   const gh = fakeGh(state);
-  await createRelay({ gh, repo: 'r', config: { ...config, checksMinutes: 90 }, env, fetchImpl: fetchOk([]), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 91 * 60 });
+  await createRelay({ gh, repo: 'r', config: { ...config, checksMinutes: 90 }, env, fetchImpl: fetchOk([]), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 191 * 60 });
   const said = gh.calls.filter((c) => c[0] === 'comment').map((c) => c[2]).join('\n');
   assert.match(said, /durée maximale réglée dans Paramètres \(90 min\)/);
   assert.match(said, /dépassent encore la durée maximale réglée dans Paramètres \(90 min\) après 3 tentatives/);
@@ -775,7 +775,7 @@ test('a time limit set under 28 min in Paramètres: checks cancelled at that lim
   const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: [] } };
   const gh = fakeGh(state);
   const sent = [];
-  await createRelay({ gh, repo: 'r', config: { ...config, checksMinutes: 15 }, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 15 * 60 });
+  await createRelay({ gh, repo: 'r', config: { ...config, checksMinutes: 15 }, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 40 * 60 });
   assert.equal(payloadOf(sent[0]?.init.body || '{}').stage, 'fix-checks');
   assert.ok(gh.calls.some((c) => c[0] === 'comment' && /durée maximale réglée dans Paramètres \(15 min\)/.test(c[2])));
 });
@@ -784,6 +784,15 @@ test('checks cancelled early under a short time limit are still a replaced run',
   const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: [] } };
   const sent = [];
   await createRelay({ gh: fakeGh(state), repo: 'r', config: { ...config, checksMinutes: 15 }, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 5 * 60 });
+  assert.equal(sent.length, 0);
+});
+
+// Issue #706: the job's own limit is a backstop for two passes (2 × checksMinutes + 10): a run cancelled before it
+// was replaced by a newer one, even after more than one pass's limit.
+test('checks cancelled after one pass\'s limit but before the backstop are still a replaced run', async () => {
+  const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: [] } };
+  const sent = [];
+  await createRelay({ gh: fakeGh(state), repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 40 * 60 });
   assert.equal(sent.length, 0);
 });
 
@@ -827,7 +836,7 @@ test('checks cancelled early by a newer run on the same commit are not a hung te
   await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: now / 1000 - 120, now });
   assert.equal(sent.length, 0);
   assert.ok(!gh.calls.some((c) => c[0] === 'comment'));
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: now / 1000 - 31 * 60, now });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: now / 1000 - 71 * 60, now });
   assert.equal(payloadOf(sent[0].init.body).stage, 'fix-checks');
 });
 
@@ -2254,7 +2263,7 @@ test('outage: the report job\'s own first retry keeps the margin that stops the 
   const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
   await relay.report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: T });
   assert.equal(relay.outputs.retryInMs, 2 * 60_000);
-  assert.equal(readOutage(pr.body).next, T + 2 * 60_000 + 45 * 60_000);
+  assert.equal(readOutage(pr.body).next, T + 2 * 60_000 + 80 * 60_000);
 });
 
 test('outage: « réessaie » relaunches the checks even when the factory is full', async () => {
