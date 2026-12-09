@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newConversation, addExchange, upsertIndex, issueRequest, readTokenProblem, probeSaysWritable, PROBE_RIGHTS, WRITE_PROBES, READ_TOKEN_URL, readTokenUrl, WRITABLE_TOKEN, CLASSIC_TOKEN, fineGrained, probeUrl, hasScopes } from '../panel/chat.mjs';
+import { tokenCreateUrl } from '../panel/lib.mjs';
 
 test('the create link asks GitHub for a one-year, read-only (contents) token', () => {
   const u = new URL(READ_TOKEN_URL);
@@ -20,6 +21,18 @@ test('on a phone the read token gets its own dated name, with the same read-only
   assert.ok(u.searchParams.get('name').endsWith('2026-12-09'), u.searchParams.get('name'));
   const others = (x) => Object.fromEntries([...x.searchParams].filter(([k]) => k !== 'name'));
   assert.deepEqual(others(u), others(base));
+});
+
+// GitHub's prefilled token form caps the name at 40 characters: a longer one would not fit.
+test('every prefilled token name fits GitHub\'s 40 characters, and the phone names say « téléphone »', () => {
+  const today = new Date('2026-12-09T10:00:00Z');
+  for (const phone of [true, false]) {
+    for (const link of [tokenCreateUrl(phone, today), readTokenUrl(phone, today)]) {
+      const name = new URL(link).searchParams.get('name');
+      assert.ok(name.length <= 40, `${name} (${name.length})`);
+      if (phone) assert.match(name, /téléphone/);
+    }
+  }
 });
 
 test('a write probe means « can write » only when GitHub let it past its permission check', () => {

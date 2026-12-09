@@ -416,7 +416,7 @@ export const READ_TOKEN_URL = 'https://github.com/settings/personal-access-token
 export function readTokenUrl(phone, today = new Date()) {
   if (!phone) return READ_TOKEN_URL;
   const u = new URL(READ_TOKEN_URL);
-  u.searchParams.set('name', `factory discussion lecture téléphone ${day(today)}`);
+  u.searchParams.set('name', `factory lecture téléphone ${day(today)}`);
   return u.href;
 }
 export const WRITABLE_TOKEN = 'Ce jeton peut modifier vos projets : créez-en un en lecture seule avec le bouton ci-dessus.';
