@@ -28,7 +28,7 @@ Une seule fois par projet, **au début** de ton run `grilling`, `build` ou `bugf
 
 1. **Seulement si** `GLOSSARY.md` n'existe pas sur `{{base}}` **et** que le projet a de quoi écrire (`PRODUCT.md` ou
    `docs/PRODUCT.md`, ou au moins une spec dans `docs/specs/`). Jamais pour la factory elle-même (quand `repo` et
-   `factory` du payload sont le même dépôt). Regarde aussi les PR ouvertes (`gh api --paginate "R/pulls?state=open&per_page=100"`, puis
+   `factory` du payload sont le même dépôt). Regarde aussi les PR ouvertes (`gh api --paginate "R/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == .base.repo.full_name) | "#\(.number) \(.head.ref)"'`, puis
    `gh api --paginate "R/pulls/<numéro>/files?per_page=100"` pour celles sur une branche `claude/docs-*`) : si l'une apporte déjà `GLOSSARY.md`,
    ouverte depuis moins d'un jour et sans le message « Je n'ai pas pu fusionner » de la factory, elle va être fusionnée :
    ne refais rien. Plus ancienne ou en échec, elle est coincée : si c'est celle de cette issue (`claude/docs-<n>`),
@@ -36,8 +36,8 @@ Une seule fois par projet, **au début** de ton run `grilling`, `build` ou `bugf
    d'une autre issue, ajoute-lui le label `factory:close` (la factory la ferme) et refais le rattrapage.
 2. **Relis** la fiche produit, `DESIGN.md`, les specs livrées (`docs/specs/`), puis les demandes du projet et leurs
    échanges : ouvertes, terminées et abandonnées
-   (`gh api "R/issues?state=all&per_page=100" --paginate --jq '.[] | select(.pull_request == null)'` : les PR
-   en sont retirées ; celles fermées avec `state_reason` `not_planned` sont les
+   (`gh api "R/issues?state=all&per_page=100" --paginate --jq '.[] | select(.pull_request == null) | select((.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "#\(.number) \(.state) \(.state_reason) \(.title)"'` : les PR
+   et les demandes de personnes extérieures au projet en sont retirées ; celles fermées avec `state_reason` `not_planned` sont les
    abandons ; lis le fil de celles qui comptent avec `node .factory/scripts/thread.mjs <numéro>`).
 3. **Écris**, une fois placé sur la branche de documents (étapes 1 et 2 de la petite PR plus bas), avec le skill
    `domain-modeling` (outil Skill) :
