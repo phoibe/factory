@@ -73,3 +73,11 @@ test('without a session id, no witness counts, not even a fresh one (fail closed
   assert.equal(gateWitnessed('   ', t + 1000), false);
   assert.equal(gateWitnessed(undefined, t + 1000), false);
 }));
+
+test('an id with nothing left after sanitising has no witness, even after witnessGate of an empty id (fail closed)', () => inOwnTmp(() => {
+  const t = Date.now();
+  witnessGate('', t);
+  witnessGate('!!!', t);
+  for (const id of ['session', '!!!', '', '@@ @@']) assert.equal(gateWitnessed(id, t + 1000), false, id);
+  assert.equal(existsSync(join(tmpdir(), 'factory-runs', 'session.gate')), false);
+}));

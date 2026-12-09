@@ -218,7 +218,7 @@ test('a read is spotted however the shell wraps it, and a later write sign does 
 });
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -312,4 +312,16 @@ test('the hook leaves the witness of its session whenever it runs', () => {
   const prev = process.env.TMPDIR;
   process.env.TMPDIR = tmp;
   try { assert.equal(gateWitnessed(session), true); } finally { if (prev === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = prev; }
+});
+
+test('a hook input without session_id leaves no witness at all (fail closed)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-witness-'));
+  const tmp = mkdtempSync(join(tmpdir(), 'gate-witness-tmp-'));
+  const res = spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
+    input: JSON.stringify({ ...bash('ls'), tool_use_id: 'tu1', cwd: dir }), encoding: 'utf8',
+    env: { ...process.env, TMPDIR: tmp, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, '');
+  const runs = join(tmp, 'factory-runs');
+  assert.deepEqual(existsSync(runs) ? readdirSync(runs).filter((f) => f.endsWith('.gate')) : [], []);
 });

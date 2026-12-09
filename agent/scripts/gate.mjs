@@ -207,7 +207,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
     const session = String(input.session_id || 'session').replace(/[^\w-]/g, '').slice(0, 36);
     // Issue #733: first, the witness that the lock runs in this session (thread.mjs reads nothing without it).
-    try { witnessGate(session); } catch { /* best effort */ }
+    try { if (input.session_id) witnessGate(session); } catch { /* best effort */ }
     const root = sessionRoot(session, process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
     const sessionPath = join(root, '.factory/journal', `${session}.jsonl`);
     if (existsSync(sessionPath)) {
