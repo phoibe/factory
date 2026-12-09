@@ -1,0 +1,204 @@
+// Issue #708: every 50 delivered requests, the relay's guard opens a « Chasse aux erreurs répétées » card and starts it
+// through the real decision path (decide.mjs), like the stack sheet card.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRelay } from '../scripts/relay.mjs';
+import { L, AGENT_MARKER } from '../scripts/lib/labels.mjs';
+
+const REPO = 'phoibe/app';
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
+const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
+const fetchOk = (sink) => async (url, init) => { sink.push({ url, init }); return { ok: true, json: async () => ({ claude_code_session_url: 'https://claude.ai/code/s' }) }; };
+const payloadOf = (body) => JSON.parse(JSON.parse(body).text.split('\n\n').slice(1).join('\n\n'));
+const at = (min) => new Date(Date.parse('2026-12-01T09:00:00Z') + min * 60_000).toISOString();
+const HUB = '/repos/phoibe/factory/contents/pause.json?ref=claude/factory-pause';
+const TITLE = 'Chasse aux erreurs répétées';
+const STAGE_FILES = ['STACK.md', 'PRODUCT.md', '.factory/stages/stack.md', '.factory/stages/hunt.md', '.factory/AGENT.md'];
+
+// A small fake GitHub: issues and PRs live in `world`, the factory states in `world.refs`, every write in `calls`.
+function huntWorld({ hunt, issues = [], prs = [], files = STAGE_FILES, hub = null } = {}) {
+  const world = { issues: [...issues], prs: [...prs], refs: hunt === undefined ? {} : { hunt }, hub, files };
+  const calls = [];
+  const find = (n) => world.issues.find((i) => i.number === n) || world.prs.find((p) => p.number === n);
+  const asIssue = (i) => ({ state: i.open === false ? 'closed' : 'open', ...i, labels: (i.labels || []).map((name) => ({ name })) });
+  let next = 500;
+  const gh = {
+    calls,
+    getIssue: async (n) => { const i = find(n); return i && asIssue(i); },
+    getRepo: async () => ({ default_branch: 'main' }),
+    dispatch: async (wf, ref, inputs) => calls.push(['dispatch', wf, ref, inputs]),
+    getPr: async (n) => world.prs.find((p) => p.number === n),
+    listPulls: async () => world.prs.filter((p) => p.state !== 'closed'),
+    listClosedPulls: async () => world.prs.filter((p) => p.state === 'closed'),
+    listIssues: async ({ labels }) => world.issues.filter((i) => i.open !== false && i.labels.includes(labels)).map(asIssue),
+    listOpenIssues: async () => world.issues.filter((i) => i.open !== false).map(asIssue),
+    paginate: async (path) => {
+      calls.push(['paginate', path]);
+      const q = new URLSearchParams(path.split('?')[1]);
+      return world.issues.filter((i) => i.open === false && q.get('state') === 'closed' && i.labels.includes(q.get('labels'))).map(asIssue);
+    },
+    listComments: async () => [],
+    listEvents: async () => [],
+    comment: async (n, body) => calls.push(['comment', n, body]),
+    addLabels: async (n, ls) => { calls.push(['add', n, ...ls]); const i = find(n); if (i) i.labels.push(...ls); },
+    removeLabel: async (n, l) => { calls.push(['remove', n, l]); const i = find(n); if (i) i.labels = i.labels.filter((x) => x !== l); },
+    closeIssue: async (n) => { calls.push(['close', n]); const i = find(n); if (i) i.open = false; },
+    getContent: async (path) => (world.files.includes(path) ? { content: '' } : null),
+    createIssue: async (title, body, labels) => {
+      const number = next++;
+      world.issues.push({ number, title, body, labels: [...labels] });
+      calls.push(['create', title, body, labels]);
+      if (world.createLost) throw new Error('502 Bad Gateway');
+      return { number };
+    },
+    getState: async (name) => { if (world.stateFails) throw new Error('500 Internal Server Error'); return world.refs[name] ?? null; },
+    setState: async (name, value) => { calls.push(['setState', name, value]); world.refs[name] = value; },
+    request: async (method, path) => (path === HUB && world.hub ? { content: Buffer.from(JSON.stringify(world.hub)).toString('base64') } : null),
+  };
+  return { gh, world };
+}
+
+async function tick(gh, sent = [], logs = []) {
+  const relay = createRelay({ gh, repo: REPO, config, env, fetchImpl: fetchOk(sent), now: () => NOW, log: (m) => logs.push(m) });
+  await relay.handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  return { sent, logs };
+}
+
+const huntCards = (gh) => gh.calls.filter((c) => c[0] === 'create' && c[1] === TITLE);
+// A request delivered by a merged PR from its factory branch.
+let num = 1000;
+function delivered(labels, mergedAt, { merged = true } = {}) {
+  const n = num++;
+  return {
+    issue: { number: n, open: false, labels: [...labels] },
+    pr: { number: n + 5000, state: 'closed', merged_at: merged ? mergedAt : null, closed_at: mergedAt, body: `Closes #${n}`, head: { ref: `claude/issue-${n}-x`, repo: { full_name: REPO } }, labels: [] },
+  };
+}
+const worldWith = (opts, deliveries = []) => huntWorld({ ...opts, issues: [...(opts.issues || []), ...deliveries.map((d) => d.issue)], prs: [...(opts.prs || []), ...deliveries.map((d) => d.pr)] });
+
+test('the 50th delivery opens the hunt card, kept, and starts it at once through the decision path', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, [delivered([L.feature], at(10))]);
+  const { sent } = await tick(gh);
+  const made = huntCards(gh);
+  assert.equal(made.length, 1);
+  assert.deepEqual(made[0][3], [L.hunt, L.kept]);
+  assert.ok(made[0][2].startsWith(AGENT_MARKER));
+  const n = world.issues.find((i) => i.title === TITLE).number;
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === n && c[2] === L.building), 'started (building)');
+  const launch = sent.map((s) => payloadOf(s.init.body)).find((p) => p.issue === n);
+  assert.equal(launch?.stage, 'hunt');
+  assert.deepEqual(world.refs.hunt, { count: 0, last: at(10) });
+});
+
+test('the factory full: the hunt card waits in the queue', async () => {
+  const busy = [{ number: 1, labels: [L.feature, L.building] }, { number: 2, labels: [L.bug, L.building] }];
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) }, issues: busy }, [delivered([L.bug], at(10))]);
+  const { sent } = await tick(gh);
+  const n = world.issues.find((i) => i.title === TITLE)?.number;
+  assert.ok(n, 'card opened');
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === n && c[2] === L.queued));
+  assert.ok(!sent.some((s) => payloadOf(s.init.body).issue === n), 'not launched');
+});
+
+const done = (n, labels, closedAt = at(5), extra = {}) => ({ number: n, open: false, labels, state_reason: 'completed', closed_at: closedAt, ...extra });
+
+test('first run: 60 delivered requests in the history open the card on the first tick', async () => {
+  const history = Array.from({ length: 60 }, (_, k) => done(100 + k, [k % 2 ? L.feature : L.bug]));
+  const { gh, world } = huntWorld({ issues: history });
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 1);
+  assert.equal(world.refs.hunt.count, 0);
+});
+
+test('first run: only the requests closed after the latest hunt count, refused and duplicate ones never', async () => {
+  const history = [
+    done(90, [L.hunt, L.kept], at(100)),
+    ...Array.from({ length: 55 }, (_, k) => done(100 + k, [L.feature], at(50))),
+    ...Array.from({ length: 10 }, (_, k) => done(200 + k, [L.bug], at(150))),
+    done(300, [L.feature], at(150), { state_reason: 'not_planned' }),
+    done(301, [L.feature, L.duplicate], at(150)),
+  ];
+  const { gh, world } = huntWorld({ issues: history });
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.equal(world.refs.hunt.count, 10);
+});
+
+test('an open review générale: no card, the count is held at 0', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) }, issues: [{ number: 7, labels: [L.audit, L.building] }] }, [delivered([L.feature], at(10))]);
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.deepEqual(world.refs.hunt, { count: 0, last: at(10) });
+});
+
+test('during the plan limit pause no card opens and the count is kept; the pause over, exactly one card', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) }, hub: { since: new Date(NOW - 3600_000).toISOString(), until: NOW + 3600_000 } }, [delivered([L.feature], at(10))]);
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.equal(world.refs.hunt.count, 50);
+  world.hub = null;
+  await tick(gh);
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 1);
+});
+
+test('an open hunt card: no second card; closed without a PR, the count restarts from 0', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 70, last: at(0) }, issues: [{ number: 40, labels: [L.hunt, L.kept, L.building] }] }, [delivered([L.feature], at(10))]);
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.deepEqual(world.refs.hunt, { count: 0, last: at(10) });
+  world.issues.find((i) => i.number === 40).open = false; // nothing found: closed with no PR
+  const more = [delivered([L.feature], at(20)), delivered([L.bug], at(21)), delivered([L.feature], at(22))];
+  world.issues.push(...more.map((d) => d.issue));
+  world.prs.push(...more.map((d) => d.pr));
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.deepEqual(world.refs.hunt, { count: 3, last: at(22) });
+});
+
+test('the card created but GitHub\'s answer lost: the next tick opens no second one', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, [delivered([L.feature], at(10))]);
+  world.createLost = true;
+  await tick(gh);
+  world.createLost = false;
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 1);
+});
+
+test('merges of reviews générales, UI improvements, stack sheets and closed-unmerged PRs do not count', async () => {
+  const others = [delivered([L.audit], at(10)), delivered([L.uiPolish], at(11)), delivered([L.stack, L.kept], at(12)), delivered([L.feature], at(13), { merged: false })];
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, others);
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.equal(world.refs.hunt.count, 49);
+});
+
+test('a merge looked at before (back in the list after a late comment) is not counted twice', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(10) } }, [delivered([L.feature], at(10)), delivered([L.feature], at(3))]);
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.equal(world.refs.hunt.count, 49);
+});
+
+test('a project whose instructions do not know the hunt yet: no card, the count kept', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) }, files: STAGE_FILES.filter((f) => f !== '.factory/stages/hunt.md') }, [delivered([L.feature], at(10))]);
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.equal(world.refs.hunt.count, 50);
+});
+
+test('the framing under way: no card, the count kept', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) }, issues: [{ number: 2, labels: [L.project, L.grilling] }] }, [delivered([L.feature], at(10))]);
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.equal(world.refs.hunt.count, 50);
+});
+
+test('the counter unreadable: logged, nothing opened', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, [delivered([L.feature], at(10))]);
+  world.stateFails = true;
+  const { logs } = await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.ok(logs.some((m) => /^hunt: .*500/.test(m)), logs.join('\n'));
+});
