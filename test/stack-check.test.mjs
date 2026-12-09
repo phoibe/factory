@@ -87,6 +87,18 @@ test('without the default branch at hand, the check is skipped', () => {
   assert.equal(stackFromGit(dir, 'refs/factory/nope').status, 'skip');
 });
 
+test('the stack check reads the PR\'s own head, not the mix', () => {
+  const { dir, git } = repo();
+  writeFileSync(join(dir, 'README.md'), 'pr');
+  git('add', '-A'); git('commit', '-qm', 'pr change');
+  git('update-ref', 'refs/factory/head', 'HEAD');
+  // On top of the PR head (as the target branch merged in would be): a library without the sheet.
+  writeFileSync(join(dir, 'package.json'), pkg({ a: '1.0.0', b: '3.1.0' }));
+  git('commit', '-qam', 'target adds b');
+  assert.equal(stackFromGit(dir, 'refs/factory/base', 'refs/factory/head').status, 'pass');
+  assert.equal(stackFromGit(dir, 'refs/factory/base').status, 'fail');
+});
+
 test('a sheet that disappears turns the check red even when the libraries stay the same', () => {
   assert.equal(stackVerdict({ base: side({ a: '1' }, 'fiche'), head: side({ a: '1' }, null) }).status, 'fail');
 });
