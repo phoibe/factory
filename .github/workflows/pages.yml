@@ -56,7 +56,7 @@ jobs:
           if [ -n "$FACTORY_WAKE_TOKEN" ]; then
             modal secret create factory-wake "FACTORY_WAKE_TOKEN=$FACTORY_WAKE_TOKEN" "FACTORY_REPO=$GITHUB_REPOSITORY" --force > /dev/null && modal deploy wake.py
           else
-            modal app stop factory-wake || true
+            modal app stop --yes factory-wake || true
             echo "::notice::Regular wake-up not deployed: FACTORY_WAKE_TOKEN is missing."
           fi
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5

@@ -14,9 +14,10 @@ de discussion (Modal) et a besoin d'une petite clé GitHub à part, qui ne sert 
 7. Pour que le réveil atteigne un projet, ce projet doit être coché dans la clé `factory runners`
    ([le serveur de dev](serveur-de-dev.md)) ; sinon il garde ses deux autres réveils.
 
-**Ce que la clé peut faire, et ce qu'elle ne peut pas faire.** Elle ne sert qu'à lancer et relancer les tâches de la
-factory elle-même et à lire leur historique (onglet Actions du dépôt `factory`). Elle ne peut ni lire ni modifier le
-code, les demandes ou les secrets, ni toucher à un autre de vos projets. Elle est rangée à part, dans le serveur de discussion, et l'agent avec
+**Ce que la clé peut faire, et ce qu'elle ne peut pas faire.** Elle agit seulement sur l'onglet Actions du dépôt
+`factory` : lancer, relancer, arrêter ou effacer les tâches de la factory, et lire leur historique, c'est-à-dire leurs
+journaux et les fichiers qu'elles gardent (parmi eux, des copies du travail en cours des agents). Elle ne peut pas
+modifier le code ni les demandes, ne voit pas les secrets et ne touche à aucun autre de vos projets. Elle est rangée à part, dans le serveur de discussion, et l'agent avec
 qui vous discutez ne la voit jamais. Pour la retirer : ouvrez <https://github.com/settings/personal-access-tokens>,
 cliquez sur `factory réveil` puis « Revoke » ; le réveil régulier s'arrête, et la factory garde ses deux autres réveils.
 Pour l'arrêter aussi côté serveur, supprimez le secret `FACTORY_WAKE_TOKEN` et relancez « Panneau ».

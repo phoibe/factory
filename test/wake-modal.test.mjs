@@ -31,7 +31,8 @@ test('only the « Chat server » step gets the wake key, and it stops the wake-u
   assert.match(step, /- name: Chat server\n/);
   assert.match(step, /FACTORY_WAKE_TOKEN: \$\{\{ secrets\.FACTORY_WAKE_TOKEN \}\}/);
   assert.match(step, /modal secret create factory-wake [^\n]*--force > \/dev\/null && modal deploy wake\.py/);
-  assert.match(step, /modal app stop factory-wake \|\| true/);
+  // Without --yes, modal 1.6.3 aborts when no terminal is attached (CI), and the app would keep running.
+  assert.match(step, /modal app stop (--yes|-y) factory-wake \|\| true/);
   assert.ok(step.indexOf('modal deploy app.py') < step.indexOf('modal deploy wake.py'));
   assert.doesNotMatch(step, /echo[^\n]*\$FACTORY_WAKE_TOKEN/);
 });
@@ -42,7 +43,5 @@ test('the owner\'s guide for the wake key asks for Actions only, on the factory 
   assert.ok(doc.includes('FACTORY_WAKE_TOKEN'));
   assert.match(doc, /seulement/);
   assert.ok(doc.includes('factory runners'));
-  // Same rule as test/vouvoiement.test.mjs: the owner is addressed with « vous ».
-  const TU = /\b(tu|toi|ton|ta|tes|Tu|Ton)\b|\bt'[a-zéèêàâ]/;
-  assert.deepEqual(doc.split('\n').filter((l) => TU.test(l)), []);
+  // « vous »: checked with the other owner-facing files in test/vouvoiement.test.mjs.
 });
