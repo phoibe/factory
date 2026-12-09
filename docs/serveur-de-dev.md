@@ -65,9 +65,17 @@ choisissez par numéro.
    validez. Ensuite elle installe les logiciels
    dont les tâches ont besoin, y compris ceux des contrôles qui ouvrent un navigateur. Cela prend quelques minutes.
 2. Elle regarde les runners que le projet a déjà, et **ajoute seulement ce qui manque** pour arriver à 2.
+   - Si une installation précédente s'est arrêtée au milieu, elle vous dit quel runner elle retire, le retire
+     entièrement (son dossier, son démarrage automatique et son inscription chez GitHub), puis recommence. Elle ne
+     touche jamais un runner qui fonctionne, ni un runner occupé par une tâche, ni un runner installé à la main.
+   - Avant d'ajouter quoi que ce soit, elle vérifie qu'il y a la place pour **tous** les runners à ajouter, en
+     gardant 5 % du disque libre. Sinon, elle s'arrête avec trois chiffres : la place libre, la place nécessaire et
+     ce qu'il manque. Rien n'est écrit sur le serveur et aucun runner n'est inscrit chez GitHub : faites de la
+     place, puis relancez la commande.
 3. Elle fait démarrer les runners tout seuls à chaque redémarrage du serveur. Les nouveaux runners tournent sous
    un compte à part du serveur, qui n'a pas accès à votre connexion GitHub.
-4. Elle affiche « C'est prêt » avec le lien pour vérifier.
+4. Elle met en place le relevé de la place libre du serveur (voir plus bas) et en envoie un premier tout de suite.
+5. Elle affiche « C'est prêt » avec le lien pour vérifier.
 
 ### Vérifier que ça marche
 
@@ -91,6 +99,39 @@ Au plus tard 15 minutes après, le panneau (onglet « Paramètres », section «
 - Sans clé, clé expirée ou refusée : tout reste sur les machines GitHub, et le panneau affiche « clé d'accès
   manquante ». Une clé qui expire alors qu'un projet est sur le serveur ne peut plus le remettre sur GitHub : d'où
   l'alerte une semaine avant l'expiration.
+
+## La place libre du serveur
+
+Toutes les 5 minutes, le serveur relève lui-même la place libre du disque où sont installés ses runners, et
+l'envoie à la factory (un pourcentage, rien d'autre). Le panneau l'affiche dans « Paramètres », section « Machine
+des tâches ».
+
+**Pour l'activer, relancez une fois la commande d'installation sur le serveur** (celle d'un de vos projets privés,
+une seule fois suffit pour tout le serveur). D'ici là, le panneau affiche « place libre inconnue » et rien ne change.
+
+Ensuite :
+
+- **Sous 15 %** : vous recevez une notification, « Serveur de dev : il reste 12 % de place libre. », et un bandeau
+  s'affiche en haut du panneau avec le chiffre, tant que la place reste sous 15 %. Rien d'autre ne change : les
+  tâches continuent de tourner sur le serveur.
+- **Sous 5 %** (serveur de dev presque plein) : vous recevez une notification, « Serveur de dev presque plein (4 %
+  de place libre) : les tâches passent sur les machines GitHub. ». Les nouvelles tâches de vos projets privés partent
+  sur les machines GitHub, comme quand le serveur est éteint ; celles déjà commencées sur le serveur vont au bout.
+  Les cartes des demandes concernées indiquent « serveur de dev presque plein : contrôles sur les machines GitHub ».
+  Pendant ce temps, ces tâches consomment votre quota GitHub.
+- **Retour au-dessus de 10 %** : les nouvelles tâches reviennent sur le serveur et la mention disparaît des cartes.
+  Entre 5 % et 10 %, rien ne bouge, pour éviter les allers-retours quand la place hésite autour de 5 %.
+- **Retour au-dessus de 15 %** : le bandeau disparaît et vous recevez « Serveur de dev : la place est revenue (22 %
+  de place libre). »
+
+Trois notifications au plus, jamais répétées tant que la place reste du même côté. Si la place tombe d'un coup
+sous 5 %, vous ne recevez que celle des 5 %. La factory n'efface jamais rien pour faire de la place : c'est à vous
+de faire le ménage sur le serveur.
+
+Le panneau affiche « place libre inconnue », et rien ne bascule à cause de la place, quand le serveur n'a pas encore
+été réglé, quand il est éteint ou déconnecté, ou quand son dernier relevé date de plus d'une demi-heure. Si le
+serveur était déjà presque plein à ce moment-là, les tâches restent sur les machines GitHub jusqu'à un nouveau
+relevé.
 
 ## Un runner léger, quand les étapes attendent
 
@@ -122,9 +163,20 @@ second. Un compte qui aurait accès à l'administrateur ou à Docker n'est jamai
 GitHub, mais ne le compte pas : elle installe 2 runners sur le serveur. Vous pouvez le supprimer depuis la page des runners.
 
 **Les runners sont numérotés 2 et 3, ou un runner « hors ligne » de ce serveur traîne dans la liste ?** C'est la trace
-d'une installation interrompue. Relancez la commande : elle retire chez GitHub le runner hors ligne qui n'a plus de
-dossier sur le serveur, puis remet les runners sous les numéros 1 et 2 (le nouveau est ajouté avant que l'ancien parte).
-Un runner occupé par une tâche n'est pas touché : relancez simplement la commande un peu plus tard.
+d'une installation interrompue. Relancez la commande : elle retire d'abord le runner resté à moitié installé (elle
+vous dit lequel), et chez GitHub le runner hors ligne qui n'a plus de dossier sur le serveur, puis remet les runners
+sous les numéros 1 et 2 (le nouveau est ajouté avant que l'ancien parte). Si la place manque toujours, elle s'arrête
+avec les trois chiffres. Un runner occupé par une tâche n'est pas touché : relancez simplement la commande un peu
+plus tard.
+
+**Le panneau affiche « place libre inconnue ».** Relancez la commande d'installation sur le serveur : elle remet le
+relevé en place et en envoie un tout de suite. Si elle dit que la place libre n'a pas pu être envoyée, c'est que la
+connexion GitHub du serveur ne marche pas pour le relevé (expirée, ou valable seulement dans ce terminal) : tapez
+`gh auth login` sur le serveur, connectez-vous comme la première fois, puis relancez la commande.
+
+**La commande refuse d'ajouter un runner par manque de place, et c'est mon premier projet sur ce serveur.** Le relevé
+de la place n'est mis en place qu'une fois cette vérification passée : le panneau affiche donc « place libre
+inconnue » jusque-là. Faites de la place, puis relancez la commande.
 
 **Je ne sais plus si je l'ai déjà lancée.** Relancez-la sans crainte : elle ne change rien si tout est déjà en place,
 et le dit (« Rien à ajouter »).
@@ -151,3 +203,19 @@ même commande.
   vérification du quart d'heure pose la variable `FACTORY_RUNS_ON_LIGHT` (`["factory-leger"]`), lue d'abord par les
   tâches courtes de `relay.yml` (decide, relaunch-soon, release, report, preview-wait, preview, production-step, production). Hors
   ligne, la variable est retirée et ses tâches en attente sont annulées puis relancées ailleurs.
+- La place libre : le serveur écrit la variable Actions `FACTORY_DEV_DISK` de la factory (`phoibe/factory`),
+  `{"free":12,"at":1796846400}` (`free` = 100 − le `Use%` de `df -P` du disque des runners, `at` = `date +%s`), avec
+  la connexion `gh` du compte qui a lancé la commande. Le script `disk-report.sh` et son réglage `disk-report.conf`
+  sont dans `/usr/local/lib/factory-dev-server` (propriété de root, réécrits à chaque relance) ; le service
+  `factory-dev-disk.service` (oneshot, `TimeoutStartSec=2min`) est lancé toutes les 5 minutes par
+  `factory-dev-disk.timer`, et une première fois par la commande elle-même. Le script n'envoie que ces deux nombres
+  et n'efface rien.
+- La vérification du quart d'heure en tire `disk` dans `status.json` (`{ free, low, full }`, `free: null` si
+  inconnue). Un relevé illisible, de plus de 30 minutes ou daté du futur compte comme inconnu : `low` et `full`
+  gardent leur valeur précédente. Un projet privé qui devrait être sur le serveur passe sur GitHub avec
+  `reason: "full"` tant que `full` est vrai (`"offline"` l'emporte). Un seul serveur de dev : un second qui ferait
+  le relevé écraserait la même variable.
+- Une installation en cours pose dans le dossier des runners un repère `.installing-<nom du runner>`, retiré à la
+  fin. À la relance, un repère restant désigne le runner à moitié installé que la commande retire (jamais un runner
+  en ligne chez GitHub, occupé, installé à la main ou hors de ce dossier) ; si le runner est en fait en ligne, seul
+  le repère est retiré.

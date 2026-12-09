@@ -769,5 +769,9 @@ test('the French guide gives the command and says what to expect, without techni
   assert.match(guide, /projet public/i);
   assert.match(guide, /Tailscale/);
   assert.doesNotMatch(guide, /systemd|apt-get|svc\.sh|config\.sh/);
+  for (const words of [/place libre/, /presque plein/, /15 %/, /5 %/, /10 %/, /place libre inconnue/]) assert.match(guide, words);
+  // Technical words only in « Pour la technique ».
+  const owner = guide.split('## Pour la technique')[0];
+  assert.doesNotMatch(owner, /timer|df |\bvariable\b/i);
   assert.match(readFileSync('outils/LISEZMOI.txt', 'utf8'), /serveur-de-dev/);
 });
