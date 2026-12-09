@@ -129,12 +129,12 @@ async function readGap(force) {
   let view;
   try {
     // A preview deployment is created on every push: read a wide page, or the live ones may all be pushed out of it.
-    const deployments = mode === 'external' ? [] : (await cachedGet(`/repos/${repo}/deployments?per_page=100`)).data || [];
+    const deployments = mode === 'external' ? [] : (await cachedGet(`/repos/${repo}/deployments?per_page=100`)).data || []; // one page: newest first: the live ones are among the latest 100 (see above)
     const statusesById = {};
     const live = deployments.filter((d) => isLiveEnv(d.environment))
       .sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 10);
     for (const d of live) {
-      statusesById[d.id] = (await cachedGet(`/repos/${repo}/deployments/${d.id}/statuses?per_page=20`)).data || [];
+      statusesById[d.id] = (await cachedGet(`/repos/${repo}/deployments/${d.id}/statuses?per_page=20`)).data || []; // one page: newest first: the latest statuses say how the deployment ended
       if (statusesById[d.id].some((x) => x.state === 'success')) break;
     }
     // External production or a silent host: the site's version tag (issue #372), kept by the relay in refs/factory/live.
@@ -150,12 +150,15 @@ async function readGap(force) {
       const branch = preprod ? 'preprod' : project.repo.default_branch || 'main';
       const [cmp, prs] = await Promise.all([
         cachedGet(`/repos/${repo}/compare/${liveSha}...${encodeURIComponent(branch)}`),
-        cachedGet(`/repos/${repo}/pulls?state=closed&base=${encodeURIComponent(branch)}&sort=updated&direction=desc&per_page=50`),
+        cachedGet(`/repos/${repo}/pulls?state=closed&base=${encodeURIComponent(branch)}&sort=updated&direction=desc&per_page=50`), // one page: a full page whose oldest merge is not live yet makes the gap unknown (below)
       ]);
       aheadShas = new Set((cmp.data?.commits || []).map((c) => c.sha));
       // GitHub stops the comparison at 250 commits, the oldest ones: the newest merges would look live.
       truncated = Number(cmp.data?.total_commits || 0) > aheadShas.size;
       pulls = Array.isArray(prs.data) ? prs.data : [];
+      // A full page whose oldest merge is still not live: older waiting changes may be past it, and the count would be short.
+      const merged = pulls.filter((p) => p.merged_at);
+      if (pulls.length >= 50 && merged.length && aheadShas.has(merged.at(-1).merge_commit_sha)) truncated = true;
       // A PR the factory undid may have left the 50 most recently updated: read it alone, so it still comes back.
       for (const r of pulls) {
         const undone = Number(/^claude\/revert-pr-(\d+)$/.exec(r.head?.ref || '')?.[1]);
@@ -230,7 +233,7 @@ const awaitingOf = (repo, list) => (list || []).filter((i) => (i.labels || []).s
 export async function refreshRelease() {
   const repo = app.current.repo.full_name;
   if (app.current.config.production !== 'approval') { release.pending = []; return drawRelease(); }
-  const res = await cachedGet(`/repos/${repo}/issues?state=closed&labels=${encodeURIComponent(AWAITING)}&per_page=100`);
+  const res = await cachedGet(`/repos/${repo}/issues?state=closed&labels=${encodeURIComponent(AWAITING)}&per_page=100`); // one page: this list only names the changes; the relay releases every waiting one (listAwaiting reads all pages)
   if (app.current.repo.full_name !== repo) return;
   release.repo = repo;
   release.pending = awaitingOf(repo, res.data);
@@ -340,7 +343,7 @@ async function productionModeChanged(was, now) {
     return 0;
   }
   // Read afresh: the board's copy may not be loaded yet, and a change left labelled would have no button any more.
-  const fresh = await cachedGet(`/repos/${repo}/issues?state=closed&labels=${encodeURIComponent(AWAITING)}&per_page=100`).then((r) => r.data, () => null);
+  const fresh = await cachedGet(`/repos/${repo}/issues?state=closed&labels=${encodeURIComponent(AWAITING)}&per_page=100`).then((r) => r.data, () => null); // one page: the relay releases every waiting change (listAwaiting reads all pages), this list only names them
   const waiting = awaitingOf(repo, fresh || (release.repo === repo ? release.pending : []));
   let sent = 0;
   if (waiting.length) {
@@ -485,7 +488,7 @@ async function openStack() {
 
 // No sheet yet: either its card is already on its way, or the owner can ask for it.
 async function showNoStack(repo) {
-  const open = ((await api(`/repos/${repo}/issues?labels=factory:stack&state=open&per_page=10`).catch(() => [])) || [])
+  const open = ((await api(`/repos/${repo}/issues?labels=factory:stack&state=open&per_page=10`).catch(() => [])) || []) // one page: a project has one stack card open at most, and its PR
     .find((i) => !i.pull_request && (i.labels || []).some((l) => (l.name || l) === 'factory:stack'));
   if (app.current?.repo.full_name !== repo) return;
   if (open) return stackState("L'agent rédige la fiche.", followLink(open.html_url));
@@ -571,5 +574,8 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMore(
 
 onReset(() => {
   for (const m of [gap.at, gap.busy, gap.again, gap.views]) m.clear();
+  clearTimeout(runsTimer); runsTimer = null;
+  Object.assign(release, { repo: null, pending: [], changelog: null }); release.sent.clear();
+  stableChanges = []; stackCache.clear();
 });
 onView((e) => { if (e.what === 'screen') placeMenu(); });

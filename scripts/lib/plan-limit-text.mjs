@@ -65,15 +65,11 @@ export function planLimitMessage({ scope, family, until, roles = [], now, timeZo
   return [first, second, third].join('\n\n');
 }
 
-// The short message of another card stopped by the same limit. The project is named by its repository name, as the
-// phone alerts do.
+// The short message of another card stopped by the same limit. It is posted on a card of this project, which may be
+// public: another project is never named nor linked (issue #732), only this project's own first card.
 export function otherCardMessage({ firstCard, repo }) {
   let see = '';
-  if (firstCard) {
-    see = firstCard.repo === repo
-      ? ` (voir la carte #${firstCard.issue})`
-      : ` (voir la [carte #${firstCard.issue} de ${firstCard.repo.split('/')[1] || firstCard.repo}](https://github.com/${firstCard.repo}/issues/${firstCard.issue}))`;
-  }
+  if (firstCard) see = firstCard.repo === repo ? ` (voir la carte #${firstCard.issue})` : ' (signalée sur une autre carte)';
   return `Limite du forfait atteinte${see} : j'ai arrêté cette tâche, elle reprendra avec les autres. Rien à faire de votre côté.`;
 }
 

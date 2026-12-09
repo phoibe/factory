@@ -5,6 +5,7 @@ import { trustRead } from './trust.mjs';
 import { rateLimitDelay, MAX_PAUSE_MS } from './ratelimit.mjs';
 import { httpError, emptyOn404 } from './errors.mjs';
 import { CHAT_BRANCH } from './chat.mjs';
+import { apiUrl } from './lib.mjs';
 
 export const API = 'https://api.github.com';
 
@@ -13,7 +14,7 @@ export const API = 'https://api.github.com';
 export const guardRead = (path, data) => trustRead(path, data, (full) => app.projects.find((p) => p.repo.full_name === full)?.repo.private === true);
 
 export async function api(path, init = {}) {
-  const res = await fetch(path.startsWith('http') ? path : API + path, {
+  const res = await fetch(apiUrl(path), {
     ...init,
     headers: { authorization: `Bearer ${app.token}`, accept: 'application/vnd.github+json', ...(init.body ? { 'content-type': 'application/json' } : {}) },
   });

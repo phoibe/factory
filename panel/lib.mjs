@@ -155,6 +155,18 @@ export function toBase64(text) {
 }
 export const fromBase64 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\n/g, '')), (c) => c.charCodeAt(0)));
 
+// The address of a GitHub call made with the owner's token: a path (`/repos/…`) or a full https://api.github.com/
+// address. Anything else is refused: the token must never be sent to another site.
+const GITHUB_API = 'https://api.github.com';
+export function apiUrl(path) {
+  const p = String(path ?? '');
+  const full = /^\/(?!\/)/.test(p) ? GITHUB_API + p : p;
+  let origin = null;
+  try { origin = new URL(full).origin; } catch {}
+  if (origin !== GITHUB_API || !full.startsWith(`${GITHUB_API}/`)) throw new Error(`Adresse refusée : le jeton GitHub ne part que vers ${GITHUB_API}.`);
+  return full;
+}
+
 // Token carried by a phone link (#jeton=…). The fragment never reaches a server.
 const HASH = /^#jeton=([A-Za-z0-9_]+)(?:&lecture=([A-Za-z0-9_]+))?$/;
 export function tokenFromHash(hash) {

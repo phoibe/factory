@@ -49,6 +49,8 @@ async function fakeGithub(route) {
     return json({ content, sha: 'abc', name: 'factory.config.json' });
   }
   if (path === '/repos/proprio/exemple/issues') {
+    // Pages as GitHub serves them: the panel reads every page of a list until an empty one.
+    if (Number(url.searchParams.get('page') || 1) > 1) return json([]);
     const chat = url.searchParams.has('labels');
     if (chat) return json([issue(12, 'Comment ajouter un bouton ?', ['factory:chat'], { comments: 1, updated_at: '2026-11-04T13:20:00Z' })]);
     return json([

@@ -467,3 +467,16 @@ test('aliveFrom reads the last sign of life of the agent from the factory commen
   assert.equal(aliveFrom([]), null);
   assert.equal(aliveFrom(undefined), null);
 });
+
+test('the GitHub token only goes to https://api.github.com (security pass #732)', async () => {
+  const { apiUrl } = await import('../panel/lib.mjs');
+  assert.equal(apiUrl('/repos/o/r/issues'), 'https://api.github.com/repos/o/r/issues');
+  assert.equal(apiUrl('https://api.github.com/repos/o/r/issues?page=2'), 'https://api.github.com/repos/o/r/issues?page=2');
+  for (const bad of ['https://example.com/x', 'http://api.github.com/x', 'https://api.github.com.example.com/x', 'https://api.github.com@example.com/x', '@example.com/x', '//example.com/x', 'repos/o/r', '', null]) {
+    assert.throws(() => apiUrl(bad), /GitHub/, String(bad));
+  }
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../panel/github.mjs', import.meta.url), 'utf8');
+  const api = src.match(/export async function api\([^]*?\n\}\n/)?.[0] || '';
+  assert.match(api, /fetch\(apiUrl\(path\)/, 'panel/github.mjs api() must build its address with apiUrl(path) from panel/lib.mjs, so the token never leaves https://api.github.com');
+});

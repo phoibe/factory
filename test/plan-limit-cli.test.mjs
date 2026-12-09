@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { main, stopForPlanLimit, readPlanLimitNote } from '../agent/scripts/plan-limit.mjs';
+import { main, stopForPlanLimit, readPlanLimitNote, projectKey } from '../agent/scripts/plan-limit.mjs';
 
 const NOW = Date.parse('2026-11-28T15:00:00.000Z');
 const SESSION = '<!-- factory-session -->';
@@ -95,7 +95,7 @@ test('a first refusal records the pause on the hub, notes the card, saves the wo
   assert.equal(res.first, true);
   assert.deepEqual(res.firstCard, { repo: 'o/r', issue: 7 });
   assert.equal(res.hubSince, '2026-11-28T15:00:00.000Z');
-  assert.deepEqual(hub.state.hub, { v: 1, since: '2026-11-28T15:00:00.000Z', until: limit.until, scope: 'model', family: 'fable', first: { repo: 'o/r', issue: 7 } });
+  assert.deepEqual(hub.state.hub, { v: 1, since: '2026-11-28T15:00:00.000Z', until: limit.until, scope: 'model', family: 'fable', first: { key: projectKey('o/r'), issue: 7 } });
   assert.ok(hub.calls.some((c) => c.join(' ').includes('git/refs')), 'the hub branch is created from main on its first use');
   for (const n of ['7', '8']) {
     const note = readPlanLimitNote(hub.state.comments[n][0].body);
@@ -116,7 +116,7 @@ test('a second card while the pause holds joins it: no hub write, first card nam
   const first = { v: 1, since: '2026-11-28T14:00:00.000Z', until: limit.until, scope: 'model', family: 'fable', first: { repo: 'o/p', issue: 12 } };
   const hub = fakeGitHub({ hub: first, comments: { 7: [sessionComment(1)] } });
   const res = stopForPlanLimit({ limit, run: { ...run, pr: null }, root, gh: hub.gh, git: fakeGit().git, now: NOW });
-  assert.deepEqual(res, { first: false, firstCard: { repo: 'o/p', issue: 12 }, hubSince: '2026-11-28T14:00:00.000Z' });
+  assert.deepEqual(res, { first: false, firstCard: { key: projectKey('o/p'), issue: 12 }, hubSince: '2026-11-28T14:00:00.000Z' });
   assert.ok(!hub.calls.some((c) => c.includes('PUT')));
   assert.equal(readPlanLimitNote(hub.state.comments[7][0].body).first, false);
 });
@@ -125,7 +125,7 @@ test('a hub write answered 409 reads the hub again and joins the pause written m
   const other = { v: 1, since: '2026-11-28T14:59:00.000Z', until: limit.until, scope: 'model', family: 'fable', first: { repo: 'o/p', issue: 12 } };
   const hub = fakeGitHub({ branch: true, put: [(s) => { s.hub = other; s.sha = 'sha-other'; }] });
   const res = stopForPlanLimit({ limit, run, root: project(), gh: hub.gh, git: fakeGit().git, now: NOW });
-  assert.deepEqual(res, { first: false, firstCard: { repo: 'o/p', issue: 12 }, hubSince: '2026-11-28T14:59:00.000Z' });
+  assert.deepEqual(res, { first: false, firstCard: { key: projectKey('o/p'), issue: 12 }, hubSince: '2026-11-28T14:59:00.000Z' });
   assert.deepEqual(hub.state.hub, other);
 });
 
@@ -259,4 +259,36 @@ test('--end ends the pause that started at the given time', () => {
   assert.equal(hub.state.hub.endedAt, '2026-11-28T15:00:00.000Z');
   assert.deepEqual(out, ['Pause terminée.']);
   assert.equal(main(['--end', old.since], { gh: () => { throw httpError(403); }, now: NOW, log: () => {} }), 0);
+});
+
+// Issue #732: the hub lives on a public branch of the factory. It never names a project (a private one would be
+// published there); the card notes of a project never name another project either.
+test('the hub and the card notes never name the project, nor another project', () => {
+  const root = project();
+  const hub = fakeGitHub({ comments: { 7: [sessionComment(1)], 8: [sessionComment(2)] } });
+  stopForPlanLimit({ limit, run: { ...run, repo: 'o/secret-app' }, root, gh: hub.gh, git: fakeGit().git, now: NOW });
+  const written = JSON.stringify(hub.state.hub);
+  assert.ok(!/secret-app|"o\//.test(written), written);
+  assert.equal(hub.state.hub.first.issue, 7);
+
+  // Another project joins that pause: its note neither names the first project nor links to it.
+  const other = fakeGitHub({ hub: hub.state.hub, comments: { 7: [sessionComment(1)] } });
+  const res = stopForPlanLimit({ limit, run: { ...run, repo: 'o/public-site', pr: null }, root: project(), gh: other.gh, git: fakeGit().git, now: NOW + 60_000 });
+  assert.equal(res.first, false);
+  assert.ok(!JSON.stringify(res).includes('secret-app'));
+  assert.ok(!other.state.comments[7][0].body.includes('secret-app'));
+
+  // A card of the first project joining it knows the first card is its own.
+  const same = fakeGitHub({ hub: hub.state.hub, comments: { 9: [sessionComment(1)] } });
+  const back = stopForPlanLimit({ limit, run: { ...run, repo: 'o/secret-app', issue: 9, pr: null }, root: project(), gh: same.gh, git: fakeGit().git, now: NOW + 60_000 });
+  assert.deepEqual(back.firstCard, { repo: 'o/secret-app', issue: 7 });
+});
+
+test('a hub written before #732 (a project named in clear) is read without naming another project', () => {
+  const old = { v: 1, since: '2026-11-28T14:00:00.000Z', until: limit.until, scope: 'model', family: 'fable', first: { repo: 'o/secret-app', issue: 12 } };
+  const hub = fakeGitHub({ hub: old, comments: { 7: [sessionComment(1)] } });
+  const res = stopForPlanLimit({ limit, run: { ...run, pr: null }, root: project(), gh: hub.gh, git: fakeGit().git, now: NOW });
+  assert.equal(res.first, false);
+  assert.ok(!JSON.stringify(res).includes('secret-app'));
+  assert.ok(!hub.state.comments[7][0].body.includes('secret-app'));
 });

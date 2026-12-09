@@ -15,6 +15,8 @@ export const OUTSIDER_DESCRIPTION = '[description écrite par une personne exté
 export const OUTSIDER_TITLE = '[titre écrit par une personne extérieure au projet]';
 export const OUTSIDER_PATH = '[nom choisi par une personne extérieure au projet]';
 export const TOO_NESTED = "[description d'une personne extérieure au projet laissée de côté : texte caché trop imbriqué]";
+export const BOT_TITLE = '[titre écrit par un robot branché]';
+export const BOT_TOO_NESTED = "[texte d'un robot branché laissé de côté : texte caché trop imbriqué]";
 
 const isBot = (user) => user?.type === 'Bot' || /\[bot\]$/.test(user?.login || '');
 
@@ -79,8 +81,12 @@ function withoutHiddenText(text) {
 const KIND_OF = { comments: 'comment', reviews: 'review', reviewComments: 'remark' };
 const dateOf = (x) => x.submitted_at || x.created_at || '';
 
+// Security pass #732: a robot may quote text written by anyone (release notes, a commit message): whatever the
+// project, its hidden text is taken out, like an outsider's description.
 function keep(kind, x, from) {
-  const m = { kind, from, id: x.id, author: x.user?.login || '', at: dateOf(x), body: x.body ?? '' };
+  const body = from === 'bot' ? withoutHiddenText(x.body) : x.body ?? '';
+  const m = { kind, from, id: x.id, author: x.user?.login || '', at: dateOf(x), body: body ?? '' };
+  if (body === null) m.tooNested = true;
   if (kind === 'review') m.state = x.state;
   if (kind === 'remark') {
     m.path = x.path;
@@ -113,7 +119,7 @@ export function filterThread(raw, { owner, isPrivate, repo }) {
   }
   const dFrom = authorKind(issue, owner);
   const sorted = dFrom === 'outsider' && !open;
-  const body = sorted ? withoutHiddenText(issue.body) : issue.body ?? '';
+  const body = sorted || dFrom === 'bot' ? withoutHiddenText(issue.body) : issue.body ?? '';
   const description = {
     from: dFrom, author: issue.user?.login || '', at: issue.created_at || '', body: body ?? '',
     ...(sorted ? { outsider: true } : {}), ...(body === null ? { tooNested: true } : {}),
@@ -153,16 +159,16 @@ const quoted = (body) => String(body ?? '').split(BREAK).map((l) => `${BODY_MARK
 // outsider's request is marked like its description.
 export function renderThread(t) {
   const d = t.description;
-  const title = `${d.outsider ? `${OUTSIDER_TITLE} ` : ''}${oneLine(t.title)}`;
+  const title = `${d.outsider ? `${OUTSIDER_TITLE} ` : d.from === 'bot' ? `${BOT_TITLE} ` : ''}${oneLine(t.title)}`;
   const labels = t.labels.map(oneLine).join(', ');
   const lines = [`${t.pr ? 'Modification' : 'Demande'} ${t.repo ? oneLine(t.repo) : ''}#${t.number} : ${title}`,
     `État : ${oneLine(t.state)}${t.labels.length ? ` · étiquettes : ${labels}` : ''}`, ''];
   lines.push(`--- Description de ${oneLine(d.author) || '?'}, ${oneLine(d.at)}${d.from === 'bot' ? ` · ${BOT_NOTE}` : ''}`);
   if (d.outsider) lines.push(OUTSIDER_DESCRIPTION);
-  lines.push(d.tooNested ? TOO_NESTED : quoted(d.body), '');
+  lines.push(d.tooNested ? (d.from === 'bot' ? BOT_TOO_NESTED : TOO_NESTED) : quoted(d.body), '');
   for (const m of t.messages) {
     if (m.leftAside) lines.push(LEFT_ASIDE, '');
-    else lines.push(header(m, d.outsider), quoted(m.body), '');
+    else lines.push(header(m, d.outsider), m.tooNested ? BOT_TOO_NESTED : quoted(m.body), '');
   }
   return lines.join('\n');
 }

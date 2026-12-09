@@ -7,7 +7,7 @@ import { readRelaunch, writeRelaunch } from '../lib/relaunch.mjs';
 import { resolveModels } from '../lib/models.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
 import { rolesUsing, planLimitMessage, otherCardMessage } from '../lib/plan-limit-text.mjs';
-import { pauseActive, readPlanLimitNote, UNKNOWN_PAUSE_MS } from '../../agent/scripts/plan-limit.mjs';
+import { pauseActive, readPlanLimitNote, firstCardFor, UNKNOWN_PAUSE_MS } from '../../agent/scripts/plan-limit.mjs';
 import { say, names } from './shared.mjs';
 
 // The hub every project's relay reads (only the agent writes it): phoibe/factory, branch claude/factory-pause.
@@ -58,7 +58,7 @@ export function pausePart(ctx) {
   async function planPause({ except = null } = {}) {
     const hub = await readHub();
     const hubActive = hub && pauseActive(hub, now());
-    if (hubActive && after(hub.since, ctx.pauseEndedAt)) return { active: true, until: hub.until ?? null, hub, first: hub.first || null };
+    if (hubActive && after(hub.since, ctx.pauseEndedAt)) return { active: true, until: hub.until ?? null, hub, first: firstCardFor(hub.first, repo) };
     const over = hub && !hubActive ? hubEnd(hub) : null;
     const local = (await setAsideCards(except)).filter(({ saved }) => after(saved.planLimit.at, over));
     if (!local.length) return { active: false, until: null, hub, first: null };

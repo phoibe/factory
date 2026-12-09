@@ -42,7 +42,7 @@ export const ownerRequestActive = (runs, selfId) => active(runs, selfId).some((r
 export const hourlyRunActive = (runs, selfId) => active(runs, selfId).some((r) => r.event === 'schedule');
 
 async function stableRuns() {
-  return (await api('/actions/workflows/stable.yml/runs?per_page=100')).workflow_runs || [];
+  return (await api('/actions/workflows/stable.yml/runs?per_page=100')).workflow_runs || []; // one page: newest first: a run still queued or running is among the latest 100
 }
 
 async function api(path) {
@@ -67,7 +67,7 @@ async function ready(git) {
   const since = changes.length ? Math.min(...changes.map((c) => c.at)) : Date.now();
   const troubles = [];
   for (const label of ['factory:blocked', 'factory:skills-alert']) {
-    for (const i of await api(`/issues?state=open&labels=${encodeURIComponent(label)}&per_page=50`)) {
+    for (const i of await api(`/issues?state=open&labels=${encodeURIComponent(label)}&sort=updated&direction=desc&per_page=50`)) { // one page: latest updates first, and one card updated since the changes is enough to hold the promotion
       if (Date.parse(i.updated_at) >= since) troubles.push(`#${i.number} ${label === 'factory:blocked' ? 'bloquée' : 'alerte de skills'}`);
     }
   }

@@ -89,8 +89,9 @@ async function main() {
   if (command === 'decide') {
     const payload = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
     const ev = eventFromPayload(process.env.GITHUB_EVENT_NAME, payload);
-    // A stranger's comment decides nothing: it never waits for the lock nor delays the owner's events behind it.
-    if (strangerMessage(ev)) console.log("decision: ignore (message de quelqu'un d'autre que le propriétaire)");
+    // A stranger's comment, or his own request opened, closed or reopened, decides nothing: it never waits for the lock
+    // nor delays the owner's events behind it.
+    if (strangerMessage(ev)) console.log("decision: ignore (message ou demande de quelqu'un d'autre que le propriétaire)");
     // One decision at a time in the whole repository: see lib/lock.mjs.
     else await withLock(gh.queueLock, () => relay.handle(ev, { ownerLogin }));
   } else if (command === 'report') {
