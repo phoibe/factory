@@ -27,7 +27,7 @@
 
 ## Review Focus
 
-- `CLAUDE_CODE_SESSION_ID` absent from the Bash environment (other Claude Code version): a witness of any session younger than 60 s is accepted, an older one is not (task 1 test).
+- `CLAUDE_CODE_SESSION_ID` absent from the Bash environment (other Claude Code version): no witness counts, not even a fresh one of another session, so `thread.mjs` stops with the note (fail closed; task 1 test).
 - A witness of another session, or older than 10 min, never lets the read through (task 1 test).
 - The gate writes its witness before anything else and even when the session is not a factory run (no journal), and a failure to write it never breaks the hook (task 1 test).
 - One routine per project: the first `thread.mjs` call of a run passes (the gate ran for that very Bash call) and other read paths are refused as before (task 2 test).
@@ -41,9 +41,9 @@
 **Interfaces — Produces (all in `run-root.mjs`):**
 - `sessionId(raw)` → the existing sanitising (`replace(/[^\w-]/g, '').slice(0, 36)`, `'session'` when empty).
 - `witnessGate(session, now = Date.now())`: writes `String(now)` to `tmpdir()/factory-runs/<sessionId>.gate` (best effort).
-- `gateWitnessed(session, now = Date.now())` → boolean. With a session: its file exists and `0 <= now - value <= 10 * 60_000`. With `null`/empty: some `.gate` file there is at most `60_000` ms old.
+- `gateWitnessed(session, now = Date.now())` → boolean. With a session: its file exists and `0 <= now - value <= 10 * 60_000`. With `null`/empty: always `false` (fail closed, the folder is never listed).
 
-- [ ] **Step 1: failing tests.** `test/run-root.test.mjs`: witness round trip (written then `gateWitnessed` true; 11 min later false; other session false; no session: true at 59 s, false at 61 s). `test/gate.test.mjs`: spawned hook, PreToolUse on `ls`, no journal at all → afterwards `gateWitnessed(session)` is true (temp `TMPDIR`).
+- [ ] **Step 1: failing tests.** `test/run-root.test.mjs`: witness round trip (written then `gateWitnessed` true; 11 min later false; other session false; no session: false even right after a witness). `test/gate.test.mjs`: spawned hook, PreToolUse on `ls`, no journal at all → afterwards `gateWitnessed(session)` is true (temp `TMPDIR`).
 - [ ] **Step 2:** `node --test test/run-root.test.mjs test/gate.test.mjs` → the new tests fail.
 - [ ] **Step 3: implement.** In `gate.mjs` main: first thing, `witnessGate(session)` in its own `try`; the rest unchanged.
 - [ ] **Step 4:** `npm test` green. **Step 5:** commit.

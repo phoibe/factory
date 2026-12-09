@@ -63,11 +63,13 @@ test('the witness of the gate holds for its own session and only while recent', 
   assert.equal(gateWitnessed(`${session}x`, t + 1000), false);
 }));
 
-test('without a session id, only a witness of the last minute counts', () => inOwnTmp(() => {
+test('without a session id, no witness counts, not even a fresh one (fail closed)', () => inOwnTmp(() => {
   const session = `w${process.pid}${Math.random().toString(36).slice(2, 8)}`;
   const t = Date.now();
   witnessGate(session, t);
-  assert.equal(gateWitnessed(null, t + 59_000), true);
-  assert.equal(gateWitnessed('', t + 59_000), true);
-  assert.equal(gateWitnessed(undefined, t + 61_000), false);
+  assert.equal(gateWitnessed(session, t + 1000), true);
+  assert.equal(gateWitnessed(null, t + 1000), false);
+  assert.equal(gateWitnessed('', t + 1000), false);
+  assert.equal(gateWitnessed('   ', t + 1000), false);
+  assert.equal(gateWitnessed(undefined, t + 1000), false);
 }));
