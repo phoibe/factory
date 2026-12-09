@@ -73,13 +73,25 @@ export function runOptions(files, readFile) {
 
 // A feature build ships its validated spec as a document (docs/specs/<n>-….md, see stages/build.md). A reminder,
 // not a lock: a request without a spec comment must still be able to open its PR.
+const latestRunEntry = (current) => String(current || '').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })
+  .filter((e) => e?.kind === 'run').at(-1);
+
 export function specReminder(files, { stage = null, current = null } = {}, readFile = () => '') {
   if (stage !== 'build') return null;
-  const run = String(current || '').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })
-    .filter((e) => e?.kind === 'run').at(-1);
+  const run = latestRunEntry(current);
   const own = run?.issue ? new RegExp(`^docs/specs/${run.issue}(-[^/]*)?\\.md$`) : /^docs\/specs\/\d+[^/]*\.md$/;
   if (files.some((f) => own.test(f) && readFile(f) !== null)) return null; // a deleted spec does not count
   return `spec rangée : lance \`node .factory/scripts/specs.mjs save ${run?.issue ?? '<n>'}\` pour ranger la spec validée dans le projet`;
+}
+
+// Issue #708: a build or bugfix ships the request's end note (docs/notes/<n>.md, « Note de fin de demande » in
+// AGENT.md), read later by the repeated-error hunt. A reminder, not a lock, like specReminder.
+export function noteReminder(files, { stage = null, current = null } = {}, readFile = () => '') {
+  if (stage !== 'build' && stage !== 'bugfix') return null;
+  const n = latestRunEntry(current)?.issue;
+  const own = n ? new RegExp(`^docs/notes/${n}\\.md$`) : /^docs\/notes\/\d+\.md$/;
+  if (files.some((f) => own.test(f) && readFile(f) !== null)) return null; // a deleted note does not count
+  return `note de fin de demande : écris \`docs/notes/${n ?? '<n>'}.md\` (« Note de fin de demande » dans AGENT.md)`;
 }
 
 // Issue #550: for a build or a foundation, what the request's comments show about who did its questions and sheet,
@@ -178,6 +190,8 @@ export function report(files, readFile, stages, opts) {
   const list = problems(files, readFile, stages, opts);
   const spec = specReminder(files, opts, readFile);
   if (spec) list.push(spec);
+  const note = noteReminder(files, opts, readFile);
+  if (note) list.push(note);
   if (!list.length) return 'Journal : rien ne manque ✅';
   return ['Journal : ces étapes ne sont pas encore faites, fais-les maintenant puis relance ce contrôle :', ...list.map((l) => `- ${l}`)].join('\n');
 }

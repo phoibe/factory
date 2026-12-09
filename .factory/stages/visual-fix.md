@@ -6,7 +6,9 @@ Le propriétaire a commenté les captures de la PR sans les valider.
    issue (labels `factory:feature` et `factory:kept`) avec son idée, et dis-le lui ; ne l'ajoute pas à cette PR.
 2. **Spec rangée** : si la retouche change une règle écrite dans la spec rangée de la PR (`docs/specs/<n>-….md`),
    mets ce document à jour comme le dit l'étape 2 de `acceptance-fix.md`.
-3. Applique les retouches, revue rapide par un sous-agent neuf (rôle `code`), vérifications locales, push. Pas de nouvelle
+3. Applique les retouches, revue rapide par un sous-agent neuf (rôle `code`), vérifications locales, push. Dans ce même
+   commit, ajoute à `docs/notes/<n>.md` la remarque du propriétaire sur les captures, en une ligne (« Note de fin de demande »
+   dans AGENT.md ; crée le fichier s'il manque). Pas de nouvelle
    passe design : elle a déjà eu lieu à la construction (ou la demande était une petite retouche), et le propriétaire
    juge lui-même les nouvelles captures. Seule exception : s'il demande quand même la critique design, déclare-la
    (`node .factory/scripts/design-scope.mjs critique`) et suis `.factory/stages/design-pass.md`.

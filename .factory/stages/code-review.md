@@ -3,7 +3,7 @@
 Ce n'est pas une étape à part : `build.md` (étape 5, et par elle le socle d'un nouveau projet), `bugfix.md`
 (étape 3), `skills-fix.md` (étape 1) et `audit.md` (la revue des corrections, à la fin de l'étape 3) t'envoient ici.
 Ce guide ne vaut que pour ces quatre revues, celles qui ont la limite de 3 tours. Il ne change rien à la
-première lecture de tout le code d'une review générale, à la revue de sécurité (tout ce qu'elle trouve reste corrigé)
+première lecture de tout le code d'une review générale, à la revue de sécurité, à la passe de sécurité (tout ce qu'elles trouvent reste corrigé)
 ni aux relectures légères, sans tours ni escalade (correction de recette, retouche des captures, amélioration UI,
 relecture de chaque tâche d'un grand plan).
 

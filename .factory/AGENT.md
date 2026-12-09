@@ -21,8 +21,12 @@ Chaque run reçoit un bloc `routine-fire-payload` (ou un prompt) contenant un JS
    `docs/specs/` garde la spec validée de chaque feature déjà livrée (sommaire dans `docs/specs/README.md`) :
    consulte-le pour savoir ce qui a été décidé.
    Lis aussi la partie « Pièges connus » du `CLAUDE.md` du projet (ou le fichier qu'il cite pour cette liste) s'il en
-   a une : ce sont les erreurs que les agents ont déjà faites plusieurs fois ici ; respecte chaque règle et rappelle
-   aux sous-agents celles qui touchent leur tâche. Seule une review générale modifie cette liste (`stages/audit.md`).
+   a une : ce sont les erreurs que les agents ont déjà faites plusieurs fois ici, ou une faille de sécurité déjà
+   trouvée ; respecte chaque règle et rappelle aux sous-agents celles qui touchent leur tâche. Seules modifient cette
+   liste une chasse aux erreurs répétées avec sa passe de sécurité (lancée seule ou dans une review générale,
+   `stages/audit.md`), la revue de sécurité d'une demande sensible (`stages/build.md`, étape 5 bis) et la demande qui
+   corrige une faille de sécurité laissée « non corrigée ici » par une passe de sécurité : elle y ajoute sa règle,
+   selon les points 2 à 4 de la « Passe de sécurité » de `stages/audit.md`. N'y ajoute rien d'autre de toi-même.
 3. Lis l'issue et son fil (et ceux de la PR si `pr` est renseigné) avec `node .factory/scripts/thread.mjs <n>`, lancé depuis le dossier du projet :
    description, messages, relectures et remarques sur une ligne, dans l'ordre. Chaque ligne écrite par quelqu'un y commence par `│ ` ;
    les autres (en-têtes, lignes « laissé de côté ») viennent du script. C'est le seul chemin (un verrou refuse
@@ -97,7 +101,7 @@ La colonne `effort` donne l'effort par défaut de chaque rôle, quand le propri�
 | --- | --- | --- | --- |
 | `plan` (Plans et organisation) | `fable` | `high` | phase amont d'une demande (analyse, questions, alertes, spec), cadrage d'un projet, analyse d'un bug, écrire les plans, tâches d'architecture, débogage d'un problème qui résiste |
 | `code` (Écriture du code) | `opus` | `medium` | construction (toute écriture de code), corrections après relecture, relecture de chaque petite tâche, critique du design |
-| `review` (Revue) | `fable` | `high` | relecture finale du code avant la PR, vérification de portée, revue de sécurité, synthèse d'une review générale et relecture de ses corrections, familles d'erreurs et vérification des preuves de sa chasse aux erreurs répétées, contrôle court des corrections sur la voie rapide |
+| `review` (Revue) | `fable` | `high` | relecture finale du code avant la PR, vérification de portée, revue de sécurité, synthèse d'une review générale et relecture de ses corrections, familles d'erreurs et vérification des preuves de sa chasse aux erreurs répétées, passe de sécurité d'une chasse, contrôle court des corrections sur la voie rapide |
 | `audit` (Relectures d'une review générale) | `opus` | `high` | relectures partie par partie d'une review générale (étape 3 de `stages/audit.md`), même quand une petite appli est relue d'un seul bloc, et lecture de l'historique tranche par tranche pendant sa chasse aux erreurs répétées ; rien d'autre |
 | `simple` (Tâches simples) | `sonnet` | `low` | recherches dans le code, tâches mécaniques, captures d'écran |
 
@@ -121,7 +125,7 @@ La colonne `effort` donne l'effort par défaut de chaque rôle, quand le propri�
   | --- | --- |
   | `plan` | `questions` (phase amont d'une demande), `plan` (écrire le plan), `bug` (analyse d'un bug), `framing` (cadrage) |
   | `code` | `build` (construction), `task-review` (relecture d'une tâche), `design-critique` (critique du design), `review-fix` (corrections après relecture), `owner-fix` (corrections demandées par le propriétaire), `checks-fix` (corrections des contrôles) |
-  | `review` | `final-review` (relecture finale), `review-round` (tour après correction), `short-check` (contrôle court de la voie rapide), `scope-check` (vérification de portée), `security` (revue de sécurité), `audit` (synthèse et relectures d'une review générale), `questions` (phase amont reprise par ce rôle, `[role:review:amont]`) |
+  | `review` | `final-review` (relecture finale), `review-round` (tour après correction), `short-check` (contrôle court de la voie rapide), `scope-check` (vérification de portée), `security` (revue de sécurité, passe de sécurité), `audit` (synthèse et relectures d'une review générale), `questions` (phase amont reprise par ce rôle, `[role:review:amont]`) |
   | `audit` | `parts` (relecture partie par partie), `history` (lecture de l'historique) |
   | `simple` | `research` (recherches), `screenshots` (captures d'écran) |
   | tous | `other` (rien de ce qui précède) |
@@ -241,7 +245,7 @@ Les PR sont aussi des issues : labels et commentaires d'une PR passent par `R/is
 
 ## Labels (la machine à états)
 
-Sur l'issue (`factory:feature`, `factory:bug` ou `factory:project` pour le cadrage, `factory:audit` pour une review générale et `factory:ui-polish` pour une amélioration UI, qui passent directement en `factory:building` ; une issue `factory:question` ne change jamais d'état, voir `stages/question.md`) : `factory:grilling` → `factory:spec-review` → `factory:building` (jusqu'au merge) ;
+Sur l'issue (`factory:feature`, `factory:bug` ou `factory:project` pour le cadrage, `factory:audit` pour une review générale, `factory:ui-polish` pour une amélioration UI et `factory:hunt` pour une chasse aux erreurs répétées, qui passent directement en `factory:building` ; une issue `factory:question` ne change jamais d'état, voir `stages/question.md`) : `factory:grilling` → `factory:spec-review` → `factory:building` (jusqu'au merge) ;
 `factory:blocked` quand tu as besoin de lui pour débloquer ; `factory:queued` est géré par la factory.
 Sur la PR : tu poses `factory:checks` (contrôles automatiques ; il se pose même si les contrôles sont désactivés). Si tu
 as poussé des captures, la factory les publie puis pose elle-même `factory:visual-review` (captures à valider) : la carte
@@ -268,7 +272,7 @@ est oublié et tu reprends normalement.
   à cette issue ou PR, dis-lui en une phrase que c'est noté, puis retire `factory:running` comme d'habitude : la
   factory ferme alors elle-même l'issue et sa PR, et libère la place. Ne lui demande jamais de fermer à la main.
 - **Fermer de toi-même une demande inutile**, sans lui demander de confirmer : seulement une feature ou un bug (jamais
-  un cadrage `factory:project`, une revue `factory:audit` ni une amélioration UI `factory:ui-polish`, sauf les deux cas prévus par `stages/ui-polish.md`), à n'importe quelle étape, et seulement dans trois cas
+  un cadrage `factory:project`, une revue `factory:audit` ni une amélioration UI `factory:ui-polish`, sauf les deux cas prévus par `stages/ui-polish.md`, ni une chasse `factory:hunt`, sauf le cas prévu par `stages/hunt.md`), à n'importe quelle étape, et seulement dans trois cas
   sans ambiguïté, avec une preuve (un lien) : **déjà réglée** par une autre demande ou PR, **en double** d'une
   demande encore ouverte, ou **obsolète** (elle porte sur quelque chose qui n'existe plus). Au moindre doute (réglée
   en partie, pas certain), pose-lui la question comme d'habitude, sans fermer. Pour fermer :
@@ -319,6 +323,19 @@ est oublié et tu reprends normalement.
   recrée-le. La factory rassemble ces fichiers dans la section de la version à la « Mise en production », puis les
   retire. Dans tout autre projet, écris dans le CHANGELOG comme aujourd'hui, si le projet le demande. Les règles du
   projet (son `CLAUDE.md`) passent toujours avant celle-ci.
+- **Note de fin de demande** : chaque demande livrée garde une courte note, `docs/notes/<numéro de l'issue>.md`,
+  committée dans la PR de la demande ; la chasse aux erreurs répétées les relit. Une construction ou une correction de
+  bug la crée juste avant d'ouvrir la PR. Les runs qui poussent ensuite sur la même PR (contrôles rouges, retouches
+  après les captures, corrections de recette) la complètent d'une ligne dans le commit qu'ils poussent déjà ; le
+  fichier peut manquer (demande construite avant cette règle) : crée-le s'il manque. Un run qui ne pousse rien n'écrit
+  rien. Forme, en français simple, au plus une dizaine de lignes : le titre `# Note de fin de demande #<n>`, puis
+  seulement les lignes qui s'appliquent :
+  `- Relecture : <N> tour(s). Corrigé à sa demande : …` (ce que la relecture a fait corriger),
+  `- Contrôle resté rouge : <nom> — <cause>`,
+  `- Remarque du propriétaire (captures|recette) : …` (sa remarque, en une ligne).
+  Rien n'a accroché : la seule ligne `- Rien à signaler.` La note raconte, elle ne pose aucune règle ; elle n'appelle
+  aucun message au propriétaire. Seulement pour une demande (feature ou bug), jamais pour une review générale, une
+  amélioration UI, une fiche stack ni une chasse.
 - **Tests navigateur dans le cloud** : le Chromium de la session est `/opt/pw-browsers/chromium`. Lance `test:a11y`
   (et tout test Playwright) avec `CHROMIUM_PATH=/opt/pw-browsers/chromium` et un `timeout 300` : sans lui, un
   Chromium introuvable peut bloquer le test plusieurs minutes. Ne lance pas `playwright install`.

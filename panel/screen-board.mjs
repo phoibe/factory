@@ -458,7 +458,7 @@ function card(c, lane, minutes, now, moved) {
     short ? 'Aperçu' : previewName, el('span', { 'aria-hidden': 'true' }, ' ↗')) : null;
   const article = el('article', { class: `ticket ${lane}${blocked ? ' blocked' : ''}`, 'data-number': String(c.number) },
     el('div', { class: 'ticket-top' },
-      el('span', { class: 'kind' }, ...kindParts(kind, Boolean(c.pull_request), c.number, plan?.size).map((p) => (typeof p === 'string' ? p : el('span', { class: 'size-tag' }, p.size)))),
+      el('span', { class: 'kind' }, ...kindParts(kind, Boolean(c.pull_request), c.number, plan?.size, c.pull_request ? deliveredIssue(c) : null).map((p) => (typeof p === 'string' ? p : el('span', { class: 'size-tag' }, p.size)))),
       // On hold, the top line tells since when the answer waits, not the time spent at the step (issue #517).
       waiting ? (held ? el('span', { class: 'since', 'data-time': '' }, held) : null)
         : e.since != null ? el('span', { class: 'since', 'data-time': '' }, `depuis ${humanMinutes(e.since)}`) : null),
