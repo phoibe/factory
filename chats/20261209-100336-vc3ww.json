@@ -21,7 +21,8 @@
      "kind": "feature",
      "title": "Règle de rédaction des tests : pas de dépendance au texte exact ni à la vitesse",
      "body": "Demande du propriétaire : consigner aux agents qui écrivent les tests, pour tous les projets, qu'un test ne doit pas dépendre :\n1. de la formulation exacte d'un message. Il doit vérifier ce qui compte (refus, état final, alerte envoyée) ;\n2. de la vitesse de la machine. Il faut éviter les attentes chronométrées serrées, ou les borner largement.\n\nContexte : sur Pulsar Wheel (v0.21.0), un test de livraison est resté rouge après la fusion. Un message avait changé de formulation et le test attendait encore l'ancienne phrase. La mise en production automatique a été bloquée.\n\nCe qui existe : les consignes des étapes de fabrication et de correction des contrôles ne contiennent aucune règle de ce genre. La règle serait à y ajouter, pour qu'elle vaille pour tous les projets.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/705"
     },
     {
      "id": "a4d296b5-1",
