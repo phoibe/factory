@@ -18,11 +18,13 @@ function branchReads(page) {
   return seen;
 }
 
-// Lets the 30 s check run once, then waits for its two reads (the list and the open conversation).
+// Lets the 30 s check run once, then waits for its two reads (the list and the open conversation): failing
+// clearly when they never come rather than going on with a check that did not happen.
 async function nextCheck(page, seen) {
   const before = seen.length;
   await page.clock.runFor(31_000);
   for (let i = 0; i < 100 && seen.length < before + 2; i++) await page.waitForTimeout(50);
+  assert.ok(seen.length >= before + 2, `la relecture de 30 s n'a pas fait ses 2 lectures : ${JSON.stringify(seen.slice(before))}`);
   return seen.slice(before);
 }
 
@@ -33,10 +35,12 @@ async function startConversation(page, url) {
   await page.locator('#chat-input').fill('Première question');
   await page.locator('#chat-send').click();
   await page.locator('#chat-messages .msg.agent', { hasText: 'Bien reçu.' }).waitFor();
+  // The answer shows while the exchange is still being saved; the live bubble goes only once it is saved.
+  await page.locator('#live-bubble').waitFor({ state: 'detached' });
 }
 
 test('en mode instantané, une conversation inchangée est relue avec son ETag et ne compte pas dans la limite', async () => {
-  await withPanel({ etag: true, chatServer: { answer: 'Bien reçu.' }, viewport: { width: 1280, height: 800 } }, async ({ page, url }) => {
+  await withPanel({ etag: true, chatServer: { answer: 'Bien reçu.', saveDelay: 300 }, viewport: { width: 1280, height: 800 } }, async ({ page, url }) => {
     const seen = branchReads(page);
     await startConversation(page, url);
     await nextCheck(page, seen);
@@ -53,7 +57,7 @@ test('en mode instantané, une conversation inchangée est relue avec son ETag e
 });
 
 test('un message écrit depuis un autre appareil apparaît toujours tout seul', async () => {
-  await withPanel({ etag: true, chatServer: { answer: 'Bien reçu.' }, viewport: { width: 1280, height: 800 } }, async ({ page, url, chatBranch }) => {
+  await withPanel({ etag: true, chatServer: { answer: 'Bien reçu.', saveDelay: 300 }, viewport: { width: 1280, height: 800 } }, async ({ page, url, chatBranch }) => {
     const seen = branchReads(page);
     await startConversation(page, url);
     await nextCheck(page, seen);
