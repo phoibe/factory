@@ -18,3 +18,8 @@
 {"t":"2026-12-09T18:04:50.408Z","kind":"test","cmd":"git diff .factory/synced.json; git diff --stat; npm test > .superpowers/sdd/issue-733/t3.log 2>&1; echo test=… grep -E \"^# (tests|pass|fail)\" .superpowers/sdd/issue-733/t3.log; grep \"^not ok\" .superpo","ok":true,"id":"toolu_01TF3tJNSbev3MA56o1ezu5H"}
 {"t":"2026-12-09T18:05:21.573Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"import { gateWitnessed, witnessGate } from '../agent/scripts/run-root.mjs';\n\"\"\"\ns=… old+\"\"\"\n// Witnesses go to a temp dir of their own, never to the machine's shared on","ok":true,"id":"toolu_01RbjVJmEEN3KVkg4evx4F9d"}
 {"t":"2026-12-09T18:06:52.722Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… Issue #733\",\"}\\n\\n// Issue #733\")\nopen(p,'w').write(s)\nEOF\nnode scripts/sync.mjs /home/user/factory >/dev/null && git status --short && L=… && npm test > $L/final.log 2>&","ok":true,"id":"toolu_01FUyfSrxQME7PFiBamGALeP"}
+{"t":"2026-12-09T18:07:31.757Z","kind":"skill","name":"requesting-code-review","id":"toolu_01UypJkDy5LizcXqEyKYWSeD"}
+{"t":"2026-12-09T18:07:41.156Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"scope-check","label":"Vérification de portée","id":"toolu_01Tr2KbkpYEV41HZMU1AUXmE"}
+{"t":"2026-12-09T18:07:48.305Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"final-review","label":"Relecture finale","id":"toolu_01RW82LwMJeu1dBU3RUipX7Q"}
+{"t":"2026-12-09T18:07:49.744Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-09T18:07:51.785Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"fable","role":"plan"}]}
