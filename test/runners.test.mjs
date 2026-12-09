@@ -170,3 +170,13 @@ test('from full to offline the « hors ligne » alert is sent; between online an
   assert.deepEqual(alertsFor({ key: 'ok', projects: { a: p('online') } }, { key: 'ok', projects: { a: p('full') } }), []);
   assert.deepEqual(alertsFor({ key: 'ok', projects: { a: p('full') } }, { key: 'ok', projects: { a: p('online') } }), []);
 });
+
+test('an outage carried through almost full ends with « de nouveau en ligne », and is not announced twice', () => {
+  const p = (reason, outage) => ({ name: 'mon-projet', reason, ...(outage ? { outage } : {}) });
+  const st = (x) => ({ key: 'ok', projects: { a: x } });
+  assert.deepEqual(alertsFor(st(p('offline', true)), st(p('full', true))), []);
+  const up = alertsFor(st(p('full', true)), st(p('online')));
+  assert.equal(up.length, 1);
+  assert.match(up[0], /de nouveau en ligne/);
+  assert.deepEqual(alertsFor(st(p('full', true)), st(p('offline', true))), []);
+});

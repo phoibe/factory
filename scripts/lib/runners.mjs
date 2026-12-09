@@ -110,9 +110,12 @@ export function alertsFor(prev, next, now = Date.now()) {
   if (!prev) return out;
   for (const [k, p] of Object.entries(next.projects || {})) {
     const before = prev.projects?.[k]?.reason;
-    // Between online and full the space alerts speak (diskAlerts); full then off is an outage like any other.
-    if ((before === 'online' || before === 'full') && p.reason === 'offline') out.push(`Serveur de dev hors ligne pour ${p.name} : ses tâches passent sur les machines GitHub en secours.`);
-    if (before === 'offline' && p.reason === 'online') out.push(`Serveur de dev de nouveau en ligne pour ${p.name} : ses tâches y retournent.`);
+    // `down`: a « hors ligne » not yet followed by « de nouveau en ligne ». A server back but almost full keeps it
+    // (the entry's `outage`, set by the check): its jobs stay on GitHub, so « y retournent » would be untrue.
+    // Between online and full the space alerts speak (diskAlerts).
+    const down = before === 'offline' || Boolean(prev.projects?.[k]?.outage);
+    if ((before === 'online' || before === 'full') && !down && p.reason === 'offline') out.push(`Serveur de dev hors ligne pour ${p.name} : ses tâches passent sur les machines GitHub en secours.`);
+    if (down && p.reason === 'online') out.push(`Serveur de dev de nouveau en ligne pour ${p.name} : ses tâches y retournent.`);
   }
   return out;
 }

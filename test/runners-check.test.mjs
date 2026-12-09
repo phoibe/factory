@@ -425,6 +425,37 @@ test('almost full, then the server goes off: the runs left on it are cancelled a
   assert.match(sent[0].message, /hors ligne/);
 });
 
+test('an outage ended while almost full is announced as over once the server takes the jobs again', async () => {
+  const key = await repoKey('101');
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 22, low: false, full: false }, projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
+  const sent = [];
+  // Off: « hors ligne » (and the space alert of the reading taken meanwhile).
+  await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  assert.equal(sent.filter((m) => /hors ligne/.test(m.message)).length, 1);
+  sent.length = 0;
+  // Back, but still almost full: the jobs stay on GitHub, nothing said yet.
+  const back = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  assert.equal(back.status.projects[key].reason, 'full');
+  await run({ keyApi: a.keyApi, store: s, disk: disk(7), fetchImpl: alertsOf(sent) });
+  assert.deepEqual(sent, []);
+  // Space back above 10 %: the jobs return, « de nouveau en ligne » once.
+  await run({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf(sent) });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /de nouveau en ligne/);
+  await run({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
+  assert.equal(sent.length, 1);
+});
+
+test('off, back almost full, then off again: « hors ligne » is not repeated', async () => {
+  const key = await repoKey('101');
+  const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'offline' } } } });
+  const sent = [];
+  await run({ keyApi: account({ repos: [priv('app')], runners: { 'pierre/app': online } }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  assert.deepEqual(sent, []);
+});
+
 test('almost full leaves the projects set to GitHub and the public ones alone, and is announced even without the key', async () => {
   const a = account({
     repos: [{ ...priv('site'), private: false }, priv('tool', { machine: 'github' })],

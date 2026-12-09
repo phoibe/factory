@@ -131,6 +131,8 @@ export async function checkRunners({ keyApi, store, topic, disk, fetchImpl = fet
       }
       const { machine, reason } = decideMachine({ isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok', online, full: next.disk.full });
       const entry = { machine, reason, online, light: machine === 'dev-server' && lightOnline > 0, since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
+      // Back from an outage but almost full: « de nouveau en ligne » waits until the jobs return (alertsFor).
+      if (reason === 'full' && (was.reason === 'offline' || was.outage)) entry.outage = true;
       let rerun = was.rerun || [];
       const keep = (list, cancelled) => { const known = new Set(list.map((x) => x.id)); return [...list, ...cancelled.filter((c) => !known.has(c.id)).map((c) => ({ ...c, since: now() }))]; };
       try {
