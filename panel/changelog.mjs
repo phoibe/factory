@@ -92,8 +92,9 @@ function trimBlank(lines) {
   return lines.slice(a, b);
 }
 const FENCE = /^ {0,3}(```|~~~)/;
-// An inline code span: a backtick run closed by a run of the same length (its `<!--` is text, not a comment).
-const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/;
+// An inline code span: a backtick run closed by a run of the same length (its `<!--` is text, not a comment). The
+// character before the run is matched (group 1) instead of looked behind: Safari before 16.4 refuses lookbehinds (#741).
+const CODE_SPAN = /(^|[^`])(`+)(?!`)[\s\S]*?[^`]\2(?!`)/;
 // Whether an HTML comment is still open after `line`, given whether one was open before it. Read left to right:
 // outside a comment, a code span that starts before the next `<!--` is skipped; inside one, backticks are plain text.
 function commentOpenAfter(line, open) {
@@ -102,7 +103,7 @@ function commentOpenAfter(line, open) {
     const i = rest.indexOf(open ? '-->' : '<!--');
     if (i < 0) return open;
     const span = open ? null : CODE_SPAN.exec(rest);
-    if (span && span.index < i) {
+    if (span && span.index + span[1].length < i) {
       rest = rest.slice(span.index + span[0].length);
       continue;
     }
