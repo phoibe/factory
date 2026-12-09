@@ -3,7 +3,7 @@
 import { decide, afterChecks } from '../lib/decide.mjs';
 import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PRODUCTION_MARKER, startsWithMarker } from '../lib/labels.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
-import { trustBodies } from '../lib/trust.mjs';
+import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
 import { CATCH_UP, FABRICATION_MARKER, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
 import { readOutage, writeOutage, outageStep, isRetry, OUTAGE_TOLD, SERVER_TOLD } from '../lib/outage.mjs';
 import { toJobOutput } from '../lib/job-output.mjs';
@@ -56,6 +56,8 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
       fromAgent: ((p.repository?.private === true ? p.issue : trustBodies(p.issue, owner))?.body || '').includes(AGENT_MARKER), fromOwner: isOwnerOrApp(p.sender?.login),
       // An issue form with labels sends "opened" and "labeled" together: the "labeled" one must not start it twice.
       openedRecently: now - Date.parse(p.issue.created_at || 0) < 60_000, snapshot: snapshotOf(p.issue),
+      // An outsider acting on his own request (opened, closed, reopened): see strangerMessage (issue #732).
+      outsiderOwn: !isOwnerOrApp(p.sender?.login) && Boolean(p.issue.user?.login) && p.sender?.login === p.issue.user.login && !trustedAuthor(p.issue, owner),
     };
   }
   if (eventName === 'issue_comment') {
@@ -88,7 +90,11 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
 // A comment or review written by neither the owner nor the Claude app (the agent writes as one of them): on a public
 // project anyone can write one. It decides nothing (decide.mjs), so it takes neither the queue lock (relay.mjs) nor a
 // relay pass: the tick does the guard work. Its text is not looked at: the agent's marker can be copied.
-export const strangerMessage = (ev) => ['issue_comment', 'pull_request_review'].includes(ev?.event) && !ev.fromOwner && !ev.fromApp;
+// The same for an outsider opening, closing or reopening his own request (issue #732): it is never a factory card
+// (only a copy the owner starts is), so it changes nothing a pass would act on. The owner's, the app's or a
+// collaborator's events, and anyone's on someone else's issue, still run the pass.
+export const strangerMessage = (ev) => (['issue_comment', 'pull_request_review'].includes(ev?.event) && !ev.fromOwner && !ev.fromApp)
+  || (ev?.event === 'issues' && ev.outsiderOwn === true);
 
 export function eventsPart(ctx) {
   const { gh, repo, config, now, log, sleep, outputs } = ctx;
