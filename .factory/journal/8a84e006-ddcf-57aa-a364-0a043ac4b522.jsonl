@@ -40,3 +40,6 @@
 {"t":"2026-12-09T18:23:50.468Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 6","copy":true,"id":"toolu_01VrYKUzRW5sxWNX9Btw5DAd"}
 {"t":"2026-12-09T18:24:00.202Z","kind":"skill","name":"test-driven-development","id":"toolu_01QccCf9tGSP91vR9a7Wvukt"}
 {"t":"2026-12-09T18:24:00.321Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 5","id":"toolu_019qBUQnUZVUcGkd7EUguEKR"}
+{"t":"2026-12-09T18:24:09.028Z","kind":"test","cmd":"cd /home/user/factory; git show 84c23667:agent/scripts/machine-turn.mjs | sed -n 1,63p; git show 84c23667:agent/scripts/machine-turn.mjs | tail -15; git show 8832616e:panel/eta.mjs | grep -n \"export f","ok":false,"id":"toolu_01DWivqEYenTddinVpKu845p"}
+{"t":"2026-12-09T18:24:10.595Z","kind":"test","cmd":"cd /tmp/claude-0/-home-user-factory/8a84e006-ddcf-57aa-a364-0a043ac4b522/scratchpad/p && node --test test/t.test.mjs 2>&1 | head -30","ok":false,"id":"toolu_01U51HU67D8KJKuDiqQTQCpf"}
+{"t":"2026-12-09T18:24:13.534Z","kind":"test","cmd":"cd /home/user/factory; S=… rm -rf $S; mkdir -p $S; git archive 8832616e panel test package.json | tar -x -C $S; mkdir -p $S/agent/scripts; git show 84c23667:agent/scripts/machine-turn.mjs > $S/agent/s","ok":true,"id":"toolu_01Snrwzu1bGm376dXXSnZF3j"}
