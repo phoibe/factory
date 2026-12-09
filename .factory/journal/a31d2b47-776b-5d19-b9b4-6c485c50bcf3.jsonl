@@ -2,3 +2,5 @@
 {"t":"2026-12-09T19:50:33.673Z","kind":"design","scope":"retouche","id":"toolu_01VE2wqJMhnRNAhANGXoHmLW"}
 {"t":"2026-12-09T19:50:59.341Z","kind":"agent","model":"fable","effort":"medium","role":"plan","task":"plan","label":"Plan","id":"toolu_014CAkspGg7SFFpTBgaFeJNU"}
 {"t":"2026-12-09T19:51:00.559Z","kind":"skill","name":"writing-plans","id":"toolu_01JQwtfy8sBN6aa88YYRm6UH"}
+{"t":"2026-12-09T19:56:25.084Z","kind":"skill","name":"subagent-driven-development","id":"toolu_01DDDe7iMGQsFeVcWmY1c9uj"}
+{"t":"2026-12-09T19:56:26.169Z","kind":"skill","name":"dispatching-parallel-agents","id":"toolu_01VWEY5b5v7ytPJ2qcJaAPUe"}
