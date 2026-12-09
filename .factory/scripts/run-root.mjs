@@ -15,7 +15,8 @@ export function findRoot(projectDir, repo) {
   return projectDir;
 }
 
-const pointer = (session) => join(tmpdir(), 'factory-runs', `${String(session || 'session').replace(/[^\w-]/g, '').slice(0, 36)}.json`);
+export const sessionId = (raw) => String(raw || '').replace(/[^\w-]/g, '').slice(0, 36) || 'session';
+const pointer = (session) => join(tmpdir(), 'factory-runs', `${sessionId(session)}.json`);
 
 export function rememberRoot(session, root) {
   try { mkdirSync(join(tmpdir(), 'factory-runs'), { recursive: true }); writeFileSync(pointer(session), JSON.stringify({ root })); } catch { /* best effort */ }
@@ -33,3 +34,24 @@ export function hookCommand(script) {
   return `for d in "$CLAUDE_PROJECT_DIR" "$CLAUDE_PROJECT_DIR"/*; do if [ -f "$d/${rel}" ]; then exec node "$d/${rel}"; fi; done; exit 0`;
 }
 
+// Issue #733: the gate hook leaves a witness of its session each time it runs, so thread.mjs can tell whether the lock
+// is loaded in this session (it is not when a routine serving several projects starts in their parent folder).
+// An id with nothing left once sanitised, or the fallback name 'session', names no session: it has no witness.
+const witnessId = (session) => { const id = String(session || '').replace(/[^\w-]/g, '').slice(0, 36); return id === 'session' ? '' : id; };
+const witness = (session) => join(tmpdir(), 'factory-runs', `${witnessId(session)}.gate`);
+const WITNESS_MAX_AGE = 10 * 60_000;
+
+export function witnessGate(session, now = Date.now()) {
+  if (!witnessId(session)) return;
+  try { mkdirSync(join(tmpdir(), 'factory-runs'), { recursive: true }); writeFileSync(witness(session), String(now)); } catch { /* best effort */ }
+}
+
+const fresh = (file, now, maxAge) => {
+  try { const age = now - Number(readFileSync(file, 'utf8')); return age >= 0 && age <= maxAge; } catch { return false; }
+};
+
+// Without the session id (another Claude Code version) nothing proves the lock runs in this session: fail closed.
+export function gateWitnessed(session, now = Date.now()) {
+  if (!witnessId(session)) return false;
+  return fresh(witness(session), now, WITNESS_MAX_AGE);
+}

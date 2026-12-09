@@ -175,9 +175,10 @@ esac
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
     writeFileSync(join(dir, 'page.tsx'), 'export {};\n');
   }
+  const ownTmp = mkdtempSync(join(tmpdir(), 'gate-release-tmp-')); // the gate's witness (#733) stays out of the shared temp dir
   const stop = () => spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
     input: JSON.stringify({ hook_event_name: 'Stop', session_id: session, cwd: dir }), encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: ownTmp, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
   const calls = () => { try { return readFileSync(log, 'utf8'); } catch { return ''; } };
   return { stop, calls };
 }
