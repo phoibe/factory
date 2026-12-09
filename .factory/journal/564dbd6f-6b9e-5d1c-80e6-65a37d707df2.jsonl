@@ -7,3 +7,7 @@
 {"t":"2026-12-09T22:19:19.395Z","kind":"skill","name":"test-driven-development","id":"toolu_01AQSRLP6K8xVwVzXpE57BqA"}
 {"t":"2026-12-09T22:19:49.616Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… phoneLink, previewFrom\",\"tokenCreateUrl, sessionKeys, previewFrom\",1)\nold=… phone link carries the token\"):s.index(\"test('previewFrom finds\")]\nnew=…'test('the token creat","ok":true,"id":"toolu_01BKEyqoKsCUURZDyxiz2d5o"}
 {"t":"2026-12-09T22:19:58.980Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\na=… Token carried by a phone link (#jeton=…)\")\nb=… Preview link of a PR\")\nnew=…'// Phone link (issue #736, ADR 0055): the dashboard address with a non-secret « this is a phon","ok":false,"id":"toolu_014DVDxmzdK1rG3oaXw1RArx"}
+{"t":"2026-12-09T22:20:20.424Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\na=… token in the address is kept and wiped\")\nb=… forgets the session first\")\nnew=…'test('an old link is wiped from the address bar and connects nobody', async () => {\n  const","ok":false,"id":"toolu_013oc3xREGhRQ3ZeiDVW6Vt3"}
+{"t":"2026-12-09T22:21:20.049Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-09T22:21:22.781Z","kind":"skill","name":"requesting-code-review","id":"toolu_0149H46ModoCJvtP7Y9WAAdf"}
+{"t":"2026-12-09T22:22:10.867Z","kind":"test","cmd":"python3 - <<'EOF'\nimport re\np=…\ns=…\ns=… { tokenFromHash, readTokenFromHash, sessionKeys } from './lib.mjs';\",\"import { linkKind, sessionKeys } from './lib.mjs';\")\na=… A phone opened from the QR code r","ok":true,"id":"toolu_01A8JxodDLEpoBiv7TFcXh7z"}

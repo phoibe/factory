@@ -1,5 +1,6 @@
 import { errorText } from './errors.mjs';
-import { TOKEN_KEY, $, store, app, toast, resetSession, show, call, otherLink, takeOtherLink } from './common.mjs';
+import { tokenCreateUrl, OLD_LINK } from './lib.mjs';
+import { TOKEN_KEY, $, store, app, toast, resetSession, show, call, isPhone, oldLink } from './common.mjs';
 
 $('login-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -14,14 +15,16 @@ $('logout').addEventListener('click', () => {
   show('login');
 });
 
-// A link with another token than the stored one (common.mjs, security pass #732): asked before the panel starts.
-// Only « Utiliser le jeton du lien » changes account; « Garder mon jeton » and Échap keep the stored one.
-export function askAboutLink() {
-  if (!otherLink) return Promise.resolve();
-  const d = $('link-token');
-  return new Promise((done) => {
-    d.addEventListener('close', () => { if (d.returnValue === 'take') takeOtherLink(); done(); }, { once: true });
-    d.returnValue = '';
-    d.showModal();
-  });
+// The login screen of a phone (issue #736): its own 90-day token, and a sentence saying so.
+export function dressLogin() {
+  $('token-create').href = tokenCreateUrl(isPhone());
+  $('login-phone').hidden = !isPhone();
+}
+dressLogin();
+
+// An old link (a token in the address, refused since issue #736): signed in, a toast; signed out, under the field.
+export function tellOldLink() {
+  if (!oldLink) return;
+  if (app.token) toast(OLD_LINK);
+  else $('login-error').textContent = OLD_LINK;
 }
