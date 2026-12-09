@@ -35,3 +35,5 @@
 {"t":"2026-12-09T20:04:22.773Z","kind":"test","cmd":"node --test test/runners-check.test.mjs 2>&1 | grep -E '^not ok|^# (pass|fail)|AssertionError|actual|expected' | head","ok":false,"id":"toolu_01M8sdCfXf8EWKR1mVtQkVro"}
 {"t":"2026-12-09T20:04:33.063Z","kind":"test","cmd":"node --test test/runners-check.test.mjs 2>&1 | grep -E '^not ok|^# (pass|fail)|expected:|actual:' | head","ok":false,"id":"toolu_01AdhXuGTW1CATFa6uX6hF36"}
 {"t":"2026-12-09T20:04:36.104Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Relecture tâche 2","id":"toolu_01KPRQ15QC5YmdubtREGS8Gr"}
+{"t":"2026-12-09T20:04:58.652Z","kind":"test","cmd":"node --test test/runners.test.mjs test/runners-check.test.mjs 2>&1 | grep -E '^not ok|^# (pass|fail)|expected:|actual:' | head","ok":true,"id":"toolu_01UoGkrFXSuWAasStVA7aMun"}
+{"t":"2026-12-09T20:06:32.097Z","kind":"test","cmd":"npm test 2>&1 | grep -E '^not ok|^# (tests|pass|fail)'; npm run lint >/dev/null 2>&1; echo lint=… npm run typecheck >/dev/null 2>&1; echo tc=…","ok":true,"id":"toolu_01NopnTG49uwFqXmgU8aMTN1"}
