@@ -202,3 +202,21 @@ test('the counter unreadable: logged, nothing opened', async () => {
   assert.equal(huntCards(gh).length, 0);
   assert.ok(logs.some((m) => /^hunt: .*500/.test(m)), logs.join('\n'));
 });
+
+test('first run while the closed PRs could not be read: the merges already in the history are never counted again', async () => {
+  const history = Array.from({ length: 40 }, (_, k) => done(100 + k, [L.feature]));
+  const { gh, world } = huntWorld({ issues: history });
+  const list = gh.listClosedPulls;
+  gh.listClosedPulls = async () => { throw new Error('502 Bad Gateway'); };
+  await tick(gh);
+  assert.equal(world.refs.hunt.count, 40);
+  assert.ok(world.refs.hunt.last, 'a first count always saves where it stopped');
+  // Read again at the next tick: the PRs merged before the first count come back in the list.
+  gh.listClosedPulls = list;
+  const old = Array.from({ length: 10 }, (_, k) => delivered([L.feature], at(k)));
+  world.issues.push(...old.map((d) => d.issue));
+  world.prs.push(...old.map((d) => d.pr));
+  await tick(gh);
+  assert.equal(huntCards(gh).length, 0);
+  assert.equal(world.refs.hunt.count, 40);
+});

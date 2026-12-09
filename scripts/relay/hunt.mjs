@@ -11,7 +11,7 @@ const HUNT_BODY = [AGENT_MARKER,
   'Son résumé liste les erreurs ainsi évitées et ce qui a été nettoyé dans les Pièges connus.'].join('\n\n');
 
 export function huntPart(ctx) {
-  const { gh, log } = ctx;
+  const { gh, log, now } = ctx;
   const planPause = (...a) => ctx.planPause(...a);
   const liveLabels = (...a) => ctx.liveLabels(...a);
   const fromFork = (...a) => ctx.fromFork(...a);
@@ -39,7 +39,9 @@ export function huntPart(ctx) {
     const merged = closed.filter((p) => p?.merged_at && !fromFork(p) && branchIssue(p));
     let step;
     if (!saved) {
-      const newest = merged.map((p) => p.merged_at).sort().at(-1) || null;
+      // Never saved without `last`: the next tick would count again every merge the history already counted. With no
+      // merge seen (an empty or unreadable list), the count stops now; a merge before now is in the history already.
+      const newest = merged.map((p) => p.merged_at).sort().at(-1) || new Date(now()).toISOString();
       const count = busy ? 0 : await firstCount();
       step = huntStep({ count, last: newest }, { busy });
       step.changed = true;
