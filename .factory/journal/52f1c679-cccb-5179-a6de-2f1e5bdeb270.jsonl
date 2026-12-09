@@ -1,0 +1,2 @@
+{"t":"2026-12-09T20:56:31.251Z","kind":"run","stage":"grilling","issue":755,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"},"economy":true}
+{"t":"2026-12-09T20:57:00.352Z","kind":"agent","model":"fable","effort":"medium","role":"plan","up":true,"task":"questions","label":"Spec #755","id":"toolu_01Q9YDSvn5sfxzCCPsreYy2Q"}
