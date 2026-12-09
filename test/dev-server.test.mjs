@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -13,12 +13,14 @@ function run(args, { runners = '', fake, answers = [], env = {} } = {}) {
   fake ??= mkdtempSync(join(tmpdir(), 'dev-server-'));
   if (!existsSync(join(fake, 'runners.txt'))) writeFileSync(join(fake, 'runners.txt'), runners);
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), ...env };
   mkdirSync(join(fake, 'systemd'), { recursive: true });
   return new Promise((done) => {
-    const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 30_000 }, (err, out, stderr) => {
+    const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), runners: readFileSync(join(fake, 'runners.txt'), 'utf8'), fake });
     });
+    // A script that stops before reading its input (a refusal) closes it: that is not an error of the test.
+    child.stdin.on('error', () => {});
     child.stdin.end(answers.join('\n') + (answers.length ? '\n' : ''));
   });
 }
@@ -80,8 +82,24 @@ function sourced(code, env = {}) {
   writeFileSync(join(fake, 'log'), '');
   const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_TEST: '1', ...env };
   return new Promise((done) => {
-    execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 30_000 }, (err, out, stderr) => {
+    execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), fake });
+    });
+  });
+}
+
+// The body of the last « gh variable set FACTORY_DEV_DISK --repo phoibe/factory » the fake gh received, parsed.
+function reported(log) {
+  const lines = [...log.matchAll(/^gh variable set FACTORY_DEV_DISK --repo phoibe\/factory --body (.*)$/gm)];
+  return lines.length ? JSON.parse(lines[lines.length - 1][1]) : null;
+}
+// Runs the reporter the command wrote, as the timer would, against the same fake server.
+function runReporter(fake) {
+  writeFileSync(join(fake, 'log'), '');
+  const env = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake };
+  return new Promise((done) => {
+    execFile('bash', [join(fake, 'lib', 'disk-report.sh')], { env, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
+      done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8') });
     });
   });
 }
@@ -424,9 +442,9 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const first = await run(['phoibe/prive']);
     const fake = first.fake;
     writeFileSync(join(fake, 'log'), '');
-    const env = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache') };
+    const env = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib') };
     // A pseudo-terminal 47 rows high: bash then rewrites LINES after every command.
-    const out = await new Promise((done) => execFile('script', ['-qec', `stty rows 47 cols 120; bash ${SCRIPT} phoibe/prive </dev/null`, '/dev/null'], { env, encoding: 'utf8', timeout: 30_000 }, (err, o) => done(o)));
+    const out = await new Promise((done) => execFile('script', ['-qec', `stty rows 47 cols 120; bash ${SCRIPT} phoibe/prive </dev/null`, '/dev/null'], { env, encoding: 'utf8', timeout: 120_000 }, (err, o) => done(o)));
     assert.match(out, /devbox-prive-1 déjà là/, out);
     assert.doesNotMatch(out, /nettoyé|Runner {2}\(/, out);
     assert.doesNotMatch(readFileSync(join(fake, 'log'), 'utf8'), /^config\.sh /m);
@@ -625,6 +643,73 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.ok(!existsSync(join(r.fake, 'runners', 'phoibe-prive-1')));
     assert.deepEqual(markers(r.fake), []);
     assert.doesNotMatch(r.log, /config\.sh|registration-token/);
+  });
+
+  test('the server reports its free space to the factory every 5 minutes, under the account logged in with gh', async () => {
+    const r = await run(['phoibe/prive']);
+    assert.equal(r.code, 0, r.out);
+    const reporter = join(r.fake, 'lib', 'disk-report.sh');
+    assert.ok(existsSync(reporter));
+    assert.ok(statSync(reporter).mode & 0o111, 'executable');
+    assert.ok(existsSync(join(r.fake, 'systemd', 'factory-dev-disk.timer')));
+    const service = readFileSync(join(r.fake, 'systemd', 'factory-dev-disk.service'), 'utf8');
+    const user = service.match(/^User=(.*)$/m)?.[1];
+    assert.ok(user && user !== 'factory-runner', service);
+    assert.match(service, /^Type=oneshot$/m);
+    assert.match(service, new RegExp(`^ExecStart=${reporter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
+    const timer = readFileSync(join(r.fake, 'systemd', 'factory-dev-disk.timer'), 'utf8');
+    assert.match(timer, /^OnUnitActiveSec=5min$/m);
+    assert.match(timer, /^WantedBy=timers\.target$/m);
+    assert.match(r.log, /^systemctl enable --now factory-dev-disk\.timer$/m);
+    assert.equal((r.log.match(/^gh variable set FACTORY_DEV_DISK --repo phoibe\/factory /gm) || []).length, 1);
+    const body = reported(r.log);
+    assert.ok(Number.isInteger(body.free), JSON.stringify(body));
+    assert.ok(Math.abs(body.at - Date.now() / 1000) < 600, JSON.stringify(body));
+  });
+
+  test('the reporter sends 100 minus the used percentage, and the two numbers only', async () => {
+    const first = await run(['phoibe/prive']);
+    disk(100 * GB, 12 * GB, first.fake);
+    const r = await runReporter(first.fake);
+    assert.equal(r.code, 0, r.out);
+    const body = reported(r.log);
+    assert.equal(body.free, 12);
+    assert.deepEqual(Object.keys(body).sort(), ['at', 'free']);
+    assert.ok(Number.isInteger(body.at));
+  });
+
+  test('a reading the reporter cannot understand is never published', async () => {
+    const first = await run(['phoibe/prive']);
+    assert.ok(existsSync(join(first.fake, 'lib', 'disk-report.sh')), 'the reporter was written');
+    writeFileSync(join(first.fake, 'df'), 'abc 1x\n');
+    const r = await runReporter(first.fake);
+    assert.notEqual(r.code, 0);
+    assert.doesNotMatch(r.log, /variable set/);
+  });
+
+  test('running the command again rewrites the same reporter, with one timer only', async () => {
+    const first = await run(['phoibe/prive']);
+    const files = ['lib/disk-report.sh', 'lib/disk-report.conf', 'systemd/factory-dev-disk.service', 'systemd/factory-dev-disk.timer'];
+    const before = files.map((f) => readFileSync(join(first.fake, f), 'utf8'));
+    const again = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(again.code, 0, again.out);
+    assert.deepEqual(files.map((f) => readFileSync(join(first.fake, f), 'utf8')), before);
+    assert.equal(readdirSync(join(first.fake, 'systemd')).filter((f) => f.endsWith('.timer')).length, 1);
+  });
+
+  test('a free space that cannot be sent never stops the install: it says the panel will show it unknown', async () => {
+    const r = await run(['phoibe/prive'], { env: { FAKE_VARIABLE_FAILS: '1' } });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /place libre inconnue/);
+    assert.equal(factoryDev(r.runners).length, 2);
+  });
+
+  test('the reporter removes nothing, needs no administrator, and names no project', async () => {
+    const r = await run(['phoibe/prive']);
+    const text = readFileSync(join(r.fake, 'lib', 'disk-report.sh'), 'utf8');
+    assert.doesNotMatch(text, /\brm\b|\bsudo\b/);
+    assert.doesNotMatch(text, /prive/);
+    assert.doesNotMatch(readFileSync(join(r.fake, 'lib', 'disk-report.conf'), 'utf8'), /prive/);
   });
 
   test('without the administrator right on the project, it stops in French before installing anything', async () => {

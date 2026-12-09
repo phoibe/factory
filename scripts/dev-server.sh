@@ -27,6 +27,9 @@ WANTED_LIGHT=2
 RUNNER_MB=700
 ARCHIVE_MB=250
 KEEP_FREE_PCT=5
+# The server reports its free space to the factory: one Actions variable of the factory, {"free":<percent>,"at":<epoch>}.
+FACTORY_REPO=phoibe/factory
+DISK_VAR=FACTORY_DEV_DISK
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1
@@ -66,6 +69,8 @@ check_machine() {
   SCAN_DIRS=${DEV_SERVER_SCAN:-/home /root /opt}
   SYSTEMD_DIR=${DEV_SERVER_SYSTEMD:-/etc/systemd/system}
   CACHE_DIR=${DEV_SERVER_CACHE:-/var/cache/factory-runner}
+  # The free space reporter, owned by the administrator (no job can rewrite it).
+  LIB_DIR=${DEV_SERVER_LIB:-/usr/local/lib/factory-dev-server}
 }
 
 # Jobs run project code: never as root nor as the owner (whose home holds his GitHub login), always as a dedicated
@@ -662,6 +667,59 @@ check_space() {
   die "Pas assez de place sur le serveur pour ajouter $what : place libre $(in_go "$DISK_AVAIL_KB"), place nécessaire $(in_go "$required") (en gardant $KEEP_FREE_PCT % du disque libre), il manque $(in_go $((required - DISK_AVAIL_KB))). Rien n'a été installé : faites de la place, puis relancez la commande."
 }
 
+# ---- Relevé de la place libre (issue #745) -----------------------------------------------------
+# The reporter the timer runs: the free space of the disk that holds the runners, and nothing else, sent to the
+# factory. Quoted heredoc: written as is, nothing of this run goes into it.
+disk_reporter() {
+  cat <<'REPORTER'
+#!/usr/bin/env bash
+# Written by dev-server.sh of the software factory (issue #745). Sends the free space of the disk that holds the
+# runners to the factory, as {"free":<percent>,"at":<epoch seconds>}: two numbers, nothing else leaves the server.
+# Run every 5 minutes by factory-dev-disk.timer, under the account logged in with gh. Takes no argument.
+set -euo pipefail
+MOUNT=""; REPO=""; VAR=""
+# The settings are read line by line, never run.
+while IFS='=' read -r key value; do
+  case "$key" in MOUNT) MOUNT=$value ;; REPO) REPO=$value ;; VAR) VAR=$value ;; esac
+done < "$(dirname "$0")/disk-report.conf"
+used=$(df -Pk "$MOUNT" 2>/dev/null | awk 'NR==2 { sub(/%$/, "", $5); print $5 }') || used=""
+case "$used" in ''|*[!0-9]*) exit 1 ;; esac
+used=$((10#$used))
+[ "$used" -le 100 ] || exit 1
+gh variable set "$VAR" --repo "$REPO" --body "{\"free\":$((100 - used)),\"at\":$(date +%s)}" >/dev/null
+REPORTER
+}
+
+# Installs (again, on every run) the reporter, its settings and a timer that runs it every 5 minutes as the account
+# running this command (the one logged in with gh), then sends a first reading. Never stops the command: the runners
+# matter more than the reading.
+install_disk_report() {
+  local mount me service=factory-dev-disk
+  say "Relevé de la place libre du serveur"
+  me=$(id -un)
+  mount=$(root df -Pk "$(space_target)" 2>/dev/null | awk 'NR==2 { m=$6; for (i = 7; i <= NF; i++) m = m " " $i; print m }') || mount=""
+  case "$mount" in /*) ;; *) warn "Je n'arrive pas à trouver le disque des runners : le panneau affichera « place libre inconnue »."; return 0 ;; esac
+  if ! { root mkdir -p "$LIB_DIR" && root chmod 755 "$LIB_DIR" \
+    && disk_reporter | root tee "$LIB_DIR/disk-report.sh" >/dev/null && root chmod 755 "$LIB_DIR/disk-report.sh" \
+    && printf 'MOUNT=%s\nREPO=%s\nVAR=%s\n' "$mount" "$FACTORY_REPO" "$DISK_VAR" | root tee "$LIB_DIR/disk-report.conf" >/dev/null \
+    && root chmod 644 "$LIB_DIR/disk-report.conf" \
+    && printf '[Unit]\nDescription=Software factory: free space of the dev server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nUser=%s\nExecStart=%s/disk-report.sh\n' \
+      "$me" "$LIB_DIR" | root tee "$SYSTEMD_DIR/$service.service" >/dev/null \
+    && printf '[Unit]\nDescription=Software factory: free space of the dev server, every 5 minutes\n\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=5min\n\n[Install]\nWantedBy=timers.target\n' \
+      | root tee "$SYSTEMD_DIR/$service.timer" >/dev/null \
+    && root chmod 644 "$SYSTEMD_DIR/$service.service" "$SYSTEMD_DIR/$service.timer" \
+    && root systemctl daemon-reload \
+    && root systemctl enable --now "$service.timer" >/dev/null; }; then
+    warn "Le relevé de la place libre n'a pas pu être mis en place : le panneau affichera « place libre inconnue ». Relancez la commande plus tard."
+    return 0
+  fi
+  if "$LIB_DIR/disk-report.sh"; then
+    ok "La place libre du serveur est envoyée à la factory toutes les 5 minutes"
+  else
+    warn "La place libre n'a pas pu être envoyée : le panneau affichera « place libre inconnue » jusqu'à ce que la connexion GitHub du serveur soit renouvelée (gh auth login) et la commande relancée."
+  fi
+}
+
 main() {
   check_machine
   need_gh
@@ -683,6 +741,7 @@ main() {
   # An assignment, not an argument: a failed count stops the script (set -e ignores a failing « $(…) » argument).
   additions=$(count_additions "$light")
   check_space "$additions"
+  install_disk_report
   ensure_user
   install_software
   ensure_runners

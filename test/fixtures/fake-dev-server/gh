@@ -4,6 +4,7 @@
 echo "gh $*" >> "$FAKE/log"
 case "$*" in
   "auth status"*) exit 0 ;;
+  "variable set "*) [ -z "${FAKE_VARIABLE_FAILS:-}" ] || { echo "HTTP 403: Resource not accessible" >&2; exit 1; } ;;
   "api user --jq .login") echo phoibe ;;
   "auth setup-git"*) exit 0 ;;
   "repo list"*) printf 'phoibe/prive\nphoibe/autre\n' ;;

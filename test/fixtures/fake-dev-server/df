@@ -4,7 +4,7 @@
 echo "df $*" >> "$FAKE/log"
 total=104857600; avail=62914560
 if [ -f "$FAKE/df" ]; then read -r total avail < "$FAKE/df" || true; fi
-used=-
-case "$total$avail" in *[!0-9]*|'') ;; *) used=$((total - avail)) ;; esac
+used=-; pct=-
+case "$total$avail" in *[!0-9]*|'') ;; *) used=$((total - avail)); pct="$(( (used * 100 + total - 1) / total ))%" ;; esac
 echo "Filesystem     1024-blocks      Used Available Capacity Mounted on"
-echo "/dev/sda1      $total $used $avail 50% /"
+echo "/dev/sda1      $total $used $avail $pct /"
