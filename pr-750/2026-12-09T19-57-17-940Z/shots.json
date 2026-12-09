@@ -1,0 +1,28 @@
+{
+  "files": [
+    "controles--desktop--sombre.png",
+    "controles--desktop.png",
+    "reglages--desktop--sombre.png",
+    "reglages--desktop.png",
+    "tableau--desktop--sombre.png",
+    "tableau--desktop.png",
+    "tableau--mobile--sombre.png",
+    "tableau--mobile.png"
+  ],
+  "unchanged": [
+    "controles--mobile--sombre.png",
+    "controles--mobile.png",
+    "reglages--mobile--sombre.png",
+    "reglages--mobile.png"
+  ],
+  "framed": [
+    "controles--desktop--sombre.png",
+    "controles--desktop.png",
+    "reglages--desktop--sombre.png",
+    "reglages--desktop.png",
+    "tableau--desktop--sombre.png",
+    "tableau--desktop.png",
+    "tableau--mobile--sombre.png",
+    "tableau--mobile.png"
+  ]
+}
