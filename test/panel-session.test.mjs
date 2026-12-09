@@ -54,7 +54,7 @@ test('après un retour à la connexion, le projet qui s\'ouvre montre toujours �
   assert.match(open, /if \(switched\) selectTab\('board'\);/);
 });
 
-// ---- Memory kept across a sign-out (#431, #414, #546, #496, #436) -----------------------------------------------------
+// ---- Memory kept across a sign-out (#431, #414, #546, #496) -----------------------------------------------------
 // Every module-level binding the panel changes at run time (a `let`, a `new Map`/`new Set`, an array or an object the code
 // writes into) is session state unless said otherwise: a sign-out (or an expired token) must clear it, or the next session
 // starts with the previous one's folds, timers, pauses, settings or project data.
@@ -132,7 +132,7 @@ function sessionState(sources) {
   return found;
 }
 
-test('chaque mémoire du panneau est vidée à la déconnexion, ou dit pourquoi elle survit (#431, #414, #546, #496, #436)', () => {
+test('chaque mémoire du panneau est vidée à la déconnexion, ou dit pourquoi elle survit (#431, #414, #546, #496)', () => {
   // The reset path: resetSession, every onReset block, and the functions they call.
   let path = fn('resetSession') + resets.join('\n');
   for (const called of new Set([...path.matchAll(/(?<![\w$.])([a-zA-Z_$][\w$]*)\(/g)].map((m) => m[1]))) path += fn(escape(called));
