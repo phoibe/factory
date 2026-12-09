@@ -11,7 +11,7 @@ import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, 
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink } from '../../panel/lib.mjs';
 import { readChecked, writeChecked, MIX_MOVED } from '../lib/checked.mjs';
-import { PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile } from './shared.mjs';
+import { PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
 
 // The framing under way holds the automatic cards back: only the project's own framing card, never an outsider's
 // issue opened with the framing form (it puts the label for any author, issue #732).
@@ -126,21 +126,23 @@ export function deliveryPart(ctx) {
         return;
       }
     }
-    for (const l of [L.acceptance, L.checks, L.fixing, L.running, L.blocked]) await gh.removeLabel(prNumber, l);
-    await afterMerge(prNumber, { held });
+    // Merged: the end of the delivery never ends the run on a replay (see inPlace), a report is not replayed after it.
+    const done = (what, write) => inPlace(ctx, `#${prNumber} merged, ${what}`, write);
+    for (const l of [L.acceptance, L.checks, L.fixing, L.running, L.blocked]) await done(`label ${l} off`, () => gh.removeLabel(prNumber, l));
+    await done('after merge', () => afterMerge(prNumber, { held }));
     if (manual) {
-      await gh.comment(prNumber, say(manualMergeText()));
+      await done('told', () => gh.comment(prNumber, say(manualMergeText())));
     } else if (held) {
       await holdForApproval(prNumber).catch((e) => log(`hold for approval: ${e.message}`));
-      await gh.comment(prNumber, say("C'est fusionné ✅. Le site en ligne ne change pas encore : cette modification attend que vous cliquiez sur « Mise en production », en haut du projet dans le tableau de bord."));
+      await done('told', () => gh.comment(prNumber, say("C'est fusionné ✅. Le site en ligne ne change pas encore : cette modification attend que vous cliquiez sur « Mise en production », en haut du projet dans le tableau de bord.")));
     } else {
       await followMain(prNumber).catch((e) => log(`production branch: ${e.message}`));
       await checkLive(prNumber).catch((e) => log(`live check not started: ${e.message}`));
     }
     await redoAfterRevert(pr).catch((e) => log(`redo after revert: ${e.message}`));
-    if (!held && !manual) await gh.comment(prNumber, say("C'est fusionné ✅. La version en ligne se met à jour automatiquement dans quelques minutes."));
+    if (!held && !manual) await done('told', () => gh.comment(prNumber, say("C'est fusionné ✅. La version en ligne se met à jour automatiquement dans quelques minutes.")));
     // Issue #674: a lock the last agent left on the issue goes with the delivery (the PR's went above).
-    if (issue) for (const l of [L.building, L.blocked, L.running]) await gh.removeLabel(issue, l);
+    if (issue) for (const l of [L.building, L.blocked, L.running]) await done(`label ${l} off #${issue}`, () => gh.removeLabel(issue, l));
     // A merge made with the workflow's token does not close the issues the PR names (« Closes #n »): close it here.
     if (issue) await gh.closeIssue(issue).catch((e) => log(`close #${issue}: ${e.message}`));
     await dequeue({ freed: issue });

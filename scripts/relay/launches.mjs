@@ -2,7 +2,7 @@
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { L, CLOSE_REASONS, AGENT_MARKER, SESSION_MARKER, isIdea, buildStage } from '../lib/labels.mjs';
 import { runTitle, stageName } from '../lib/run-title.mjs';
-import { isRateLimited } from '../lib/ratelimit.mjs';
+import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { mirrorAttachments } from '../lib/attachments.mjs';
 import { isRetry, isNetworkFailure } from '../lib/outage.mjs';
 import { readRelaunch, writeRelaunch, relaunchStep, isTransientStatus, RELAUNCH_TOLD, RELAUNCH_BLOCKED, QUESTION_RETRY_MS, QUESTION_BUSY } from '../lib/relaunch.mjs';
@@ -10,7 +10,7 @@ import { waitedFor, mergedWaits, mergedMarker, requestState, WAITS_DONE_MARKER, 
 import { resolveModels, economyOn } from '../lib/models.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
 import { planLimitOf } from '../../agent/scripts/plan-limit.mjs';
-import { PROJECT_WORKFLOW, prIssue, say, names, linkedIssue } from './shared.mjs';
+import { PROJECT_WORKFLOW, prIssue, say, names, linkedIssue, inPlace } from './shared.mjs';
 
 // The factory's own repository: its instructions for the agent, and the owner's settings on its factory-runners branch.
 export const FACTORY_REPO = 'phoibe/factory';
@@ -200,11 +200,13 @@ export function launchesPart(ctx) {
   const launchOf = ({ stage, issue, pr = null, extra, then, owner, unblock }) => ({ stage, issue, pr, extra, then, ...(owner ? { owner } : {}), ...(unblock ? { unblock } : {}) });
 
   // The messages first: a message that uses a link up (« je reprends ») must be posted before anything can fail.
+  // The agent is started: its card moves without ever ending the run on a replay (see inPlace).
   async function afterLaunch(then = {}) {
-    for (const { n, body } of then.comments || []) await gh.comment(n, body);
+    const afterFire = (what, write) => inPlace(ctx, `${what} after the launch`, write);
+    for (const { n, body } of then.comments || []) await afterFire(`comment on #${n}`, () => gh.comment(n, body));
     for (const { n, add = [], remove = [] } of then.labels || []) {
-      for (const l of remove) await gh.removeLabel(n, l);
-      if (add.length) await gh.addLabels(n, add);
+      for (const l of remove) await afterFire(`label ${l} off #${n}`, () => gh.removeLabel(n, l));
+      if (add.length) await afterFire(`labels ${add.join(', ')} on #${n}`, () => gh.addLabels(n, add));
     }
   }
 
@@ -440,7 +442,9 @@ export function launchesPart(ctx) {
     try {
       return await launch({ stage, issue, pr, extra, then, quiet: true });
     } catch (e) {
-      if (isRateLimited(e)) throw e; // not a setting problem: the event is taken up again once the limit is over
+      // Not a setting problem: the event is taken up again once the limit or the outage is over (issue #732: an outage
+      // used to block the card, telling the owner the routine had hit its limit).
+      if (isRateLimited(e) || isGitHubDown(e)) throw e;
       log(`fire failed: ${e}`);
       for (const l of [L.checks, L.fixing, L.acceptance]) if (pr) await gh.removeLabel(pr, l);
       if (issue) await gh.addLabels(issue, [L.blocked]);
