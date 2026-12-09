@@ -41,7 +41,7 @@ test('sans clé, le panneau affiche « clé d\'accès manquante »', async () =>
 test('avec la clé et le serveur allumé, le panneau affiche « en ligne »', async () => {
   await withPanel({ factoryFiles: { 'status.json': { key: 'ok', projects: { [H]: { reason: 'online' } } } } }, async ({ page, url }) => {
     await open(page, url);
-    await page.getByText('Serveur de dev : en ligne.').waitFor();
+    await page.getByText('Serveur de dev : en ligne, place libre inconnue.').waitFor();
   });
 });
 
@@ -154,7 +154,7 @@ test('le serveur de dev passe hors ligne pendant que je lis « Avancé » : la l
   await withPanel({ factoryFiles }, async ({ page, url, reads }) => {
     await page.addInitScript(roundOnDemand);
     await open(page, url);
-    await page.getByText('Serveur de dev : en ligne.').waitFor();
+    await page.getByText('Serveur de dev : en ligne, place libre inconnue.').waitFor();
     factoryFiles['status.json'] = { ...factoryFiles['status.json'], projects: { [H]: { machine: 'dev-server', reason: 'offline' } } };
     const round = roundOf(page, reads);
     await round();
@@ -188,7 +188,7 @@ test('un contrôle retenu pendant que je tape ne donne pas de fausse alerte quan
   await withPanel({ factoryFiles, repos: ['o/r', 'o/autre'], slowReads, viewport: { width: 1280, height: 800 } }, async ({ page, url, reads }) => {
     await page.addInitScript(roundOnDemand);
     await open(page, url);
-    await page.getByText('Serveur de dev : en ligne.').waitFor();
+    await page.getByText('Serveur de dev : en ligne, place libre inconnue.').waitFor();
     await page.getByLabel('Adresse du site').click();
     await roundOf(page, reads)(); // held: the focus is in the form
     slowReads.push([/\/repos\/phoibe\/factory\/contents\/status\.json/, 4000]);
@@ -201,7 +201,7 @@ test('un contrôle retenu pendant que je tape ne donne pas de fausse alerte quan
       assert.equal(await alert.count(), 0, 'no false « pas vu par le serveur de dev » while the project loads');
       await page.waitForTimeout(100);
     }
-    await page.getByText('Serveur de dev : en ligne.').waitFor({ timeout: 10_000 });
+    await page.getByText('Serveur de dev : en ligne, place libre inconnue.').waitFor({ timeout: 10_000 });
     assert.equal(await alert.count(), 0);
   });
 });

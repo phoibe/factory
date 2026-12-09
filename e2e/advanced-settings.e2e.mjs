@@ -96,7 +96,7 @@ test('quand tout va bien, aucune alerte de machine au-dessus de « Avancé »', 
   const H = await repoKey(1);
   await withPanel({ factoryFiles: { 'status.json': { key: 'ok', projects: { [H]: { reason: 'online' } } } } }, async ({ page, url }) => {
     await openSettings(page, url);
-    await page.getByText('Serveur de dev : en ligne.').waitFor({ state: 'attached' }); // the status is really loaded
+    await page.getByText('Serveur de dev : en ligne, place libre inconnue.').waitFor({ state: 'attached' }); // the status is really loaded
     assert.equal(await page.locator('.machine-alert').count(), 0);
   });
 });

@@ -28,7 +28,7 @@ test('without the key, the panel says the key is missing', () => {
 });
 
 test('online, offline with GitHub as backup', () => {
-  assert.deepEqual(machineLine({ ...base, status: status({ h: { reason: 'online' } }) }), { text: 'Serveur de dev : en ligne.', tone: 'ok' });
+  assert.deepEqual(machineLine({ ...base, status: status({ h: { reason: 'online' } }) }), { text: 'Serveur de dev : en ligne, place libre inconnue.', tone: 'ok' });
   assert.deepEqual(machineLine({ ...base, status: status({ h: { reason: 'offline' } }) }), { text: 'Serveur de dev : hors ligne, GitHub en secours.', tone: 'warn' });
 });
 
@@ -119,5 +119,50 @@ test('the runner files are read past the browser cache, a failed read told apart
   assert.deepEqual(await readRunnersFile(answer(null), 'settings.json'), { json: null, sha: null, unreadable: false });
   assert.equal(calls.length, 5);
   assert.ok(calls.every(([, init]) => init.cache === 'no-store'));
+});
+
+// ---- Issue #745: the dev server's free space ---------------------------------------------------------------------------
+import { diskOf, diskBanner, diskCardNote, CARD_FULL } from '../panel/machine.mjs';
+
+const at = (disk, extra = {}) => ({ key: 'ok', checkedAt: '2026-11-19T11:50:00Z', ...(disk === undefined ? {} : { disk }), projects: {}, ...extra });
+
+test('the banner gives the figure under 15 %, « presque plein » under 5 %', () => {
+  assert.equal(diskBanner(at({ free: 12, low: true, full: false }), NOW), 'Serveur de dev : 12 % de place libre.');
+  assert.equal(diskBanner(at({ free: 4, low: true, full: true }), NOW), 'Serveur de dev presque plein : 4 % de place libre. Les tâches passent sur les machines GitHub.');
+  // Back to 7 %: still « presque plein » until above 10 % (the check keeps `full`).
+  assert.equal(diskBanner(at({ free: 7, low: true, full: true }), NOW), 'Serveur de dev presque plein : 7 % de place libre. Les tâches passent sur les machines GitHub.');
+  assert.equal(diskBanner(at({ free: null, low: true, full: true }), NOW), 'Serveur de dev presque plein : place libre inconnue. Les tâches passent sur les machines GitHub.');
+});
+
+test('no banner above 15 %, without a reading, or from an old check', () => {
+  assert.equal(diskBanner(at({ free: 22, low: false, full: false }), NOW), null);
+  assert.equal(diskBanner(at(undefined), NOW), null);
+  assert.equal(diskBanner(at({ free: null, low: true, full: false }), NOW), null);
+  assert.equal(diskBanner(at({ free: 12, low: true, full: false }, { checkedAt: '2026-11-19T09:00:00Z' }), NOW), null);
+  assert.equal(diskBanner(null, NOW), null);
+  assert.deepEqual(diskOf(at({ free: 12, low: true, full: false }, { checkedAt: '2026-11-19T09:00:00Z' }), NOW), { free: null, low: false, full: false });
+  assert.deepEqual(diskOf(at({ free: 12, low: true, full: false }), NOW), { free: 12, low: true, full: false });
+});
+
+test('the card mention only for a project sent to GitHub because the server is almost full', () => {
+  const s = (reason, extra) => at({ free: 4, low: true, full: true }, { projects: { h: { machine: reason === 'online' ? 'dev-server' : 'github', reason } }, ...extra });
+  assert.equal(CARD_FULL, 'serveur de dev presque plein : contrôles sur les machines GitHub');
+  assert.equal(diskCardNote(s('full'), 'h', NOW), CARD_FULL);
+  assert.equal(diskCardNote(s('online'), 'h', NOW), null);
+  assert.equal(diskCardNote(s('offline'), 'h', NOW), null);
+  assert.equal(diskCardNote(s('full'), 'other', NOW), null);
+  assert.equal(diskCardNote(s('full', { checkedAt: '2026-11-19T09:00:00Z' }), 'h', NOW), null);
+  assert.equal(diskCardNote(null, 'h', NOW), null);
+});
+
+test('the settings line carries the free space', () => {
+  const line = (disk, reason) => machineLine({ ...base, status: at(disk, { projects: { h: { reason } } }), now: NOW });
+  assert.match(line({ free: 42, low: false, full: false }, 'online').text, /42 % de place libre/);
+  assert.equal(line({ free: 42, low: false, full: false }, 'online').tone, 'ok');
+  assert.match(line(undefined, 'online').text, /place libre inconnue/);
+  const full = line({ free: 4, low: true, full: true }, 'full');
+  assert.equal(full.text, 'Serveur de dev presque plein : 4 % de place libre, GitHub en secours.');
+  assert.equal(full.tone, 'warn');
+  assert.match(line({ free: null, low: true, full: true }, 'full').text, /presque plein : place libre inconnue/);
 });
 
