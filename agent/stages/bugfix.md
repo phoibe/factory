@@ -49,6 +49,7 @@ Un bug signalé dans l'issue. Pas de grilling.
    classe la demande selon « Petite retouche ou critique design » de `design-pass.md` et déclare ce classement
    (`node .factory/scripts/design-scope.mjs retouche` ou `… critique`). Un bug d'affichage est une petite retouche :
    pas de passe design, déclare-la seulement. Sinon, passe design (`design-pass.md`). Puis vérifications locales.
+   Écris la note de la demande, `docs/notes/<n>.md` (« Note de fin de demande » dans AGENT.md).
    **Contrôle du journal** : lance `node .factory/scripts/journal-check.mjs`. S'il liste des étapes manquantes, fais-les maintenant (outil Skill), puis relance-le jusqu'à « rien ne manque ».
 3 bis. **Fiche stack** : si ta PR ajoute, retire ou change de version principale une techno, une bibliothèque ou un service, mets `STACK.md` à jour dans la même PR (format de `.factory/stages/stack.md`). Les contrôles automatiques refusent une PR qui change les bibliothèques sans toucher la fiche.
 3 ter. **Spec rangée** : seulement si l'issue contient une spec validée (commentaire `<!-- factory-spec -->`) :

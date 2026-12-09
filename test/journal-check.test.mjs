@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchFiles, report } from '../agent/scripts/journal-check.mjs';
+import { branchFiles, noteReminder, report } from '../agent/scripts/journal-check.mjs';
 
 const j = (...entries) => entries.map((e) => JSON.stringify(e)).join('\n');
 const stages = { plan: true, tdd: true, review: true, designPass: true };
@@ -77,4 +77,29 @@ test('the lock no longer asks for the design pass on a declared petite retouche,
   const done = [{ t: '1', kind: 'run', stage: 'build' }, ...['test-driven-development', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name }))];
   assert.match(report(files, () => j(...done), stages), /passe design : suis `.factory\/stages\/design-pass.md`[^\n]*design-scope\.mjs retouche/);
   assert.match(report(files, () => j(...done, { t: '9', kind: 'design', scope: 'retouche' }), stages), /rien ne manque/);
+});
+
+test('a build or bugfix branch without its end note is reminded to write it (issue #708)', () => {
+  const read = () => 'x';
+  for (const stage of ['build', 'bugfix']) {
+    const journal = j({ t: '1', kind: 'run', stage, issue: 12 });
+    const opts = { stage, current: journal };
+    assert.equal(noteReminder(['lib/x.ts', 'docs/notes/12.md'], opts, read), null, stage);
+    assert.equal(noteReminder(['lib/x.ts'], opts, read), 'note de fin de demande : écris `docs/notes/12.md` (« Note de fin de demande » dans AGENT.md)');
+    assert.match(noteReminder(['lib/x.ts', 'docs/notes/12.md'], opts, () => null), /docs\/notes\/12\.md/, 'a deleted note does not count');
+    assert.match(noteReminder(['lib/x.ts', 'docs/notes/7.md'], opts, read), /docs\/notes\/12\.md/, 'another request\'s note does not count');
+  }
+  const noIssue = { stage: 'bugfix', current: j({ t: '1', kind: 'run', stage: 'bugfix' }) };
+  assert.equal(noteReminder(['lib/x.ts', 'docs/notes/3.md'], noIssue, read), null, 'a run without issue number accepts any note');
+  assert.match(noteReminder(['lib/x.ts'], noIssue, read), /docs\/notes\/<n>\.md/);
+  for (const stage of ['audit', 'ui-polish', 'hunt', 'fix-checks']) {
+    assert.equal(noteReminder(['lib/x.ts'], { stage, current: j({ t: '1', kind: 'run', stage, issue: 12 }) }, read), null, stage);
+  }
+});
+
+test('report() lists the end-note reminder (issue #708)', () => {
+  const journal = j({ t: '1', kind: 'run', stage: 'bugfix', issue: 12 });
+  const opts = { stage: 'bugfix', current: journal };
+  assert.match(report(['lib/x.ts', '.factory/journal/s1.jsonl'], () => journal, {}, opts), /- note de fin de demande : écris `docs\/notes\/12\.md`/);
+  assert.doesNotMatch(report(['lib/x.ts', '.factory/journal/s1.jsonl', 'docs/notes/12.md'], () => journal, {}, opts), /note de fin de demande/);
 });
