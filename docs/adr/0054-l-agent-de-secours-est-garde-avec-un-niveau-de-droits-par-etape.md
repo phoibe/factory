@@ -11,4 +11,5 @@ L'agent de secours (un projet réglé pour faire travailler l'agent sur « GitHu
 
 - Une étape qui bute sur une limite s'arrête et le dit sur la carte ; un droit de plus pour une étape passe par une nouvelle demande.
 - Une étape que la factory ne sait pas classer reçoit le niveau le plus bas, Répondre.
+- Au niveau Répondre, l'agent n'a aucun droit d'écrire sur GitHub, pas même une étiquette (une seule suffirait à lancer une construction) : il écrit sa réponse dans un fichier, que la factory poste elle-même sur la carte.
 - Rien ne change pour le Cloud Claude, dont les droits ne se règlent pas au même endroit.

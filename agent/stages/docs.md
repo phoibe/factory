@@ -79,6 +79,9 @@ ou partiraient dans la PR de la feature.
      REST, voir AGENT.md), titre « Glossaire et décisions (#<n>) », **sans** `Closes`, sans label `factory:*`. La
      factory la fusionne toute seule : n'attends rien et ne la fusionne pas.
    Jamais d'autre nom de branche : la factory ne fusionne que `claude/docs-<n>`.
+   **Agent de secours au niveau Préparer** : ne pousse pas et n'ouvre pas de PR. Laisse ton commit sur la branche
+   locale `claude/docs-<n>` : à la fin du run, la factory l'enregistre et le fusionne s'il ne contient que
+   `GLOSSARY.md`, `GLOSSARY-MAP.md` et `docs/adr/*.md` ; sinon elle le refuse et bloque la carte.
 5. Reviens où tu en étais : `git switch claude/issue-<n>-…` si ta branche de travail existe déjà, sinon
    `git switch --detach origin/{{base}}` puis crée ta branche de travail depuis `origin/{{base}}`. Ne committe jamais
    les documents ailleurs que sur `claude/docs-<n>`. Avant d'ouvrir la PR de la feature, vérifie avec

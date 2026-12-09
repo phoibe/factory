@@ -3,10 +3,13 @@
 //   node scripts/relay.mjs decide
 //   node scripts/relay.mjs report --result success|failure --pr 12
 //   node scripts/relay.mjs release            (end of an Actions agent run: PAYLOAD env)
-import { appendFileSync, readFileSync } from 'node:fs';
+//   node scripts/relay.mjs docs-save --bundle <file> --branch <name>   (documents of a « Préparer » run: PAYLOAD env)
+//   node scripts/relay.mjs answer-save --dir <folder>                    (answer of a « Répondre » run: PAYLOAD env)
+import { appendFileSync, readFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveConfig, parseRawConfig } from './lib/config.mjs';
 import { github } from './lib/github.mjs';
@@ -22,6 +25,9 @@ import { eventsPart } from './relay/events.mjs';
 import { takeoverPart } from './relay/takeover.mjs';
 import { pausePart } from './relay/pause.mjs';
 import { huntPart } from './relay/hunt.mjs';
+import { docsSavePart } from './relay/docs-save.mjs';
+import { answerSavePart } from './relay/answer-save.mjs';
+import { agentEndPart } from './relay/agent-end.mjs';
 import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
@@ -31,9 +37,9 @@ export { eventFromPayload, strangerMessage };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const ctx = { gh, repo, config, env, fetchImpl, now, log, sleep };
-  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart]) Object.assign(ctx, part(ctx));
-  const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, outputs } = ctx;
-  return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, outputs };
+  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart]) Object.assign(ctx, part(ctx));
+  const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, answerSave, outputs } = ctx;
+  return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, answerSave, outputs };
 }
 
 // The smoke check's result file (smoke.mjs --out). A missing or broken file means the check could not run.
@@ -106,8 +112,29 @@ async function main() {
   } else if (command === 'release') {
     // The lock and the replay need no queue lock: done first, they never wait behind it. Then the place the run may
     // have freed is filled at once (issue #384), under the same lock as the decisions.
-    await relay.release(JSON.parse(fromJobOutput(process.env.PAYLOAD) || '{}'));
+    // HEADS: the card's PRs as decide saw them; AGENT_RESULT: the results of the three agent jobs (one ran, issue #735).
+    let heads = null;
+    try { heads = process.env.HEADS ? JSON.parse(process.env.HEADS) : null; } catch { heads = null; }
+    const agentFailed = /\b(failure|cancelled)\b/.test(process.env.AGENT_RESULT || '');
+    await relay.release(JSON.parse(fromJobOutput(process.env.PAYLOAD) || '{}'), { heads, agentFailed });
     await withLock(gh.queueLock, () => relay.refill()).catch((e) => console.log(`queue check after the run: ${e.message}`));
+  } else if (command === 'docs-save') {
+    // Issue #735: the documents an agent at the « Préparer » level left in a local commit, bundled by its job. The issue
+    // comes from the payload the factory wrote, never from the artifact; the branch is checked against it (saveKind).
+    const payload = JSON.parse(fromJobOutput(process.env.PAYLOAD) || '{}') || {};
+    const workDir = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'docs-save-'));
+    // The token goes to git as a header in its environment, never on a command line other accounts can read.
+    const header = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${process.env.GITHUB_TOKEN}`).toString('base64')}`;
+    const gitEnv = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: header };
+    const result = await relay.docsSave({ bundlePath: resolve(String(arg('bundle') || '')), branch: arg('branch'), issue: Number(payload.issue), stage: String(payload.stage || ''), origin: `https://github.com/${repo}.git`, workDir, gitEnv });
+    console.log(`docs save: ${JSON.stringify(result)}`);
+    return;
+  } else if (command === 'answer-save') {
+    // Review of #735: the answer an agent at the « Répondre » level wrote in its artifact, posted on the payload's issue.
+    const payload = JSON.parse(fromJobOutput(process.env.PAYLOAD) || '{}') || {};
+    const result = await relay.answerSave({ dir: resolve(String(arg('dir') || '')), issue: Number(payload.issue) });
+    console.log(`answer save: ${JSON.stringify(result)}`);
+    return;
   } else if (command === 'relaunch-soon') {
     // Its own job after a decision whose launch failed for a passing reason (issue #383): the first relaunch, 2 min later.
     await relay.relaunchSoon(Number(arg('ms')) || 0);
@@ -164,7 +191,7 @@ async function main() {
   } else {
     throw new Error(`unknown command ${command}`);
   }
-  writeOutputs({ checks: 'false', agent: 'false', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', ...checksOutputs(config), ...relay.outputs });
+  writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', heads: '', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', ...checksOutputs(config), ...relay.outputs });
 }
 
 // What the checks job reads from the decide job: its passes' limit, its backstop, and (issue #740) whether it reserves
@@ -183,7 +210,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(e);
     // GitHub's « too many requests » or outage: the step `RATE_LIMIT_STEP` of relay.yml fails on this output, and the
     // next tick re-runs the run (retryRateLimited), so the event is taken up instead of lost.
-    if (retriedLater(process.argv[2], e)) { writeOutputs({ checks: 'false', agent: 'false', pr: '', payload: '', preview: '', production: '', ratelimited: 'true' }); return; }
+    if (retriedLater(process.argv[2], e)) { writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', heads: '', pr: '', payload: '', preview: '', production: '', ratelimited: 'true' }); return; }
     process.exit(1);
   });
 }
