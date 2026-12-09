@@ -3,10 +3,12 @@
 //   node scripts/relay.mjs decide
 //   node scripts/relay.mjs report --result success|failure --pr 12
 //   node scripts/relay.mjs release            (end of an Actions agent run: PAYLOAD env)
-import { appendFileSync, readFileSync } from 'node:fs';
+//   node scripts/relay.mjs docs-save --bundle <file> --branch <name>   (documents of a « Préparer » run: PAYLOAD env)
+import { appendFileSync, readFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveConfig, parseRawConfig } from './lib/config.mjs';
 import { github } from './lib/github.mjs';
@@ -22,6 +24,7 @@ import { eventsPart } from './relay/events.mjs';
 import { takeoverPart } from './relay/takeover.mjs';
 import { pausePart } from './relay/pause.mjs';
 import { huntPart } from './relay/hunt.mjs';
+import { docsSavePart } from './relay/docs-save.mjs';
 import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
@@ -31,9 +34,9 @@ export { eventFromPayload, strangerMessage };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const ctx = { gh, repo, config, env, fetchImpl, now, log, sleep };
-  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart]) Object.assign(ctx, part(ctx));
-  const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, outputs } = ctx;
-  return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, outputs };
+  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart]) Object.assign(ctx, part(ctx));
+  const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, outputs } = ctx;
+  return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, outputs };
 }
 
 // The smoke check's result file (smoke.mjs --out). A missing or broken file means the check could not run.
@@ -108,6 +111,17 @@ async function main() {
     // have freed is filled at once (issue #384), under the same lock as the decisions.
     await relay.release(JSON.parse(fromJobOutput(process.env.PAYLOAD) || '{}'));
     await withLock(gh.queueLock, () => relay.refill()).catch((e) => console.log(`queue check after the run: ${e.message}`));
+  } else if (command === 'docs-save') {
+    // Issue #735: the documents an agent at the « Préparer » level left in a local commit, bundled by its job. The issue
+    // comes from the payload the factory wrote, never from the artifact; the branch is checked against it (saveKind).
+    const payload = JSON.parse(fromJobOutput(process.env.PAYLOAD) || '{}') || {};
+    const workDir = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'docs-save-'));
+    // The token goes to git as a header in its environment, never on a command line other accounts can read.
+    const header = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${process.env.GITHUB_TOKEN}`).toString('base64')}`;
+    const gitEnv = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: header };
+    const result = await relay.docsSave({ bundlePath: resolve(String(arg('bundle') || '')), branch: arg('branch'), issue: Number(payload.issue), origin: `https://github.com/${repo}.git`, workDir, gitEnv });
+    console.log(`docs save: ${JSON.stringify(result)}`);
+    return;
   } else if (command === 'relaunch-soon') {
     // Its own job after a decision whose launch failed for a passing reason (issue #383): the first relaunch, 2 min later.
     await relay.relaunchSoon(Number(arg('ms')) || 0);

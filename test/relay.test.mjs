@@ -1904,7 +1904,7 @@ test('the tick re-runs a run stopped by GitHub\'s rate limit, so its event is no
 test('only the relay commands whose workflow step marks the run exit quietly on the rate limit; the others still fail', async () => {
   const { rateLimitHandled, RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
   const { readFileSync } = await import('node:fs');
-  assert.deepEqual(['decide', 'release', 'report', 'preview-report', 'prod-report', 'live-url'].map(rateLimitHandled), [true, true, true, false, false, false]);
+  assert.deepEqual(['decide', 'release', 'report', 'docs-save', 'preview-report', 'prod-report', 'live-url'].map(rateLimitHandled), [true, true, true, true, false, false, false]);
   const yml = readFileSync(new URL('../.github/workflows/relay.yml', import.meta.url), 'utf8');
   for (const cmd of ['decide', 'release', 'report']) {
     const call = 'node .factory-src/scripts/relay.mjs';
