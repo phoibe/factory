@@ -73,6 +73,18 @@ const required = (n, totalKb) => n * 700 * 1024 + 250 * 1024 + Math.ceil((totalK
 const sizes = (out) => [...out.matchAll(/(\d+),(\d) Go/g)].map((m) => Number(`${m[1]}.${m[2]}`));
 const markers = (fake) => (existsSync(join(fake, 'runners')) ? readdirSync(join(fake, 'runners')).filter((f) => f.startsWith('.installing-')) : []);
 const lineOf = (runners, name) => runners.split('\n').find((l) => l.split(' ')[1] === name) ?? '';
+// Runs bash code after loading the script's functions only (DEV_SERVER_TEST=1: main is not run), with the script's
+// own shell options.
+function sourced(code, env = {}) {
+  const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+  writeFileSync(join(fake, 'log'), '');
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_TEST: '1', ...env };
+  return new Promise((done) => {
+    execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 30_000 }, (err, out, stderr) => {
+      done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), fake });
+    });
+  });
+}
 
 const names = (runners) => runners.trim().split('\n').map((l) => l.split(' ')[1]).sort();
 
@@ -570,6 +582,34 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.match(r.runners, /^91 hand-1 /m);
     assert.ok(existsSync(join(fake, 'runners', '.installing-phoibe-autre-1')));
     assert.ok(existsSync(join(fake, 'runners', 'phoibe-autre-1', 'keep')));
+  });
+
+  test('a count of runners to add that fails stops the command instead of installing unchecked', async () => {
+    const steps = 'check_machine() { :; }; need_gh() { :; }; check_project() { :; }; pick_user() { :; }; runner_names() { :; }; clean_half_installed() { :; };'
+      + ' count_additions() { echo 3; false; }; ensure_user() { echo UNCHECKED-INSTALL; }; install_software() { :; }; ensure_runners() { :; };';
+    const r = await sourced(`${steps} main phoibe/prive`);
+    assert.notEqual(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, /UNCHECKED-INSTALL/);
+  });
+
+  test('the space check refuses a count that is not a number instead of letting it pass', async () => {
+    for (const n of ['', 'x', '-1']) {
+      const r = await sourced(`check_space '${n}'; echo PASSED`);
+      assert.notEqual(r.code, 0, `${JSON.stringify(n)}: ${r.out}`);
+      assert.doesNotMatch(r.out, /PASSED/);
+    }
+  });
+
+  test('a marker beside a folder that holds another runner or another project leaves that folder alone', async () => {
+    const first = await run(['phoibe/prive']);
+    const two = join(first.fake, 'runners', 'phoibe-prive-2');
+    writeFileSync(join(two, '.runner'), '{\n  "agentName": "devbox-autre-9",\n  "gitHubUrl": "https://github.com/phoibe/autre"\n}\n');
+    writeFileSync(join(first.fake, 'runners', '.installing-phoibe-prive-2'), 'devbox-prive-2\n');
+    writeFileSync(join(first.fake, 'runners.txt'), first.runners.replace(/(devbox-prive-2 \S+) online/, '$1 offline'));
+    const r = await run(['phoibe/prive'], { fake: first.fake });
+    assert.ok(existsSync(join(two, '.runner')), r.out);
+    assert.doesNotMatch(r.log, /rm -rf \S*phoibe-prive-2$/m);
+    assert.deepEqual(markers(r.fake), []);
   });
 
   test('on a full disk, the half-installed runner is removed first, then the addition is refused with the three sizes', async () => {

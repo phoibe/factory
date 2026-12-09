@@ -298,7 +298,7 @@ add_runner() {
   # Written before anything else of this runner: a relaunch then knows it was started and not finished
   # (clean_half_installed). A disk too full to hold it stops here, before the archive or the registration.
   printf '%s\n' "$name" | as_runner tee "$(marker_for "${dir##*/}")" >/dev/null \
-    || die "Le serveur n'a plus la place d'écrire quoi que ce soit : rien n'a été ajouté. Faites de la place, puis relancez la commande."
+    || die "Je n'arrive pas à écrire dans le dossier des runners (disque plein, ou droits modifiés) : rien n'a été ajouté. Vérifiez la place libre, puis relancez la commande."
   archive=$(runner_archive)
   runner_dependencies "$archive"
   token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
@@ -517,11 +517,16 @@ finish_install() { root rm -f "$(marker_for "${1##*/}")"; }
 # GitHub's « id name labels status busy » line for runner $1, empty when GitHub does not list it.
 github_line() { printf '%s\n' "$RUNNER_LIST" | awk -v n="$1" '$2==n { print; exit }'; }
 
-# The runner $1 of folder $2 must be left as it is: its folder belongs to the administrator (installed by hand), or a
-# runner with that name is configured in another folder of this server.
+# The runner $1 of folder $2 must be left as it is: its folder belongs to the administrator (installed by hand), holds
+# a configured runner of another name or another project, or a runner with that name is configured in another folder
+# of this server.
 left_alone() {
-  local here
+  local here name
   if exists "$2" && [ "$(root stat -c %U "$2" 2>/dev/null || true)" = root ]; then return 0; fi
+  if exists "$2/.runner"; then
+    name=$(runner_name "$2")
+    if [ -n "$name" ] && { [ "$name" != "$1" ] || ! of_this_project "$2"; }; then return 0; fi
+  fi
   here=$(local_dir "$1")
   [ -n "$here" ] && [ "$here" != "$2" ]
 }
@@ -645,6 +650,8 @@ archive_cached() {
 # space needed and what is missing (sizes only). Nothing to add is never refused.
 check_space() {
   local n=$1 need required what
+  # A count that is not a number (a failed count) never lets the install through unchecked.
+  case "$n" in ''|*[!0-9]*) die "Je n'arrive pas à compter les runners à ajouter : rien n'a été installé. Relancez la commande ; si cela recommence, signalez-le." ;; esac
   [ "$n" -gt 0 ] || return 0
   disk_kb
   need=$((n * RUNNER_MB * 1024))
@@ -658,7 +665,7 @@ check_space() {
 main() {
   check_machine
   need_gh
-  local light=0 arg
+  local light=0 arg additions
   REPO=""
   for arg in "$@"; do
     case "$arg" in
@@ -673,7 +680,9 @@ main() {
   runner_names
   clean_half_installed
   # Nothing is written on the server, and no runner registered, before the room for the whole set is known.
-  check_space "$(count_additions "$light")"
+  # An assignment, not an argument: a failed count stops the script (set -e ignores a failing « $(…) » argument).
+  additions=$(count_additions "$light")
+  check_space "$additions"
   ensure_user
   install_software
   ensure_runners
