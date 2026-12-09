@@ -14,17 +14,19 @@ const STUB = `globalThis.fetch = async (url, init = {}) => {
   const method = init.method || 'GET';
   const json = (status, body) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   if (method !== 'GET') return json(201, { sha: 'abc', id: 1 });
+  // PR #4 has moved on since its checks started (their report is stale).
+  if (/\\/pulls\\/4$/.test(String(url))) return json(200, { number: 4, state: 'open', body: '', labels: [], head: { sha: 'newer', ref: 'b' }, base: { ref: 'main' } });
   if (/\\/contents\\/|\\/git\\/ref/.test(String(url))) return json(404, { message: 'Not Found' });
   return json(200, []);
 };`;
 
-function runRelay(command, event, eventName = 'schedule') {
+function runRelay(command, event, eventName = 'schedule', args = []) {
   const dir = mkdtempSync(join(tmpdir(), 'relay-cli-'));
   writeFileSync(join(dir, 'stub.mjs'), STUB);
   writeFileSync(join(dir, 'event.json'), JSON.stringify(event));
   const out = join(dir, 'out.txt');
   writeFileSync(out, '');
-  const r = spawnSync(process.execPath, ['--import', join(dir, 'stub.mjs'), RELAY, command], {
+  const r = spawnSync(process.execPath, ['--import', join(dir, 'stub.mjs'), RELAY, command, ...args], {
     encoding: 'utf8', timeout: 60_000,
     env: { PATH: process.env.PATH, GITHUB_REPOSITORY: 'o/r', GITHUB_REPOSITORY_OWNER: 'o', GITHUB_TOKEN: 't', GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: join(dir, 'event.json'), GITHUB_OUTPUT: out },
   });
@@ -35,6 +37,21 @@ test('the command line « decide » still handles an event from start to end', (
   const r = runRelay('decide', { repository: { owner: { login: 'o' } } });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /ReferenceError|is not defined/);
+});
+
+// Issue #706: the checks job's own limit is a backstop for its two passes (2 × checksMinutes + 10).
+test('decide writes the checks job backstop', () => {
+  const r = runRelay('decide', { repository: { owner: { login: 'o' } } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.outputs, /^checksMinutes<<(\S+)\n30\n\1$/m);
+  assert.match(r.outputs, /^checksJobMinutes<<(\S+)\n70\n\1$/m);
+});
+
+test('report reads an unreadable --flaky as none', () => {
+  const r = runRelay('report', { repository: { owner: { login: 'o' } } }, 'workflow_run',
+    ['--result', 'success', '--pr', '4', '--sha', 'abc', '--started', '', '--transient', '', '--flaky', 'garbage', '--timed-out', '', '--base', '', '--conflict', '']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /SyntaxError|Unexpected token/);
 });
 
 // A checks run's duration is measured when its report arrives, not once the report got the queue lock (up to 13 min
