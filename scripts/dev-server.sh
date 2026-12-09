@@ -703,7 +703,7 @@ install_disk_report() {
     && disk_reporter | root tee "$LIB_DIR/disk-report.sh" >/dev/null && root chmod 755 "$LIB_DIR/disk-report.sh" \
     && printf 'MOUNT=%s\nREPO=%s\nVAR=%s\n' "$mount" "$FACTORY_REPO" "$DISK_VAR" | root tee "$LIB_DIR/disk-report.conf" >/dev/null \
     && root chmod 644 "$LIB_DIR/disk-report.conf" \
-    && printf '[Unit]\nDescription=Software factory: free space of the dev server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nUser=%s\nExecStart="%s/disk-report.sh"\n' \
+    && printf '[Unit]\nDescription=Software factory: free space of the dev server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nTimeoutStartSec=2min\nUser=%s\nExecStart="%s/disk-report.sh"\n' \
       "$me" "$LIB_DIR" | root tee "$SYSTEMD_DIR/$service.service" >/dev/null \
     && printf '[Unit]\nDescription=Software factory: free space of the dev server, every 5 minutes\n\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=5min\n\n[Install]\nWantedBy=timers.target\n' \
       | root tee "$SYSTEMD_DIR/$service.timer" >/dev/null \

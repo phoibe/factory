@@ -656,6 +656,8 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const user = service.match(/^User=(.*)$/m)?.[1];
     assert.ok(user && user !== 'factory-runner', service);
     assert.match(service, /^Type=oneshot$/m);
+    // A reading stuck on the network must not hold the install (it waits for the first one) or block the next ones.
+    assert.match(service, /^TimeoutStartSec=2min$/m);
     assert.match(service, new RegExp(`^ExecStart="${reporter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"$`, 'm'));
     assert.match(r.log, new RegExp(`chown root:root ${join(r.fake, 'lib')}$`, 'm'));
     const timer = readFileSync(join(r.fake, 'systemd', 'factory-dev-disk.timer'), 'utf8');
