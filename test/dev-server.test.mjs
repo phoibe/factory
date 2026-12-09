@@ -80,7 +80,7 @@ const lineOf = (runners, name) => runners.split('\n').find((l) => l.split(' ')[1
 function sourced(code, env = {}) {
   const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_TEST: '1', ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_TEST: '1', ...env };
   return new Promise((done) => {
     execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), fake });
@@ -656,7 +656,8 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const user = service.match(/^User=(.*)$/m)?.[1];
     assert.ok(user && user !== 'factory-runner', service);
     assert.match(service, /^Type=oneshot$/m);
-    assert.match(service, new RegExp(`^ExecStart=${reporter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
+    assert.match(service, new RegExp(`^ExecStart="${reporter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"$`, 'm'));
+    assert.match(r.log, new RegExp(`chown root:root ${join(r.fake, 'lib')}$`, 'm'));
     const timer = readFileSync(join(r.fake, 'systemd', 'factory-dev-disk.timer'), 'utf8');
     assert.match(timer, /^OnUnitActiveSec=5min$/m);
     assert.match(timer, /^WantedBy=timers\.target$/m);
@@ -702,6 +703,18 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /place libre inconnue/);
     assert.equal(factoryDev(r.runners).length, 2);
+  });
+
+  test('the first reading goes through the service itself: a GitHub login only the terminal has is caught at install', async () => {
+    const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+    // gh works in the owner's terminal (a token in its environment) but has no stored login for the service.
+    writeFileSync(join(fake, 'no-stored-login'), '');
+    const r = await run(['phoibe/prive'], { fake, env: { GH_TOKEN: 'terminal-only' } });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.log, /^systemctl start factory-dev-disk\.service$/m);
+    assert.match(r.out, /place libre inconnue/);
+    assert.match(r.out, /gh auth login/);
+    assert.doesNotMatch(r.out, /toutes les 5 minutes/);
   });
 
   test('the reporter removes nothing, needs no administrator, and names no project', async () => {

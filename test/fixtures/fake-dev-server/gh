@@ -4,7 +4,11 @@
 echo "gh $*" >> "$FAKE/log"
 case "$*" in
   "auth status"*) exit 0 ;;
-  "variable set "*) [ -z "${FAKE_VARIABLE_FAILS:-}" ] || { echo "HTTP 403: Resource not accessible" >&2; exit 1; } ;;
+  # Fails when told to, or when the only GitHub login is a token in the terminal ($FAKE/no-stored-login) and none is given.
+  "variable set "*)
+    if [ -n "${FAKE_VARIABLE_FAILS:-}" ] || { [ -f "$FAKE/no-stored-login" ] && [ -z "${GH_TOKEN:-}" ]; }; then
+      echo "HTTP 401: Bad credentials" >&2; exit 1
+    fi ;;
   "api user --jq .login") echo phoibe ;;
   "auth setup-git"*) exit 0 ;;
   "repo list"*) printf 'phoibe/prive\nphoibe/autre\n' ;;

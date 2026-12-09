@@ -699,11 +699,11 @@ install_disk_report() {
   me=$(id -un)
   mount=$(root df -Pk "$(space_target)" 2>/dev/null | awk 'NR==2 { m=$6; for (i = 7; i <= NF; i++) m = m " " $i; print m }') || mount=""
   case "$mount" in /*) ;; *) warn "Je n'arrive pas à trouver le disque des runners : le panneau affichera « place libre inconnue »."; return 0 ;; esac
-  if ! { root mkdir -p "$LIB_DIR" && root chmod 755 "$LIB_DIR" \
+  if ! { root mkdir -p "$LIB_DIR" && root chown root:root "$LIB_DIR" && root chmod 755 "$LIB_DIR" \
     && disk_reporter | root tee "$LIB_DIR/disk-report.sh" >/dev/null && root chmod 755 "$LIB_DIR/disk-report.sh" \
     && printf 'MOUNT=%s\nREPO=%s\nVAR=%s\n' "$mount" "$FACTORY_REPO" "$DISK_VAR" | root tee "$LIB_DIR/disk-report.conf" >/dev/null \
     && root chmod 644 "$LIB_DIR/disk-report.conf" \
-    && printf '[Unit]\nDescription=Software factory: free space of the dev server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nUser=%s\nExecStart=%s/disk-report.sh\n' \
+    && printf '[Unit]\nDescription=Software factory: free space of the dev server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nUser=%s\nExecStart="%s/disk-report.sh"\n' \
       "$me" "$LIB_DIR" | root tee "$SYSTEMD_DIR/$service.service" >/dev/null \
     && printf '[Unit]\nDescription=Software factory: free space of the dev server, every 5 minutes\n\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=5min\n\n[Install]\nWantedBy=timers.target\n' \
       | root tee "$SYSTEMD_DIR/$service.timer" >/dev/null \
@@ -713,7 +713,9 @@ install_disk_report() {
     warn "Le relevé de la place libre n'a pas pu être mis en place : le panneau affichera « place libre inconnue ». Relancez la commande plus tard."
     return 0
   fi
-  if "$LIB_DIR/disk-report.sh"; then
+  # The first reading goes through the service itself, as the timer will run it (its account, without the terminal's
+  # variables): a GitHub login that only works in this terminal is caught now, not after 30 minutes of silence.
+  if root systemctl start "$service.service" >/dev/null 2>&1; then
     ok "La place libre du serveur est envoyée à la factory toutes les 5 minutes"
   else
     warn "La place libre n'a pas pu être envoyée : le panneau affichera « place libre inconnue » jusqu'à ce que la connexion GitHub du serveur soit renouvelée (gh auth login) et la commande relancée."
