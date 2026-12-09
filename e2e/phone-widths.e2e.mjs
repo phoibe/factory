@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withPanel, issue } from './fixture.mjs';
+import { writeFrozen } from '../panel/frozen.mjs';
 
 export const WIDTHS = [320, 360, 375, 390];
 // A project name of ordinary length (the owner's own, cut by 8 px in bug #692), beside the fixture's project « o/r ».
@@ -29,6 +30,11 @@ const USAGE = { 'o/r': { [new Date(RUN_AT).toISOString().slice(0, 7)]: { v: 1, r
 const ISSUES = [
   issue(1, 'Afficher la météo de la semaine sur la page d\'accueil', ['factory:feature', 'factory:queued']),
   issue(2, 'Le bouton Envoyer reste grisé après une erreur', ['factory:bug', 'factory:blocked']),
+  // Issue #754: a checks stage started again, « Relancée automatiquement à … (essai 2 sur 3) » on its card.
+  issue(3, 'Exporter la liste des courses en PDF', ['factory:feature', 'factory:checks'], {
+    body: writeFrozen('Corrige #9', { kind: 'checks', sha: 'f'.repeat(40), tries: 2, at: Date.now() - 5 * MIN, started: true }),
+    pull_request: { url: 'https://api.github.com/repos/o/r/pulls/3' }, html_url: 'https://github.com/o/r/pull/3', head: { sha: 'f'.repeat(40) },
+  }),
 ];
 
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });
@@ -54,6 +60,7 @@ export const SCREENS = [
   { name: 'Suivi', files: ['screen-board.mjs', 'screen-header.mjs', 'screen-gauges.mjs'], open: async (page, url) => {
     await home(page, url);
     await page.locator('.ticket', { hasText: 'Le bouton Envoyer' }).waitFor();
+    await page.locator('.ticket[data-number="3"] .eta', { hasText: 'Relancée automatiquement' }).waitFor();
   } },
   { name: 'Suivi d\'un projet au nom ordinaire', files: ['screen-header.mjs'], project: NAMED, open: async (page, url) => {
     await home(page, url);
