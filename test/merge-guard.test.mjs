@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { announcesMerge, guardDecision, lostKey, MERGE_GUARD_MAX, mergeFindings, pushes } from '../agent/scripts/merge-guard.mjs';
-import { scenario, text } from './fixtures/git-repo.mjs';
+import { repo, scenario, text } from './fixtures/git-repo.mjs';
 
 const findings = (r) => mergeFindings(r.g, 'origin/main');
 const moveBase = (r) => r.git('update-ref', 'refs/remotes/origin/main', 'base');
@@ -178,4 +178,65 @@ test('a run on the base branch itself is not judged', () => {
   r.git('checkout', 'HEAD', '--', 'other.js');
   r.commit('fusionne main');
   assert.equal(findings(r), null);
+});
+
+// A file changed on both sides, merged by hand into `merged` (issue #731, review: lines carried by a merged line).
+function bothSides({ start, work, base, merged }) {
+  const r = repo();
+  r.write('f.js', text(start));
+  r.commit('init');
+  r.git('branch', 'base');
+  r.write('f.js', text(work));
+  r.commit('feat: the request');
+  r.git('checkout', '-q', 'base');
+  r.write('f.js', text(base));
+  r.commit('feat: another request');
+  r.git('update-ref', 'refs/remotes/origin/main', 'base');
+  r.git('checkout', '-q', 'work');
+  try { r.git('merge', '-q', '--no-commit', 'origin/main'); } catch { /* a conflict, resolved below */ }
+  r.write('f.js', text(merged));
+  r.commit("Merge branch 'main' into work");
+  return findings(r);
+}
+const FILLER = ['const one = 1;', 'const two = 2;', 'const three = 3;', 'const four = 4;', 'const five = 5;', 'const six = 6;'];
+
+test('a base import list extended with the branch names is not a loss', () => {
+  assert.equal(bothSides({
+    start: ["import { a } from './x.mjs';", ...FILLER],
+    work: ["import { a, c } from './x.mjs';", ...FILLER],
+    base: ["import { a, b } from './x.mjs';", ...FILLER],
+    merged: ["import { a, b, c } from './x.mjs';", ...FILLER],
+  }), null);
+});
+
+test('a cache-bust number bumped again by the merge is not a loss', () => {
+  const tag = (v) => `<script type="module" src="app.mjs?v=${v}"></script>`;
+  assert.equal(bothSides({
+    start: [tag(87), ...FILLER],
+    work: [tag(88), ...FILLER, 'const work = 1;'],
+    base: [tag(88), ...FILLER.slice(0, 5), 'const six = 66;'],
+    merged: [tag(89), ...FILLER.slice(0, 5), 'const six = 66;', 'const work = 1;'],
+  }), null);
+});
+
+test('a base import removed by the merge is still a loss', () => {
+  const f = bothSides({
+    start: ["import { a } from './a.mjs';", ...FILLER],
+    work: ["import { a } from './a.mjs';", ...FILLER, 'const work = 1;'],
+    base: ["import { a } from './a.mjs';", "import { lost } from './lost.mjs';", ...FILLER],
+    merged: ["import { a } from './a.mjs';", ...FILLER, 'const work = 1;'],
+  });
+  assert.ok(f?.lines.some((l) => l.line.includes('lost')));
+});
+
+test('a glossary term removed by the merge is still a loss', () => {
+  const run = "- **Run** : un lancement de l'agent sur une demande.";
+  const term = '- **Verrou** : un contrôle automatique qui refuse un envoi.';
+  const f = bothSides({
+    start: ['# Glossaire', run, ...FILLER],
+    work: ['# Glossaire', run, '- **Carte** : une demande sur le tableau.', ...FILLER],
+    base: ['# Glossaire', run, term, ...FILLER],
+    merged: ['# Glossaire', run, '- **Carte** : une demande sur le tableau.', ...FILLER],
+  });
+  assert.ok(f?.lines.some((l) => l.line.includes('Verrou')));
 });

@@ -37,6 +37,51 @@ const ANNOUNCES = new RegExp(String.raw`(?<![\p{L}\w])${VERB}${CONNECT}(?:prepro
 // Does a commit subject announce an update with the base (« fusionne preprod », « Merge branch 'main' into x ») ?
 export const announcesMerge = (subject) => ANNOUNCES.test(String(subject || ''));
 
+// A base line is kept when the merged file still carries it: the same text, a line holding all its words (an import list
+// the branch extended), or a line close to it whose only missing words are numbers or still in the file (a cache-bust
+// `?v=88` bumped to `?v=89`). A name gone from the whole file is a loss. Comparing costs at most COMPARE_BUDGET cells
+// per file: beyond it, the line counts as carried (the guard never blocks on a doubt it could not settle).
+const SIMILAR = 0.8;
+const COMPARE_BUDGET = 20_000_000;
+const tokens = (line) => line.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+function carrier(mergedLines) {
+  const exact = new Set(mergedLines);
+  const sets = mergedLines.map((l) => new Set(tokens(l)));
+  const inFile = new Set(sets.flatMap((s) => [...s]));
+  let budget = COMPARE_BUDGET;
+  // Edit distance, given up past `max` (null): only distances ≤ max matter.
+  const distance = (a, b, max) => {
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      let best = i;
+      for (let k = 1; k <= b.length; k++) {
+        cur[k] = Math.min(prev[k] + 1, cur[k - 1] + 1, prev[k - 1] + (a[i - 1] === b[k - 1] ? 0 : 1));
+        if (cur[k] < best) best = cur[k];
+      }
+      budget -= b.length;
+      if (best > max) return null;
+      prev = cur;
+    }
+    return prev[b.length] <= max ? prev[b.length] : null;
+  };
+  return (line) => {
+    if (exact.has(line)) return true;
+    const words = [...new Set(tokens(line))];
+    if (!words.length) return true; // punctuation only: nothing to lose
+    for (let i = 0; i < mergedLines.length; i++) {
+      if (words.every((w) => sets[i].has(w))) return true;
+      const other = mergedLines[i];
+      const max = Math.floor((1 - SIMILAR) * Math.max(line.length, other.length));
+      if (Math.abs(line.length - other.length) > max) continue;
+      if (!words.every((w) => sets[i].has(w) || /^\d+$/.test(w) || inFile.has(w))) continue;
+      if (budget <= 0) return true;
+      if (distance(line, other, max) !== null) return true;
+    }
+    return false;
+  };
+}
+
 const list = (out) => String(out || '').split('\n').map((l) => l.trim()).filter(Boolean);
 
 // What to reproach the update about to be pushed, or null. `git(args)` returns git's stdout and throws on a git error:
@@ -84,9 +129,10 @@ export function mergeFindings(git, baseRef) {
         const added = [...new Set(String(git(['diff', '-U0', '--no-renames', old, p, '--', file])).split('\n')
           .filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1).trim()).filter(Boolean))];
         if (!added.length) continue;
-        let kept = new Set();
-        try { kept = new Set(String(git(['show', `HEAD:${file}`])).split('\n').map((l) => l.trim())); } catch { /* gone in HEAD */ }
-        for (const line of added) if (!kept.has(line)) lines.push({ file, line });
+        let merged = [];
+        try { merged = String(git(['show', `HEAD:${file}`])).split('\n').map((l) => l.trim()).filter(Boolean); } catch { /* gone in HEAD */ }
+        const carried = carrier(merged);
+        for (const line of added) if (!carried(line)) lines.push({ file, line });
       }
     }
   }
