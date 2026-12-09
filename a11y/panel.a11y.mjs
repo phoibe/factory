@@ -57,7 +57,11 @@ async function fakeGithub(route) {
       issue(35, 'Mode sombre', ['factory:feature', 'factory:queued']),
     ]);
   }
-  if (path === '/repos/proprio/exemple/pulls') return json([{ number: 30, title: 'Ajouter le panier', merged_at: '2026-11-04T11:00:00Z', state: 'closed', labels: [], html_url: 'https://github.com/proprio/exemple/pull/30', user: { login: 'proprio' } }]);
+  // Issue #711: one request delivered two hours ago, with its end note, so that the « Qualité » table shows.
+  if (path === '/repos/proprio/exemple/pulls') return json([{ number: 30, title: 'Ajouter le panier', merged_at: '2026-11-04T11:00:00Z', state: 'closed', labels: [], html_url: 'https://github.com/proprio/exemple/pull/30', user: { login: 'proprio' } },
+    { number: 31, title: 'Page de connexion', merged_at: ago(2).toISOString(), updated_at: ago(2).toISOString(), state: 'closed', labels: [], html_url: 'https://github.com/proprio/exemple/pull/31', user: { login: 'proprio' }, head: { ref: 'claude/issue-34-connexion', repo: { full_name: 'proprio/exemple' } } }]);
+  if (path === '/repos/proprio/exemple/contents/docs/notes') return json([{ name: '34.md', path: 'docs/notes/34.md', type: 'file', sha: 'n34' }]);
+  if (path === '/repos/proprio/exemple/contents/docs/notes/34.md') return json({ ...asContent(''), content: Buffer.from('# Note de fin de demande #34\n\n- Relecture : 2 tours.').toString('base64'), sha: 'n34' });
   if (/\/issues\/\d+\/comments$/.test(path)) return json([]);
   if (path.endsWith('/issues/events')) return json([]);
   if (path.includes('/compare/')) return json({ ahead_by: 0, commits: [] });
@@ -82,7 +86,7 @@ test('panel screens have no axe violations, in the light and the dark theme', as
         await page.route('https://api.github.com/**', fakeGithub);
         await page.addInitScript((on) => { if (on) localStorage.setItem('factory.token', 'fake-token-for-tests'); }, signedIn);
         await page.goto(`http://localhost:${server.address().port}/`);
-        const screens = signedIn ? [['Suivi', 'tab-board', '.ticket'], ['Paramètres', 'tab-rules', '#rules fieldset'], ['Agent', 'tab-chat', '.conv'], ['Réglages généraux', 'general-open', '#general fieldset'], ['Consommation', 'usage-open', '#usage table']] : [['Connexion', null, '#login:not([hidden])']];
+        const screens = signedIn ? [['Suivi', 'tab-board', '.ticket'], ['Paramètres', 'tab-rules', '#rules fieldset'], ['Agent', 'tab-chat', '.conv'], ['Réglages généraux', 'general-open', '#general fieldset'], ['Consommation', 'usage-open', '#quality table']] : [['Connexion', null, '#login:not([hidden])']];
         for (const [name, tab, ready] of screens) {
           if (tab) {
             await page.waitForSelector('#project-view:not([hidden])');
@@ -125,7 +129,7 @@ test('panel screens have no axe violations, in the light and the dark theme', as
             await page.waitForSelector('#usage-question', { state: 'visible', timeout: 15000 });
             const open = await page.evaluate(() => axe.run());
             for (const v of open.violations) found.push(`Consommation, ligne dépliée et question (${scheme}): ${v.id}: ${v.nodes.length} node(s) — ${v.nodes[0].target.join(' ')}`);
-            const columns = await page.locator('#usage thead th').count();
+            const columns = await page.locator('#usage .usage-table-wrap thead th').count();
             if (columns !== 7) found.push(`Consommation (${scheme}): ${columns} colonnes au lieu de 7`);
             await page.setViewportSize({ width: 390, height: 844 });
             const phone = await page.evaluate(() => axe.run());

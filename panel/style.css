@@ -882,12 +882,24 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .usage-split { margin: 12px 0 0; font-weight: 600; }
 .usage-split + .usage-split { margin-top: 4px; }
 .usage-calibration { margin: 8px 0 0; font-size: .8125rem; }
+/* « Qualité » (issue #711): framed like « Mon forfait », a plain table of 4 columns that fits a phone. */
+.usage-quality { margin-top: 24px; }
+.usage-quality .usage-field { margin: 0 0 12px; }
+.usage-quality .usage-empty, .usage-quality .usage-note { margin: 12px 0 0; }
+.quality-table { table-layout: fixed; }
+.quality-table th, .quality-table td { padding: 8px 6px; }
+.quality-table th:first-child { padding-left: 0; }
+.quality-table th:last-child, .quality-table td:last-child { padding-right: 0; }
+.quality-table thead th { white-space: normal; }
+.quality-table tbody th, .quality-table thead th:first-child { position: static; background: none; }
 /* Phone: the engine folds under the type, the first column stays while the figures scroll beside it. */
 @media (max-width: 600px) {
   .usage-engine { display: none; }
   .usage-engine-inline { display: block; margin-top: 2px; color: var(--muted); font-size: .8125rem; font-weight: 400; white-space: normal; }
   .usage-table thead th { white-space: nowrap; }
   .usage-table tbody th, .usage-table thead th:first-child { min-width: 10.5em; max-width: 11em; white-space: normal; box-shadow: inset -1px 0 0 var(--line); }
+  .quality-table thead th { white-space: normal; }
+  .quality-table tbody th, .quality-table thead th:first-child { min-width: 0; max-width: none; box-shadow: none; }
   /* A name on two lines stays inside its row; the touch area keeps 44 px around it without moving the row. */
   .usage-toggle { position: relative; margin: 0; min-height: 0; align-items: flex-start; }
   .usage-toggle .chev { margin-top: .55em; }

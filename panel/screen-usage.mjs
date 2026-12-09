@@ -1,11 +1,12 @@
 import { fromBase64, toBase64 } from './lib.mjs';
 import { errorText } from './errors.mjs';
 import { readRunnersFile, ensureRunnersBranch } from './machine.mjs';
-import { FACTORY_REPO, $, app, el, toast, onReset, provide, call } from './common.mjs';
-import { api, mapLimit } from './github.mjs';
+import { FACTORY_REPO, $, app, el, store, toast, onReset, provide, call } from './common.mjs';
+import { api, cachedGet, mapLimit } from './github.mjs';
 import { TASK_TYPES, aggregate, costBetween, engineLabel, fmtDollars, fmtTokens, fmtShare, fmtAverage } from './consumption.mjs';
 import { periodOptions, weeks, weekStart, parseReading, needsQuestion, addReading, deleteLast, livePerPoint, calibrationLine, splitLines } from './quota.mjs';
 import { PRICES_DATE, costOf } from './prices.mjs';
+import { weekStarts, noteRounds, deliveries, returnedRules, bugsOpened, qualityRows, fmtRounds } from './quality.mjs';
 
 provide('openUsage', openUsage);
 provide('closeUsage', closeUsage);
@@ -87,6 +88,7 @@ async function openUsage() {
   const months = monthsBetween(readFrom(now, quota), now);
   const repos = app.projects.map((p) => p.repo);
   if (!repos.some((r) => r.full_name === FACTORY_REPO)) repos.push({ full_name: FACTORY_REPO, name: FACTORY_REPO.split('/')[1] });
+  loadQuality(repos); // issue #711: the « Qualité » block loads on its own, the page never waits for it
   const read = await mapLimit(repos, 4, (repo) => readProject(repo.full_name, months).then((runs) => ({ runs }), () => ({ failed: repo.name })));
   if (seq !== usage.seq || app.token !== session || $('usage-view').hidden) return; // closed, or opened again meanwhile
   Object.assign(usage, {
@@ -255,6 +257,123 @@ function plan(now) {
   return el('fieldset', { class: 'usage-plan' }, ...parts);
 }
 
+// ---- « Qualité » (issue #711): the last block of the page --------------------------------------------------------
+// Reads each project's closed PRs, its `factory:bug` issues and its end notes (docs/notes), then draws 8 weeks of
+// figures (quality.mjs) for one project or all of them. Loads on its own: the rest of the page never waits for it.
+
+const NOTES_KEY = 'factory.quality.notes'; // blob sha → rounds (or null): a note is read once per browser
+const NOTES_KEPT = 500;
+const PULL_PAGES = 3;
+const QUALITY_EMPTY = 'Aucune demande livrée ces 8 dernières semaines.';
+const NOT_ENOUGH = 'Les demandes livrées avant les notes de fin de demande ne sont pas comptées.';
+
+const freshQuality = () => ({ seq: 0, loading: true, repos: [], read: [], selected: 'all' });
+const quality = freshQuality();
+
+function readNotes() {
+  try {
+    const json = JSON.parse(store.get(NOTES_KEY) || '{}');
+    return json && typeof json === 'object' && !Array.isArray(json) ? json : {};
+  } catch { return {}; }
+}
+function keepNotes(notes) {
+  const entries = Object.entries(notes);
+  store.set(NOTES_KEY, JSON.stringify(Object.fromEntries(entries.slice(Math.max(0, entries.length - NOTES_KEPT)))));
+}
+
+// One project's figures since `from`; throws when one of its reads fails.
+async function readQualityProject(full, from, notes) {
+  const pulls = [];
+  for (let page = 1; page <= PULL_PAGES; page++) {
+    // The first page is the board's own read (same path): its ETag is shared.
+    const { data } = await cachedGet(`/repos/${full}/pulls?state=closed&sort=updated&direction=desc&per_page=100${page > 1 ? `&page=${page}` : ''}`);
+    const list = Array.isArray(data) ? data : [];
+    pulls.push(...list);
+    if (list.length < 100 || !(new Date(list.at(-1)?.updated_at) >= from)) break;
+  }
+  const bugs = await cachedGet(`/repos/${full}/issues?labels=factory%3Abug&state=all&since=${from.toISOString()}&per_page=100`);
+  const folder = await cachedGet(`/repos/${full}/contents/docs/notes`).then((r) => r.data, (e) => { if (e?.status === 404) return []; throw e; });
+  const shas = new Map((Array.isArray(folder) ? folder : []).filter((f) => f?.type === 'file').map((f) => [f.name, f.sha]));
+  const delivered = deliveries(pulls, full).filter((d) => d.at >= from);
+  await mapLimit(delivered, 4, async (d) => {
+    const sha = shas.get(`${d.issue}.md`);
+    if (!sha) { d.rounds = null; return; }
+    if (!Object.hasOwn(notes, sha)) {
+      // A read that fails is not kept (tried again next time); a file that is not an end note is kept as null.
+      const file = await api(`/repos/${full}/contents/docs/notes/${d.issue}.md`).catch(() => undefined);
+      if (file === undefined) { d.rounds = null; return; }
+      let rounds = null;
+      try { rounds = file?.content ? noteRounds(fromBase64(file.content)) : null; } catch { rounds = null; }
+      notes[sha] = rounds;
+    }
+    d.rounds = typeof notes[sha] === 'number' ? notes[sha] : null;
+  });
+  return { deliveries: delivered, bugs: bugsOpened(Array.isArray(bugs.data) ? bugs.data : []), rules: returnedRules(pulls) };
+}
+
+// Reads every project of the page, then redraws the block if it is still shown. Never awaited by the page.
+async function loadQuality(repos) {
+  const seq = ++quality.seq;
+  const session = app.token;
+  quality.loading = true;
+  quality.repos = repos;
+  quality.read = [];
+  if (quality.selected !== 'all' && !repos.some((r) => r.full_name === quality.selected)) quality.selected = 'all';
+  const from = weekStarts(new Date()).at(-1);
+  const notes = readNotes();
+  const read = await mapLimit(repos, 4, (repo) => readQualityProject(repo.full_name, from, notes).then((data) => ({ repo, data }), () => ({ repo, failed: true })));
+  if (seq !== quality.seq || app.token !== session) return;
+  keepNotes(notes);
+  Object.assign(quality, { loading: false, read });
+  redrawQuality();
+}
+
+function redrawQuality() {
+  const shown = $('quality');
+  if (!shown) return;
+  const focused = document.activeElement?.id;
+  shown.replaceWith(qualityBlock());
+  if (focused === 'quality-project') $('quality-project')?.focus();
+}
+
+function qualityPicker() {
+  const options = [['all', 'Tous les projets'], ...quality.repos.map((r) => [r.full_name, r.name])];
+  return el('div', { class: 'usage-field' },
+    el('label', { for: 'quality-project' }, 'Projet'),
+    el('select', { id: 'quality-project', onchange: (e) => { quality.selected = e.target.value; redrawQuality(); } },
+      ...options.map(([v, t]) => el('option', { value: v, selected: quality.selected === v }, t))));
+}
+
+const weekLabel = (d) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const qualityCell = (n, format = String) => el('td', { class: 'fig' }, n === null ? '' : format(n));
+
+function qualityTable(rows) {
+  const head = el('thead', {}, el('tr', {}, ...['Semaine du', 'Allers-retours par demande', 'Bugs ouverts', 'Règles revenues']
+    .map((name, i) => el('th', { scope: 'col', class: i ? 'fig' : '' }, name))));
+  const body = el('tbody', {}, ...rows.map((r) => el('tr', {}, el('th', { scope: 'row' }, weekLabel(r.start)),
+    qualityCell(r.rounds, fmtRounds), qualityCell(r.bugs), qualityCell(r.rules))));
+  return el('table', { class: 'usage-table quality-table', 'aria-label': 'Qualité par semaine' }, head, body);
+}
+
+// The block as the state says: loading, nothing delivered, or the weeks.
+function qualityBlock() {
+  const parts = [el('legend', {}, el('h2', {}, 'Qualité'))];
+  if (quality.loading) {
+    parts.push(el('p', { class: 'muted' }, 'Chargement…'));
+    return el('fieldset', { id: 'quality', class: 'usage-plan usage-quality', 'aria-busy': 'true' }, ...parts);
+  }
+  const chosen = quality.read.filter((r) => quality.selected === 'all' || r.repo.full_name === quality.selected);
+  for (const r of chosen) if (r.failed) parts.push(el('p', { class: 'machine-status warn' }, `La qualité de ${r.repo.name} n'a pas pu être lue.`));
+  parts.push(qualityPicker());
+  const { rows, delivered, enough } = qualityRows(chosen.filter((r) => r.data).map((r) => r.data), new Date());
+  if (!delivered) parts.push(el('p', { class: 'usage-empty' }, QUALITY_EMPTY));
+  else {
+    parts.push(qualityTable(rows));
+    if (!enough) parts.push(el('p', { class: 'muted usage-note' }, NOT_ENOUGH));
+  }
+  return el('fieldset', { id: 'quality', class: 'usage-plan usage-quality' }, ...parts);
+}
+
 // ---- The page -------------------------------------------------------------------------------------------------------
 function render() {
   const focused = document.activeElement?.id;
@@ -277,7 +396,7 @@ function render() {
       select('usage-economy', 'Revues allégées', ECONOMY, usage.economy, (v) => { disarm(); usage.economy = v; render(); }, false)) : null,
     rows.length ? table(rows, total, perPoint, period.id) : el('p', { class: 'usage-empty' }, EMPTY),
     measured ? el('p', { class: 'muted usage-note' }, `Équivalent au tarif public de Claude du ${priced}. Ce n'est pas une facture.`) : null,
-    plan(now)].filter(Boolean));
+    plan(now), qualityBlock()].filter(Boolean));
   showMore(document.querySelector('.usage-table-wrap'));
   // After an action of « Mon forfait », the focus goes to what it produced (the question, the message), never back to
   // the top of the page past the whole table.
@@ -360,6 +479,7 @@ function removeLast() {
 onReset(() => {
   const seq = usage.seq + 1;
   Object.assign(usage, fresh(), { seq });
+  Object.assign(quality, freshQuality(), { seq: quality.seq + 1 });
   closeUsage();
 });
 
