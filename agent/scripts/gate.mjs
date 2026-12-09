@@ -77,8 +77,16 @@ const curlElsewhere = (c) => /^curl\b/.test(c) && /\bhttps?:\/\/[^/\s'"]/i.test(
 // Each `gh issue …` / `gh pr …` call on its own arguments.
 const ghCalls = (cmd) => cmd.split('\n').flatMap((l) => l.split(/(?=\bgh\s+(?:issue|pr)\b)/)).map(ownArgs);
 const MCP_THREAD_TOOLS = /(get_issue_comments|get_pull_request_comments|get_pull_request_reviews|get_pull_request_review_comments)$/;
+// Security pass #732: the web page of an issue or PR shows every message, and so does the API's address of its thread.
+const WEB_THREAD = /^(?:https?:\/\/)?(?:www\.)?github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/\d+(?:[/?#]|$)/i;
+const API_HOST = /^(?:https?:\/\/)?api\.github\.com\//i;
+function fetchesThread(url) {
+  const u = String(url || '').trim();
+  return WEB_THREAD.test(u) || (API_HOST.test(u) && THREAD_ADDRESS.test(u));
+}
 export function readsThread(tool, input = {}) {
   const name = tool || '';
+  if (name === 'WebFetch') return fetchesThread(input?.url);
   if (MCP_THREAD_TOOLS.test(name)) return true;
   if (/issue_read$/.test(name)) return input?.method === 'get_comments';
   if (/pull_request_read$/.test(name)) return ['get_comments', 'get_review_comments', 'get_reviews'].includes(input?.method);
