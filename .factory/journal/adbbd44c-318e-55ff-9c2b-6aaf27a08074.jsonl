@@ -65,3 +65,6 @@
 {"t":"2026-12-09T10:49:15.591Z","kind":"test","cmd":"cd /home/user/factory; git status --short | head; node --test test/relay-workflow.test.mjs test/relay-cli.test.mjs test/job-output.test.mjs test/outage.test.mjs 2>&1 | tail -8","ok":true,"id":"toolu_0189sW5NdYcxTW7z5SUvmamD"}
 {"t":"2026-12-09T10:49:34.815Z","kind":"skill","name":"requesting-code-review","id":"toolu_01P4kMXH2cc2Wx8gyQ4sZ92s"}
 {"t":"2026-12-09T10:49:49.306Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"final-review","label":"Relecture finale","id":"toolu_01E6hr5GnwvDaC6ZhNNvVtsc"}
+{"t":"2026-12-09T10:51:05.588Z","kind":"test","cmd":"npm test 2>&1 | tail -15","ok":true,"id":"toolu_01KJoXKaRXR2CuaFb7CpqV2D"}
+{"t":"2026-12-09T10:53:46.175Z","kind":"test","cmd":"sed -n 268,290p .github/workflows/relay.yml; S=… cat > $S/probe.test.mjs <<'E'\nimport { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { createRelay } from '/home/user/factor","ok":true,"id":"toolu_01Bd6bJ4ANXep3MQ9uPEDAyp"}
+{"t":"2026-12-09T10:54:21.363Z","kind":"skill","name":"receiving-code-review","id":"toolu_016x5Pti5TYVLbrRRNWcgrct"}
