@@ -308,8 +308,11 @@ export function brokenShotRows(text) {
   return rows.filter((l) => !/^\|\s*Écran\s*\|/.test(l) && !/^\|[\s|:-]+\|$/.test(l) && !SHOT_ROW.test(l));
 }
 
-async function publish({ pr, before, after, aside = {}, also = '' }) {
-  const git = (args, cwd) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+// `local` (issue #735): the « Préparer » level of the « GitHub Actions » engine may not push. The images are then only
+// committed on the local assets branch, without shots.json (images only); the factory publishes them at the end of the
+// run, at the same paths: the links of the table it prints already point there.
+export async function publish({ pr, before, after, aside = {}, also = '', local = false, cwd = process.cwd(), composeImpl = compose }) {
+  const git = (args, at = cwd) => execFileSync('git', args, { cwd: at, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
   const { repoFromRemote } = await import('./specs.mjs');
   const repo = repoFromRemote(git(['config', '--get', 'remote.origin.url']));
   const dir = `pr-${pr}/${new Date().toISOString().replace(/[:.]/g, '-')}`;
@@ -317,7 +320,11 @@ async function publish({ pr, before, after, aside = {}, also = '' }) {
   rmSync(wt, { recursive: true, force: true });
   let exists = true;
   try { git(['fetch', 'origin', ASSETS_BRANCH]); } catch { exists = false; }
-  if (exists) git(['worktree', 'add', '-B', ASSETS_BRANCH, wt, 'FETCH_HEAD']);
+  // Not pushed (`local`): images an earlier publish of this run left on the local branch are kept.
+  let kept = false;
+  if (local) { try { git(['rev-parse', '-q', '--verify', `refs/heads/${ASSETS_BRANCH}`]); kept = true; } catch { kept = false; } }
+  if (kept) git(['worktree', 'add', wt, ASSETS_BRANCH]);
+  else if (exists) git(['worktree', 'add', '-B', ASSETS_BRANCH, wt, 'FETCH_HEAD']);
   else {
     git(['worktree', 'add', '--detach', wt]);
     git(['checkout', '--orphan', ASSETS_BRANCH], wt);
@@ -328,12 +335,12 @@ async function publish({ pr, before, after, aside = {}, also = '' }) {
     const from = before && existsSync(before) ? before : null;
     const { files, unchanged, setAside } = screensToShow(from, after, aside);
     if (files.length) {
-      const { framed } = await compose({ before: from, after, out: join(wt, dir, 'compare'), only: files });
-      writeFileSync(join(wt, dir, SHOTS_META), shotsMeta({ files, unchanged, setAside, framed, also }));
+      const { framed } = await composeImpl({ before: from, after, out: join(wt, dir, 'compare'), only: files });
+      if (!local) writeFileSync(join(wt, dir, SHOTS_META), shotsMeta({ files, unchanged, setAside, framed, also }));
       git(['add', '.'], wt);
       git(['commit', '--quiet', '-m', `chore: screenshots for PR #${pr}`], wt);
       // Another PR may have pushed its captures meanwhile: each PR writes its own folder, so a rebase never conflicts.
-      for (let attempt = 0; ; attempt++) {
+      for (let attempt = 0; !local; attempt++) {
         try { git(['push', '--quiet', 'origin', `HEAD:${ASSETS_BRANCH}`], wt); break; } catch (e) {
           if (!exists || attempt >= 2) throw e;
           git(['pull', '--quiet', '--rebase', 'origin', ASSETS_BRANCH], wt);
@@ -380,7 +387,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
         process.exit(2);
       }
     }
-    console.log(await publish({ pr: args.pr, before: args.before, after: args.after, aside, also: typeof args.also === 'string' ? args.also : '' }));
+    console.log(await publish({ pr: args.pr, before: args.before, after: args.after, aside, also: typeof args.also === 'string' ? args.also : '', local: args.local === true }));
   } else {
     console.error('usage: shots.mjs capture|publish|check|run|env ...');
     process.exit(2);

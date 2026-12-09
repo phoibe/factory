@@ -50,6 +50,14 @@ const PASSAGES = [
     await step(() => w.owner.openIssue({ title: 'B', labels: [L.bug] }));
     await step(() => w.resumeAgents());
   } },
+  // Issue #735: on the « GitHub Actions » engine the agent writes with the workflow's token, and the end of its run
+  // (release) starts what its writes used to start.
+  { name: 'a bug fixed and merged on the GitHub Actions engine', world: () => ({ config: { ...base, runner: 'github-actions' } }), run: async (w, step) => {
+    await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
+  } },
+  { name: 'red checks fixed by the agent on the GitHub Actions engine', world: () => { let reds = 1; return { config: { ...base, runner: 'github-actions' }, checks: () => (reds-- > 0 ? 'failure' : 'success') }; }, run: async (w, step) => {
+    await step(() => w.owner.openIssue({ title: 'Calcul', labels: [L.bug] }));
+  } },
   { name: 'the hunt card opened by the counter', world: () => ({ config: base, hunt: { count: 49 } }), run: async (w, step) => {
     await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
   } },

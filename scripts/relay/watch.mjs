@@ -208,7 +208,8 @@ export function watchPart(ctx) {
       const jobs = await gh.runJobs(run.id);
       // Re-running a run re-runs all its failed or cancelled jobs: never one whose agent ran and did not succeed (a
       // second agent, issue #490). Its lock and the owner's messages are then freed and replayed by releaseStaleLocks.
-      if (jobs.some((j) => /(^|\/ )agent$/.test(j.name || '') && j.conclusion && !['success', 'skipped'].includes(j.conclusion))) continue;
+      // The agent job is « agent », or one of its rights levels « agent-answer », « agent-prepare », « agent-build » (#735).
+      if (jobs.some((j) => /(^|\/ )agent(-answer|-prepare|-build)?$/.test(j.name || '') && j.conclusion && !['success', 'skipped'].includes(j.conclusion))) continue;
       // A checks report stopped this way is made again by reportLost, from the checks' own result: not re-run twice.
       const stopped = jobs.filter((j) => (j.steps || []).some((st) => st.conclusion === 'failure' && (st.name === RATE_LIMIT_STEP || (/(^|\/ )decide$/.test(j.name || '') && SETUP_STEP.test(st.name || '')))));
       if (!stopped.length || stopped.every((j) => /(^|\/ )report$/.test(j.name || ''))) continue;

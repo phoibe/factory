@@ -406,10 +406,11 @@ Spec v1`, created_at: new Date(Date.now() - 5 * 60_000).toISOString() },
   assert.ok(!(await gh.getIssue(3)).labels.some((l) => l.name === L.pending));
 });
 
-test('release does nothing when the agent already removed its lock', async () => {
+test('release takes off no lock the agent already removed, and still replays the card (its token starts no workflow, #735)', async () => {
   const gh = fakeGh({ issues: [{ number: 3, labels: [L.specReview, L.pending] }], prs: [] });
   await createRelay({ gh, repo: 'r', config, env, log: quiet }).release({ issue: 3, pr: null });
-  assert.equal(gh.calls.length, 0);
+  assert.equal(gh.calls.filter((c) => c[0] === 'remove').length, 0);
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'dispatch').map((c) => JSON.parse(c[3].payload)), [{ replay: 3 }]);
 });
 
 test('a permanent merge refusal blocks with an explanation instead of looping', async () => {
@@ -1904,9 +1905,9 @@ test('the tick re-runs a run stopped by GitHub\'s rate limit, so its event is no
 test('only the relay commands whose workflow step marks the run exit quietly on the rate limit; the others still fail', async () => {
   const { rateLimitHandled, RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
   const { readFileSync } = await import('node:fs');
-  assert.deepEqual(['decide', 'release', 'report', 'preview-report', 'prod-report', 'live-url'].map(rateLimitHandled), [true, true, true, false, false, false]);
+  assert.deepEqual(['decide', 'release', 'report', 'docs-save', 'preview-report', 'prod-report', 'live-url'].map(rateLimitHandled), [true, true, true, true, false, false, false]);
   const yml = readFileSync(new URL('../.github/workflows/relay.yml', import.meta.url), 'utf8');
-  for (const cmd of ['decide', 'release', 'report']) {
+  for (const cmd of ['decide', 'release', 'report', 'docs-save']) {
     const call = 'node .factory-src/scripts/relay.mjs';
     const at = yml.indexOf(`${call} ${cmd}`);
     const step = yml.indexOf(RATE_LIMIT_STEP, at);
@@ -4179,6 +4180,26 @@ test('the tick re-runs a decision stopped by GitHub before the relay ran, never 
   Object.assign(gh, { failedRuns: async () => runs, runJobs: async (id) => jobs[id], rerunFailed: async (id) => gh.calls.push(['rerun', id]) });
   await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
   assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 6], ['rerun', 7]]);
+});
+
+// Issue #735: the agent job is one of agent-answer, agent-prepare, agent-build. None of them is ever started twice; a
+// documents save stopped by GitHub after a good agent run is re-run (the agent's job is not: it succeeded).
+test('the tick never re-runs a run whose agent job of any rights level failed, but re-runs a stopped documents save', async () => {
+  const { RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
+  const gh = fakeGh({ issues: [], prs: [] });
+  const recent = new Date().toISOString();
+  const stopped = (name) => ({ name, conclusion: 'failure', steps: [{ name: RATE_LIMIT_STEP, conclusion: 'failure' }] });
+  const failed = (name) => ({ name, conclusion: 'failure', steps: [{ name: 'Run anthropics/claude-code-action', conclusion: 'failure' }] });
+  const jobs = {
+    1: [failed('factory / agent-answer'), stopped('factory / release')],
+    2: [failed('factory / agent-prepare'), stopped('factory / docs-save'), stopped('factory / release')],
+    3: [{ name: 'factory / agent-build', conclusion: 'cancelled', steps: [] }, stopped('factory / release')],
+    4: [{ name: 'factory / agent-prepare', conclusion: 'success', steps: [] }, stopped('factory / docs-save')],
+  };
+  const runs = Object.keys(jobs).map((id) => ({ id: Number(id), run_attempt: 1, created_at: recent }));
+  Object.assign(gh, { failedRuns: async () => runs, runJobs: async (id) => jobs[id], rerunFailed: async (id) => gh.calls.push(['rerun', id]) });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 4]]);
 });
 
 // Issue #490, review: a merge GitHub answered with an outage (and that did not go through) is replayed by the tick,
