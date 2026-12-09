@@ -1,0 +1,36 @@
+{
+ "id": "20261209-100336-vc3ww",
+ "title": "Règle de rédaction des tests à ajouter pour tous les projets.",
+ "state": "open",
+ "created": "2026-12-09T10:04:38Z",
+ "updated": "2026-12-09T10:04:38Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Règle de rédaction des tests à ajouter pour tous les projets.\n\nContexte : sur Pulsar Wheel (v0.21.0), un test de livraison est resté rouge après la fusion. Un message avait changé de formulation et le test attendait encore l'ancienne phrase. Résultat : la mise en production automatique a été bloquée.\n\nDemande : consigner aux agents qui écrivent les tests qu'un test ne doit pas dépendre :\n1. de la formulation exacte d'un message. Il doit vérifier ce qui compte (refus, état final, alerte envoyée) ;\n2. de la vitesse de la machine. Il faut éviter les attentes chronométrées serrées, ou les borner largement.\n\nÀ étudier : si la Factory peut aussi repérer les tests qui échouent par moments, ou qui ne jouent pas pareil avant et après la fusion.",
+   "images": [],
+   "at": "2026-12-09T10:04:38Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, c'est faisable pour les deux points, mais pas au même degré.\n\n**La règle de rédaction (formulation et vitesse).** Aujourd'hui, les consignes que je vois dans la Factory ne disent rien de tel aux agents qui écrivent les tests. Elles parlent surtout de lancer les tests, pas de la façon de les écrire. On peut donc ajouter cette règle aux consignes de l'étape de fabrication et de celle de correction des contrôles. Elle s'appliquerait alors à tous les projets. Pour la formulation, un test vérifie le résultat (refus, état final, alerte envoyée) et jamais la phrase exacte. Pour la vitesse, on évite les attentes chronométrées serrées, ou on les borne largement. C'est lu dans le code, pas encore testé en pratique.\n\n**Repérer les tests qui échouent par moments.** Aujourd'hui, je n'ai trouvé aucun mécanisme qui le fasse. La Factory lance les contrôles et constate le résultat, sans suivre l'historique d'un même test. Deux pistes sont possibles:\n- Relancer automatiquement un test rouge une fois. S'il passe au second essai, on le signale comme instable au lieu de le laisser bloquer sans explication.\n- Garder la trace des tests rouges d'un projet pour repérer ceux qui reviennent.\n\n**Tests qui jouent autrement avant et après la fusion.** C'est la partie la plus délicate. On peut relancer les tests sur le résultat de la fusion avant de livrer, pour voir tôt un test rouge comme celui de Pulsar Wheel. Il faut en revanche vérifier comment la mise en production est déclenchée, et je n'ai pas pu le confirmer dans le temps imparti.\n\n⚠️ Je vous propose de traiter la règle de rédaction tout de suite, car c'est simple et utile. La détection des tests instables demande une vraie réflexion, d'où une seconde fiche.\n\n\n\n\n\n➡️ Relisez les deux cartes et cliquez sur celles qui vous conviennent. Dites-moi ce qu'il faut changer si besoin.",
+   "at": "2026-12-09T10:04:38Z",
+   "proposals": [
+    {
+     "id": "a4d296b5-0",
+     "kind": "feature",
+     "title": "Règle de rédaction des tests : pas de dépendance au texte exact ni à la vitesse",
+     "body": "Demande du propriétaire : consigner aux agents qui écrivent les tests, pour tous les projets, qu'un test ne doit pas dépendre :\n1. de la formulation exacte d'un message. Il doit vérifier ce qui compte (refus, état final, alerte envoyée) ;\n2. de la vitesse de la machine. Il faut éviter les attentes chronométrées serrées, ou les borner largement.\n\nContexte : sur Pulsar Wheel (v0.21.0), un test de livraison est resté rouge après la fusion. Un message avait changé de formulation et le test attendait encore l'ancienne phrase. La mise en production automatique a été bloquée.\n\nCe qui existe : les consignes des étapes de fabrication et de correction des contrôles ne contiennent aucune règle de ce genre. La règle serait à y ajouter, pour qu'elle vaille pour tous les projets.",
+     "state": "pending"
+    },
+    {
+     "id": "a4d296b5-1",
+     "kind": "feature",
+     "title": "Repérer les tests instables ou qui diffèrent avant et après la fusion",
+     "body": "À étudier, à la suite de l'incident Pulsar Wheel (v0.21.0) : la Factory peut-elle repérer les tests qui échouent par moments, ou qui ne jouent pas pareil avant et après la fusion ?\n\nCe qui existe : aucun mécanisme de ce type aujourd'hui. Les contrôles sont lancés et leur résultat constaté, sans suivi d'un même test dans le temps. Pistes : relancer une fois un test rouge et le signaler comme instable s'il repasse ; garder la trace des tests rouges par projet ; relancer les tests sur le résultat de la fusion avant livraison. Il faut d'abord vérifier comment la mise en production est déclenchée.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
