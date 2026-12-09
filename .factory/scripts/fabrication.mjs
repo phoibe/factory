@@ -1,5 +1,7 @@
 // Turns the agent's journal (.factory/journal/*.jsonl, written by a Claude Code hook) into the
 // « Fabrication » section of a PR: which skills each run really loaded, the TDD proof, and alerts.
+import { MERGE_GUARD_MAX } from './merge-guard.mjs';
+
 export const FABRICATION_MARKER = '<!-- factory-fabrication -->';
 
 const UI_FILE = /\.(tsx|jsx|vue|svelte|astro|html|css|scss)$/;
@@ -46,7 +48,7 @@ export function parseJournal(files) {
       try { e = JSON.parse(line); } catch { continue; }
       if (e.kind === 'run' || !run) {
         const isRun = e.kind === 'run';
-        run = { stage: isRun ? e.stage : null, t: e.t, issue: isRun ? e.issue ?? null : null, models: isRun && e.models ? e.models : null, upstream: null, design: null, skills: [], tests: [], agents: [], lanes: [] };
+        run = { stage: isRun ? e.stage : null, t: e.t, issue: isRun ? e.issue ?? null : null, models: isRun && e.models ? e.models : null, upstream: null, design: null, skills: [], tests: [], agents: [], lanes: [], guards: [] };
         runs.push(run);
       }
       if (e.kind === 'skill') run.skills.push(e.name);
@@ -55,6 +57,7 @@ export function parseJournal(files) {
       if (e.kind === 'agent') run.agents.push(e);
       if (e.kind === 'design' && DESIGN_SCOPES.includes(e.scope)) run.design = { scope: e.scope, t: e.t };
       if (e.kind === 'lane') run.lanes.push(e);
+      if (e.kind === 'merge-guard') run.guards.push(e);
     }
   }
   return runs.sort((a, b) => String(a.t).localeCompare(String(b.t)));
@@ -315,6 +318,18 @@ const STAGE_NAMES = {
   hunt: 'Chasse aux erreurs répétées',
 };
 
+// Issue #731: the merge guard's refusals (one journal entry each). Its files, de-duplicated, at most 10 shown.
+const guardFiles = (guards) => {
+  const files = [...new Set(guards.flatMap((g) => (Array.isArray(g.files) ? g.files : [])))];
+  return files.length > 10 ? `${files.slice(0, 10).join(', ')}, … et ${files.length - 10} autres` : files.join(', ');
+};
+const filesNote = (guards) => { const f = guardFiles(guards); return f ? ` (fichiers : ${f})` : ''; };
+export function guardLine(runs) {
+  const guards = runs.flatMap((r) => r.guards || []);
+  if (!guards.length) return null;
+  return `**Mise à jour avec la version commune** : ${guards.length} refus du contrôle avant l'envoi${filesNote(guards)}`;
+}
+
 export function summarize(runs, { stages = {}, ui = false, small = false } = {}) {
   const alerts = [];
   const lines = [];
@@ -336,6 +351,11 @@ export function summarize(runs, { stages = {}, ui = false, small = false } = {})
   const upstream = upstreamCheck(runs);
   for (const m of upstream.missing) if (m.alert) alerts.push(m.alert);
   for (const m of laneCheck(runs, { small })) alerts.push(m.alert);
+  for (const run of runs) {
+    if ((run.guards || []).length < MERGE_GUARD_MAX) continue;
+    alerts.push(`${STAGE_NAMES[run.stage] || run.stage || 'Run'} : le contrôle de la mise à jour avec la version commune a refusé l'envoi `
+      + `${run.guards.length} fois, puis l'a laissé passer${filesNote(run.guards)}. Des changements de la version commune ont pu être perdus : à relire.`);
+  }
   // No journal proves nothing either way: a discreet note, never an alert (no red card for it).
   const note = runs.some((r) => ['build', 'bugfix', 'foundation', 'audit', 'ui-polish', 'hunt'].includes(r.stage))
     ? null : "_Pas de journal de construction dans cette PR : les skills utilisés n'ont pas pu être vérifiés._";
@@ -344,6 +364,7 @@ export function summarize(runs, { stages = {}, ui = false, small = false } = {})
   const route = routeLine(runs, { small });
   const parallel = parallelLine(runs);
   const lane = laneLine(runs);
+  const guard = guardLine(runs);
   const body = [
     FABRICATION_MARKER,
     '## Fabrication',
@@ -354,6 +375,7 @@ export function summarize(runs, { stages = {}, ui = false, small = false } = {})
     '',
     ...(route ? [route, ''] : []),
     ...(lane ? [lane, ''] : []),
+    ...(guard ? [guard, ''] : []),
     ...(parallel ? [parallel, ''] : []),
     `**Preuve TDD** : ${proof}`,
     '',
