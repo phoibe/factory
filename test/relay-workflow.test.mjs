@@ -8,8 +8,8 @@ import { join } from 'node:path';
 
 const yml = readFileSync(new URL('../.github/workflows/relay.yml', import.meta.url), 'utf8');
 // The text of one top-level job (two-space indented key) up to the next one.
-const job = (name) => {
-  const m = new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z][\\w-]*:\\n|(?![\\s\\S]))`, 'm').exec(yml);
+const job = (name, text = yml) => {
+  const m = new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z][\\w-]*:\\n|(?![\\s\\S]))`, 'm').exec(text);
   assert.ok(m, `job ${name}`);
   return m[1];
 };
@@ -156,22 +156,90 @@ test('a refused right is told apart from an outage', () => {
 });
 
 // Issue #726: every `gh api` call of a job needs the matching right in that job's permissions, else GitHub answers 403
-// on a private repository. The jobs are read from the file; an unknown API path fails here until it is mapped.
-test('every gh api call of a relay job has the matching right in the job\'s permissions', () => {
+// on a private repository. The jobs are read from the workflow text; a call that is not understood is a problem too,
+// so a new form of call can never slip past unchecked.
+// One `gh api` call, from the words after `gh api` up to the end of the shell command: its path and whether it writes.
+// Options may come before or after the path, with their value (`-X POST`, `--method=PATCH`, `-H …`, `--jq …`).
+const ghApiValued = new Set(['-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '-q', '--jq', '-t', '--template', '--input', '-p', '--preview', '--hostname', '--cache']);
+const ghApiSends = new Set(['-f', '--raw-field', '-F', '--field', '--input']);
+function ghApiCall(rest) {
+  const words = [];
+  for (const m of rest.matchAll(/"[^"]*"|'[^']*'|[^\s"']+/g)) {
+    if (/^(\)|\||&&|;|\\|\d?>.*)$/.test(m[0])) break;
+    words.push(m[0].replace(/^(["'])(.*)\1$/, '$2'));
+  }
+  let path, method, sends = false;
+  for (let i = 0; i < words.length; i++) {
+    const [opt, inline] = words[i].startsWith('--') ? words[i].split(/=(.*)/s) : [words[i]];
+    if (!opt.startsWith('-')) { if (path === undefined) path = opt; continue; }
+    if (ghApiSends.has(opt)) sends = true;
+    if (!ghApiValued.has(opt)) continue;
+    const value = inline ?? words[++i];
+    if (opt === '-X' || opt === '--method') method = String(value).toUpperCase();
+  }
+  const m = /^\/?repos\/(?:\$GITHUB_REPOSITORY|\$\{\{ github\.repository \}\}|[^/\s]+\/[^/\s]+)\/(.+)$/.exec(path || '');
+  return m && { path: m[1], writes: (method || (sends ? 'POST' : 'GET')) !== 'GET' };
+}
+
+function ghApiProblems(text) {
   const rights = [[/^pulls\b/, 'pull-requests'], [/^issues\b/, 'issues'], [/^(contents|compare|commits|git)\b/, 'contents'], [/^deployments\b/, 'deployments'], [/^actions\b/, 'actions']];
-  const names = [...yml.slice(yml.search(/^jobs:\n/m)).matchAll(/^  ([a-z][\w-]*):\n/gm)].map((m) => m[1]);
+  const names = [...text.slice(text.search(/^jobs:\n/m)).matchAll(/^  ([a-z][\w-]*):\n/gm)].map((m) => m[1]);
+  const problems = [];
   let calls = 0;
   for (const name of names) {
-    const text = job(name);
-    const perms = /\n    permissions:\n((?: {6}[^\n]*\n)+)/.exec(text)?.[1] || '';
-    for (const m of text.matchAll(/gh api (?:-\S+ )*"?repos\/(?:\$GITHUB_REPOSITORY|\$\{\{ github\.repository \}\}|[^/\s"]+\/[^/\s"]+)\/([^"\s]+)/g)) {
+    const body = job(name, text);
+    const perms = /\n    permissions:\n((?: {6}[^\n]*\n)+)/.exec(body)?.[1] || '';
+    // Every occurrence counts: one that is not understood is a problem, never skipped.
+    for (const m of body.matchAll(/\bgh api\b([^\n]*)/g)) {
       calls++;
-      const right = rights.find(([re]) => re.test(m[1]))?.[1];
-      assert.ok(right, `${name}: unknown API path ${m[1]}`);
-      assert.match(perms, new RegExp(`^ {6}${right}: (read|write)\\b`, 'm'), `${name}: ${m[1]} needs ${right}`);
+      const call = ghApiCall(m[1]);
+      if (!call) { problems.push(`${name}: gh api call not understood:${m[1]}`); continue; }
+      const right = rights.find(([re]) => re.test(call.path))?.[1];
+      if (!right) { problems.push(`${name}: unknown API path ${call.path}`); continue; }
+      const level = call.writes ? 'write' : '(read|write)';
+      if (!new RegExp(`^ {6}${right}: ${level}\\b`, 'm').test(perms)) problems.push(`${name}: ${call.path} needs ${right}: ${call.writes ? 'write' : 'read'}`);
     }
   }
+  return { calls, problems };
+}
+
+test('every gh api call of a relay job has the matching right in the job\'s permissions', () => {
+  const { calls, problems } = ghApiProblems(yml);
+  assert.deepEqual(problems, []);
   assert.ok(calls >= 3, `only ${calls} gh api calls found`);
+});
+
+// The check itself, on altered copies of the workflow (the real file is never touched).
+const withLineAfter = (anchor, line) => {
+  assert.ok(yml.includes(anchor), anchor);
+  return yml.replace(anchor, `${anchor}\n          ${line}`);
+};
+const headAnchor = '          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"';
+
+test('the gh api check sees a call written with options that take a value or with a leading slash', () => {
+  for (const call of ['gh api -X POST "repos/$GITHUB_REPOSITORY/deployments"', 'gh api "/repos/$GITHUB_REPOSITORY/deployments"', 'gh api --method GET -H "Accept: x" repos/$GITHUB_REPOSITORY/deployments --jq .']) {
+    assert.notDeepEqual(ghApiProblems(withLineAfter(headAnchor, call)).problems, [], call);
+  }
+});
+
+test('the gh api check fails on a call it does not understand', () => {
+  assert.notDeepEqual(ghApiProblems(withLineAfter(headAnchor, 'gh api graphql -f query=x')).problems, []);
+});
+
+test('the gh api check asks for write on a call that changes something', () => {
+  // The checks job may read pull requests; it may not write them.
+  for (const call of ['gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/1"', 'gh api --method=DELETE "repos/$GITHUB_REPOSITORY/pulls/1"', 'gh api "repos/$GITHUB_REPOSITORY/pulls/1" -f title=x']) {
+    assert.notDeepEqual(ghApiProblems(withLineAfter(headAnchor, call)).problems, [], call);
+  }
+  assert.deepEqual(ghApiProblems(withLineAfter(headAnchor, 'gh api -X GET "repos/$GITHUB_REPOSITORY/pulls/1" --jq .title')).problems, []);
+});
+
+test('the gh api check fails when the checks job loses its right to read pull requests', () => {
+  const line = /\n {6}pull-requests: read[^\n]*/.exec(job('checks'))?.[0];
+  assert.ok(line, 'the checks job reads pull requests');
+  const at = yml.indexOf(line, yml.indexOf('\n  checks:\n'));
+  const altered = yml.slice(0, at) + yml.slice(at + line.length);
+  assert.ok(ghApiProblems(altered).problems.some((p) => p.startsWith('checks: ')));
 });
 
 test('the report job receives what the checks found', () => {

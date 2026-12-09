@@ -761,6 +761,7 @@ export function eventsPart(ctx) {
     // rights. Blocked at once, like a long outage, so that « réessaie » relaunches the checks once it is fixed.
     if (cause === 'denied') {
       const same = known?.sha === pr.head.sha ? known : null;
+      if (same?.blocked) { log('checks could not start: GitHub refused the workflow a right -> already blocked for this commit'); return; }
       await gh.updateIssue(pr.number, { body: writeOutage(pr.body, { sha: pr.head.sha, since: same?.since ?? nowMs, tries: same?.tries ?? 0, next: null, blocked: true }) });
       log('checks could not start: GitHub refused the workflow a right -> block');
       const issueNumber = linkedIssue(pr.body) || branchIssue(pr);

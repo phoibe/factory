@@ -2037,6 +2037,18 @@ test('outage: a refused right blocks the card at once, no agent and no retry, an
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.checks));
 });
 
+// A second « denied » report on the same commit (a replayed report, a re-run of the job) adds nothing: the card is
+// already blocked and the owner already told.
+test('outage: a refused right reported twice on the same commit tells the owner once', async () => {
+  const { gh } = outageWorld(null, { prLabels: [L.checks] });
+  const sent = [];
+  for (const now of [T, T + 60_000]) {
+    await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', transient: 'denied', pr: 10, sha: 'abc', now });
+  }
+  assert.equal(gh.calls.filter((c) => c[0] === 'comment').length, 1);
+  assert.equal(sent.length, 0);
+});
+
 test('outage: a real test failure still goes to the agent, and the outage is forgotten', async () => {
   const { gh, pr } = outageWorld({ sha: 'abc', since: T, tries: 2, told: true });
   const sent = [];
