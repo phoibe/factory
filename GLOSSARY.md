@@ -118,6 +118,24 @@ _À éviter_ : aller-retour, itération, boucle
 Sur la voie rapide, la relecture qui suit les corrections de la relecture finale : elle ne relit que ces corrections, une seule fois. Si elle trouve encore un problème bloquant, la demande quitte la voie rapide et reprend ses tours de relecture habituels.
 _À éviter_ : tour de relecture (qui relit tout le changement), mini-revue, relecture légère
 
+## Contrôles automatiques
+
+**Contrôle instable** :
+Un contrôle automatique qui échoue puis passe à la relance alors que rien n'a changé dans la modification : son résultat dépend du moment, pas du code. Il ne bloque pas la demande et ne compte pas comme une tentative de correction.
+_À éviter_ : test flaky, test capricieux, faux rouge, échec aléatoire
+
+**Relance d'un contrôle** :
+Le second passage, unique, d'un contrôle automatique qui vient d'échouer, sur la même modification et avant tout envoi de l'agent ; c'est elle qui sépare un contrôle instable d'un vrai échec.
+_À éviter_ : retry, nouvel essai, tentative (qui désigne une correction par l'agent)
+
+**Panne passagère** :
+Un échec des contrôles automatiques qui vient de GitHub, du réseau ou d'une machine absente, et non du code ; la factory réessaie plus tard d'elle-même, sans envoyer l'agent.
+_À éviter_ : contrôle instable (qui vient d'un test du projet), erreur réseau, incident
+
+**Mélange** :
+La modification d'une demande réunie avec la version du moment du projet, c'est-à-dire avec tout ce qui a été intégré depuis qu'elle a été écrite ; c'est lui que les contrôles automatiques vérifient et qui est intégré.
+_À éviter_ : résultat de la fusion, merge, branche à jour
+
 ## Vérification de portée
 
 **Vérification de portée** :
