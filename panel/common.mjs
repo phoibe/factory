@@ -1,7 +1,7 @@
 // What every screen of the panel shares (issue #560): who is signed in, which project is open, what is shown, the
 // reset each screen declares, the « something unsaved » registry, the actions a part offers the others, the board gate.
 // Imports only pure modules, so Node can load it for its tests.
-import { linkKind, sessionKeys } from './lib.mjs';
+import { cleanLink, sessionKeys } from './lib.mjs';
 import { READ_TOKEN_KEY } from './chat.mjs';
 
 export const TOKEN_KEY = 'factory.token';
@@ -16,16 +16,20 @@ export const store = {
   keys: () => { try { return Object.keys(localStorage); } catch { return []; } },
 };
 
-// The address at load (issue #736, ADR 0055): a link never carries a token, and a token found in one is never read.
+// The address (issue #736, ADR 0055): a link never carries a token, and a token found in one is never read.
 // The phone mark (#telephone) is remembered under PHONE_KEY: the login then offers the phone's own 90-day token.
-// An old link (#jeton=…, #lecture=…, whatever its shape) only sets `oldLink`: screen-login.mjs says it is refused.
-// Either way the fragment is wiped from the address bar.
+// An old link (#jeton=…, ?jeton=…, whatever its shape) only says 'old': screen-login.mjs says it is refused.
+// Every fragment, and any token in the query, is wiped from the address bar. Read at load, and again on each
+// `hashchange` (a link opened in a tab where the panel is already open does not reload it, see screen-login.mjs).
 export const PHONE_KEY = 'factory.phone';
 export const isPhone = () => store.get(PHONE_KEY) === '1';
-const arrived = linkKind(location.hash);
-if (arrived === 'phone') store.set(PHONE_KEY, '1');
-if (arrived) history.replaceState(null, '', location.pathname + location.search);
-export const oldLink = arrived === 'old';
+export function readLink() {
+  const { kind, search, wipe } = cleanLink(location.hash, location.search);
+  if (kind === 'phone') store.set(PHONE_KEY, '1');
+  if (wipe) history.replaceState(null, '', location.pathname + search);
+  return kind;
+}
+export const oldLink = readLink() === 'old';
 // `readToken`: the only token the chat server ever receives: it can read the projects, never change them (issue #395).
 export const app = { token: store.get(TOKEN_KEY), readToken: store.get(READ_TOKEN_KEY), catalog: undefined, defaults: undefined, projects: [], current: null };
 // Ask the browser not to clear the token when it tidies its storage (mobile browsers do).

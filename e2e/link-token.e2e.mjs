@@ -101,3 +101,50 @@ test('après « Se déconnecter », mon téléphone propose toujours un jeton de
     await page.locator('#login-phone').waitFor();
   });
 });
+
+test('un ancien lien ouvert dans l\'onglet où le panneau est déjà ouvert est effacé et refusé aussi', async () => {
+  await withPanel({ readToken: true }, async ({ page, url }) => {
+    const calls = apiCalls(page);
+    await page.goto(url);
+    await page.locator('#project-view').waitFor();
+    await page.goto(`${url}#jeton=autre`);
+    await page.locator('#toast').getByText(OLD_LINK, { exact: true }).waitFor();
+    await wiped(page);
+    assert.ok(!page.url().includes('autre'), page.url());
+    assert.deepEqual(await stored(page), ['test', 'github_pat_lecture']);
+    assert.deepEqual(calls.filter((c) => c.includes('autre')), []);
+  });
+});
+
+test('le lien du téléphone ouvert dans un onglet déjà sur la page de connexion propose le jeton de 90 jours', async () => {
+  await withPanel({ token: false }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('#login').waitFor();
+    await page.goto(`${url}#telephone`);
+    await page.locator('#login-phone').waitFor();
+    await wiped(page);
+    assert.equal((await createLink(page)).searchParams.get('expires_in'), '90');
+  });
+});
+
+test('un jeton dans la requête de l\'adresse est effacé et refusé, les autres réglages de l\'adresse restent', async () => {
+  await withPanel({ token: false }, async ({ page, url }) => {
+    const calls = apiCalls(page);
+    const address = `${url}?largeur&Jeton=autre`;
+    await page.goto(address);
+    await page.locator('#login-error').getByText(OLD_LINK, { exact: true }).waitFor();
+    await page.waitForFunction(() => !location.href.includes('autre'));
+    assert.match(new URL(page.url()).search, /largeur/);
+    assert.deepEqual(await stored(page), [null, null]);
+    assert.deepEqual(calls.filter((c) => c.includes('autre') && !c.startsWith(`${address} `)), [], 'only the page itself was asked with that address');
+  });
+});
+
+test('même si le panneau ne se charge pas, un ancien lien quitte la barre d\'adresse', async () => {
+  await withPanel({ token: false }, async ({ page, url }) => {
+    await page.route('**/app.mjs*', (route) => route.abort());
+    await page.goto(`${url}?largeur&jeton=autre#lecture=autrelecture`);
+    await page.waitForFunction(() => !location.href.includes('autre'));
+    assert.match(new URL(page.url()).search, /largeur/);
+  });
+});

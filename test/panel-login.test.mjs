@@ -14,6 +14,7 @@ const stored = {};
 set('localStorage', Object.create({ getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = String(v); }, removeItem: (k) => { delete stored[k]; } }));
 set('location', { hash: '', pathname: '/panel/', search: '' });
 set('history', { replaceState() {} });
+set('window', { addEventListener() {} });
 const $ = (id) => document.getElementById(id);
 
 const { provide, app, openBoardGate, TOKEN_KEY } = await import('../panel/common.mjs');

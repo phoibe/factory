@@ -1,6 +1,6 @@
 import { errorText } from './errors.mjs';
 import { tokenCreateUrl, OLD_LINK } from './lib.mjs';
-import { TOKEN_KEY, $, store, app, toast, resetSession, show, call, isPhone, oldLink } from './common.mjs';
+import { TOKEN_KEY, $, store, app, toast, resetSession, show, call, isPhone, oldLink, readLink } from './common.mjs';
 
 $('login-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -23,8 +23,17 @@ export function dressLogin() {
 dressLogin();
 
 // An old link (a token in the address, refused since issue #736): signed in, a toast; signed out, under the field.
-export function tellOldLink() {
-  if (!oldLink) return;
+function sayOldLink() {
   if (app.token) toast(OLD_LINK);
   else $('login-error').textContent = OLD_LINK;
 }
+export function tellOldLink() {
+  if (oldLink) sayOldLink();
+}
+// A link opened in a tab where the panel is already open only changes the fragment: no reload, so the address is read
+// and wiped again here, for the whole life of the page (whoever is signed in).
+window.addEventListener('hashchange', () => {
+  const kind = readLink();
+  if (kind === 'phone') dressLogin();
+  if (kind === 'old') sayOldLink();
+});
