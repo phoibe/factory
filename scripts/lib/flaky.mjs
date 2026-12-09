@@ -31,12 +31,13 @@ export function flakyIssueBody({ label, request, url }) {
 export const flakySeenLine = ({ request, url }) => `Vu de nouveau dans la demande #${request}${detail(url)}.`;
 
 // The owner's message on the PR. `proceeds`: the other checks are green, the request goes on.
-// `opened` / `existing`: the issue just opened / already open; neither: it could not be opened.
-export function flakyMessage({ label, issue, existing = false, opened = false, proceeds = false, url = null }) {
+// `opened` / `existing`: the issue just opened / already open (`noted`: this case was added to it); neither: it could not be opened.
+export function flakyMessage({ label, issue, existing = false, noted = true, opened = false, proceeds = false, url = null }) {
   let text = `Le contrôle « ${label} » a échoué puis est passé à la relance, sans que rien n'ait changé : il est instable.`;
   if (proceeds) text += ' La demande continue normalement.';
   if (issue && opened) text += ` J'ai ouvert la demande #${issue} pour le rendre fiable.`;
-  else if (issue && existing) text += ` Je l'ai noté dans la demande #${issue}, déjà ouverte pour le rendre fiable.`;
+  else if (issue && existing && noted) text += ` Je l'ai noté dans la demande #${issue}, déjà ouverte pour le rendre fiable.`;
+  else if (issue && existing) text += ` La demande #${issue} est déjà ouverte pour le rendre fiable.`;
   else text += " Je n'ai pas pu ouvrir de demande pour le rendre fiable.";
   return text + detail(url);
 }

@@ -563,12 +563,15 @@ export function eventsPart(ctx) {
       if (comments.some((c) => (c.body || '').includes(seen))) continue;
       let issue = null;
       let existing = false;
+      let noted = false;
       try {
         const found = ((await gh.listOpenIssues()) || []).find((i) => !i.pull_request && names(i.labels).includes(L.bug) && String(i.body || '').includes(flakyIssueMark(label)));
         if (found) {
-          await gh.comment(found.number, say(flakySeenLine({ request, url })));
+          // The issue exists whatever happens to the line: the PR message names it even when the line was refused.
           issue = found.number;
           existing = true;
+          await gh.comment(found.number, say(flakySeenLine({ request, url })));
+          noted = true;
         } else {
           ({ number: issue } = await gh.createIssue(flakyTitle(label), flakyIssueBody({ label, request, url }), [L.bug, L.kept]));
           await handle({ kind: 'issue', event: 'issues', action: 'opened', number: issue, labels: [L.bug, L.kept], fromOwner: true, fromAgent: false, openedRecently: false })
@@ -577,9 +580,9 @@ export function eventsPart(ctx) {
       } catch (e) {
         if (isRateLimited(e)) throw e;
         log(`unstable check « ${label} »: ${e.message}`);
-        issue = null;
+        if (!existing) issue = null;
       }
-      await gh.comment(prNumber, `${seen}\n${say(flakyMessage({ label, issue, existing, opened: Boolean(issue) && !existing, proceeds, url }))}`);
+      await gh.comment(prNumber, `${seen}\n${say(flakyMessage({ label, issue, existing, noted, opened: Boolean(issue) && !existing, proceeds, url }))}`);
     }
   }
 

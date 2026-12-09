@@ -96,6 +96,19 @@ test('the same check unstable again while its issue is open: one more line, no s
   assert.match(flakySaid(gh)[0], /Je l'ai noté dans la demande #50, déjà ouverte pour le rendre fiable\./);
 });
 
+test('the line on the open issue could not be posted: the PR message still names that issue', async () => {
+  const gh = fakeGh(fresh({ issues: [{ number: 1, labels: [L.feature, L.building] }, bugIssue()] }));
+  const comment = gh.comment;
+  gh.comment = async (n, body) => { if (n === 50) throw new Error('500'); return comment(n, body); };
+  const { relay } = make(gh);
+  await relay.report({ result: 'success', pr: 10, sha: 'abc', runId: '77', flaky: ['Tests'], preview: passed });
+  assert.equal(created(gh).length, 0);
+  const said = flakySaid(gh)[0];
+  assert.match(said, /La demande #50 est déjà ouverte pour le rendre fiable\./);
+  assert.doesNotMatch(said, /Je n'ai pas pu ouvrir/);
+  assert.doesNotMatch(said, /Je l'ai noté/);
+});
+
 test('once that issue is closed, a new case opens a new one', async () => {
   const gh = fakeGh(fresh({ issues: [{ number: 1, labels: [L.feature, L.building] }, bugIssue(false)] }));
   const { relay } = make(gh);
