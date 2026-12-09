@@ -76,6 +76,15 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    Le journal de la PR indique tout seul le parcours (« Parcours : petite demande… ») et la voie rapide (« Voie rapide : … »).
 4. **Code en TDD** (si l'étape tdd est active) : skill `test-driven-development`, test qui échoue d'abord.
    Mets dans la consigne de chaque sous-agent `code` : il charge lui-même le skill `test-driven-development` (outil Skill), lance le test qui échoue avec la commande de test du projet et le voit échouer avant d'écrire le code (c'est la preuve TDD).
+   **« Tests robustes »** : un test ne dépend ni de la formulation exacte d'un message, ni de la vitesse de la machine.
+   - **Pas de dépendance au texte exact** : le test vérifie ce qui compte vraiment (l'action a été refusée, l'état
+     final est le bon, l'alerte est bien partie), il ne compare pas un message mot pour mot. Exception : quand le
+     texte lui-même est ce que la spec fixe (un libellé choisi par le propriétaire), le test peut le vérifier.
+   - **Pas de dépendance à la vitesse** : le test n'attend pas une durée fixe en espérant que la machine aura fini ; il
+     attend que la chose attendue arrive, avec une limite large pour ne pas échouer sur une machine plus lente.
+   Mets aussi cette règle dans la consigne de chaque sous-agent `code` ; elle vaut aussi pour les parcours de l'étape 4 bis.
+   Elle vaut pour les tests écrits à partir de maintenant : les tests existants du projet ne sont pas repris un par
+   un, ils sont corrigés quand ils posent problème.
 4 bis. **Parcours rejoués à chaque livraison** : chaque critère d'acceptation de la spec que l'on peut vérifier
    dans un navigateur devient un test de parcours Playwright dans `e2e/` (un fichier par feature, un test par
    critère, nommé en français avec les mots du critère : « je vois le créneau commun quand tout le monde est libre »).
