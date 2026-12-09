@@ -3,7 +3,7 @@
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { huntStep, countHistory, isDelivery } from '../lib/hunt.mjs';
-import { branchIssue, names } from './shared.mjs';
+import { branchIssue, linkedIssue, names } from './shared.mjs';
 
 export const HUNT_TITLE = 'Chasse aux erreurs répétées';
 const HUNT_BODY = [AGENT_MARKER,
@@ -16,6 +16,8 @@ export function huntPart(ctx) {
   const liveLabels = (...a) => ctx.liveLabels(...a);
   const fromFork = (...a) => ctx.fromFork(...a);
   const handle = (...a) => ctx.handle(...a);
+
+  const startHuntCard = (number, labels) => handle({ kind: 'issue', event: 'issues', action: 'opened', number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
 
   const closedOf = (label) => gh.paginate(`/repos/{repo}/issues?state=closed&labels=${encodeURIComponent(label)}&per_page=100`);
   const openCards = async (label) => ((await gh.listIssues({ labels: label })) || []).filter((i) => !i.pull_request);
@@ -34,8 +36,10 @@ export function huntPart(ctx) {
   // with nothing found. A due hunt that cannot open now (pause, framing, old instructions) keeps its count for a later tick.
   async function ensureHunt(closed = []) {
     if (!gh.getState || !gh.setState || !gh.createIssue) return;
+    const hunts = await openCards(L.hunt);
+    await startStranded(hunts, closed);
     const saved = await gh.getState('hunt');
-    const busy = (await openCards(L.hunt)).length > 0 || (await openCards(L.audit)).length > 0;
+    const busy = hunts.length > 0 || (await openCards(L.audit)).length > 0;
     const merged = closed.filter((p) => p?.merged_at && !fromFork(p) && branchIssue(p));
     let step;
     if (!saved) {
@@ -61,11 +65,28 @@ export function huntPart(ctx) {
     if ((await openCards(L.project)).length) return log('hunt: due, held by the framing');
     if (!(await gh.getContent('.factory/stages/hunt.md'))) return log('hunt: due, the project instructions do not know the hunt yet');
     const card = await gh.createIssue(HUNT_TITLE, HUNT_BODY, [L.hunt, L.kept]);
-    await gh.setState('hunt', { count: 0, last: step.state.last });
     log(`hunt: card #${card.number} opened`);
-    const labels = await liveLabels(card.number);
-    await handle({ kind: 'issue', event: 'issues', action: 'opened', number: card.number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
+    // A counter not saved here is not lost: the open card holds it at 0 at the next tick. The card starts all the same.
+    await gh.setState('hunt', { count: 0, last: step.state.last }).catch((e) => log(`hunt: counter not saved: ${e.message}`));
+    await startHuntCard(card.number, await liveLabels(card.number));
   }
 
-  return { ensureHunt, firstCount, closedOf, openCards };
+  // A card created but never started (an answer lost after its creation): it carries only `hunt` and `kept`, autoPick
+  // leaves it alone and, open, it holds the count at 0, so no hunt would ever run again. It is started like a new one.
+  // Any other factory label (queued, building, blocked, a relaunch waiting…) or a PR naming it means it is moving.
+  async function startStranded(hunts, closed) {
+    const bare = hunts.filter((i) => names(i.labels).every((l) => !l.startsWith('factory:') || l === L.hunt || l === L.kept));
+    if (!bare.length) return;
+    const linked = new Set([...((await gh.listPulls?.().catch(() => null)) || []), ...closed].filter((p) => !fromFork(p))
+      .flatMap((p) => [linkedIssue(p.body), branchIssue(p)]).filter(Boolean));
+    for (const card of bare) {
+      if (linked.has(card.number)) continue;
+      const labels = await liveLabels(card.number);
+      if (!labels.every((l) => !l.startsWith('factory:') || l === L.hunt || l === L.kept)) continue;
+      log(`hunt: card #${card.number} never started, started now`);
+      await startHuntCard(card.number, labels);
+    }
+  }
+
+  return { ensureHunt, startStranded, startHuntCard, firstCount, closedOf, openCards };
 }

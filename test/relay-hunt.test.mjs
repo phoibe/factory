@@ -220,3 +220,47 @@ test('first run while the closed PRs could not be read: the merges already in th
   assert.equal(huntCards(gh).length, 0);
   assert.equal(world.refs.hunt.count, 40);
 });
+
+// Final review of #708: a card created but never started (an answer lost after the creation) would hold the count at
+// 0 for ever, autoPick skipping it. The guard starts it at a later tick, once, like ensureHunt does.
+// First launches only: in this world no agent ever answers, so the guard relaunches a building card at every tick.
+const launchesOf = (sent, n) => sent.map((s) => payloadOf(s.init.body)).filter((p) => p.issue === n && !p.relaunch);
+
+test('the card created but GitHub\'s answer lost: a later tick starts it, once', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, [delivered([L.feature], at(10))]);
+  world.createLost = true;
+  await tick(gh);
+  world.createLost = false;
+  const sent = [];
+  for (let k = 0; k < 4; k++) await tick(gh, sent);
+  assert.equal(huntCards(gh).length, 1);
+  const card = world.issues.find((i) => i.title === TITLE);
+  assert.ok(card.labels.includes(L.building), card.labels.join(', '));
+  const launches = launchesOf(sent, card.number);
+  assert.equal(launches.length, 1);
+  assert.equal(launches[0].stage, 'hunt');
+});
+
+test('the counter not saved right after the card is created: the card starts all the same', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, [delivered([L.feature], at(10))]);
+  const real = gh.setState;
+  let failed = false;
+  gh.setState = async (name, v) => { if (name === 'hunt' && v.count === 0 && !failed) { failed = true; throw new Error('502 Bad Gateway'); } return real(name, v); };
+  const sent = [];
+  for (let k = 0; k < 3; k++) await tick(gh, sent);
+  assert.equal(huntCards(gh).length, 1);
+  const card = world.issues.find((i) => i.title === TITLE);
+  assert.ok(card.labels.includes(L.building), card.labels.join(', '));
+  assert.equal(launchesOf(sent, card.number).length, 1);
+  assert.deepEqual(world.refs.hunt, { count: 0, last: at(10) });
+});
+
+test('a hunt card already moving (blocked, or with its PR) is never started again', async () => {
+  const pr = { number: 900, state: 'open', body: 'Closes #42', head: { ref: 'claude/issue-42-chasse', repo: { full_name: REPO } }, labels: [] };
+  const issues = [{ number: 41, labels: [L.hunt, L.kept, L.blocked] }, { number: 42, labels: [L.hunt, L.kept] }];
+  const { gh } = huntWorld({ hunt: { count: 0, last: at(0) }, issues, prs: [pr] });
+  const sent = [];
+  await tick(gh, sent);
+  assert.equal(sent.length, 0);
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && [41, 42].includes(c[1])), JSON.stringify(gh.calls));
+});

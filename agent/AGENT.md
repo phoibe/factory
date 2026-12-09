@@ -241,7 +241,7 @@ Les PR sont aussi des issues : labels et commentaires d'une PR passent par `R/is
 
 ## Labels (la machine à états)
 
-Sur l'issue (`factory:feature`, `factory:bug` ou `factory:project` pour le cadrage, `factory:audit` pour une review générale et `factory:ui-polish` pour une amélioration UI, qui passent directement en `factory:building` ; une issue `factory:question` ne change jamais d'état, voir `stages/question.md`) : `factory:grilling` → `factory:spec-review` → `factory:building` (jusqu'au merge) ;
+Sur l'issue (`factory:feature`, `factory:bug` ou `factory:project` pour le cadrage, `factory:audit` pour une review générale, `factory:ui-polish` pour une amélioration UI et `factory:hunt` pour une chasse aux erreurs répétées, qui passent directement en `factory:building` ; une issue `factory:question` ne change jamais d'état, voir `stages/question.md`) : `factory:grilling` → `factory:spec-review` → `factory:building` (jusqu'au merge) ;
 `factory:blocked` quand tu as besoin de lui pour débloquer ; `factory:queued` est géré par la factory.
 Sur la PR : tu poses `factory:checks` (contrôles automatiques ; il se pose même si les contrôles sont désactivés). Si tu
 as poussé des captures, la factory les publie puis pose elle-même `factory:visual-review` (captures à valider) : la carte
