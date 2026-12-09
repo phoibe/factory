@@ -10,8 +10,10 @@ export const SHOTS_BRANCH = 'claude/factory-assets';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // The checks job's own timeout-minutes in relay.yml: each of its two passes (the checks, then the one re-run of the red
-// ones) has the project's « checksMinutes » (30 by default) as its step limit, and the job is a backstop over both.
-export const checksJobMinutes = (minutes) => 2 * (Number(minutes) || 30) + 10;
+// ones) has the project's « checksMinutes » (30 by default) as its step limit, and the job is a backstop over both,
+// never past the 360 minutes GitHub allows a job on its own machines (above, the job would be killed there anyway).
+export const CHECKS_JOB_MAX_MINUTES = 360;
+export const checksJobMinutes = (minutes) => Math.min(2 * (Number(minutes) || 30) + 10, CHECKS_JOB_MAX_MINUTES);
 // Just under that backstop: a cancelled run that lasted this long hit it (a hung step) and was not replaced by a newer
 // run. A pass stopped by its own step limit is reported by the checks job itself (output « timedout »).
 export const checksTimeoutMs = (minutes) => (checksJobMinutes(minutes) - 2) * 60_000;

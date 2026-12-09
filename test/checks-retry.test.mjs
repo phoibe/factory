@@ -99,3 +99,12 @@ test('command line: without --results nothing is retried', () => {
   assert.doesNotMatch(plain.output, /retry=true/);
   assert.match(plain.summary, /❌/);
 });
+
+test('the checks job backstop never goes past the 360 minutes GitHub allows a job', async () => {
+  const { checksJobMinutes, checksTimeoutMs } = await import('../scripts/relay/shared.mjs');
+  assert.equal(checksJobMinutes(30), 70);
+  assert.equal(checksJobMinutes(180), 360);
+  // A job GitHub killed at its limit is read as the time limit, not as a run replaced by a newer one.
+  for (const minutes of [5, 30, 175, 180]) assert.ok(checksTimeoutMs(minutes) < checksJobMinutes(minutes) * 60_000);
+  assert.ok(checksTimeoutMs(180) <= 360 * 60_000 - 60_000);
+});
