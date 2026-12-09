@@ -186,6 +186,12 @@ test('kindParts sets the size apart so the card can show it as a tag', () => {
   assert.deepEqual(kindParts('Bug', false, 14, undefined), ['Bug · demande #14']);
 });
 
+test('kindParts names the request a PR delivers, so its number stays findable on the board', () => {
+  assert.deepEqual(kindParts('Bug', true, 625, undefined, 622), ['Bug · modification #625 · demande #622']);
+  assert.deepEqual(kindParts('Bug', true, 625, undefined, null), ['Bug · modification #625']);
+  assert.deepEqual(kindParts('Bug', false, 622, undefined, 622), ['Bug · demande #622']);
+});
+
 test('humanMinutes never shows « 60 » minutes: it rounds before splitting hours', () => {
   assert.equal(humanMinutes(119.6), '2 h');
   assert.equal(humanMinutes(59.6), '1 h');

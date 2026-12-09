@@ -196,13 +196,17 @@ export function etaText(e) {
 // estimate (see parseEstimate); a PR carries none of its own, and a general review keeps its own route (no size).
 const SIZE_WORDS = { small: 'petite demande', medium: 'demande moyenne', large: 'grande demande' };
 const SIZED = ['Fonctionnalité', 'Bug'];
-export function kindText(kind, isPr, number, size) {
-  return kindParts(kind, isPr, number, size).map((p) => (typeof p === 'string' ? p : p.size)).join('');
+export function kindText(kind, isPr, number, size, request) {
+  return kindParts(kind, isPr, number, size, request).map((p) => (typeof p === 'string' ? p : p.size)).join('');
 }
 
 // The same line in pieces, the size apart ({ size }) so the card shows it as a tag that stands out (issue #381:
 // in plain grey text the owner could not spot it).
-export function kindParts(kind, isPr, number, size) {
+// A PR's card also names the request it delivers (`request`): the owner knows the request's number, and the card
+// stops showing it once the PR replaces it on the board.
+export function kindParts(kind, isPr, number, size, request) {
   const sized = !isPr && SIZED.includes(kind) && SIZE_WORDS[size];
-  return sized ? [`${kind} · `, { size: sized }, ` #${number}`] : [`${kind} · ${isPr ? 'modification' : 'demande'} #${number}`];
+  if (sized) return [`${kind} · `, { size: sized }, ` #${number}`];
+  const of = isPr && Number(request) > 0 && Number(request) !== number ? ` · demande #${Number(request)}` : '';
+  return [`${kind} · ${isPr ? 'modification' : 'demande'} #${number}${of}`];
 }
