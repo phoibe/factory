@@ -130,6 +130,22 @@ test('une suite de branche qui attend se voit au-dessus des colonnes', async () 
   });
 });
 
+// Issue #745: a pass queued on the server before it got almost full goes to its end there (only new tasks go to GitHub),
+// and may still wait for its turn: the card keeps saying so, not that its checks run on GitHub's machines.
+test('serveur presque plein : un passage déjà en file sur le serveur affiche toujours son attente et qui tient la machine', async () => {
+  const full = { machine: 'github', reason: 'full' };
+  const actions = { 'o/r': run(7, 'claude/pdf', step('Machine turn (PR #12)', 'waiting', 5)), 'o/wheel': run(9, 'claude/x', step('Machine turn (PR #629)', 'holding', 3)) };
+  const st = { ...status({ [R]: full, [W]: full }), disk: { free: 4, low: true, full: true } };
+  await withPanel({ repos, names, issues: [PR], actions, factoryFiles: { 'status.json': st } }, async ({ page, url }) => {
+    await page.goto(url);
+    await statusOf(page).waitFor({ timeout: 30_000 });
+    await waitText(page, '.ticket[data-number="12"] .doing', /En attente de la machine, tenue par la PR #629 de Pulsar Wheel/);
+    assert.doesNotMatch(await textOf(page, '.ticket[data-number="12"]'), /machines GitHub/);
+    // The banner still says the server is almost full.
+    await page.locator('#disk-alert').getByText(/presque plein/).waitFor();
+  });
+});
+
 test('un projet sur les machines GitHub ne lit pas les tâches', async () => {
   const actions = { 'o/r': run(7, 'claude/pdf', step('Machine turn (PR #12)', 'waiting', 5)) };
   await withPanel({ repos, names, issues: [PR], actions, factoryFiles: { 'status.json': status({ [R]: { machine: 'github', reason: 'offline' } }) } }, async ({ page, url, reads }) => {
