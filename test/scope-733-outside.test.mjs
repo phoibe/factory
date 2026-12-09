@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { sync } from '../scripts/sync.mjs';
 
-const BASE = '089fb65'; // the code before #733
-const old = (f) => execFileSync('git', ['show', `${BASE}:agent/scripts/${f}`], { encoding: 'utf8' });
+// The scripts as installed before #733, kept as fixtures (.txt so lint and typecheck skip them): CI clones at depth 1.
+const old = (f) => readFileSync(resolve('test/fixtures/pre-733', `${f}.txt`), 'utf8');
 const now = (f) => readFileSync(resolve('agent/scripts', f), 'utf8');
 
 function walk(dir, out = []) {
