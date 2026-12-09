@@ -69,3 +69,4 @@
 {"t":"2026-12-09T23:55:49.579Z","kind":"test","cmd":"CHROMIUM_PATH=… node --test e2e/read-token.e2e.mjs 2>&1 | grep -E \"^# (pass|fail)|not ok\"; npm test 2>&1 | grep -E \"^# (pass|fail)|^not ok\"","ok":true,"id":"toolu_01HBNrPtFCyLPnrfR9MAuqxS"}
 {"t":"2026-12-09T23:56:17.744Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (pass|fail)\"","ok":true,"id":"toolu_01TSZoTBwK2FnezeookWS1jM"}
 {"t":"2026-12-09T23:56:17.780Z","kind":"agent","model":"sonnet","effort":"low","role":"simple","task":"screenshots","label":"Captures","id":"toolu_01SjXPm3DFzYH7k32pEqZjMj"}
+{"t":"2026-12-09T23:58:50.336Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/link-token.e2e.mjs e2e/phone-widths.e2e.mjs e2e/read-token.e2e.mjs e2e/build-stamp.e2e.mjs 2>&1 | grep -E \"^# (pass|fail)\"","ok":true,"id":"toolu_01Hsfd2R82P9uxNnoaKXksMj"}
