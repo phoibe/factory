@@ -212,8 +212,8 @@ function main() {
   const { config } = resolveConfig(raw, catalog);
   const pkgPath = join(projectDir, 'package.json');
   if (!existsSync(pkgPath) && isFactoryRepo(projectDir)) {
-    // The factory itself has no app: its own check is its Node test suite.
-    const c = { id: 'test', label: 'Tests', run: ['node', '--test'] };
+    // The factory itself has no app: its own check is its Node test suite, never a test-like file of packs/ (#732).
+    const c = { id: 'test', label: 'Tests', run: ['node', '--test', 'test/*.test.mjs'] };
     firstPassDone([{ ...c, status: runCheck(c) }, stackResult]);
   }
   if (!existsSync(pkgPath)) {

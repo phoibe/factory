@@ -12,12 +12,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # The token stays out of the checkout: the content brought in below is not reviewed yet. Only the push gets it.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: node scripts/models.mjs --latest
-      - run: node --test
+      # Only the factory's own tests (test/*.test.mjs), never a test-like file of the vendored packs.
+      - run: npm test
       - name: Open the pull request
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,7 +48,8 @@ jobs:
           git checkout -b "$branch"
           git add scripts/lib/models.mjs scripts/lib/prices.mjs
           git commit -m "chore: update model catalog and prices"
-          git push -f origin "$branch"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth" push -f origin "$branch"
           gh pr create --title "Mise à jour mensuelle des modèles" --body-file "$RUNNER_TEMP/pr-body.md" --head "$branch" \
             || gh pr edit "$branch" --body-file "$RUNNER_TEMP/pr-body.md" \
             || echo "::warning::Activez « Allow GitHub Actions to create and approve pull requests » dans Settings → Actions → General."
