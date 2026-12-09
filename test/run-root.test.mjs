@@ -42,3 +42,25 @@ test('the hook command never fails when no factory script is there', () => {
   const r = spawnSync('sh', ['-c', hookCommand('gate.mjs')], { input: '{}', env: { ...process.env, CLAUDE_PROJECT_DIR: mkdtempSync(join(tmpdir(), 'empty-')) } });
   assert.equal(r.status, 0);
 });
+
+// Issue #733: the gate leaves a witness of its session each time it runs; thread.mjs reads only when it is there.
+import { gateWitnessed, witnessGate } from '../agent/scripts/run-root.mjs';
+
+test('the witness of the gate holds for its own session and only while recent', () => {
+  const session = `w${process.pid}${Math.random().toString(36).slice(2, 8)}`;
+  const t = 1_000_000_000_000;
+  assert.equal(gateWitnessed(session, t), false);
+  witnessGate(session, t);
+  assert.equal(gateWitnessed(session, t + 1000), true);
+  assert.equal(gateWitnessed(session, t + 11 * 60_000), false);
+  assert.equal(gateWitnessed(`${session}x`, t + 1000), false);
+});
+
+test('without a session id, only a witness of the last minute counts', () => {
+  const session = `w${process.pid}${Math.random().toString(36).slice(2, 8)}`;
+  const t = Date.now() + 365 * 24 * 3600_000; // later than any witness left by another run
+  witnessGate(session, t);
+  assert.equal(gateWitnessed(null, t + 59_000), true);
+  assert.equal(gateWitnessed('', t + 59_000), true);
+  assert.equal(gateWitnessed(undefined, t + 61_000), false);
+});

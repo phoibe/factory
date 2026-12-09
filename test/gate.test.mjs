@@ -293,3 +293,20 @@ test('the lock refuses the PR while a short check stands for a full review outsi
   assert.equal(res.out.hookSpecificOutput.permissionDecision, 'deny');
   assert.match(res.out.hookSpecificOutput.permissionDecisionReason, /un contrôle court ne suffit que sur la voie rapide/);
 });
+
+// Issue #733: the hook leaves its witness, even in a session that is not a factory run (no journal).
+import { gateWitnessed } from '../agent/scripts/run-root.mjs';
+
+test('the hook leaves the witness of its session whenever it runs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-witness-'));
+  const tmp = mkdtempSync(join(tmpdir(), 'gate-witness-tmp-'));
+  const session = `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+  const res = spawnSync(process.execPath, [new URL('../agent/scripts/gate.mjs', import.meta.url).pathname], {
+    input: JSON.stringify({ ...bash('ls'), session_id: session, tool_use_id: 'tu1', cwd: dir }), encoding: 'utf8',
+    env: { ...process.env, TMPDIR: tmp, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: tmpdir() } });
+  assert.equal(res.status, 0);
+  assert.equal(res.stdout, '');
+  const prev = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
+  try { assert.equal(gateWitnessed(session), true); } finally { if (prev === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = prev; }
+});
