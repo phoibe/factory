@@ -164,3 +164,34 @@ test('a week with no delivery, no bug and no hunt is idle', () => {
   const { rows } = qualityRows([project({ deliveries: [del(day(8), null)], bugs: [daysAgo(7)], rules: [{ at: daysAgo(14), count: 0 }] })], now);
   assert.deepEqual(rows.slice(0, 4).map((r) => r.idle), [false, false, false, true]);
 });
+
+// A project whose closed PRs could not all be read back to the window start (too many of them): the weeks that start
+// before the oldest PR read are not known, so they are not shown at all (neither idle nor empty).
+test('weeks before what was read are not shown, and the summary covers only the shown weeks', () => {
+  const coveredFrom = daysAgo(17); // Sunday 22 Nov: the week of 16 Nov is partly read, the week of 23 Nov fully
+  const { rows, total, delivered } = qualityRows([project({
+    coveredFrom,
+    deliveries: [del(day(8), 2), del(daysAgo(14), 4), del(daysAgo(18), 9), del(daysAgo(40), 9)],
+    bugs: [daysAgo(30)],
+  })], now);
+  assert.deepEqual(rows.map((r) => r.start.getTime()), weekStarts(now).slice(0, 3).map((s) => s.getTime()));
+  assert.ok(rows.every((r) => r.start >= coveredFrom));
+  assert.equal(total.rounds, 3); // (2 + 4) / 2: nothing from the weeks not shown
+  assert.equal(total.bugs, 0);
+  assert.equal(delivered, true);
+});
+
+test('all projects: the weeks shown start at the latest point every project was read from', () => {
+  const { rows } = qualityRows([
+    project({ coveredFrom: daysAgo(30), deliveries: [del(day(8), 1)] }),
+    project({ coveredFrom: daysAgo(5), deliveries: [del(daysAgo(7), 1)] }),
+    project({ deliveries: [del(daysAgo(14), 1)] }),
+  ], now);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].start.getTime(), weekStarts(now)[0].getTime());
+});
+
+test('a project read back to the window start shows the 8 weeks', () => {
+  assert.equal(qualityRows([project({ coveredFrom: null, deliveries: [del(day(8), 1)] })], now).rows.length, QUALITY_WEEKS);
+  assert.equal(qualityRows([project({ coveredFrom: weekStarts(now).at(-1), deliveries: [del(day(8), 1)] })], now).rows.length, QUALITY_WEEKS);
+});

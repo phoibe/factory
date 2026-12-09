@@ -263,7 +263,7 @@ function plan(now) {
 
 const NOTES_KEY = 'factory.quality.notes'; // blob sha → rounds (or null): a note is read once per browser
 const NOTES_KEPT = 500;
-const PULL_PAGES = 3;
+const PULL_PAGES = 10; // a safety cap: the pages normally stop at the window start
 const QUALITY_EMPTY = 'Aucune demande livrée ces 8 dernières semaines.';
 const NOT_ENOUGH = 'Pas encore assez de semaines à montrer.';
 const NO_DATA = 'aucune donnée'; // an empty cell, for screen readers only
@@ -282,15 +282,20 @@ function keepNotes(notes) {
   store.set(NOTES_KEY, JSON.stringify(Object.fromEntries(entries.slice(Math.max(0, entries.length - NOTES_KEPT)))));
 }
 
-// One project's figures since `from`; throws when one of its reads fails.
+// One project's figures since `from`; throws when one of its reads fails. The closed PRs are read page after page until
+// the oldest one read was updated before `from`; when the cap stops the reading first, `coveredFrom` says how far back
+// it went (the weeks before are not known).
 async function readQualityProject(full, from, notes) {
   const pulls = [];
+  let coveredFrom = null;
   for (let page = 1; page <= PULL_PAGES; page++) {
     // The first page is the board's own read (same path): its ETag is shared.
     const { data } = await cachedGet(`/repos/${full}/pulls?state=closed&sort=updated&direction=desc&per_page=100${page > 1 ? `&page=${page}` : ''}`);
     const list = Array.isArray(data) ? data : [];
     pulls.push(...list);
-    if (list.length < 100 || !(new Date(list.at(-1)?.updated_at) >= from)) break;
+    const oldest = new Date(list.at(-1)?.updated_at);
+    if (list.length < 100 || !(oldest >= from)) break;
+    if (page === PULL_PAGES) coveredFrom = oldest;
   }
   const bugs = await cachedGet(`/repos/${full}/issues?labels=factory%3Abug&state=all&since=${from.toISOString()}&per_page=100`);
   const folder = await cachedGet(`/repos/${full}/contents/docs/notes`).then((r) => r.data, (e) => { if (e?.status === 404) return []; throw e; });
@@ -309,7 +314,7 @@ async function readQualityProject(full, from, notes) {
     }
     d.rounds = typeof notes[sha] === 'number' ? notes[sha] : null;
   });
-  return { deliveries: delivered, bugs: bugsOpened(Array.isArray(bugs.data) ? bugs.data : []), rules: returnedRules(pulls) };
+  return { deliveries: delivered, bugs: bugsOpened(Array.isArray(bugs.data) ? bugs.data : []), rules: returnedRules(pulls), coveredFrom };
 }
 
 // Reads every project of the page, then redraws the block if it is still shown. Never awaited by the page.
@@ -376,7 +381,7 @@ function qualityTable(rows, total) {
   const head = el('thead', {}, el('tr', {}, ...['Semaine du', 'Allers-retours', 'Bugs', 'Pièges revenus']
     .map((name, i) => el('th', { scope: 'col', class: i ? 'fig' : '' }, name))));
   const body = el('tbody', {}, ...rows.map((r) => el('tr', { class: r.idle ? 'quality-idle' : null }, el('th', { scope: 'row' }, weekLabel(r.start)), ...qualityFigures(r))),
-    el('tr', { class: 'usage-total' }, el('th', { scope: 'row' }, `${QUALITY_WEEKS} semaines`), ...qualityFigures(total)));
+    el('tr', { class: 'usage-total' }, el('th', { scope: 'row' }, rows.length > 1 ? `${rows.length} semaines` : '1 semaine'), ...qualityFigures(total)));
   return el('table', { class: 'usage-table quality-table', 'aria-label': 'Qualité par semaine' }, head, body);
 }
 
@@ -399,8 +404,9 @@ function qualityBlock() {
   parts.push(qualityPicker(), ...qualityErrors(chosen.filter((r) => r.failed)));
   const readable = chosen.filter((r) => r.data);
   const { rows, total, delivered, enough } = qualityRows(readable.map((r) => r.data), new Date());
-  // Nothing read: the block cannot say that nothing was delivered, only that the reads failed (above).
-  if (!delivered) { if (readable.length) parts.push(el('p', { class: 'usage-empty' }, QUALITY_EMPTY)); }
+  // Nothing read: the block cannot say that nothing was delivered, only that the reads failed (above). Fewer than 8
+  // weeks known: it cannot say « nothing in 8 weeks » either, so the weeks known are shown, even idle.
+  if (!delivered && rows.length === QUALITY_WEEKS) { if (readable.length) parts.push(el('p', { class: 'usage-empty' }, QUALITY_EMPTY)); }
   else {
     parts.push(qualityTable(rows, total));
     if (!enough) parts.push(el('p', { class: 'muted usage-note' }, NOT_ENOUGH));

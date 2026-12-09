@@ -78,8 +78,12 @@ export function bugsOpened(issues) {
 
 // The 8 weekly rows for one project or several (figures added up; the mean is over every noted delivery), then their
 // total. An empty figure is « pas de mesure »; a week with none of the three (idle) is shown muted.
+// A project's `coveredFrom` (a Date, when its closed PRs could not be read back to the window start) is the oldest
+// point it was read from: the weeks starting before it (before the latest one, for several projects) are not known, so
+// they are left out, never shown as idle; the current week always stays. The total covers only the weeks kept.
 export function qualityRows(projects, now) {
-  const starts = weekStarts(now);
+  const covered = Math.max(...(projects || []).map((p) => (p?.coveredFrom instanceof Date ? p.coveredFrom.getTime() : -Infinity)), -Infinity);
+  const starts = weekStarts(now).filter((s, i) => i === 0 || s.getTime() >= covered);
   const end = new Date(starts[0]); end.setDate(end.getDate() + 7);
   const weekOf = (at) => (at >= starts.at(-1) && at < end ? starts.findIndex((s) => at >= s) : -1);
   const acc = starts.map(() => ({ sum: 0, noted: 0, delivered: 0, bugs: 0, rules: null }));

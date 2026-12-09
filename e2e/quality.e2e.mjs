@@ -267,3 +267,34 @@ test('Réessayer relit seulement le projet illisible, sans recharger la page', a
     await noCodeWords(page);
   });
 });
+
+// Many closed PRs (closed without merge, newest first): the block reads further pages until it reaches the window start.
+const closedOnly = (n, fromDays, toDays) => Array.from({ length: n }, (_, i) => {
+  const d = fromDays + ((toDays - fromDays) * i) / n;
+  return { number: 5000 + i, state: 'closed', merged_at: null, updated_at: ago(d), head: { ref: `feature/${i}`, repo: { full_name: 'o/r' } }, body: '' };
+});
+
+test('une demande livrée il y a 7 semaines compte même derrière beaucoup de PR fermées plus récentes', async () => {
+  const busy = { pulls: [...closedOnly(450, 0, 20), merged('claude/issue-40-x', 46)], bugs: [], notes: { 40: endNote(40, 3) } };
+  await withPanel({ repos: ['o/r'], quality: { 'o/r': busy } }, async ({ page, url }) => {
+    await openUsage(page, url);
+    await page.locator('#quality table').waitFor();
+    assert.equal(await page.locator('#quality tbody tr').count(), 9);
+    assert.equal((await figures(page, 8))[0], '3'); // the summary includes the old delivery
+  });
+});
+
+test('quand les PR fermées ne peuvent pas être lues jusqu au début des 8 semaines, les semaines non lues ne sont pas montrées vides', async () => {
+  const flood = { pulls: [...closedOnly(1100, 0, 20), merged('claude/issue-40-x', 46)], bugs: [], notes: { 40: endNote(40, 3) } };
+  await withPanel({ repos: ['o/r'], quality: { 'o/r': flood } }, async ({ page, url }) => {
+    await openUsage(page, url);
+    await page.locator('#quality table').waitFor();
+    const rows = await page.locator('#quality tbody tr').count();
+    assert.ok(rows >= 2 && rows < 9, String(rows)); // fewer weeks than 8, then the summary
+    // No week shown starts before the oldest PR read (about 18 days ago).
+    const oldest = Date.now() - 20 * DAY;
+    const shownWeeks = rows - 1;
+    assert.ok(shownWeeks * 7 * DAY <= Date.now() - oldest + 7 * DAY, String(shownWeeks));
+    await noCodeWords(page);
+  });
+});

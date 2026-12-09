@@ -227,7 +227,8 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         const ours = (rest === '/pulls' && qs.get('state') === 'closed' && !qs.get('base')) || (rest === '/issues' && qs.get('labels') === 'factory:bug')
           || rest === '/contents/docs/notes' || note;
         if (ours && data.fail) return json({ message: 'Server Error' }, 500);
-        if (rest === '/pulls' && ours) return json(data.pulls || []);
+        // Pages of 100, as GitHub (`page`, from 1); the given order is the answer's order.
+        if (rest === '/pulls' && ours) { const pg = Number(qs.get('page') || 1); return json((data.pulls || []).slice((pg - 1) * 100, pg * 100)); }
         if (rest === '/issues' && ours) return json(data.bugs || []);
         if (rest === '/contents/docs/notes') return json(Object.keys(notes).map((n) => ({ name: `${n}.md`, path: `docs/notes/${n}.md`, type: 'file', sha: shaOf(n) })));
         if (note) return note in notes ? json({ content: Buffer.from(notes[note]).toString('base64'), encoding: 'base64', sha: shaOf(note) }) : json({ message: 'Not Found' }, 404);
