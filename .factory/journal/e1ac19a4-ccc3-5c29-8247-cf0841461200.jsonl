@@ -1,0 +1,10 @@
+{"t":"2026-12-09T10:07:41.506Z","kind":"run","stage":"build","issue":705,"pr":null,"repo":"phoibe/factory","models":{"plan":"fable","review":"fable"},"economy":true}
+{"t":"2026-12-09T10:07:58.068Z","kind":"lane","lane":"fast"}
+{"t":"2026-12-09T10:07:58.533Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"fable","role":"plan"}]}
+{"t":"2026-12-09T10:08:10.304Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Règle tests robustes","id":"toolu_01Cnu2Sbg2NtY7Y2fuzAaL2o"}
+{"t":"2026-12-09T10:08:11.245Z","kind":"skill","name":"test-driven-development","id":"toolu_01UmVK2W1dqfKkZc5RLdhbFJ"}
+{"t":"2026-12-09T10:09:32.026Z","kind":"test","cmd":"cat > test/robust-tests-rule.test.mjs <<'EOF'\n// Issue #705: tests written or fixed by the agents depend neither on the exact wording of a message nor on the machine's speed.\nimport { test } from 'nod","ok":false,"id":"toolu_01UAVRbbJwhL8qug45XeUfUd"}
+{"t":"2026-12-09T10:10:17.897Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-09T10:10:19.575Z","kind":"skill","name":"requesting-code-review","id":"toolu_01666R2219DnRGA4YzJL6P8q"}
+{"t":"2026-12-09T10:10:46.953Z","kind":"test","cmd":"python3 - <<'EOF'\nimport pathlib\ndef rep(p, old, new):\n    f = pathlib.Path(p); s = f.read_text(); assert s.count(old) == 1, (p, old); f.write_text(s.replace(old, new))\nrep('agent/stages/build.md',\n\" ","ok":false,"id":"toolu_01LkYvSQ8gZVfcZSppVGBCoY"}
+{"t":"2026-12-09T10:11:56.056Z","kind":"test","cmd":"sed -i \"s|/réécris ce test\\[^.\\]\\*au lieu|/réécris ce test.*?au lieu|\" test/robust-tests-rule.test.mjs && grep -n \"réécris\" test/robust-tests-rule.test.mjs && npm test 2>&1 | grep -E \"^# (tests|pass|f","ok":true,"id":"toolu_01QLBZimR8zvwowNyVn5rmQY"}

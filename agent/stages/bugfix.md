@@ -18,7 +18,8 @@ Un bug signalé dans l'issue. Pas de grilling.
    committer `.factory/journal/`, ne committe rien à ce moment : le journal partira avec la branche de l'étape 2.
    S'il rend une question : pose-la (**une** question simple) sur l'issue, mets `factory:blocked` et termine.
 2. Branche `claude/issue-<n>-fix` depuis `origin/{{base}}`. Un sous-agent du rôle `code` (description `[role:code] [kind:build]`)
-   part de cette analyse : skill `systematic-debugging`, reproduis le bug par un test qui échoue,
+   part de cette analyse : skill `systematic-debugging`, reproduis le bug par un test qui échoue (règle « Tests robustes »
+   de l'étape 4 de `build.md`, à mettre dans sa consigne),
    trouve la cause racine, corrige, le test passe. **Sur la voie rapide**, il reçoit **tels quels** la cause, les
    fichiers et le test de l'analyse, ne réexplore pas le projet et fait dans la même foulée l'essai de l'étape
    3 quater ; si la cause n'est pas celle annoncée, il s'arrête et le dit : lance
