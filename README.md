@@ -26,6 +26,11 @@ Issue / commentaire / PR ──► GitHub Actions (relay.yml) ──► decide()
 
 - Un run n'attend jamais un humain : il pose sa question, change un label et s'arrête. La réponse du
   propriétaire déclenche le run suivant.
+- Un contrôle automatique rouge est relancé une fois sur le même commit avant d'envoyer l'agent. Vert à la
+  relance, c'est un **contrôle instable** : la demande continue et une demande est ouverte pour le rendre fiable
+  (ADR 0042).
+- Les contrôles tournent sur le **mélange** de la PR avec sa branche cible. Si la cible a bougé depuis, ils
+  repartent sur le nouveau mélange avant l'intégration (ADR 0043).
 - Les étapes intelligentes tournent dans une **routine Claude Code** (cloud Anthropic, abonnement du
   propriétaire). Les étapes déterministes (contrôles, merge, file d'attente) tournent dans **GitHub Actions**.
 - Les skills (superpowers, Matt Pocock, impeccable) sont copiés dans `packs/` à un commit figé, et installés
