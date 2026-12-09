@@ -58,7 +58,7 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // their file is `factoryFiles['gauges.json']`, read at each request (a journey may change it on the way).
 // `chatServer.down` (read at each request): the chat server is unreachable, each `/chat` call is recorded in
 // `chatCalls` then refused. `chatServer.saveDelay`: ms GitHub takes to answer a write of the `factory-chat` branch.
-export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {} }, journey) {
+export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {} }, journey) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     try {
@@ -214,6 +214,24 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         if (typeof data === 'number') return json({ message: 'Server Error' }, data);
         const text = data === 'invalid' ? '{ not json' : JSON.stringify(data);
         return json({ content: Buffer.from(text).toString('base64'), encoding: 'base64', sha: 'u' });
+      }
+      // Issue #711: the « Qualité » block's reads of a project given in `quality`.
+      const qualityRepo = req.method() === 'GET' && Object.keys(quality).find((r) => path.startsWith(`/repos/${r}/`));
+      if (qualityRepo) {
+        const data = quality[qualityRepo];
+        const rest = path.slice(`/repos/${qualityRepo}`.length);
+        const qs = new URL(req.url()).searchParams;
+        const note = /^\/contents\/docs\/notes\/(\d+)\.md$/.exec(rest)?.[1];
+        const notes = data.notes || {};
+        const shaOf = (n) => `q${n}-${notes[n].length}`;
+        const ours = (rest === '/pulls' && qs.get('state') === 'closed' && !qs.get('base')) || (rest === '/issues' && qs.get('labels') === 'factory:bug')
+          || rest === '/contents/docs/notes' || note;
+        if (ours && data.fail) return json({ message: 'Server Error' }, 500);
+        // Pages of 100, as GitHub (`page`, from 1); the given order is the answer's order.
+        if (rest === '/pulls' && ours) { const pg = Number(qs.get('page') || 1); return json((data.pulls || []).slice((pg - 1) * 100, pg * 100)); }
+        if (rest === '/issues' && ours) return json(data.bugs || []);
+        if (rest === '/contents/docs/notes') return json(Object.keys(notes).map((n) => ({ name: `${n}.md`, path: `docs/notes/${n}.md`, type: 'file', sha: shaOf(n) })));
+        if (note) return note in notes ? json({ content: Buffer.from(notes[note]).toString('base64'), encoding: 'base64', sha: shaOf(note) }) : json({ message: 'Not Found' }, 404);
       }
       // Issue #651: a dashboard asking for a reading of the top gauges goes to `gaugeAsks`, not to `writes`.
       if (req.method() === 'POST' && path === '/repos/phoibe/factory/actions/workflows/gauges.yml/dispatches') {

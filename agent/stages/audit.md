@@ -176,7 +176,10 @@ les 50 demandes livrées (`.factory/stages/hunt.md`). Les règles sont les même
    protection posée, le cas passé qu'elle aurait refusé (ou « consigne seulement » et ses cas). Puis les familles
    laissées de côté avec leur raison (« à traiter à la prochaine chasse », « non protégée », venue de la factory), ce
    que l'entretien a retiré, remis ou fusionné dans la liste, les idées ouvertes dans la factory (liens, ou la raison
-   si GitHub l'a refusé), et le lien vers la liste « Pièges connus ». Rien trouvé : une seule phrase (« Aucune erreur répétée dans les N dernières
+   si GitHub l'a refusé), et le lien vers la liste « Pièges connus ». Le résumé se termine toujours par la ligne
+   invisible `<!-- factory-rules-returned n=<N> -->`, `<N>` étant le nombre de règles déjà dans les « Pièges connus »
+   dont l'erreur est revenue dans cette chasse (0 si aucune) : le bloc « Qualité » de la page « Consommation » la lit ;
+   y compris quand rien n'est trouvé mais qu'une PR est ouverte quand même (entretien seul). Rien trouvé : une seule phrase (« Aucune erreur répétée dans les N dernières
    modifications. »), plus, s'il y en a, ce que l'entretien a retiré, remis ou fusionné, les idées ouvertes dans la factory, et le lien
    vers la liste si elle existe ;
    rien n'est créé.

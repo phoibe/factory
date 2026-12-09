@@ -156,3 +156,14 @@ test('an error coming from the factory becomes one idea upstream, never twice no
     assert.ok(nine.includes(s), `missing: ${s}`);
   }
 });
+
+test('the hunt summary ends with the count of rules whose error came back (issue #711)', async () => {
+  const { returnedRules } = await import('../panel/quality.mjs');
+  const point9 = between('9. **Résumé « Erreurs répétées »**', 'Puis termine le run');
+  const literal = '<!-- factory-rules-returned n=<N> -->';
+  assert.ok(point9.includes(`\`${literal}\``), 'point 9 names the marker');
+  assert.match(point9, /Pièges connus/);
+  // What the instruction writes is what the panel reads.
+  const body = `Résumé\n${literal.replace('<N>', '3')}`;
+  assert.equal(returnedRules([{ merged_at: '2026-12-08T10:00:00Z', body }])[0].count, 3);
+});
