@@ -155,3 +155,9 @@ This is the last block of the page, so it sets the « end » of peak-end. In the
 - If Pierre could read only one figure in this block, which would it be? Should that figure be the summary row and nothing else, with the weekly rows behind a « Détail par semaine » toggle?
 - Does « Règles revenues » belong on Pierre's screen at all, or is it a factory self-check that belongs in the hunt's own report?
 - Is a week the right unit when a project delivers 0 to 2 requests a week? Would « les 10 dernières demandes livrées » answer the question better than 8 calendar weeks that are mostly empty?
+
+## Re-critique (after fixes 9e5db38, cd74443)
+
+**Design Health Score: 29/40** (was 24/40). Both P1 resolved (« 8 semaines » summary row; one rule for blank cells, idle weeks greyed, hidden « aucune donnée » text). P2 unreadable-project message, labels and date column resolved.
+Fixed after re-critique without new critique: grey line reworded to « Pas encore assez de semaines à montrer. » (no promise of a comparison); dashed empty frame capped at 640 px like the table.
+Left: no « 4 dernières / 4 d'avant » comparison rows (beyond the spec, which asks for week-by-week figures); decimals in Geist Mono kept (figures always in mono per DESIGN.md).
