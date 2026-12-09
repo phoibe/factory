@@ -113,7 +113,7 @@ function closeGeneral(giveFocusBack = false) {
 function wakeAlert() {
   const line = general.wake && !general.wake.unreadable ? wakeLine({ at: general.wake.at }) : null;
   if (!line) return [];
-  return [el('p', { class: 'machine-status machine-alert warn wake-alert', role: 'status' }, line, ' ',
+  return [el('p', { class: 'machine-status machine-alert warn wake-alert' }, line, ' ',
     el('a', { href: WAKE_GUIDE_URL, target: '_blank', rel: 'noopener' }, 'Créer la clé de réveil', el('span', { 'aria-hidden': 'true' }, ' ↗')))];
 }
 

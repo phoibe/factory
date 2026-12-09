@@ -2,9 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { frenchSpaces } from '../panel/stack.mjs';
 import { WAKE_STALE_MS, WAKE_GUIDE_URL, readWake, wakeLine } from '../panel/wake.mjs';
 
-const SENTENCE = "Réveil régulier absent : la clé de réveil n'est pas créée, ou ne marche plus. Vos demandes restent surveillées par les deux autres réveils, qui sautent parfois.";
+const SENTENCE = frenchSpaces("Réveil régulier absent : la clé de réveil n'est pas créée, ou ne marche plus. Vos demandes restent surveillées par les deux autres réveils, qui sautent parfois.");
+
+test('the colon of the sentence never starts a line', () => {
+  assert.match(wakeLine({ at: null, now }), /absent\u00a0:/);
+});
 const now = Date.parse('2026-12-09T20:43:00Z');
 
 test('a run younger than 20 minutes says nothing', () => {
