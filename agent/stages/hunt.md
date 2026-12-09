@@ -12,11 +12,13 @@ la liste « Pièges connus ». Pas de questions, pas de spec à valider : le pro
 3. **Chasse** : suis toute la partie « Chasse aux erreurs répétées » de `.factory/stages/audit.md` (points 1 à 9,
    entretien de la liste et idées pour la factory compris), sur cette branche. Pas de passe design et pas de
    relecture de tout le code : c'est le rôle de la review générale.
-4. **Rien trouvé et rien à nettoyer** (aucune famille à protéger, et l'entretien ne retire, ne remet ni ne fusionne
-   rien) : ne pousse rien et n'ouvre aucune PR. Écris sur l'issue une seule phrase claire (« Aucune erreur répétée dans
-   les N dernières modifications, et la liste « Pièges connus » n'avait rien à nettoyer. », plus les idées ouvertes dans
-   la factory s'il y en a), ajoute à l'issue `factory:close` (sans label de raison) : ce n'est ni un doublon ni
-   une demande obsolète, et termine. En dehors de ce cas, ne ferme jamais cette carte de toi-même.
+4. **Rien de livré** : si rien n'a été livré ni nettoyé (aucune protection livrée, et l'entretien ne retire, ne remet
+   ni ne fusionne rien), il n'y a rien à fusionner : ne pousse rien et n'ouvre aucune PR. Écris sur l'issue un message
+   court : une phrase claire (« Aucune erreur répétée dans les N dernières modifications, et la liste « Pièges connus »
+   n'avait rien à nettoyer. »), plus, s'il y en a, les familles trouvées mais non protégées, avec leur raison, et les
+   idées ouvertes dans la factory. Sans PR, la chasse précédente ne change pas : la prochaine chasse relira ces mêmes
+   modifications et retrouvera ces familles. Ajoute à l'issue `factory:close` (sans label de raison) : ce n'est ni un
+   doublon ni une demande obsolète, et termine. En dehors de ce cas, ne ferme jamais cette carte de toi-même.
 5. **Vérifie** localement (`typecheck`, `lint`, `test`, `build`, et `test:a11y`, `test:e2e` si une protection touche
    l'interface), puis `node .factory/scripts/journal-check.mjs` : il doit dire que rien ne manque.
 6. **PR** (API REST, voir AGENT.md) : le résumé en français pour le propriétaire commence par la section « Erreurs

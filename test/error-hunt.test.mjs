@@ -50,7 +50,7 @@ test('review fixes: carried-over families, trusted bugs only, sorted history, fa
     "l'AGENT.md demande à chaque agent de la lire",
     'Sauf pour la factory elle-même (`repo` et `factory` du payload sont le même dépôt) : corrige alors la source dans `agent/` ou `scripts/`, jamais `.factory/`.',
     '(étape 4 « Hors périmètre » plus haut, pas de `factory:kept`)',
-    "plus, s'il y en a, ce que l'entretien a retiré ou remis, et le lien vers la liste si elle existe"]) {
+    "plus, s'il y en a, ce que l'entretien a retiré, remis ou fusionné, les idées ouvertes dans la factory, et le lien vers la liste si elle existe"]) {
     assert.ok(hunt.includes(s), `missing: ${s}`);
   }
   assert.ok(!hunt.includes('sort=updated'), 'the history is sorted by merge date, not by update');
@@ -117,6 +117,21 @@ test('the hunt reads the end notes first, and the history only for requests with
     assert.ok(hunt.includes(s), `missing: ${s}`);
   }
   assert.ok(point('2. **Lecture par tranches.**', '3. **Familles.**').includes('sans note'), 'slices are for requests without a note');
+});
+
+test('only the notes of the kept modifications are read, never every note of the project (issue #708)', () => {
+  const one = point('1. **Historique à lire.**', '2. **Lecture par tranches.**');
+  assert.ok(one.includes('ne garde que les notes des modifications gardées'), 'notes are limited to the window');
+  assert.ok(!one.includes('cat docs/notes/*.md'), 'old notes, already hunted, are not reread');
+});
+
+test('a hunt that delivers nothing reports unprotected families, and the next hunt rereads them (issue #708)', () => {
+  const stage = readStage();
+  assert.ok(stage.includes("rien n'a été livré ni nettoyé"), 'the no-PR condition');
+  assert.ok(!stage.includes('aucune famille à protéger'), 'ambiguous when families end « non protégée »');
+  for (const s of ['les familles trouvées mais non protégées, avec leur raison', 'la prochaine chasse relira ces mêmes modifications']) {
+    assert.ok(stage.includes(s), `missing: ${s}`);
+  }
 });
 
 test('the hunt cleans the list at every hunt, in a commit the owner can refuse (issue #708)', () => {

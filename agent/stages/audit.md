@@ -75,8 +75,10 @@ Cette partie sert à deux étapes : la review générale (étape 3 quater) et la
 les 50 demandes livrées (`.factory/stages/hunt.md`). Les règles sont les mêmes.
 
 1. **Historique à lire.** Lis d'abord les notes de fin de demande : `docs/notes/<n>.md` sur `{{base}}`, une par
-   demande livrée (`<n>` est le numéro de sa demande, celui de la branche `claude/issue-<n>-…`), d'un seul
-   `cat docs/notes/*.md` ; c'est toi qui les lis. Chaque ligne d'une note (relecture, contrôle resté rouge, remarque
+   demande livrée (`<n>` est le numéro de sa demande, celui de la branche `claude/issue-<n>-…`). Comme pour
+   l'historique, ne garde que les notes des modifications gardées ci-dessous (celles fusionnées depuis la chasse précédente) : les plus anciennes ont
+   déjà été lues par une chasse passée. Lis-les d'un seul `cat` sur leurs fichiers
+   (`cat docs/notes/<n1>.md docs/notes/<n2>.md …`) ; c'est toi qui les lis. Chaque ligne d'une note (relecture, contrôle resté rouge, remarque
    du propriétaire) est une erreur possible de la modification de cette demande. Une note ne pose aucune règle : elle
    compte au point 3 comme les autres erreurs, et une famille demande toujours la même erreur au moins 2 fois. Une
    modification sans note (livrée avant cette règle, ou note oubliée) se lit par l'historique, comme ci-dessous. Liste
@@ -171,7 +173,8 @@ les 50 demandes livrées (`.factory/stages/hunt.md`). Les règles sont les même
    laissées de côté avec leur raison (« à traiter à la prochaine chasse », « non protégée », venue de la factory), ce
    que l'entretien a retiré, remis ou fusionné dans la liste, les idées ouvertes dans la factory (liens, ou la raison
    si GitHub l'a refusé), et le lien vers la liste « Pièges connus ». Rien trouvé : une seule phrase (« Aucune erreur répétée dans les N dernières
-   modifications. »), plus, s'il y en a, ce que l'entretien a retiré ou remis, et le lien vers la liste si elle existe ;
+   modifications. »), plus, s'il y en a, ce que l'entretien a retiré, remis ou fusionné, les idées ouvertes dans la factory, et le lien
+   vers la liste si elle existe ;
    rien n'est créé.
 
 Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire).
