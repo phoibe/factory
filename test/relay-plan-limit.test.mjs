@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRelay } from '../scripts/relay.mjs';
 import { L, SESSION_MARKER, AGENT_MARKER } from '../scripts/lib/labels.mjs';
 import { readRelaunch, relaunchLine } from '../scripts/lib/relaunch.mjs';
-import { markPlanLimit, stopForPlanLimit, readPlanLimitNote } from '../agent/scripts/plan-limit.mjs';
+import { markPlanLimit, stopForPlanLimit, readPlanLimitNote, projectKey } from '../agent/scripts/plan-limit.mjs';
 
 const MIN = 60_000;
 const T0 = Date.parse('2026-11-28T14:30:00Z');
@@ -472,7 +472,7 @@ test('the agent\'s hub write lands but gh reports a timeout: the card stays the 
   };
   const r7 = stopForPlanLimit({ limit: { scope: 'model', family: 'fable', until: null }, run: { repo: 'phoibe/app', issue: 7, pr: null, stage: 'build' }, gh: agentGh, git: () => 'main', now: T0 });
   assert.equal(r7.hubSince ?? null, null, 'the agent believes the hub unwritten');
-  assert.deepEqual(JSON.parse(stored).first, { repo: 'phoibe/app', issue: 7 }, 'but the hub names this card');
+  assert.deepEqual(JSON.parse(stored).first, { key: projectKey('phoibe/app'), issue: 7 }, 'but the hub names this card');
   const state = { issues: [], prs: [], comments: {}, events: {}, hub: JSON.parse(stored) };
   stopped(state, 7, readPlanLimitNote(posted[7]));
   const { relay, gh, alerts } = make(state, { at: T0 + MIN, env: { NTFY_TOPIC: 'topic' } });
