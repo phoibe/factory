@@ -22,6 +22,11 @@ WANTED=2
 # job asking for « self-hosted » (a test suite) ever lands on it; only the short relay jobs ask for it.
 LIGHT_LABEL=factory-leger
 WANTED_LIGHT=2
+# Room one more runner takes (its own copy of the runner software, measured at 683 MB), the archive downloaded once
+# (counted only when the cache holds none), and the share of the disk always left free (issue #745).
+RUNNER_MB=700
+ARCHIVE_MB=250
+KEEP_FREE_PCT=5
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1
@@ -229,7 +234,7 @@ own_number() {
 prune_dead() {
   local id name labels status busy pruned=0
   while read -r id name labels status busy <&3; do
-    [ -n "$id" ] && [ -n "$(own_number "$name")" ] && [ "$status" != online ] || continue
+    [ -n "$id" ] && own_name "$name" && [ "$status" != online ] || continue
     [ -z "$(local_dir "$name")" ] || continue
     gh api -X DELETE "repos/$REPO/actions/runners/$id" >/dev/null
     warn "Runner $name retiré chez GitHub : hors ligne, il n'avait plus de dossier sur ce serveur"
@@ -290,6 +295,10 @@ add_runner() {
   local name=$1 dir=$2 archive token
   shift 2
   [ $# -gt 0 ] || set -- --labels "$LABEL"
+  # Written before anything else of this runner: a relaunch then knows it was started and not finished
+  # (clean_half_installed). A disk too full to hold it stops here, before the archive or the registration.
+  printf '%s\n' "$name" | as_runner tee "$(marker_for "${dir##*/}")" >/dev/null \
+    || die "Le serveur n'a plus la place d'écrire quoi que ce soit : rien n'a été ajouté. Faites de la place, puis relancez la commande."
   archive=$(runner_archive)
   runner_dependencies "$archive"
   token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
@@ -377,12 +386,8 @@ start_on_boot() {
 
 ensure_runners() {
   say "Runners de $REPO sur le serveur"
-  local host count=0 id name labels status busy dir n extras=""
-  host=$(hostname | tr -c 'A-Za-z0-9-\n' '-')
-  PREFIX="$host-${REPO#*/}-"
-  SLUG=$(printf '%s' "$REPO" | tr '/' '-')
+  local count=0 id name labels status busy dir n extras=""
   CHANGED=0
-  RUNNER_LIST=$(list_runners)
   prune_dead
   clean_leftovers
   # The list comes on fd 3: the commands inside the loop keep the terminal as their input.
@@ -417,6 +422,7 @@ EOF
     if on_github "$name" || exists "$RUNNER_HOME/$SLUG-$n"; then n=$((n + 1)); continue; fi
     add_runner "$name" "$RUNNER_HOME/$SLUG-$n"
     start_on_boot "$RUNNER_HOME/$SLUG-$n"
+    finish_install "$RUNNER_HOME/$SLUG-$n"
     count=$((count + 1)); CHANGED=1; n=$((n + 1))
   done
   # Numbers above $WANTED (left by an earlier install that went wrong): the project keeps runners 1 to $WANTED. Such a
@@ -433,6 +439,7 @@ EOF
       [ -n "$n" ] || continue
       add_runner "$PREFIX$n" "$RUNNER_HOME/$SLUG-$n"
       start_on_boot "$RUNNER_HOME/$SLUG-$n"
+      finish_install "$RUNNER_HOME/$SLUG-$n"
       RUNNER_LIST=$(list_runners)
       count=$((count + 1))
     fi
@@ -466,8 +473,186 @@ ensure_light_runner() {
     if exists "$dir"; then remove_unit "$dir"; root rm -rf "$dir"; fi
     add_runner "$name" "$dir" --no-default-labels --labels "$LIGHT_LABEL"
     start_on_boot "$dir"
+    finish_install "$dir"
   done
   echo "  La factory y envoie les petites étapes dans le quart d'heure (vérification automatique des runners)."
+}
+
+# ---- Place et installations interrompues (issue #745) -------------------------------------------
+# The names this command gives the project's runners on this server, and GitHub's list of them.
+runner_names() {
+  local host
+  host=$(hostname | tr -c 'A-Za-z0-9-\n' '-')
+  PREFIX="$host-${REPO#*/}-"
+  SLUG=$(printf '%s' "$REPO" | tr '/' '-')
+  RUNNER_LIST=$(list_runners)
+}
+
+# Runner $1 was named by this command on this server: « <prefix><n> », « <prefix>leger » or « <prefix>leger-<n> ».
+own_name() {
+  local suffix=${1#"$PREFIX"}
+  [ "$suffix" != "$1" ] || return 1
+  case "$suffix" in leger) return 0 ;; leger-*) suffix=${suffix#leger-} ;; esac
+  case "$suffix" in ''|*[!0-9]*) return 1 ;; esac
+}
+
+# The runner name this command gives the folder called $1 (« <slug>-<n> », « <slug>-leger », « <slug>-leger-<n> »);
+# fails for any other folder name, other projects' included. The name is rebuilt, never read from a file.
+name_for() {
+  local suffix=${1#"$SLUG"-}
+  [ "$suffix" != "$1" ] || return 1
+  case "$suffix" in
+    leger) ;;
+    leger-*) case "${suffix#leger-}" in ''|*[!0-9]*) return 1 ;; esac ;;
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  printf '%s%s' "$PREFIX" "$suffix"
+}
+
+# The file that says the runner of folder $RUNNER_HOME/$1 was started and not finished.
+marker_for() { printf '%s/.installing-%s' "$RUNNER_HOME" "$1"; }
+# The runner of folder $1 is installed and started: its marker goes.
+finish_install() { root rm -f "$(marker_for "${1##*/}")"; }
+
+# GitHub's « id name labels status busy » line for runner $1, empty when GitHub does not list it.
+github_line() { printf '%s\n' "$RUNNER_LIST" | awk -v n="$1" '$2==n { print; exit }'; }
+
+# The runner $1 of folder $2 must be left as it is: its folder belongs to the administrator (installed by hand), or a
+# runner with that name is configured in another folder of this server.
+left_alone() {
+  local here
+  if exists "$2" && [ "$(root stat -c %U "$2" 2>/dev/null || true)" = root ]; then return 0; fi
+  here=$(local_dir "$1")
+  [ -n "$here" ] && [ "$here" != "$2" ]
+}
+
+# Removes runner $1 of folder $2 (GitHub id $3, empty when GitHub does not list it), started and never finished:
+# its service, its folder, its GitHub entry, then its marker (last, so that a cut here is redone next time).
+drop_half_installed() {
+  warn "Runner $1 resté à moitié installé : je le retire avant de recommencer"
+  remove_unit "$2"
+  root rm -rf "$2"
+  if [ -n "$3" ]; then gh api -X DELETE "repos/$REPO/actions/runners/$3" >/dev/null; fi
+  root rm -f "$(marker_for "${2##*/}")"
+  RUNNER_LIST=$(list_runners)
+}
+
+# Runners of this project whose install was cut (marker left by add_runner): removed entirely before anything is
+# added, unless GitHub sees them online (the install did finish: only the marker goes). Light runners cut before the
+# markers existed (folder without a name, runner offline on GitHub) are removed the same way.
+clean_half_installed() {
+  local f base name dir id rname labels status busy n
+  while IFS= read -r f <&3; do
+    [ -n "$f" ] || continue
+    base=${f##*/.installing-}
+    name=$(name_for "$base") || continue
+    dir="$RUNNER_HOME/$SLUG-${name#"$PREFIX"}"
+    read -r id rname labels status busy <<EOF
+$(github_line "$name")
+EOF
+    if [ "$status" = online ] || [ "$busy" = true ] || left_alone "$name" "$dir"; then
+      root rm -f "$(marker_for "${dir##*/}")"
+      continue
+    fi
+    drop_half_installed "$name" "$dir" "$id"
+  done 3<<EOF
+$(root find "$RUNNER_HOME" -mindepth 1 -maxdepth 1 -type f -name '.installing-*' 2>/dev/null || true)
+EOF
+  for n in $(seq 1 "$WANTED_LIGHT"); do
+    if [ "$n" = 1 ]; then base="$SLUG-leger"; else base="$SLUG-leger-$n"; fi
+    name=$(name_for "$base")
+    dir="$RUNNER_HOME/$base"
+    exists "$dir" && [ -z "$(runner_name "$dir")" ] || continue
+    read -r id rname labels status busy <<EOF
+$(github_line "$name")
+EOF
+    [ -n "$id" ] && [ "$status" != online ] && [ "$busy" != true ] || continue
+    left_alone "$name" "$dir" && continue
+    drop_half_installed "$name" "$dir" "$id"
+  done
+}
+
+# The number of runners this run will add (add_runner calls of ensure_runners and ensure_light_runner), light
+# runners included when $1 is 1.
+count_additions() {
+  local light=$1 count=0 add=0 slots=$WANTED extras=0 id name labels status busy dir n
+  while read -r id name labels status busy <&3; do
+    [ -n "$id" ] || continue
+    case ",$labels," in *",$LIGHT_LABEL,"*) continue ;; esac
+    dir=$(local_dir "$name")
+    [ -n "$dir" ] || continue
+    count=$((count + 1))
+    n=$(own_number "$name")
+    [ -n "$n" ] || continue
+    if [ "$n" -le "$WANTED" ]; then slots=$((slots - 1))
+    elif [ "$dir" = "$RUNNER_HOME/$SLUG-$n" ] && [ "${busy:-false}" != true ]; then extras=$((extras + 1)); fi
+  done 3<<EOF
+$RUNNER_LIST
+EOF
+  # The two the project lacks, then one per runner numbered above $WANTED that moves to a free number.
+  if [ "$count" -lt "$WANTED" ]; then add=$((WANTED - count)); slots=$((slots - add)); count=$WANTED; fi
+  while [ "$extras" -gt 0 ]; do
+    if [ "$count" -le "$WANTED" ]; then
+      if [ "$slots" -gt 0 ]; then add=$((add + 1)); slots=$((slots - 1)); fi
+    else count=$((count - 1)); fi
+    extras=$((extras - 1))
+  done
+  if [ "$light" = 1 ]; then
+    for n in $(seq 1 "$WANTED_LIGHT"); do
+      if [ "$n" = 1 ]; then name="${PREFIX}leger"; else name="${PREFIX}leger-$n"; fi
+      on_github "$name" || add=$((add + 1))
+    done
+  fi
+  printf '%s' "$add"
+}
+
+# The nearest folder that exists on the way to $RUNNER_HOME: the disk the runners are (or will be) written to.
+space_target() {
+  local d=$RUNNER_HOME
+  while [ "$d" != / ] && ! exists "$d"; do d=$(dirname "$d"); done
+  printf '%s' "$d"
+}
+
+# The size and free space of that disk, in KB (DISK_TOTAL_KB, DISK_AVAIL_KB). A figure it cannot read stops the
+# script: nothing is installed blind.
+disk_kb() {
+  local out total avail
+  out=$(root df -Pk "$(space_target)" 2>/dev/null) || out=""
+  read -r total avail <<EOF
+$(printf '%s\n' "$out" | awk 'NR==2 { print $2, $4 }')
+EOF
+  case "$total" in ''|*[!0-9]*) total="" ;; esac
+  case "$avail" in ''|*[!0-9]*) avail="" ;; esac
+  if [ -z "$total" ] || [ -z "$avail" ] || [ "$total" -eq 0 ]; then
+    die "Je n'arrive pas à lire la place libre du serveur : rien n'a été installé. Relancez la commande ; si cela recommence, signalez-le."
+  fi
+  DISK_TOTAL_KB=$total
+  DISK_AVAIL_KB=$avail
+}
+
+# A size in KB written in Go with one decimal (« 3,2 Go »), as the owner reads it.
+in_go() {
+  local tenths=$((($1 * 10 + 524288) / 1048576))
+  printf '%d,%d Go' $((tenths / 10)) $((tenths % 10))
+}
+
+# The runner archive is already in the cache: no download to make room for.
+archive_cached() {
+  [ -n "$(root find "$CACHE_DIR" -maxdepth 1 -type f -name 'actions-runner-linux-*.tar.gz' -size +0 2>/dev/null | head -1 || true)" ]
+}
+
+# Adding $1 runners leaves at least $KEEP_FREE_PCT % of the disk free; otherwise it stops with the free space, the
+# space needed and what is missing (sizes only). Nothing to add is never refused.
+check_space() {
+  local n=$1 need required what
+  [ "$n" -gt 0 ] || return 0
+  disk_kb
+  need=$((n * RUNNER_MB * 1024))
+  archive_cached || need=$((need + ARCHIVE_MB * 1024))
+  required=$((need + (DISK_TOTAL_KB * KEEP_FREE_PCT + 99) / 100))
+  [ "$DISK_AVAIL_KB" -lt "$required" ] || return 0
+  if [ "$n" = 1 ]; then what="un runner"; else what="$n runners"; fi
+  die "Pas assez de place sur le serveur pour ajouter $what : place libre $(in_go "$DISK_AVAIL_KB"), place nécessaire $(in_go "$required") (en gardant $KEEP_FREE_PCT % du disque libre), il manque $(in_go $((required - DISK_AVAIL_KB))). Rien n'a été installé : faites de la place, puis relancez la commande."
 }
 
 main() {
@@ -485,6 +670,10 @@ main() {
   if [ -z "$REPO" ]; then choose_project; else case "$REPO" in */*) ;; *) REPO="$OWNER_LOGIN/$REPO" ;; esac; fi
   check_project
   pick_user
+  runner_names
+  clean_half_installed
+  # Nothing is written on the server, and no runner registered, before the room for the whole set is known.
+  check_space "$(count_additions "$light")"
   ensure_user
   install_software
   ensure_runners

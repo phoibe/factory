@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -60,6 +60,19 @@ async function threeRunners({ busy = false } = {}) {
   writeFileSync(join(first.fake, 'runners.txt'), `${first.runners}333 devbox-prive-3 self-hosted,Linux,X64,factory-dev online${busy ? ' true' : ''}\n`);
   return first.fake;
 }
+
+const GB = 1024 * 1024; // in KB, as « df -Pk » counts
+// A fake server folder whose disk has totalKb in all and availKb free (the fake df reads it).
+function disk(totalKb, availKb, fake = mkdtempSync(join(tmpdir(), 'dev-server-'))) {
+  writeFileSync(join(fake, 'df'), `${totalKb} ${availKb}\n`);
+  return fake;
+}
+// What the script must keep free to add n runners (archive not cached yet): n × 700 MB + 250 MB + 5 % of the disk.
+const required = (n, totalKb) => n * 700 * 1024 + 250 * 1024 + Math.ceil((totalKb * 5) / 100);
+// The sizes in Go of the refusal message, in order (free, needed, missing).
+const sizes = (out) => [...out.matchAll(/(\d+),(\d) Go/g)].map((m) => Number(`${m[1]}.${m[2]}`));
+const markers = (fake) => (existsSync(join(fake, 'runners')) ? readdirSync(join(fake, 'runners')).filter((f) => f.startsWith('.installing-')) : []);
+const lineOf = (runners, name) => runners.split('\n').find((l) => l.split(' ')[1] === name) ?? '';
 
 const names = (runners) => runners.trim().split('\n').map((l) => l.split(' ')[1]).sort();
 
@@ -414,6 +427,164 @@ describe('dev-server.sh', { concurrency: true }, () => {
       assert.doesNotMatch(script, new RegExp(`(^|[\\s;(])${name}=`, 'm'), name);
       assert.doesNotMatch(script, new RegExp(`\\$\\{?${name}\\b`), name);
     }
+  });
+
+  test('on a disk without the room, it refuses with the free, needed and missing sizes, before writing anything', async () => {
+    const total = 72 * GB;
+    const r = await run(['phoibe/prive'], { fake: disk(total, 3 * GB) });
+    assert.notEqual(r.code, 0, r.out);
+    const [free, needed, missing] = sizes(r.out);
+    assert.equal(sizes(r.out).length, 3, r.out);
+    assert.equal(free, 3);
+    assert.ok(Math.abs(needed - required(2, total) / GB) <= 0.1, r.out);
+    assert.ok(Math.abs(needed - free - missing) <= 0.1, r.out);
+    assert.ok(!existsSync(join(r.fake, 'runners')), 'no runners folder');
+    assert.deepEqual(markers(r.fake), []);
+    assert.doesNotMatch(r.log, /registration-token|config\.sh|^(sudo )?tar |useradd|apt-get/m);
+    assert.equal(r.runners, '');
+    assert.ok(!r.out.includes(r.fake), 'sizes only, no path');
+  });
+
+  test('several runners to add are checked all at once: none is added when the room is short for the set', async () => {
+    const total = 72 * GB;
+    const avail = required(2, total) + 100 * 1024;
+    assert.ok(avail < required(4, total));
+    const r = await run(['phoibe/prive', '--leger'], { fake: disk(total, avail) });
+    assert.notEqual(r.code, 0, r.out);
+    assert.equal(sizes(r.out).length, 3, r.out);
+    assert.doesNotMatch(r.log, /config\.sh|registration-token/);
+  });
+
+  test('with nothing to add, a full disk is never a reason to refuse', async () => {
+    const first = await run(['phoibe/prive', '--leger']);
+    disk(72 * GB, Math.floor(0.01 * 72 * GB), first.fake);
+    const again = await run(['phoibe/prive', '--leger'], { fake: first.fake });
+    assert.equal(again.code, 0, again.out);
+    assert.equal(again.runners, first.runners);
+    assert.doesNotMatch(again.log, /config\.sh|DELETE|disable --now/);
+  });
+
+  test('the room is enough when it is exactly what is needed, not one MB less', async () => {
+    const total = 72 * GB;
+    const fit = await run(['phoibe/prive'], { fake: disk(total, required(2, total)) });
+    assert.equal(fit.code, 0, fit.out);
+    assert.equal(factoryDev(fit.runners).length, 2);
+    const short = await run(['phoibe/prive'], { fake: disk(total, required(2, total) - 1024) });
+    assert.notEqual(short.code, 0, short.out);
+    assert.doesNotMatch(short.log, /config\.sh/);
+  });
+
+  test('a free space it cannot read stops it, nothing installed blind', async () => {
+    const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+    writeFileSync(join(fake, 'df'), 'abc 1x\n');
+    const r = await run(['phoibe/prive'], { fake });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.log, /^df -Pk /m);
+    assert.doesNotMatch(r.log, /config\.sh|registration-token|useradd|apt-get/);
+  });
+
+  test('a runner cut before its registration is removed on relaunch, then installed again', async () => {
+    const failed = await run(['phoibe/prive'], { env: { FAKE_CONFIG_FAILS: '1' } });
+    assert.notEqual(failed.code, 0);
+    assert.deepEqual(markers(failed.fake), ['.installing-phoibe-prive-1']);
+    assert.equal(readFileSync(join(failed.fake, 'runners', '.installing-phoibe-prive-1'), 'utf8').trim(), 'devbox-prive-1');
+    const again = await run(['phoibe/prive'], { fake: failed.fake });
+    assert.equal(again.code, 0, again.out);
+    assert.match(again.out, /devbox-prive-1[^\n]*moitié/);
+    assert.equal(factoryDev(again.runners).length, 2);
+    assert.deepEqual(markers(again.fake), []);
+  });
+
+  test('a runner cut after its registration loses its service, folder and GitHub entry, then comes back; the others do not move', async () => {
+    const first = await run(['phoibe/prive']);
+    const fake = first.fake;
+    const one = join(fake, 'runners', 'phoibe-prive-1');
+    const unit1 = join(fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-1.service');
+    const before = [readFileSync(join(one, '.runner')), readFileSync(join(one, 'runsvc.sh')), readFileSync(unit1), lineOf(first.runners, 'devbox-prive-1')];
+    const id2 = lineOf(first.runners, 'devbox-prive-2').split(' ')[0];
+    writeFileSync(join(fake, 'runners', '.installing-phoibe-prive-2'), 'devbox-prive-2\n');
+    writeFileSync(join(fake, 'runners.txt'), first.runners.replace(/(devbox-prive-2 \S+) online/, '$1 offline'));
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.log, /^systemctl disable --now actions\.runner\.phoibe-prive\.devbox-prive-2\.service$/m);
+    assert.match(r.log, new RegExp(`^gh api -X DELETE repos/phoibe/prive/actions/runners/${id2}$`, 'm'));
+    assert.ok(existsSync(join(fake, 'runners', 'phoibe-prive-2', '.runner')), 'runner 2 installed again');
+    assert.equal(factoryDev(r.runners).length, 2);
+    assert.deepEqual(markers(fake), []);
+    assert.deepEqual([readFileSync(join(one, '.runner')), readFileSync(join(one, 'runsvc.sh')), readFileSync(unit1), lineOf(r.runners, 'devbox-prive-1')], before);
+    for (const line of r.log.split('\n').filter((l) => /rm |disable|DELETE/.test(l))) {
+      assert.doesNotMatch(line, /devbox-prive-1\b|phoibe-prive-1\b/, line);
+    }
+  });
+
+  test('a marker left beside a runner that is in fact online only loses the marker', async () => {
+    const first = await run(['phoibe/prive']);
+    writeFileSync(join(first.fake, 'runners', '.installing-phoibe-prive-2'), 'devbox-prive-2\n');
+    const r = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, /DELETE|systemctl disable/);
+    assert.ok(existsSync(join(r.fake, 'runners', 'phoibe-prive-2', '.runner')));
+    assert.deepEqual(markers(r.fake), []);
+    assert.equal(r.runners, first.runners);
+  });
+
+  test('a light runner cut before this version (no marker, no name, offline on GitHub) is removed and installed again', async () => {
+    const first = await run(['phoibe/prive', '--leger']);
+    rmSync(join(first.fake, 'runners', 'phoibe-prive-leger', '.runner'));
+    const id = lineOf(first.runners, 'devbox-prive-leger').split(' ')[0];
+    writeFileSync(join(first.fake, 'runners.txt'), first.runners.replace(/(devbox-prive-leger factory-leger) online/, '$1 offline'));
+    const r = await run(['phoibe/prive', '--leger'], { fake: first.fake });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.log, new RegExp(`^gh api -X DELETE repos/phoibe/prive/actions/runners/${id}$`, 'm'));
+    assert.match(r.log, /--name devbox-prive-leger --no-default-labels/);
+    assert.match(r.runners, /^\d+ devbox-prive-leger factory-leger online$/m);
+    assert.ok(existsSync(join(r.fake, 'runners', 'phoibe-prive-leger', '.runner')));
+  });
+
+  test('an offline light runner with no folder here is pruned on GitHub like a numbered one', async () => {
+    const r = await run(['phoibe/prive', '--leger'], { runners: '121 devbox-prive-leger factory-leger offline\n' });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.log, /^gh api -X DELETE repos\/phoibe\/prive\/actions\/runners\/121$/m);
+    assert.match(r.runners, /^\d+ devbox-prive-leger factory-leger online$/m);
+  });
+
+  test('cleaning a half-installed runner never touches a hand-installed runner nor another project', async () => {
+    const { fake, env } = isolatedRunner('hand-1', 'phoibe/prive');
+    const first = await run(['phoibe/prive'], { fake, env, runners: '91 hand-1 self-hosted,hand online\n' });
+    assert.equal(first.code, 0, first.out);
+    const hand = join(fake, 'elsewhere', 'gh-runner', 'appli');
+    const handUnit = join(fake, 'systemd', 'actions.runner.phoibe-prive.hand-1.service');
+    const before = [readFileSync(join(hand, '.runner')), readFileSync(handUnit)];
+    mkdirSync(join(fake, 'runners', 'phoibe-autre-1'));
+    writeFileSync(join(fake, 'runners', 'phoibe-autre-1', 'keep'), 'x');
+    writeFileSync(join(fake, 'runners', '.installing-phoibe-autre-1'), 'devbox-autre-1\n');
+    writeFileSync(join(fake, 'runners', '.installing-phoibe-prive-1'), 'devbox-prive-1\n');
+    writeFileSync(join(fake, 'runners.txt'), first.runners.replace(/(devbox-prive-1 \S+) online/, '$1 offline'));
+    const r = await run(['phoibe/prive'], { fake, env });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /devbox-prive-1[^\n]*moitié/);
+    assert.deepEqual([readFileSync(join(hand, '.runner')), readFileSync(handUnit)], before);
+    for (const line of r.log.split('\n').filter((l) => /rm |disable|DELETE/.test(l))) {
+      assert.doesNotMatch(line, /gh-runner\/appli|hand-1|runners\/91\b|autre/, line);
+    }
+    assert.match(r.runners, /^91 hand-1 /m);
+    assert.ok(existsSync(join(fake, 'runners', '.installing-phoibe-autre-1')));
+    assert.ok(existsSync(join(fake, 'runners', 'phoibe-autre-1', 'keep')));
+  });
+
+  test('on a full disk, the half-installed runner is removed first, then the addition is refused with the three sizes', async () => {
+    const failed = await run(['phoibe/prive'], { env: { FAKE_CONFIG_FAILS: '1' } });
+    assert.deepEqual(markers(failed.fake), ['.installing-phoibe-prive-1']);
+    disk(72 * GB, 2 * GB, failed.fake);
+    const r = await run(['phoibe/prive'], { fake: failed.fake });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.log, /rm -rf \S*\/runners\/phoibe-prive-1$/m);
+    const removed = r.out.search(/devbox-prive-1[^\n]*moitié/);
+    assert.ok(removed >= 0 && removed < r.out.search(/\d+,\d Go/), r.out);
+    assert.equal(sizes(r.out).length, 3, r.out);
+    assert.ok(!existsSync(join(r.fake, 'runners', 'phoibe-prive-1')));
+    assert.deepEqual(markers(r.fake), []);
+    assert.doesNotMatch(r.log, /config\.sh|registration-token/);
   });
 
   test('without the administrator right on the project, it stops in French before installing anything', async () => {

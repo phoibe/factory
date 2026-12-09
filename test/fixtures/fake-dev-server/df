@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Stand-in for « df -Pk <path> »: the disk's size and free space come from $FAKE/df (« <total_kb> <avail_kb> »),
+# otherwise a 100 GB disk with 60 GB free. Whatever $FAKE/df holds is printed as is (a garbage reading included).
+echo "df $*" >> "$FAKE/log"
+total=104857600; avail=62914560
+if [ -f "$FAKE/df" ]; then read -r total avail < "$FAKE/df" || true; fi
+used=-
+case "$total$avail" in *[!0-9]*|'') ;; *) used=$((total - avail)) ;; esac
+echo "Filesystem     1024-blocks      Used Available Capacity Mounted on"
+echo "/dev/sda1      $total $used $avail 50% /"
