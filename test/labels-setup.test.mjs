@@ -29,6 +29,14 @@ test('the « Amélioration UI » label exists and leads to its own stage (issue 
   assert.equal(buildStage([L.uiPolish, L.queued]), 'ui-polish');
 });
 
+test('the « chasse aux erreurs répétées » label exists and leads to its own stage (issue #708)', async () => {
+  const { L, LABEL_DEFS, buildStage } = await import('../scripts/lib/labels.mjs');
+  assert.equal(L.hunt, 'factory:hunt');
+  assert.deepEqual(LABEL_DEFS.find(([name]) => name === 'factory:hunt'),
+    ['factory:hunt', '1d76db', 'Chasse aux erreurs répétées : lancée seule toutes les 50 demandes livrées']);
+  assert.equal(buildStage([L.hunt, L.queued]), 'hunt');
+});
+
 test('every label description fits GitHub\'s 100-character limit, or the sync fails in every project', () => {
   for (const [name, , description] of LABEL_DEFS) assert.ok(description.length <= 100, `${name}: ${description.length} characters`);
 });

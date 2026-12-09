@@ -51,6 +51,15 @@ test('bugs skip grilling and spec, queued items only say they wait for a slot, o
   assert.equal(estimate({ number: 6, labels: ['factory:queued'], column: 'queued' }, [], DEFAULT_MINUTES, T0).status, 'queued');
 });
 
+// Issue #708: a repeated-error hunt card skips grilling and spec, like a bug.
+test('a repeated-error hunt card skips grilling and spec in its estimate', () => {
+  // Seen from the questions column, a feature still has the spec ahead; a card that skips both does not.
+  const at = (labels) => estimate({ number: 7, labels: [...labels, 'factory:running'], column: 'grilling' },
+    [ev(7, 'labeled', 'factory:grilling', 0), ev(7, 'labeled', 'factory:running', 0)], DEFAULT_MINUTES, T0 + 1 * 60_000);
+  assert.notDeepEqual(at(['factory:feature']), at(['factory:bug']));
+  assert.deepEqual(at(['factory:hunt']), at(['factory:bug']));
+});
+
 test('etaText and humanMinutes read naturally', () => {
   assert.equal(humanMinutes(45), '45 min');
   assert.equal(humanMinutes(65), '1 h 05');

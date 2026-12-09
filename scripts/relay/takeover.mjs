@@ -22,7 +22,7 @@ export const COPY_REFUSED = "Je n'ai pas pu créer la copie de cette demande : G
 const REFUSED = / -> 4\d\d\b/;
 
 // The labels the copy starts with, as the original would: every kind of request decide() starts, and its urgency.
-const KINDS = [L.feature, L.bug, L.project, L.question, L.audit, L.uiPolish, L.stack, L.urgent];
+const KINDS = [L.feature, L.bug, L.project, L.question, L.audit, L.uiPolish, L.stack, L.hunt, L.urgent];
 
 // GitHub refuses a description over 65,536 characters (a 422 no retry mends): each text is cut well below, visibly.
 const MAX_ORIGINAL = 40_000;

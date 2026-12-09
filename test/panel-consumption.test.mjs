@@ -33,7 +33,7 @@ test('every kind id recorded by the runs has a French name, and the types keep t
   }
   assert.deepEqual(TASK_TYPES[1].kinds.map((k) => k.name), ['construction', 'relectures de tâche', 'critique du design',
     'corrections après relecture', 'corrections après vos retours (captures, recette)', 'corrections après les contrôles automatiques', 'autres']);
-  assert.deepEqual(TASK_TYPES[5].kinds.map((k) => k.name), ['questions et fiche', 'construction', 'corrections', 'review générale et amélioration UI', 'autres']);
+  assert.deepEqual(TASK_TYPES[5].kinds.map((k) => k.name), ['questions et fiche', 'construction', 'corrections', 'review générale, amélioration UI et chasse aux erreurs répétées', 'autres']);
   assert.deepEqual(EFFORT_NAMES, { low: 'faible', medium: 'moyen', high: 'élevé', xhigh: 'très élevé' });
 });
 

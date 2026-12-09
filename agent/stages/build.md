@@ -191,6 +191,7 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    (quand `repo` et `factory` du payload sont le même dépôt). Si la PR ajoute une ligne au CHANGELOG du projet, applique la règle « Entrée du CHANGELOG » de `.factory/AGENT.md` (« Code et Git »).
 7. **Vérifie** localement : `npm run typecheck`, `lint`, `test`, `build` (et `test:e2e`) doivent passer
    (skill `verification-before-completion`). Ne termine pas sur du rouge.
+   Écris la note de la demande, `docs/notes/<n>.md` (« Note de fin de demande » dans AGENT.md : tours de relecture, ce que la relecture a fait corriger).
    **Contrôle du journal** : lance `node .factory/scripts/journal-check.mjs`. S'il liste des étapes manquantes, fais-les maintenant (outil Skill), puis relance-le jusqu'à « rien ne manque ».
 7 bis. **Essai en conditions réelles** (issue #385 : les deuxièmes demandes juste après une livraison venaient de
    tests qui ne tournaient que sur des exemples inventés). Après les tests et avant d'ouvrir la PR, rejoue le parcours

@@ -137,3 +137,11 @@ test('general review and « Amélioration UI » keep their design pass even with
     assert.ok(missingSkills(runs, { stages, ui: true }).some((m) => m.skill === 'impeccable'), stage);
   }
 });
+
+test('a hunt run is named in the summary and has a journal (issue #708)', () => {
+  const runs = parseJournal([j({ t: '2026-12-09T10:00', kind: 'run', stage: 'hunt' })]);
+  const { body, alerts } = summarize(runs, { stages, ui: false });
+  assert.match(body, /\*\*Chasse aux erreurs répétées\*\*/);
+  assert.doesNotMatch(body, /Pas de journal de construction/);
+  assert.deepEqual(alerts, []);
+});
