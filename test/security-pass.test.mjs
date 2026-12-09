@@ -57,3 +57,20 @@ test('the hunt launched alone runs the security pass and reports it (issue #712)
   assert.ok(six.indexOf('« Erreurs répétées »') < six.indexOf('la section « Sécurité »'), 'security after repeated errors');
   assert.ok(huntStage.slice(0, huntStage.indexOf('3. **Chasse**')).includes('passe de sécurité'), 'intro or estimate names it');
 });
+
+const read = (p) => readFileSync(new URL(`../agent/${p}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+
+test('a sensitive request turns each security finding into a rule, and AGENT.md says who edits the list (issue #712)', () => {
+  const build = read('stages/build.md');
+  const bis = build.slice(build.indexOf('5 bis. **Revue de sécurité**'), build.indexOf(' 6. **Passe design**'));
+  for (const s of ['seulement si la spec est **sensible**', "Corrige ce qu'il trouve avec un test qui échoue d'abord",
+    '« Pièges connus »', 'dès le premier cas', '« Passe de sécurité » de `.factory/stages/audit.md`',
+    'ligne « Sécurité »', 'la règle ajoutée']) assert.ok(bis.includes(s), `missing: ${s}`);
+  const agent = read('AGENT.md');
+  assert.ok(!agent.includes('Seule une review générale modifie cette liste'));
+  const traps = agent.slice(agent.indexOf('Lis aussi la partie « Pièges connus »'), agent.indexOf("3. Lis l'issue et son fil"));
+  for (const s of ['chasse aux erreurs répétées', '`stages/audit.md`', 'revue de sécurité', '`stages/build.md`',
+    "N'y ajoute rien d'autre", 'faille de sécurité']) assert.ok(traps.includes(s), `missing: ${s}`);
+  assert.ok(agent.includes('`security` (revue de sécurité, passe de sécurité)'));
+  assert.ok(read('stages/code-review.md').includes('passe de sécurité'));
+});
