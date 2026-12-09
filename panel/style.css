@@ -161,6 +161,7 @@ body:has(#chat:not([hidden])) #toast { bottom: var(--toast-bottom, calc(96px + e
 .lane-done .tickets:not(:has(.release-fold[open])) > .ticket { align-self: stretch; }
 .lane-done .ticket h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .done-more { color: var(--muted); font-size: .8125rem; margin: 10px 2px 0; }
+.machine-wait { color: var(--muted); font-size: .8125rem; margin: 0 2px 16px; } /* issue #740: a branch suite waiting for the machine */
 .tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .ticket { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; box-shadow: var(--shadow); transition: border-color .15s, transform .15s cubic-bezier(.16, 1, .3, 1), box-shadow .15s; }
 .ticket:hover { border-color: var(--accent); transform: translateY(-1px); }
