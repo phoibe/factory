@@ -2,3 +2,8 @@
 {"t":"2026-12-09T22:15:21.148Z","kind":"design","scope":"retouche","id":"toolu_01BpjvQdSZbECARaKJeZ1nC6"}
 {"t":"2026-12-09T22:15:36.648Z","kind":"agent","model":"fable","effort":"medium","role":"plan","task":"plan","label":"Plan","id":"toolu_017aM8LYtce45CpcZ9HQfUPF"}
 {"t":"2026-12-09T22:15:37.558Z","kind":"skill","name":"writing-plans","id":"toolu_01QY5aVHiP8aiJZuggEcqyoU"}
+{"t":"2026-12-09T22:19:17.949Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Construction","id":"toolu_01G4NT1grYPffJLPZM83TFAZ"}
+{"t":"2026-12-09T22:19:19.156Z","kind":"skill","name":"executing-plans","id":"toolu_0182654UgZPw2PAY2Vpoq5dJ"}
+{"t":"2026-12-09T22:19:19.395Z","kind":"skill","name":"test-driven-development","id":"toolu_01AQSRLP6K8xVwVzXpE57BqA"}
+{"t":"2026-12-09T22:19:49.616Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… phoneLink, previewFrom\",\"tokenCreateUrl, sessionKeys, previewFrom\",1)\nold=… phone link carries the token\"):s.index(\"test('previewFrom finds\")]\nnew=…'test('the token creat","ok":true,"id":"toolu_01BKEyqoKsCUURZDyxiz2d5o"}
+{"t":"2026-12-09T22:19:58.980Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\na=… Token carried by a phone link (#jeton=…)\")\nb=… Preview link of a PR\")\nnew=…'// Phone link (issue #736, ADR 0055): the dashboard address with a non-secret « this is a phon","ok":false,"id":"toolu_014DVDxmzdK1rG3oaXw1RArx"}

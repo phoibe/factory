@@ -1,23 +1,7 @@
 // Issue #395: the chat server only receives a read-only token; the panel writes with the full one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tokenFromHash, readTokenFromHash, phoneLink } from '../panel/lib.mjs';
 import { newConversation, addExchange, upsertIndex, issueRequest, readTokenProblem, probeSaysWritable, PROBE_RIGHTS, WRITE_PROBES, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, fineGrained, probeUrl, hasScopes } from '../panel/chat.mjs';
-
-test('le lien du téléphone emporte les deux jetons', () => {
-  const link = phoneLink('https://phoibe.github.io/factory/#old', 'github_pat_FULL_1', 'github_pat_READ_2');
-  assert.equal(link, 'https://phoibe.github.io/factory/#jeton=github_pat_FULL_1&lecture=github_pat_READ_2');
-  const { hash } = new URL(link);
-  assert.equal(tokenFromHash(hash), 'github_pat_FULL_1');
-  assert.equal(readTokenFromHash(hash), 'github_pat_READ_2');
-});
-
-test('un ancien lien sans jeton de lecture connecte toujours, sans jeton de lecture', () => {
-  assert.equal(phoneLink('https://x.io/', 'github_pat_A'), 'https://x.io/#jeton=github_pat_A');
-  assert.equal(tokenFromHash('#jeton=github_pat_A'), 'github_pat_A');
-  assert.equal(readTokenFromHash('#jeton=github_pat_A'), null);
-  assert.equal(readTokenFromHash('#lecture=<script>'), null);
-});
 
 test('the create link asks GitHub for a one-year, read-only (contents) token', () => {
   const u = new URL(READ_TOKEN_URL);
