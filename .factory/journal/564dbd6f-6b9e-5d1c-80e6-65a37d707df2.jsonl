@@ -11,3 +11,5 @@
 {"t":"2026-12-09T22:21:20.049Z","kind":"gate","event":"Stop"}
 {"t":"2026-12-09T22:21:22.781Z","kind":"skill","name":"requesting-code-review","id":"toolu_0149H46ModoCJvtP7Y9WAAdf"}
 {"t":"2026-12-09T22:22:10.867Z","kind":"test","cmd":"python3 - <<'EOF'\nimport re\np=…\ns=…\ns=… { tokenFromHash, readTokenFromHash, sessionKeys } from './lib.mjs';\",\"import { linkKind, sessionKeys } from './lib.mjs';\")\na=… A phone opened from the QR code r","ok":true,"id":"toolu_01A8JxodDLEpoBiv7TFcXh7z"}
+{"t":"2026-12-09T22:22:19.768Z","kind":"test","cmd":"grep -n \"^import\\|^} from\" panel/chat.mjs | head; python3 - <<'EOF'\np=…\ns=…\ns=… WRITABLE_TOKEN\",\"READ_TOKEN_URL, readTokenUrl, WRITABLE_TOKEN\",1)\na=… write probe means\")\ns=… a phone the read token get","ok":false,"id":"toolu_01VzZEGNaefCLu8zKAapNnHL"}
+{"t":"2026-12-09T22:24:02.850Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… The owner never sees GitHub: the panel shows it as a chat.\\n\",\"// The owner never sees GitHub: the panel shows it as a chat.\\nimport { day } from './lib.mjs';\\n\",1)\nold=…","ok":true,"id":"toolu_0188tLZXEqJS56Tmu125mVVp"}

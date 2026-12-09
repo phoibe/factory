@@ -1,7 +1,7 @@
 // Issue #395: the chat server only receives a read-only token; the panel writes with the full one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newConversation, addExchange, upsertIndex, issueRequest, readTokenProblem, probeSaysWritable, PROBE_RIGHTS, WRITE_PROBES, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, fineGrained, probeUrl, hasScopes } from '../panel/chat.mjs';
+import { newConversation, addExchange, upsertIndex, issueRequest, readTokenProblem, probeSaysWritable, PROBE_RIGHTS, WRITE_PROBES, READ_TOKEN_URL, readTokenUrl, WRITABLE_TOKEN, CLASSIC_TOKEN, fineGrained, probeUrl, hasScopes } from '../panel/chat.mjs';
 
 test('the create link asks GitHub for a one-year, read-only (contents) token', () => {
   const u = new URL(READ_TOKEN_URL);
@@ -9,6 +9,17 @@ test('the create link asks GitHub for a one-year, read-only (contents) token', (
   assert.equal(u.searchParams.get('expires_in'), '365');
   assert.equal(u.searchParams.get('contents'), 'read');
   for (const p of ['issues', 'pull_requests', 'administration', 'workflows']) assert.equal(u.searchParams.get(p), null);
+});
+
+test('on a phone the read token gets its own dated name, with the same read-only right', () => {
+  assert.equal(readTokenUrl(false), READ_TOKEN_URL);
+  const u = new URL(readTokenUrl(true, new Date('2026-12-09T10:00:00Z')));
+  const base = new URL(READ_TOKEN_URL);
+  assert.equal(u.origin + u.pathname, base.origin + base.pathname);
+  assert.match(u.searchParams.get('name'), /téléphone/);
+  assert.ok(u.searchParams.get('name').endsWith('2026-12-09'), u.searchParams.get('name'));
+  const others = (x) => Object.fromEntries([...x.searchParams].filter(([k]) => k !== 'name'));
+  assert.deepEqual(others(u), others(base));
 });
 
 test('a write probe means « can write » only when GitHub let it past its permission check', () => {
