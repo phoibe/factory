@@ -264,3 +264,44 @@ test('a hunt card already moving (blocked, or with its PR) is never started agai
   assert.equal(sent.length, 0);
   assert.ok(!gh.calls.some((c) => c[0] === 'add' && [41, 42].includes(c[1])), JSON.stringify(gh.calls));
 });
+
+// Round 2 of the final review: a stranded card is started once. A launch that fails for a lasting reason says so on
+// the card once, then the card waits for the owner's message (like any card after a failed launch); never during the
+// plan limit pause.
+const strandedCard = () => [{ number: 42, title: TITLE, body: AGENT_MARKER, labels: [L.hunt, L.kept] }];
+const commentsOn = (gh, n) => gh.calls.filter((c) => c[0] === 'comment' && c[1] === n);
+async function tickWith(gh, { fetchImpl, env: e = env } = {}) {
+  const relay = createRelay({ gh, repo: REPO, config, env: e, fetchImpl, now: () => NOW, log: () => {} });
+  await relay.handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+}
+// The fake keeps the comments the factory writes, as GitHub does.
+function withComments(gh) {
+  gh.listComments = async (n) => commentsOn(gh, n).map((c) => ({ body: c[2], user: { login: 'github-actions[bot]' } }));
+  return gh;
+}
+
+test('a stranded card the routine refuses (401): one message, then it waits for the owner', async () => {
+  const { gh } = huntWorld({ hunt: { count: 0, last: at(0) }, issues: strandedCard() });
+  withComments(gh);
+  const refused = async () => ({ ok: false, status: 401, text: async () => 'unauthorized', json: async () => ({}) });
+  for (let k = 0; k < 5; k++) await tickWith(gh, { fetchImpl: refused });
+  assert.equal(commentsOn(gh, 42).length, 1, JSON.stringify(commentsOn(gh, 42)));
+});
+
+test('a stranded card with the routine secrets missing: one message, then it waits for the owner', async () => {
+  const { gh } = huntWorld({ hunt: { count: 0, last: at(0) }, issues: strandedCard() });
+  withComments(gh);
+  for (let k = 0; k < 5; k++) await tickWith(gh, { fetchImpl: fetchOk([]), env: {} });
+  assert.equal(commentsOn(gh, 42).length, 1, JSON.stringify(commentsOn(gh, 42)));
+});
+
+test('a stranded card is not started during the plan limit pause, and starts once it is over', async () => {
+  const { gh, world } = huntWorld({ hunt: { count: 0, last: at(0) }, issues: strandedCard(), hub: { since: new Date(NOW - 3600_000).toISOString(), until: NOW + 3600_000 } });
+  const sent = [];
+  for (let k = 0; k < 3; k++) await tick(gh, sent);
+  assert.equal(launchesOf(sent, 42).length, 0);
+  assert.deepEqual(world.issues[0].labels, [L.hunt, L.kept]);
+  world.hub = null;
+  await tick(gh, sent);
+  assert.equal(launchesOf(sent, 42).length, 1);
+});

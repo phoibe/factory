@@ -74,13 +74,18 @@ export function huntPart(ctx) {
   // A card created but never started (an answer lost after its creation): it carries only `hunt` and `kept`, autoPick
   // leaves it alone and, open, it holds the count at 0, so no hunt would ever run again. It is started like a new one.
   // Any other factory label (queued, building, blocked, a relaunch waiting…) or a PR naming it means it is moving.
+  // Started once only: a comment on it means a launch already failed and said why (or the owner wrote, which starts it
+  // by itself), so the card then waits for the owner's message like any card after a failed launch. Never during the
+  // plan limit pause: the card starts once it is over.
   async function startStranded(hunts, closed) {
     const bare = hunts.filter((i) => names(i.labels).every((l) => !l.startsWith('factory:') || l === L.hunt || l === L.kept));
     if (!bare.length) return;
+    if ((await planPause()).active) return;
     const linked = new Set([...((await gh.listPulls?.().catch(() => null)) || []), ...closed].filter((p) => !fromFork(p))
       .flatMap((p) => [linkedIssue(p.body), branchIssue(p)]).filter(Boolean));
     for (const card of bare) {
       if (linked.has(card.number)) continue;
+      if (((await gh.listComments(card.number)) || []).length) continue;
       const labels = await liveLabels(card.number);
       if (!labels.every((l) => !l.startsWith('factory:') || l === L.hunt || l === L.kept)) continue;
       log(`hunt: card #${card.number} never started, started now`);
