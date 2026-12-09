@@ -52,10 +52,23 @@ export function workflowJobs(ymlText) {
   return jobs;
 }
 
+/** True when the text reads a secret: `secrets.X`, or the `secrets` context in any expression (`secrets['X']`, `toJSON(secrets)`). */
+const readsSecrets = (text) => /\bsecrets\./.test(text) || /\$\{\{(?:(?!\}\}).)*\bsecrets\b/s.test(text);
+
 /** True when the job holds a key: a secret, a write right, or no permissions block (it inherits the caller's). */
 export function isKeyJob(body) {
-  return /\bsecrets\./.test(body) || /:\s*write\b/.test(body) || !/^\s*permissions:/m.test(body);
+  return readsSecrets(body) || /:\s*write\b/.test(body) || !/^\s*permissions:/m.test(body);
 }
+
+/** The text of a workflow outside its `jobs:` section (its triggers, its workflow-wide `env:` and `defaults:`). */
+const outsideJobs = (ymlText) => {
+  const text = ymlText.replace(/\r\n/g, '\n');
+  const start = /^jobs:[ \t]*\n/m.exec(text);
+  if (!start) return text;
+  const rest = text.slice(start.index + start[0].length);
+  const end = /^\S/m.exec(rest);
+  return text.slice(0, start.index) + (end ? rest.slice(end.index) : '');
+};
 
 /** True when the job runs a project's code: the checks or the opening of a site, run by the factory's scripts. */
 export function isCodeJob(body) {
@@ -65,12 +78,18 @@ export function isCodeJob(body) {
 /**
  * The places where a workflow mixes the two families.
  * @param {string} ymlText
- * @returns {{ job: string, rule: 'key-on-code-runner' | 'code-on-key-runner' | 'code-with-keys' }[]}
+ * @returns {{ job: string, rule: 'key-on-code-runner' | 'code-on-key-runner' | 'code-with-keys' | 'unread-jobs' }[]}
  */
 export function familyProblems(ymlText) {
   const problems = [];
-  for (const { name, body, runsOn } of workflowJobs(ymlText)) {
-    const key = isKeyJob(body);
+  const jobs = workflowJobs(ymlText);
+  // Every runs-on line must belong to a job the guard has read: a workflow laid out otherwise is never passed silently.
+  const runsOnLines = (ymlText.match(/^[ \t]*runs-on:/gm) ?? []).length;
+  if (runsOnLines !== jobs.length) return [{ job: '*', rule: 'unread-jobs' }];
+  // A secret read outside the jobs (the workflow-wide env) reaches every job.
+  const keyEverywhere = /\$\{\{(?:(?!\}\}).)*\bsecrets\b/s.test(outsideJobs(ymlText));
+  for (const { name, body, runsOn } of jobs) {
+    const key = keyEverywhere || isKeyJob(body);
     const code = isCodeJob(body);
     if (key && !KEY_RUNS_ON.has(runsOn)) problems.push({ job: name, rule: 'key-on-code-runner' });
     if (code && runsOn.includes(KEYS_VAR)) problems.push({ job: name, rule: 'code-on-key-runner' });

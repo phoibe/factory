@@ -235,15 +235,35 @@ runner_name() { runner_field "$1" agentName; }
 # The runner in folder $1 belongs to this project.
 of_this_project() { [ "$(runner_field "$1" gitHubUrl)" = "https://github.com/$REPO" ]; }
 
+# Runner $1 is named as a key runner of this project on this server (« <host>-<project>-cles », « …-cles-2 »).
+key_named() {
+  case "${1#"$PREFIX"}" in
+    "$1") return 1 ;;
+    cles|cles-[0-9]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# The « .runner » files where runner $1 may be: a key runner only in the key account's folder, any other runner
+# anywhere but there. The jobs of the code runners can write a « .runner » in their own folders: one naming a key
+# runner must never be taken for it (its service would be rewritten to start as the code account).
+runner_files() {
+  if key_named "$1"; then
+    root find "$KEY_HOME" -maxdepth 6 -name .runner 2>/dev/null || true
+    return
+  fi
+  # shellcheck disable=SC2086
+  root find "$RUNNER_HOME" $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null | awk -v keys="$KEY_HOME/" 'index($0, keys) != 1' || true
+}
+
 # The folder of this server that holds this project's runner called $1, empty when it is not on this server.
 local_dir() {
   local f d
-  # shellcheck disable=SC2086
   while IFS= read -r f; do
     d=${f%/.runner}
     if [ "$(runner_name "$d")" = "$1" ] && of_this_project "$d"; then printf '%s' "$d"; return; fi
   done <<EOF
-$(root find "$RUNNER_HOME" "$KEY_HOME" $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null || true)
+$(runner_files "$1")
 EOF
 }
 
@@ -342,11 +362,19 @@ runner_archive() {
   printf '%s' "$file"
 }
 
+# A fresh folder only root can enter, beside the administrator's cache: never in the temporary folder, which may forbid
+# running programs (noexec), and where other accounts of the server can write.
+root_stage() {
+  root mkdir -p "$CACHE_DIR/stage"
+  root chmod 700 "$CACHE_DIR/stage"
+  root mktemp -d -p "$CACHE_DIR/stage"
+}
+
 # The runner's own system libraries (ICU…), missing on a minimal Debian. Run by the administrator from his own copy
 # of the archive, never from the runner's folder, which the jobs can rewrite.
 runner_dependencies() {
   local archive=$1 tmp
-  tmp=$(root mktemp -d)
+  tmp=$(root_stage)
   root tar -xzf "$archive" -C "$tmp"
   in_dir "$tmp" ./bin/installdependencies.sh >/dev/null 2>&1 || warn "Bibliothèques du runner : installation incomplète (sans gravité si le runner démarre)"
   root rm -rf "$tmp"
@@ -355,8 +383,8 @@ runner_dependencies() {
 # Registers runner $2 in folder $3, owned by account $1, unpacked fresh from the administrator's archive. Its labels:
 # the factory label, or the flags given after (the key runners).
 # The registration key lets whoever holds it add a runner of their own to the project, one that could receive the key
-# jobs: only root holds it. The runner is unpacked and registered by root in a folder only root can reach (inside a
-# fresh temporary folder, never in the account's home, where the account could swap it), given to its account, then
+# jobs: only root holds it. The runner is unpacked and registered by root in a folder only root can reach (root_stage,
+# never in the account's home, where the account could swap it), given to its account, then
 # moved into place. The key goes through root's environment (config.sh reads ACTIONS_RUNNER_INPUT_TOKEN), never on a
 # command line, which any account of the server can read.
 add_runner() {
@@ -366,7 +394,7 @@ add_runner() {
   archive=$(runner_archive)
   runner_dependencies "$archive"
   token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
-  stage=$(root mktemp -d)
+  stage=$(root_stage)
   root mkdir "$stage/runner"
   root tar -xzf "$archive" -C "$stage/runner"
   (
@@ -538,12 +566,14 @@ key_dir() { if [ "$1" = 1 ]; then printf '%s/%s-cles' "$KEY_HOME" "$SLUG"; else 
 ensure_key_runners() {
   say "Runners des clés de $REPO (compte séparé)"
   local n name dir here id labels status busy
+  KEYS_HERE=0
   for n in $(seq 1 "$WANTED_KEYS"); do
     name=$(key_name "$n"); dir=$(key_dir "$n")
     here=$(local_dir "$name")
     if on_github "$name" && [ -n "$here" ]; then
       ok "Runner des clés $name déjà là, je le garde"
       start_on_boot "$here"
+      KEYS_HERE=$((KEYS_HERE + 1))
       continue
     fi
     if on_github "$name"; then
@@ -554,6 +584,7 @@ ensure_key_runners() {
     if exists "$dir"; then remove_unit "$dir"; root rm -rf "$dir"; fi
     add_runner "$KEY_USER" "$name" "$dir" --no-default-labels --labels "$KEY_LABEL"
     start_on_boot "$dir"
+    KEYS_HERE=$((KEYS_HERE + 1))
     CHANGED=1
   done
   RUNNER_LIST=$(list_runners)
@@ -630,8 +661,16 @@ main() {
   ensure_runners
   ensure_key_runners
   verify_separation
-  if [ "$CHANGED" = 0 ]; then ok "Rien à ajouter : le projet a déjà ses $((WANTED + WANTED_KEYS)) runners"; fi
-  say "C'est prêt 🎉 $((WANTED + WANTED_KEYS)) runners prêts pour ${REPO#*/}"
+  local here=$((WANTED + KEYS_HERE)) missing=$((WANTED_KEYS - KEYS_HERE))
+  if [ "$CHANGED" = 0 ]; then ok "Rien à ajouter : le projet a déjà ses $here runners sur ce serveur"; fi
+  say "C'est prêt 🎉 $here runners prêts sur ce serveur pour ${REPO#*/}"
+  if [ "$missing" -gt 0 ]; then
+    if [ "$missing" = 1 ]; then
+      warn "Il en manque 1 sur $((WANTED + WANTED_KEYS)) : un runner des clés du même nom est déjà installé sur une autre machine, je n'y ai pas touché. Si cette machine n'existe plus, supprimez-le dans les réglages du projet (lien ci-dessous), puis relancez la commande."
+    else
+      warn "Il en manque $missing sur $((WANTED + WANTED_KEYS)) : des runners des clés du même nom sont déjà installés sur une autre machine, je n'y ai pas touché. Si cette machine n'existe plus, supprimez-les dans les réglages du projet (lien ci-dessous), puis relancez la commande."
+    fi
+  fi
   echo "  Ils apparaissent « Idle » (connectés) dans les réglages du projet : https://github.com/$REPO/settings/actions/runners"
   echo "  Ils redémarrent tout seuls avec le serveur. Pour un autre projet privé, relancez la même commande avec son nom."
 }

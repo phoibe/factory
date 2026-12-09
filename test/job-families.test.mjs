@@ -131,3 +131,31 @@ test('the jobs that run project code are the code jobs', () => {
     assert.doesNotMatch(j.runsOn, /FACTORY_RUNS_ON_/, j.name);
   }
 });
+
+// Review of #734: every way a job can reach a secret makes it a key job, not only `secrets.NAME`.
+test('a job that reaches the secrets in any written form is a key job', () => {
+  const codeRunner = "${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}";
+  const env = (value) => `${readOnly}        env:\n          T: ${value}\n`;
+  for (const value of ["${{ secrets['FACTORY_ROUTINE_TOKEN'] }}", '${{ toJSON(secrets) }}', '${{secrets.X}}', "${{ format('{0}', secrets.X) }}"]) {
+    assert.deepEqual(rules(oneJob(codeRunner, env(value))), ['j:key-on-code-runner'], value);
+  }
+});
+
+test('a secret in the env of the whole workflow makes every job a key job', () => {
+  const codeRunner = "${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}";
+  const text = `name: x\non: push\nenv:\n  T: \${{ secrets.X }}\njobs:\n  a:\n    runs-on: ${codeRunner}\n${readOnly}  b:\n    runs-on: ubuntu-24.04\n${readOnly}`;
+  assert.deepEqual(rules(text), ['a:key-on-code-runner']);
+});
+
+test('declaring the secrets a reusable workflow receives does not make its jobs key jobs', () => {
+  const text = `name: x\non:\n  workflow_call:\n    secrets:\n      X:\n        required: true\njobs:\n  j:\n    runs-on: self-hosted\n${readOnly}`;
+  assert.deepEqual(rules(text), []);
+});
+
+test('a workflow whose jobs cannot be read is reported, not passed', () => {
+  const fourSpaces = `name: x\non: push\njobs:\n    j:\n        runs-on: self-hosted\n        steps:\n            - run: echo \${{ secrets.X }}\n`;
+  assert.deepEqual(rules(fourSpaces), ['*:unread-jobs']);
+  // One job read, one not: still reported.
+  const mixed = `name: x\non: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n${readOnly}  b:\n     runs-on: self-hosted\n${readOnly}`;
+  assert.deepEqual(rules(mixed), ['*:unread-jobs']);
+});

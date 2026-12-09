@@ -681,6 +681,43 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.doesNotMatch(r.out, /\) autre/);
     assert.equal(factoryDev(r.runners).length, 2);
   });
+  // Review of #734: a code job can write into the code runners' folder. A « .runner » planted there under the name of
+  // a key runner must never be taken for it (its service would be rewritten to start as the code account).
+  test('a key runner is only ever looked for in the key account\'s folder', async () => {
+    const first = await run(['phoibe/prive']);
+    assert.equal(first.code, 0, first.out);
+    const planted = join(first.fake, 'runners', 'aaa-planted');
+    mkdirSync(planted, { recursive: true });
+    writeFileSync(join(planted, '.runner'), '{\n  "agentName": "devbox-prive-cles",\n  "gitHubUrl": "https://github.com/phoibe/prive"\n}\n');
+    writeFileSync(join(planted, 'runsvc.sh'), '#!/usr/bin/env bash\n');
+    const r = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(r.code, 0, r.out);
+    const unit = readFileSync(join(r.fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-cles.service'), 'utf8');
+    assert.match(unit, /^User=factory-cles$/m);
+    assert.ok(unit.includes(`WorkingDirectory=${join(r.fake, 'key-runners')}/`), unit);
+    assert.ok(!unit.includes(planted), unit);
+  });
+
+  // Review of #734: a temporary folder may forbid running programs (noexec): the runner is unpacked and registered
+  // in a folder only the administrator can enter, beside his cache, never in the temporary folder.
+  test('the runner is unpacked and registered outside the temporary folder, in a folder only root can enter', async () => {
+    const r = await run(['phoibe/prive'], { env: { TMPDIR: '/nonexistent-tmp' } });
+    assert.equal(r.code, 0, r.out);
+    const stage = join(r.fake, 'cache', 'stage');
+    const extracts = [...r.log.matchAll(/^tar -xzf \S+ -C (\S+)$/gm)].map((m) => m[1]);
+    assert.ok(extracts.length > 0, r.log);
+    for (const dest of extracts) assert.ok(dest.startsWith(`${stage}/`), dest);
+    assert.match(r.log, new RegExp(`^sudo chmod 700 ${stage.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`, 'm'));
+  });
+
+  // Review of #734: when a key runner of the same name lives on another machine, it is not counted here.
+  test('a key runner that lives on another machine is not counted among the runners ready here', async () => {
+    const r = await run(['phoibe/prive'], { runners: '701 devbox-prive-cles factory-cles online\n' });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(keyRunners(r.runners).length, 2, r.runners);
+    assert.doesNotMatch(r.out, /\b4 runners\b/);
+    assert.match(r.out, /\b3 runners\b/);
+  });
 });
 
 test('the browser libraries installed on the server match the Playwright version of the factory', () => {
