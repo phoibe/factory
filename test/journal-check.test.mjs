@@ -103,3 +103,16 @@ test('report() lists the end-note reminder (issue #708)', () => {
   assert.match(report(['lib/x.ts', '.factory/journal/s1.jsonl'], () => journal, {}, opts), /- note de fin de demande : écris `docs\/notes\/12\.md`/);
   assert.doesNotMatch(report(['lib/x.ts', '.factory/journal/s1.jsonl', 'docs/notes/12.md'], () => journal, {}, opts), /note de fin de demande/);
 });
+
+test('baseRef names the closest base branch, and throws when none exists (issue #731)', async () => {
+  const { baseRef } = await import('../agent/scripts/journal-check.mjs');
+  const fake = (refs) => (args) => {
+    if (args[0] === 'merge-base') { if (!(args[2] in refs)) throw new Error('unknown ref'); return `${args[2]}-base\n`; }
+    if (args[0] === 'rev-list') return `${refs[args[2].replace(/-base\.\.HEAD$/, '')]}\n`;
+    throw new Error(`unexpected ${args.join(' ')}`);
+  };
+  assert.equal(baseRef(fake({ 'origin/preprod': 2, 'origin/HEAD': 5, 'origin/main': 5 })), 'origin/preprod');
+  assert.equal(baseRef(fake({ 'origin/HEAD': 5, 'origin/main': 5 })), 'origin/HEAD');
+  assert.equal(baseRef(fake({ 'origin/main': 5 })), 'origin/main');
+  assert.throws(() => baseRef(fake({})));
+});

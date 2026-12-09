@@ -454,3 +454,20 @@ test("a robot's description and messages lose their hidden text, and its title i
   // The owner's own hidden notes stay: the factory's markers live there.
   assert.match(shown({ issue: issue({ body: 'A <!-- factory-spec -->' }) }), /factory-spec/);
 });
+
+// Issue #733: where the lock is not loaded, the agent reads nothing, stops and says so on the issue.
+import { existsSync } from 'node:fs';
+import { OWNER_NOTE } from '../agent/scripts/thread.mjs';
+
+test('the agent is told to stop and say so when the lock cannot be set up', () => {
+  const agent = readFileSync(new URL('../agent/AGENT.md', import.meta.url), 'utf8');
+  const paragraph = agent.split(/\n(?=\d+\. )/).find((p) => p.includes('node .factory/scripts/thread.mjs') && p.includes(OWNER_NOTE));
+  assert.ok(paragraph, 'AGENT.md gives the exact sentence in the thread.mjs step');
+  assert.ok(paragraph.includes('factory:blocked'));
+  const claude = readFileSync(new URL('../CLAUDE.md', import.meta.url), 'utf8');
+  const traps = claude.slice(claude.lastIndexOf('\n## '));
+  assert.ok(traps.startsWith('\n## Pièges connus'), 'CLAUDE.md ends with « Pièges connus »');
+  const line = traps.split('\n').find((l) => l.includes('test/lock-multi.test.mjs'));
+  assert.ok(line && line.includes('Cas : #733'), line);
+  assert.ok(existsSync(new URL('../test/lock-multi.test.mjs', import.meta.url)));
+});

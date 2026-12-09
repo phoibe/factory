@@ -19,8 +19,8 @@ const HOW = {
 };
 
 // The branch's starting point: of origin/preprod (approval mode), origin/HEAD (the default branch) and origin/main,
-// the merge base of those that exist with the fewest commits up to HEAD.
-function mergeBase(git) {
+// the merge base of those that exist with the fewest commits up to HEAD, and the ref it comes from.
+function closestBase(git) {
   let best = null;
   for (const ref of ['origin/preprod', 'origin/HEAD', 'origin/main']) {
     try {
@@ -28,12 +28,16 @@ function mergeBase(git) {
       if (!base) continue;
       let count = 0;
       try { count = Number.parseInt(git(['rev-list', '--count', `${base}..HEAD`]), 10) || 0; } catch { /* keep 0 */ }
-      if (!best || count < best.count) best = { base, count };
+      if (!best || count < best.count) best = { ref, base, count };
     } catch { /* this remote branch does not exist */ }
   }
   if (!best) throw new Error('no base branch found (origin/preprod, origin/HEAD, origin/main)');
-  return best.base;
+  return best;
 }
+const mergeBase = (git) => closestBase(git).base;
+
+// The base branch's ref (`origin/preprod`, `origin/HEAD` or `origin/main`): the merge guard's base (issue #731).
+export const baseRef = (git) => closestBase(git).ref;
 
 // Files of this branch compared to its base branch, committed or not.
 export function branchFiles(git) {

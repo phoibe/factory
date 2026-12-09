@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseJournal, summarize, routeLine, uiChanged, FABRICATION_MARKER } from '../scripts/lib/fabrication.mjs';
+import { parseJournal, summarize, routeLine, uiChanged, guardLine, FABRICATION_MARKER } from '../scripts/lib/fabrication.mjs';
 
 const j = (...entries) => entries.map((e) => JSON.stringify(e)).join('\n');
 const stages = { plan: true, tdd: true, review: true, designPass: true };
@@ -144,4 +144,34 @@ test('a hunt run is named in the summary and has a journal (issue #708)', () => 
   assert.match(body, /\*\*Chasse aux erreurs répétées\*\*/);
   assert.doesNotMatch(body, /Pas de journal de construction/);
   assert.deepEqual(alerts, []);
+});
+
+// Issue #731: the merge guard's refusals, read from the journal.
+const guardRun = (...files) => [
+  { t: '2026-12-09T10:00', kind: 'run', stage: 'build' },
+  ...files.map((f, i) => ({ t: `2026-12-09T10:0${i + 1}`, kind: 'merge-guard', checks: ['files'], files: f })),
+];
+
+test('a merge guard that gave way after its refusals raises an alert naming the files', () => {
+  const runs = parseJournal([j(...guardRun(['a.js'], ['b.js'], ['a.js', 'b.js']))]);
+  const { alerts, body } = summarize(runs, { stages });
+  const alert = alerts.find((a) => a.includes('a.js') && a.includes('b.js'));
+  assert.ok(alert);
+  assert.ok(body.indexOf(alert) > body.indexOf('Alertes'));
+});
+
+test('a single merge guard refusal is shown, without an alert', () => {
+  const runs = parseJournal([j(...guardRun(['shared.js']))]);
+  const { alerts, body } = summarize(runs, { stages });
+  assert.ok(!alerts.some((a) => a.includes('shared.js')));
+  const line = guardLine(runs);
+  assert.ok(line.includes('shared.js'));
+  assert.ok(body.includes(line));
+});
+
+test('without merge guard entries nothing about it is shown', () => {
+  const plain = parseJournal([j(guardRun()[0])]);
+  const other = parseJournal([j(guardRun()[0], { t: '2026-12-09T10:05', kind: 'unrelated' })]);
+  assert.equal(guardLine(plain), null);
+  assert.equal(summarize(plain, { stages }).body, summarize(other, { stages }).body);
 });
