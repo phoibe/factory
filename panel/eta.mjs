@@ -108,7 +108,8 @@ const around = (m) => {
 // from their column stay; any other card from the latest of its column stay, the end of its last run, its pause
 // (`pausedAt`) and, in a column that waits for the owner, the agent's last message (`handedBackAt`). Marks missing, not
 // finite or ahead are ignored.
-export function situationStart(item, events, now, { handedBackAt = null, pausedAt = null } = {}) {
+// Issue #740: in checks, the end of the pass's machine turn (`turnAt`), when later than the column stay, replaces it.
+export function situationStart(item, events, now, { handedBackAt = null, pausedAt = null, turnAt = null } = {}) {
   const col = item.column;
   const stay = labelIntervals(events, item.number, labelOf(col), now).at(-1);
   if (col === 'release') return stay?.start ?? null; // a release keeps its own time (out of issue #722)
@@ -117,6 +118,7 @@ export function situationStart(item, events, now, { handedBackAt = null, pausedA
     const open = runs.findLast((r) => r.open);
     return open ? open.start : stay?.start ?? null;
   }
+  if (col === 'checks' && stay && typeof turnAt === 'number' && Number.isFinite(turnAt) && turnAt <= now && turnAt > stay.start) return turnAt;
   if (col === 'checks' || col === 'queued') return stay?.start ?? null;
   const lastRun = runs.findLast((r) => !r.open);
   const yours = COLUMNS.find((c) => c.id === col)?.yours;
