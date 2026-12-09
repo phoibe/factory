@@ -1,0 +1,281 @@
+// #740: a checks pass reserves the dev server once, keeps it until the job ends, one pass at a time for all projects.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseNight, isNight, nextInLine } from '../agent/scripts/machine-turn.mjs';
+
+const SCRIPT = fileURLToPath(new URL('../agent/scripts/machine-turn.mjs', import.meta.url));
+const HAS_FLOCK = !spawnSync('flock', ['--version'], { stdio: 'ignore' }).error;
+// Tests that need flock(1) skip when it is missing, except on Linux where its absence fails them.
+const NEEDS_FLOCK = { skip: !HAS_FLOCK && process.platform !== 'linux' ? 'flock(1) missing' : false };
+
+const children = new Set();
+after(() => {
+  for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
+  for (const pid of holders) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+});
+const holders = new Set();
+
+async function until(fn, limit = 30_000) {
+  const end = Date.now() + limit;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error('state not reached in time');
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+function owner() {
+  const c = spawn('sleep', ['600'], { stdio: 'ignore' });
+  children.add(c);
+  return c;
+}
+
+// A machine of its own for each test: a temp lock, a dummy job process.
+function machine() {
+  assert.ok(HAS_FLOCK, 'flock(1) is required on Linux');
+  const dir = mkdtempSync(join(tmpdir(), 'machine-turn-'));
+  const job = owner();
+  const env = {
+    ...process.env,
+    FACTORY_MACHINE_LOCK: join(dir, 'machine.lock'),
+    FACTORY_MACHINE_POLL_MS: '50',
+    FACTORY_MACHINE_NIGHT: '22-7',
+    FACTORY_MACHINE_OWNER_PID: String(job.pid),
+    RUNNER_ENVIRONMENT: 'self-hosted',
+  };
+  delete env.FACTORY_MACHINE_RESERVED;
+  delete env.FACTORY_MACHINE_HOLDER;
+  delete env.FACTORY_MACHINE_MAX_WAIT_MS;
+  let n = 0;
+  const m = {
+    dir, env, job, lock: env.FACTORY_MACHINE_LOCK,
+    // Starts a command; `done` resolves with its exit code, its printed text and its GitHub files.
+    start(args, extra = {}) {
+      n += 1;
+      const output = join(dir, `output-${n}`);
+      const envFile = join(dir, `env-${n}`);
+      writeFileSync(output, '');
+      writeFileSync(envFile, '');
+      const child = spawn(process.execPath, [SCRIPT, ...args], { env: { ...env, GITHUB_OUTPUT: output, GITHUB_ENV: envFile, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+      children.add(child);
+      let text = '';
+      child.stdout.on('data', (d) => { text += d; });
+      child.stderr.on('data', (d) => { text += d; });
+      const done = new Promise((resolve) => child.on('close', (code) => {
+        const out = readFileSync(output, 'utf8');
+        const envText = readFileSync(envFile, 'utf8');
+        const holder = /FACTORY_MACHINE_HOLDER=(\d+)/.exec(envText)?.[1];
+        if (holder) holders.add(Number(holder));
+        resolve({ code, text, output: out, env: envText, holder });
+      }));
+      return { child, done, text: () => text };
+    },
+    reserve(label, kind = 'pr', extra = {}) { return m.start(['reserve', '--kind', kind, '--label', label], extra); },
+    async release(r) {
+      const res = await m.start(['release'], { FACTORY_MACHINE_HOLDER: r.holder || '' }).done;
+      assert.equal(res.code, 0);
+    },
+    status() {
+      const r = spawnSync(process.execPath, [SCRIPT, 'status'], { env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return JSON.parse(r.stdout);
+    },
+    free() { return spawnSync('flock', ['-n', m.lock, 'true']).status === 0; },
+  };
+  return m;
+}
+
+const at = (iso) => new Date(iso);
+
+test('night: 22-7 crosses midnight, Paris time, summer and winter', () => {
+  const night = parseNight('22-7');
+  assert.deepEqual(night, { from: 22, to: 7 });
+  // January: Paris = UTC+1.
+  assert.equal(isNight(at('2026-01-15T22:00:00Z'), night), true, '23:00');
+  assert.equal(isNight(at('2026-01-15T05:59:00Z'), night), true, '06:59');
+  assert.equal(isNight(at('2026-01-15T06:00:00Z'), night), false, '07:00');
+  assert.equal(isNight(at('2026-01-15T20:59:00Z'), night), false, '21:59');
+  // July: Paris = UTC+2.
+  assert.equal(isNight(at('2026-07-15T21:00:00Z'), night), true, '23:00');
+  assert.equal(isNight(at('2026-07-15T04:59:00Z'), night), true, '06:59');
+  assert.equal(isNight(at('2026-07-15T05:00:00Z'), night), false, '07:00');
+  assert.equal(isNight(at('2026-07-15T19:59:00Z'), night), false, '21:59');
+  // A window that does not cross midnight.
+  assert.equal(isNight(at('2026-01-15T12:00:00Z'), { from: 12, to: 14 }), true, '13:00');
+  assert.equal(isNight(at('2026-01-15T13:00:00Z'), { from: 12, to: 14 }), false, '14:00');
+  assert.deepEqual(parseNight({ from: 23, to: 6 }), { from: 23, to: 6 });
+  assert.deepEqual(parseNight('23-6'), { from: 23, to: 6 });
+  for (const bad of [{ from: 25 }, { from: 25, to: 7 }, '7-7', 'garbage', null, undefined, '', 42, '1.5-7']) {
+    assert.deepEqual(parseNight(bad), { from: 22, to: 7 }, JSON.stringify(bad));
+  }
+});
+
+test('by day a branch suite lets every waiting PR pass; by night first come first served', () => {
+  const tickets = [{ id: 'b1', kind: 'branch', at: 1 }, { id: 'p2', kind: 'pr', at: 2 }, { id: 'p3', kind: 'pr', at: 3 }];
+  assert.equal(nextInLine(tickets, false), 'p2');
+  assert.equal(nextInLine(tickets, true), 'b1');
+  assert.equal(nextInLine([...tickets].reverse(), true), 'b1', 'order comes from arrival, not from the list');
+  assert.equal(nextInLine([{ id: 'b1', kind: 'branch', at: 1 }], false), 'b1');
+  assert.equal(nextInLine([], false), null);
+  assert.equal(nextInLine([], true), null);
+});
+
+test('reserve takes a free machine and keeps it after the command has ended', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const r = await m.reserve('PR 1 of app').done;
+  assert.equal(r.code, 0);
+  assert.equal(m.status().holder?.kind, 'pr');
+  assert.equal(m.free(), false);
+  assert.match(r.output, /^reserved=true$/m);
+  assert.match(r.output, /^started=\d+$/m);
+  assert.match(r.env, /^FACTORY_MACHINE_RESERVED=1$/m);
+  assert.ok(r.holder);
+  await m.release(r);
+});
+
+test('release frees the machine', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const r = await m.reserve('PR 1').done;
+  assert.equal(m.free(), false);
+  await m.release(r);
+  await until(() => m.free());
+  assert.equal(m.status().holder, null);
+});
+
+test('two PRs: the second waits, then takes the machine when the first releases', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const first = await m.reserve('first').done;
+  const second = m.reserve('second');
+  let ended = false;
+  second.done.then(() => { ended = true; });
+  await until(() => m.status().queue.length === 1);
+  assert.equal(ended, false);
+  await m.release(first);
+  const r = await second.done;
+  assert.equal(r.code, 0);
+  assert.match(r.output, /^reserved=true$/m);
+  assert.equal(m.status().holder.label, 'second');
+  await m.release(r);
+});
+
+test('three waiters are served in arrival order', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const first = await m.reserve('first').done;
+  const waiting = [];
+  for (const label of ['A', 'B', 'C']) {
+    waiting.push(m.reserve(label));
+    await until(() => m.status().queue.length === waiting.length);
+  }
+  let last = first;
+  const order = [];
+  for (const w of waiting) {
+    await m.release(last);
+    last = await w.done;
+    assert.equal(last.code, 0);
+    order.push(m.status().holder.label);
+  }
+  assert.deepEqual(order, ['A', 'B', 'C']);
+  await m.release(last);
+});
+
+test('a waiter that dies leaves the queue', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const first = await m.reserve('first').done;
+  const dying = m.reserve('dying');
+  await until(() => m.status().queue.length === 1);
+  dying.child.kill('SIGKILL');
+  await dying.done;
+  await until(() => m.status().queue.length === 0);
+  const next = m.reserve('next');
+  await until(() => m.status().queue.length === 1);
+  await m.release(first);
+  const r = await next.done;
+  assert.equal(r.code, 0);
+  assert.equal(m.status().holder.label, 'next');
+  await m.release(r);
+});
+
+test('the machine is given back when the job\'s process disappears', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const r = await m.reserve('PR 1').done;
+  assert.equal(r.code, 0);
+  assert.equal(m.free(), false);
+  m.job.kill('SIGKILL');
+  await until(() => m.free());
+  await until(() => m.status().holder === null);
+});
+
+test('a wait longer than the limit gives up without reserving', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const first = await m.reserve('first').done;
+  const r = await m.reserve('late', 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '200' }).done;
+  assert.equal(r.code, 1);
+  assert.match(r.output, /^gaveup=true$/m);
+  assert.doesNotMatch(r.output, /reserved=/);
+  assert.doesNotMatch(r.env, /FACTORY_MACHINE_RESERVED/);
+  await until(() => m.status().queue.length === 0);
+  assert.equal(m.status().holder.label, 'first');
+  await m.release(first);
+});
+
+test('nothing is reserved on GitHub\'s machines, nor twice in the same pass', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const hosted = await m.reserve('hosted', 'pr', { RUNNER_ENVIRONMENT: 'github-hosted' }).done;
+  assert.equal(hosted.code, 0);
+  assert.doesNotMatch(hosted.output, /reserved=/);
+  assert.equal(existsSync(m.lock), false);
+  assert.equal(existsSync(`${m.lock}.d`), false);
+  const first = await m.reserve('first').done;
+  const before = m.status().holder;
+  const again = await m.reserve('again', 'pr', { FACTORY_MACHINE_RESERVED: '1' }).done;
+  assert.equal(again.code, 0);
+  assert.doesNotMatch(again.output, /reserved=/);
+  assert.deepEqual(m.status().holder, before);
+  assert.deepEqual(m.status().queue, []);
+  await m.release(first);
+});
+
+test('without flock or a writable folder the checks go on unreserved', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const empty = mkdtempSync(join(tmpdir(), 'machine-turn-path-'));
+  const noFlock = await m.reserve('x', 'pr', { PATH: empty }).done;
+  assert.equal(noFlock.code, 0);
+  assert.doesNotMatch(noFlock.output, /reserved=|gaveup=/);
+  assert.doesNotMatch(noFlock.env, /FACTORY_MACHINE_RESERVED/);
+  // A folder this account cannot write to (root writes anywhere: a path under a plain file fails for everyone).
+  const locked = join(m.dir, 'locked');
+  mkdirSync(locked);
+  chmodSync(locked, 0o500);
+  const plain = join(m.dir, 'plain');
+  writeFileSync(plain, '');
+  const root = process.getuid?.() === 0;
+  const locks = [join(plain, 'machine.lock'), ...(root ? [] : [join(locked, 'sub', 'machine.lock'), join(locked, 'machine.lock')])];
+  for (const lock of locks) {
+    const r = await m.reserve('x', 'pr', { FACTORY_MACHINE_LOCK: lock }).done;
+    assert.equal(r.code, 0, lock);
+    assert.doesNotMatch(r.output, /reserved=|gaveup=/, lock);
+    assert.doesNotMatch(r.env, /FACTORY_MACHINE_RESERVED/, lock);
+  }
+});
+
+test('the label is never printed', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const secret = 'Private Project Name 4242';
+  const first = await m.reserve(secret).done;
+  assert.equal(first.code, 0);
+  const waiting = m.reserve(`${secret} bis`);
+  await until(() => m.status().queue.length === 1);
+  await m.release(first);
+  const second = await waiting.done;
+  assert.equal(second.code, 0);
+  for (const r of [first, second]) assert.ok(!r.text.includes('Private Project'), 'label printed');
+  const gaveUp = await m.reserve(secret, 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '100' }).done;
+  assert.ok(!gaveUp.text.includes('Private Project'), 'label printed');
+  await m.release(second);
+});
