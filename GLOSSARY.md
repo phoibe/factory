@@ -250,6 +250,18 @@ _À éviter_ : menu déroulant, sélecteur
 Le seul point de couleur affiché à côté d'un projet : rouge si une demande est bloquée et attend la réponse du propriétaire, sinon bleu si une carte attend dans « À vous de jouer », sinon gris si une demande est en cours ou en file d'attente ; aucun point sinon.
 _À éviter_ : badge, pastille, notification
 
+**Attente d'une autre demande** :
+L'état d'une demande qui ne peut avancer qu'une fois une autre demande du même projet intégrée : sa carte reste dans « En file d'attente », affiche « En attente de la n° … » avec un lien vers cette demande, et repart toute seule dès l'intégration, sans rien demander au propriétaire.
+_À éviter_ : demande bloquée (bloquée veut dire qu'elle attend le propriétaire), dépendance
+
+**Reprise** :
+Le moment où un agent se remet au travail sur une demande après une attente, quelle qu'elle soit : attente d'une autre demande, réponse du propriétaire, file d'attente, pause pour limite du forfait, lancement retenté.
+_À éviter_ : relance (une relance est un lancement retenté), redémarrage
+
+**Temps de la carte** :
+Le « depuis … » affiché en haut d'une carte du tableau : le temps écoulé depuis que la carte est dans sa situation actuelle. Sur une carte où un agent travaille, il compte depuis la dernière reprise ; sur une carte qui attend, depuis le début de cette attente. Il ne mélange jamais attente et travail.
+_À éviter_ : temps passé à l'étape, durée totale, chrono
+
 **Nombre de nouvelles réponses** :
 Le petit nombre sombre qui dit combien de réponses de l'agent le propriétaire n'a pas encore eues sous les yeux, sur cet appareil, dans les conversations encore ouvertes d'un projet : affiché sur l'onglet « Agent » du projet ouvert et au bout de la ligne de chaque projet dans la liste des projets. Il ne remplace pas le point d'état, qui parle des demandes : les deux peuvent s'afficher ensemble.
 _À éviter_ : compteur de non lus, notification, pastille de message
