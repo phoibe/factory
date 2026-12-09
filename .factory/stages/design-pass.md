@@ -97,6 +97,11 @@ toujours tous leurs écrans.
 1. **Liste les écrans** créés ou modifiés par la branche (pages, routes, composants visibles), d'après le
    diff avec `main`. Lance l'appli en local et ouvre chaque écran dans le navigateur (Playwright), dans les deux
    tailles des captures (`screenshots.md` : téléphone et ordinateur, ou téléphone et tablette).
+   **Téléphone : vérifie la mise en page jusqu'à 320 px de large**, pas à une seule largeur : à 320, 360, 375 et
+   390 px, aucun défilement de côté, aucun texte ni aucune liste coupés (« … » compris), aucune ligne qui passe à la
+   ligne et déplace ce qui est dessous. Une rangée côte à côte qui ne tient pas passe l'une sous l'autre, jamais de
+   largeur fixe. Si le projet a déjà un test de ces largeurs (dans la factory elle-même :
+   `e2e/phone-widths.e2e.mjs`), ajoute-y l'écran.
 2. **Critique** : pour chaque écran, skill `impeccable`, commande `critique`
    (`reference/critique.md`), avec ses deux évaluations indépendantes en sous-agents (rôle `code`, description
    `[role:code] [kind:design-critique] …`) et le détecteur.
