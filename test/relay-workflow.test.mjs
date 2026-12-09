@@ -141,6 +141,8 @@ test('the report job receives what the checks found', () => {
   const checks = job('checks');
   const perms = checks.slice(checks.indexOf('permissions:'), checks.indexOf('outputs:'));
   assert.match(perms, /contents: read/);
+  // It reads the PR (gh api …/pulls/$PR): a private repository refuses that without this (factory#726).
+  assert.match(perms, /pull-requests: read/);
   assert.doesNotMatch(perms, /write/);
 });
 
