@@ -136,3 +136,6 @@
 {"t":"2026-12-09T19:42:30.519Z","kind":"test","cmd":"grep -n \"queued\" scripts/relay/events.mjs | head; git add scripts/lib/github.mjs scripts/relay/events.mjs docs/specs/README.md && npm test 2>&1 | grep -E \"^# (pass|fail)|^not ok\" | head; npm run lint ","ok":false,"id":"toolu_0164ErwxPozZtEYkbbKF5by4"}
 {"t":"2026-12-09T19:43:51.869Z","kind":"test","cmd":"npm test 2>&1 | grep -A25 \"^not ok 325\" | head -40","ok":false,"id":"toolu_01F7quFjx92Ev513NsSpEubH"}
 {"t":"2026-12-09T19:45:17.268Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ns=… || [];\",\"?status=in_progress&per_page=… || []; // one page: only a handful of runs of one project are under way at once\",1)\ns=… // one page: a factory run has a handful ","ok":true,"id":"toolu_01AWi4Qed7wie1rQoabY5T4L"}
+{"t":"2026-12-09T19:46:55.753Z","kind":"test","cmd":"git add panel/screen-board.mjs docs/notes/740.md .factory/journal && git commit -q -m \"Merge origin/main into claude/issue-740-machine-lock\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nCla","ok":true,"id":"toolu_01FkawD195c3uXkQ98tDkLq3"}
+{"t":"2026-12-09T19:47:08.455Z","kind":"merge-guard","id":"toolu_01XkBj73Nf86G8qg2sNW61HC","checks":["files"],"files":["docs/notes/740.md"]}
+{"t":"2026-12-09T19:47:14.978Z","kind":"merge-guard","id":"toolu_01VYJre9AdEoYUAbwV94bMHR","checks":["files"],"files":["docs/notes/740.md"]}
