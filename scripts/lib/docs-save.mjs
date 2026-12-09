@@ -1,6 +1,8 @@
 // Issue #735 (ADR 0054): at the « Préparer » level the agent holds no right to write in the project. It leaves its
 // documents in a local commit; the factory's own job (relay.yml, docs-save) judges what the branch changes and saves it.
-// This file is the judgement, with no IO: which branch may be saved, and which of its changed paths are refused.
+// This file is the judgement, with no IO but the first bytes of a bundle (isBundleFile): which branch may be saved,
+// and which of its changed paths are refused.
+import { lstatSync, openSync, readSync, closeSync } from 'node:fs';
 import { isDocFile } from '../relay/shared.mjs';
 
 // The two branch shapes the factory saves for an issue (agent/stages/docs.md and stack.md), nothing else.
@@ -18,7 +20,7 @@ export const isStackDocFile = (f) => f === 'STACK.md' || /^\.factory\/journal\/[
 export const allowedFor = (kind) => (kind === 'docs' ? isDocFile : kind === 'stack' ? isStackDocFile : () => false);
 
 // `rawDiff`: the output of `git diff --raw --no-renames -z <base> <tip>`. A path is refused unless it is added or
-// changed as a plain file (mode 100644: no symlink, no submodule, no executable), named without control characters, and allowed for this kind of save.
+// changed (a stack save's journal: added only) as a plain file (mode 100644: no symlink, no submodule, no executable), named without control characters, and allowed for this kind of save.
 // Output that cannot be read is refused as a whole.
 export function saveProblems(rawDiff, kind) {
   const allowed = allowedFor(kind);
@@ -31,7 +33,9 @@ export function saveProblems(rawDiff, kind) {
     if (!m || path === undefined) return [...refused, '(modification illisible)'];
     const [, , mode, status] = m;
     // A control character (a newline) in a name is never one the factory writes: refused, whatever the rest says.
-    if (!['A', 'M'].includes(status) || mode !== '100644' || /[\u0000-\u001f\u007f]/.test(path) || !allowed(path)) refused.push(path);
+    // A run's journal is a new file of that run: another run's journal is never changed.
+    const journal = kind === 'stack' && path !== 'STACK.md';
+    if (!['A', 'M'].includes(status) || (journal && status !== 'A') || mode !== '100644' || /[\u0000-\u001f\u007f]/.test(path) || !allowed(path)) refused.push(path);
   }
   return refused;
 }
@@ -61,4 +65,20 @@ export function isImageBytes(buf) {
   const starts = (hex, at = 0) => b.subarray(at, at + hex.length / 2).equals(Buffer.from(hex, 'hex'));
   return starts('89504e470d0a1a0a') || starts('ffd8ff') || starts('474946383761') || starts('474946383961')
     || (starts('52494646') && starts('57454250', 8));
+}
+
+// What the agent's job left in the artifact is the agent's: a « bundle » may be a symlink, a folder, or a gitfile
+// (`gitdir: <path>`) that would make git enter a repository shipped next to it. Only a plain file that starts as a git
+// bundle does (review of #735); git then verifies it inside the factory's own bare repository.
+export function isBundleFile(path) {
+  try {
+    if (!lstatSync(path).isFile()) return false;
+    const fd = openSync(path, 'r');
+    try {
+      const head = Buffer.alloc(16);
+      const n = readSync(fd, head, 0, head.length, 0);
+      const text = head.subarray(0, n).toString('latin1');
+      return text.startsWith('# v2 git bundle\n') || text.startsWith('# v3 git bundle\n');
+    } finally { closeSync(fd); }
+  } catch { return false; }
 }

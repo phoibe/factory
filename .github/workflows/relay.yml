@@ -286,7 +286,8 @@ jobs:
         run: |
           status=0
           for f in "$RUNNER_TEMP"/save/*.bundle; do
-            [ -f "$f" ] || continue
+            # A plain file only: a folder or a symlink of the artifact is never read (review of #735).
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
             b=$(basename "$f" .bundle)
             node .factory-src/scripts/relay.mjs docs-save --bundle "$f" --branch "${b//__//}" || status=1
           done

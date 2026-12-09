@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, cpSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { createRelay } from '../scripts/relay.mjs';
+import { createRelay, retriedLater } from '../scripts/relay.mjs';
 import { saveKind, saveProblems, allowedFor, assetProblems } from '../scripts/lib/docs-save.mjs';
 import { L } from '../scripts/lib/labels.mjs';
 
@@ -38,6 +38,9 @@ test('a stack save may only carry the stack sheet and the run journal', () => {
   assert.deepEqual(saveProblems(raw(['A', 'STACK.md'], ['M', 'package.json']), 'stack'), ['package.json']);
   assert.deepEqual(saveProblems(raw(['A', 'GLOSSARY.md']), 'stack'), ['GLOSSARY.md']);
   assert.deepEqual(saveProblems(raw(['A', '.factory/journal/sub/a.jsonl']), 'stack'), ['.factory/journal/sub/a.jsonl']);
+  // A run's journal is a new file: changing another run's journal is refused.
+  assert.deepEqual(saveProblems(raw(['A', 'STACK.md'], ['M', '.factory/journal/old.jsonl']), 'stack'), ['.factory/journal/old.jsonl']);
+  assert.deepEqual(saveProblems(raw(['M', 'STACK.md']), 'stack'), []);
   assert.equal(allowedFor(null)('STACK.md'), false);
 });
 
@@ -386,5 +389,107 @@ test('the same images saved twice (a re-run of the save) are not refused the sec
   const tip = remoteBranch(p, ASSETS);
   assert.equal((await save(p, gh, bundle, ASSETS, 7, 'grilling')).saved, true);
   assert.equal(remoteBranch(p, ASSETS), tip);
+  assert.equal(gh.calls.length, 0);
+});
+
+// ---- review of #735: what the downloaded artifact holds is the agent's, not only its bundles' content ----
+// A « bundle » that is a gitfile (`gitdir: <path>`) pointing at a repository shipped in the same artifact: git would
+// enter that repository (its settings, its refs) from the key job.
+function shippedRepo(p, branch, files) {
+  const w = join(p.dir, `w-${Math.random().toString(36).slice(2)}`);
+  git(p.dir, 'clone', '-q', p.remote, w);
+  if (branch === ASSETS) git(w, 'switch', '-q', '--orphan', ASSETS); else git(w, 'switch', '-q', '-c', branch);
+  write(w, files); git(w, 'add', '-A'); git(w, 'commit', '-qm', 'x');
+  const evil = join(p.dir, 'save', 'evil');
+  mkdirSync(join(p.dir, 'save'), { recursive: true });
+  cpSync(join(w, '.git'), evil, { recursive: true });
+  const marker = join(p.dir, 'RAN');
+  git(evil, 'config', 'uploadpack.packObjectsHook', `touch ${marker}; exec`);
+  git(evil, 'config', 'core.fsmonitor', `touch ${marker}`);
+  git(evil, 'config', 'core.bare', 'true');
+  const bundle = join(p.dir, 'save', `${branch.replaceAll('/', '__')}.bundle`);
+  writeFileSync(bundle, `gitdir: ${evil}\n`);
+  return { bundle, marker };
+}
+
+test('a gitfile in place of the documents bundle is refused as unreadable: git never enters the shipped repository', async () => {
+  const p = project();
+  const gh = fakeGh();
+  const { bundle, marker } = shippedRepo(p, 'claude/docs-7', { 'GLOSSARY.md': 'g\n' });
+  const r = await save(p, gh, bundle, 'claude/docs-7');
+  assert.equal(r.saved, false);
+  assert.equal(remoteBranch(p, 'claude/docs-7'), null);
+  assert.equal(existsSync(marker), false);
+  assert.equal(of(gh, 'createPr').length, 0);
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 7 && c.includes(L.blocked)));
+});
+
+test('a gitfile in place of the assets bundle is refused as unreadable', async () => {
+  const p = project();
+  const gh = fakeGh();
+  withAssets(p);
+  const before = remoteBranch(p, ASSETS);
+  const { bundle, marker } = shippedRepo(p, ASSETS, { 'pr-7/t/compare/v.png': PNG });
+  const r = await save(p, gh, bundle, ASSETS, 7, 'grilling');
+  assert.equal(r.saved, false);
+  assert.equal(remoteBranch(p, ASSETS), before);
+  assert.equal(existsSync(marker), false);
+  assert.equal(of(gh, 'comment').length, 1);
+});
+
+test('a symlink to a real bundle, or a folder, is refused as unreadable', async () => {
+  for (const kind of ['symlink', 'folder']) {
+    const p = project();
+    const gh = fakeGh();
+    const real = agentSave(p, 'claude/docs-7', [{ 'GLOSSARY.md': 'g\n' }]);
+    const bundle = join(p.dir, `${kind}.bundle`);
+    if (kind === 'symlink') symlinkSync(real, bundle); else mkdirSync(bundle);
+    const r = await save(p, gh, bundle, 'claude/docs-7');
+    assert.equal(r.saved, false, kind);
+    assert.equal(remoteBranch(p, 'claude/docs-7'), null, kind);
+    assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 7 && c.includes(L.blocked)), kind);
+  }
+});
+
+test('the save job reads only plain bundle files of the artifact', () => {
+  const yml = readFileSync(new URL('../.github/workflows/relay.yml', import.meta.url), 'utf8');
+  const loop = /for f in "\$RUNNER_TEMP"\/save\/\*\.bundle; do\n([\s\S]*?)\n\s*done/.exec(yml);
+  assert.ok(loop, 'the loop over the bundles');
+  assert.match(loop[1], /\[ -f "\$f" \] && \[ ! -L "\$f" \] \|\| continue/);
+});
+
+test('a push the project refuses after the judgement is told on the card, which is blocked', async () => {
+  const p = project();
+  const gh = fakeGh();
+  writeFileSync(join(p.remote, 'hooks', 'pre-receive'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const bundle = agentSave(p, 'claude/docs-7', [{ 'GLOSSARY.md': 'g\n' }]);
+  const r = await save(p, gh, bundle, 'claude/docs-7');
+  assert.equal(r.saved, false);
+  assert.equal(r.failed, true);
+  assert.equal(of(gh, 'comment').length, 1);
+  assert.equal(of(gh, 'comment')[0][1], 7);
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 7 && c.includes(L.blocked)));
+});
+
+test('a push of the images the project refuses is told on the card', async () => {
+  const p = project();
+  const gh = fakeGh();
+  withAssets(p);
+  writeFileSync(join(p.remote, 'hooks', 'pre-receive'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const bundle = agentAssets(p, { 'pr-7/t1/compare/v1.png': PNG });
+  const r = await save(p, gh, bundle, ASSETS, 7, 'grilling');
+  assert.equal(r.saved, false);
+  assert.equal(r.failed, true);
+  assert.equal(of(gh, 'comment').length, 1);
+});
+
+test('the project that cannot be fetched is a passing failure, replayed later, with nothing said', async () => {
+  const p = project();
+  const gh = fakeGh();
+  const bundle = agentSave(p, 'claude/docs-7', [{ 'GLOSSARY.md': 'g\n' }]);
+  rmSync(p.remote, { recursive: true });
+  const relay = createRelay({ gh, repo: 'phoibe/app', config, env: {}, log: () => {}, sleep: async () => {} });
+  await assert.rejects(relay.docsSave({ bundlePath: bundle, branch: 'claude/docs-7', issue: 7, stage: 'spec', origin: p.remote, workDir: mkdtempSync(join(p.dir, 'work-')) }),
+    (e) => retriedLater('docs-save', e));
   assert.equal(gh.calls.length, 0);
 });
