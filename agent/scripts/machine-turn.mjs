@@ -189,6 +189,12 @@ function githubFile(name, lines) {
   if (file) appendFileSync(file, lines.map((l) => `${l}\n`).join(''));
 }
 
+// The pass goes on without reserving the machine: it starts now (the checks job reads its start from this step).
+function goOn() {
+  try { githubFile('GITHUB_OUTPUT', [`started=${Math.floor(Date.now() / 1000)}`]); } catch { /* no start: the report then leaves it to the next run */ }
+  return 0;
+}
+
 function args(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -200,9 +206,9 @@ function args(argv) {
 async function reserve(opts) {
   const kind = opts.kind;
   if (kind !== 'pr' && kind !== 'branch') { console.error('Usage: machine-turn.mjs reserve --kind pr|branch --label <text> [--hold-min <n>]'); return 2; }
-  if (process.env.RUNNER_ENVIRONMENT !== 'self-hosted') { say('Not on the dev server: nothing to reserve.'); return 0; }
-  if (process.env.FACTORY_MACHINE_RESERVED === '1') { say('The machine is already reserved for this pass.'); return 0; }
-  if (!hasFlock()) { warn('flock is missing: the checks run without reserving the machine.'); return 0; }
+  if (process.env.RUNNER_ENVIRONMENT !== 'self-hosted') { say('Not on the dev server: nothing to reserve.'); return goOn(); }
+  if (process.env.FACTORY_MACHINE_RESERVED === '1') { say('The machine is already reserved for this pass.'); return goOn(); }
+  if (!hasFlock()) { warn('flock is missing: the checks run without reserving the machine.'); return goOn(); }
   const holdMin = Number(opts['hold-min']) > 0 ? Number(opts['hold-min']) : DEFAULT_HOLD_MIN;
   const poll = Number(process.env.FACTORY_MACHINE_POLL_MS) > 0 ? Number(process.env.FACTORY_MACHINE_POLL_MS) : 3000;
   const envWait = process.env.FACTORY_MACHINE_MAX_WAIT_MS;
@@ -218,7 +224,7 @@ async function reserve(opts) {
     ticket = lockedFile(p.queue, id, { id, kind, label: String(opts.label ?? ''), at, since: new Date(at).toISOString() });
   } catch {
     warn('The machine cannot be reserved from this account (folder not writable): the checks run without reserving it.');
-    return 0;
+    return goOn();
   }
 
   const night = nightReader();
@@ -264,7 +270,7 @@ async function reserve(opts) {
   } catch {
     try { child?.kill('SIGTERM'); } catch { /* gone */ }
     warn('The machine could not be kept: the checks run without reserving it.');
-    return 0;
+    return goOn();
   } finally {
     try { unlinkSync(ticket.file); } catch { /* gone */ }
     closeSync(ticket.fd);
@@ -327,6 +333,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   Promise.resolve(run(opts)).then((code) => { process.exitCode = code; }, () => {
     // Never a red check because of the machine's turn.
     warn('The machine\'s turn failed: the checks run without reserving it.');
-    process.exitCode = 0;
+    process.exitCode = command === 'reserve' ? goOn() : 0;
   });
 }

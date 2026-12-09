@@ -190,7 +190,6 @@ test('une attente longue ne rend jamais un contrôle rouge', NEEDS_FLOCK, async 
   // (b) The workflow tells the give-up as a wait, never as red checks; the wait counts in no pass's limit.
   const checks = job('checks');
   assert.match(checks, /transient: \$\{\{ steps\.turn\.outputs\.gaveup == 'true' && 'machine' \|\|/);
-  assert.match(checks, /started: \$\{\{ steps\.turn\.outputs\.started \|\| steps\.head\.outputs\.started \}\}/);
   const turn = stepById('turn');
   assert.doesNotMatch(turn, /timeout-minutes/);
   assert.doesNotMatch(turn, /continue-on-error/, 'a give-up must end the step in failure');
@@ -214,6 +213,36 @@ test('une attente longue ne rend jamais un contrôle rouge', NEEDS_FLOCK, async 
   assert.ok(!w.gh.calls.some((c) => c[0] === 'add' && c.includes(L.blocked)), 'not blocked');
   assert.ok(relay.outputs.retryInMs > 0, 'started again shortly');
   assert.equal(readOutage(w.pr.body)?.sha, 'abc', 'a retry is planned');
+});
+
+// A GitHub expression of the job outputs, run in JS (same `&&`, `||`, `==` on strings; a missing output is '').
+function evaluate(expr, steps) {
+  const js = expr.replace(/steps\.(\w+)\.(outcome|outputs\.(\w+))/g, (_, id, what, out) => JSON.stringify(out ? steps[id]?.outputs?.[out] ?? '' : steps[id]?.outcome ?? ''));
+  return new Function(`return (${js.replace(/==/g, '===').replace(/!===/g, '!==')});`)();
+}
+
+// A pass waiting for the machine, cancelled by a newer run on the same commit after an hour or more: it never started,
+// so the report must not take it for a hung test.
+test('une attente annulée ne passe jamais pour un contrôle bloqué', async () => {
+  const expr = /\n      started: \$\{\{ ([^\n]*) \}\}/.exec(job('checks'))?.[1];
+  assert.ok(expr, 'a started output');
+  const head = { outcome: 'success', outputs: { started: '1000' } };
+  assert.equal(evaluate(expr, { head, turn: { outcome: 'cancelled', outputs: {} } }), '', 'cancelled while waiting: no start');
+  assert.equal(evaluate(expr, { head, turn: { outcome: 'failure', outputs: { gaveup: 'true' } } }), '', 'gave up: no start');
+  assert.equal(evaluate(expr, { head, turn: { outcome: 'success', outputs: { reserved: 'true', started: '5000' } } }), '5000', 'reserved: its start');
+  assert.equal(evaluate(expr, { head, turn: { outcome: 'success', outputs: { started: '5000' } } }), '5000', 'went on unreserved: its start');
+  assert.equal(evaluate(expr, { head, turn: { outcome: 'skipped', outputs: {} } }), '1000', 'GitHub machine or box unticked: the head step');
+
+  const w = world();
+  const sent = [];
+  const fetchImpl = async (url, init) => { sent.push({ url, init }); return { ok: true, json: async () => ({}) }; };
+  const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
+  const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
+  const relay = createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl, log: () => {} });
+  await relay.report({ result: 'cancelled', pr: 10, sha: 'abc', started: Number(evaluate(expr, { head, turn: { outcome: 'cancelled', outputs: {} } })) || null, now: 1000 * 1000 + 7 * 3_600_000 });
+  assert.equal(sent.length, 0, 'no agent');
+  assert.deepEqual(w.gh.calls.filter((c) => c[0] === 'comment'), [], 'no comment');
+  assert.deepEqual(w.gh.calls.filter((c) => c[0] === 'add' || c[0] === 'remove'), [], 'no label moved');
 });
 
 test('un projet sur les machines GitHub ne réserve rien', NEEDS_FLOCK, async () => {

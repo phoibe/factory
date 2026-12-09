@@ -183,8 +183,10 @@ jobs:
     outputs:
       # The PR's own head (not the mix the checks ran on).
       sha: ${{ steps.head.outputs.sha }}
-      # When the pass started: once the machine was given to it, so the wait is never counted in it.
-      started: ${{ steps.turn.outputs.started || steps.head.outputs.started }}
+      # When the pass started: once the machine was given to it (or the step let it go on unreserved), so the wait is never
+      # counted in it. The head step's time only when the turn step did not run: a pass cancelled or given up while
+      # waiting has no start, and its report never takes it for a hung test.
+      started: ${{ steps.turn.outcome == 'skipped' && steps.head.outputs.started || steps.turn.outputs.started }}
       # « true » when the checks failed on a passing outage (network, GitHub), not on the code: see lib/outage.mjs.
       # « denied » when GitHub refused the workflow a right it needs: not a passing outage, the card is blocked.
       # « machine » when the pass waited 6 h for the dev server and gave up: a wait, started again, never red.
