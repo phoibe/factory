@@ -16,7 +16,7 @@ import { PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BR
 
 // The framing under way holds the automatic cards back: only the project's own framing card, never an outsider's
 // issue opened with the framing form (it puts the label for any author, issue #732).
-async function framingUnderWay(gh, repo) {
+export async function framingUnderWay(gh, repo) {
   return ((await gh.listIssues({ labels: L.project })) || []).some((i) => !i.pull_request && trustedCard(i, String(repo || '').split('/')[0]));
 }
 

@@ -29,6 +29,7 @@ import { docsSavePart } from './relay/docs-save.mjs';
 import { answerSavePart } from './relay/answer-save.mjs';
 import { agentEndPart } from './relay/agent-end.mjs';
 import { frozenPart } from './relay/frozen.mjs';
+import { suitesPart } from './relay/suites.mjs';
 import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
@@ -38,7 +39,7 @@ export { eventFromPayload, strangerMessage };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const ctx = { gh, repo, config, env, fetchImpl, now, log, sleep };
-  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart, frozenPart]) Object.assign(ctx, part(ctx));
+  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart, frozenPart, suitesPart]) Object.assign(ctx, part(ctx));
   const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, answerSave, outputs } = ctx;
   return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, answerSave, outputs };
 }

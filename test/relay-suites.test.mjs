@@ -1,0 +1,179 @@
+// Issue #783: a server project whose own branch suites take the dev server without their turn gets, once, a
+// ready-made alignment card opened by the relay's tick (or by the panel's ask, `{"alignSuites":true}`), which starts alone.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRelay, eventFromPayload } from '../scripts/relay.mjs';
+import { L, AGENT_MARKER } from '../scripts/lib/labels.mjs';
+import { ALIGN_MARKER, DECIDED_MARKER, ALIGN_PAYLOAD, ALIGN_TITLE } from '../scripts/lib/machine-suites.mjs';
+import { alignBody } from '../scripts/relay/suites.mjs';
+
+const REPO = 'acme/secret-app';
+const OTHER = 'acme/other-app';
+const SUITE = 'Suite Zorglub';
+const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, machine: 'default', reserveMachine: true, nonTestWorkflows: [] };
+const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
+const runOn = { id: 41, name: SUITE, event: 'push', path: '.github/workflows/tests.yml', head_branch: 'main', display_title: `Merge ${OTHER}`, repository: { full_name: REPO }, head_repository: { full_name: OTHER } };
+const noTurnJobs = [{ name: 'test', labels: ['self-hosted', 'linux'], runner_name: 'dev-1', steps: [{ name: 'Run tests', conclusion: 'success' }] }];
+
+// A project on the dev server: one suite of main that took the machine without its turn. `issues` carry their author.
+function world({ isPrivate = true, runs = [runOn], jobs = noTurnJobs, issues = [], state = null, cfg = {}, loseCreate = false } = {}) {
+  const w = { issues: [...issues], states: { 'machine-suites': state }, calls: [], logs: [], sent: [], fail: null, count: 0 };
+  // Every call of the fake is counted; `w.fail = k` makes the k-th one throw once (relay-chaos style).
+  const counted = (name, fn) => async (...args) => {
+    w.count += 1;
+    w.calls.push([name, ...args]);
+    if (w.fail === w.count) throw new Error(`${name} -> 502`);
+    return fn(...args);
+  };
+  const find = (n) => w.issues.find((i) => i.number === n);
+  const asGh = (i) => ({ ...i, state: i.open === false ? 'closed' : 'open', labels: i.labels.map((name) => ({ name })) });
+  const raw = {
+    getRepo: async () => ({ default_branch: 'main', private: isPrivate, full_name: REPO }),
+    getIssue: async (n) => (find(n) ? asGh(find(n)) : null),
+    getPr: async () => null,
+    listPulls: async () => [],
+    listClosedPulls: async () => [],
+    listIssues: async ({ labels, state: st = 'open', page = '1' } = {}) => {
+      if (Number(page) > 1) return [];
+      return w.issues.filter((i) => (st === 'all' || i.open !== false) && i.labels.includes(labels)).map(asGh);
+    },
+    listOpenIssues: async () => w.issues.filter((i) => i.open !== false).map(asGh),
+    listComments: async () => [],
+    listEvents: async () => [],
+    comment: async () => {},
+    react: async () => {},
+    addLabels: async (n, ls) => { const i = find(n); if (i) i.labels.push(...ls); },
+    removeLabel: async (n, l) => { const i = find(n); if (i) i.labels = i.labels.filter((x) => x !== l); },
+    closeIssue: async () => {},
+    dispatch: async () => {},
+    deployments: async () => [],
+    recentDeployments: async () => [],
+    deploymentStatuses: async () => [],
+    getState: async (name) => w.states[name] ?? null,
+    setState: async (name, value) => { w.states[name] = value ?? null; },
+    createIssue: async (title, body, labels) => {
+      const number = 100 + w.issues.length;
+      w.issues.push({ number, title, body, labels: [...labels], user: { login: 'github-actions[bot]' }, author_association: 'NONE' });
+      if (loseCreate) { loseCreate = false; throw new Error('POST /issues -> 502'); }
+      return { number };
+    },
+    recentRuns: async () => runs,
+    runJobs: async () => jobs,
+  };
+  const gh = Object.fromEntries(Object.entries(raw).map(([k, fn]) => [k, counted(k, fn)]));
+  const fetchImpl = async (url, init) => { w.sent.push({ url, init }); return { ok: true, json: async () => ({ claude_code_session_url: 'https://claude.ai/code/s' }) }; };
+  const relay = () => createRelay({ gh, repo: REPO, config: { ...config, ...cfg }, env, fetchImpl, log: (m) => w.logs.push(String(m)), sleep: async () => {} });
+  w.tick = () => relay().handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  w.ask = () => relay().handle(eventFromPayload('workflow_dispatch', { inputs: { payload: ALIGN_PAYLOAD }, repository: { owner: { login: 'acme' } } }));
+  w.created = () => w.calls.filter((c) => c[0] === 'createIssue');
+  return w;
+}
+
+test('un projet du serveur dont la suite de main prend la machine reçoit une demande, une seule fois', async () => {
+  const w = world();
+  await w.tick();
+  await w.tick();
+  const created = w.created();
+  assert.equal(created.length, 1);
+  const [, title, body, labels] = created[0];
+  assert.equal(title, ALIGN_TITLE);
+  assert.deepEqual(labels, [L.feature, L.kept]);
+  for (const marker of [AGENT_MARKER, ALIGN_MARKER, DECIDED_MARKER]) assert.ok(body.includes(marker), marker);
+  assert.ok(body.includes(`Les tests « ${SUITE} » de main de ce projet prennent le serveur sans attendre leur tour`));
+  assert.deepEqual(w.states['machine-suites'], { card: 100 });
+  // Started through the relay's own decision, like the other cards the factory opens.
+  assert.ok(w.sent.some((s) => JSON.parse(JSON.parse(s.init.body).text.split('\n\n').slice(1).join('\n\n')).issue === 100), 'card started');
+});
+
+test('la demande ne nomme aucun projet', async () => {
+  const w = world();
+  await w.tick();
+  const [, , body] = w.created()[0];
+  for (const name of ['secret-app', 'other-app', 'acme']) assert.ok(!body.includes(name), name);
+  assert.match(body, /ce projet/);
+  // Its logs neither: no workflow name, no repository.
+  const own = w.logs.filter((l) => l.startsWith('machine suites'));
+  assert.ok(own.length);
+  for (const line of own) for (const name of [SUITE, 'secret-app', 'other-app']) assert.ok(!line.includes(name), line);
+  assert.ok(body.includes('### For the agent'));
+  assert.match(body, /--kind deploy/);
+  assert.match(body, /nonTestWorkflows/);
+  assert.match(body, /timeout-minutes: 2880/);
+  assert.match(body, /actions: write/);
+  assert.match(body, /FACTORY_MACHINE_RESERVED=1/);
+  assert.equal(body, alignBody([{ name: SUITE, file: 'tests.yml', branch: 'main' }]));
+});
+
+test('rien pour un projet sans suite, public, case décochée ou réglé sur GitHub', async () => {
+  const quiet = world({ jobs: [{ ...noTurnJobs[0], steps: [{ name: 'Machine turn', conclusion: 'success' }] }] });
+  await quiet.tick();
+  assert.equal(quiet.created().length, 0);
+  for (const w of [world({ isPrivate: false }), world({ cfg: { reserveMachine: false } }), world({ cfg: { machine: 'github' } })]) {
+    await w.tick();
+    assert.equal(w.created().length, 0);
+    assert.ok(!w.calls.some((c) => c[0] === 'recentRuns'));
+  }
+});
+
+test('si GitHub échoue, la factory réessaie au passage suivant sans jamais en ouvrir deux', async () => {
+  const clean = world();
+  await clean.tick();
+  const calls = clean.count;
+  assert.ok(calls > 0);
+  for (let k = 1; k <= calls; k++) {
+    const w = world();
+    w.fail = k;
+    await w.tick().catch(() => {});
+    assert.ok(w.created().length <= 1, `call #${k}`);
+    await w.tick();
+    await w.tick();
+    assert.equal(w.issues.filter((i) => i.body?.includes(ALIGN_MARKER)).length, 1, `call #${k} (${w.calls[k - 1]?.[0]}) failed once`);
+  }
+  // GitHub opened the card but its answer was lost: found again by its note, never a second one.
+  const lost = world({ loseCreate: true });
+  await lost.tick().catch(() => {});
+  await lost.tick();
+  await lost.tick();
+  assert.equal(lost.issues.filter((i) => i.body?.includes(ALIGN_MARKER)).length, 1);
+  assert.deepEqual(lost.states['machine-suites'], { card: 100 });
+});
+
+test('une demande fermée n\'est pas rouverte', async () => {
+  const w = world();
+  await w.tick();
+  w.issues[0].open = false;
+  await w.tick();
+  await w.tick();
+  assert.equal(w.created().length, 1);
+  assert.equal(w.issues[0].open, false);
+});
+
+test('le bouton du panneau ouvre la même demande, jamais une seconde', async () => {
+  const trusted = { user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
+  const outsider = { user: { login: 'mallory' }, author_association: 'NONE' };
+  const card = (over) => ({ number: 5, title: ALIGN_TITLE, body: alignBody([{ name: SUITE, file: 'tests.yml', branch: 'main' }]), labels: [L.feature, L.kept], ...over });
+  // The remembered card was closed: the owner asks again, a new card with the same text opens.
+  const closed = world({ state: { card: 5 }, issues: [card({ open: false, ...trusted })] });
+  await closed.ask();
+  assert.equal(closed.created().length, 1);
+  assert.equal(closed.created()[0][1], ALIGN_TITLE);
+  assert.equal(closed.created()[0][2], card().body);
+  // A trusted open card already there: nothing.
+  const open = world({ state: { card: 5 }, issues: [card(trusted)] });
+  await open.ask();
+  assert.equal(open.created().length, 0);
+  // Only an outsider's open card with the note: it does not count.
+  const fake = world({ issues: [card(outsider)] });
+  await fake.ask();
+  assert.equal(fake.created().length, 1);
+});
+
+test('la demande du panneau est reconnue et ne fait rien d\'autre', async () => {
+  const ev = eventFromPayload('workflow_dispatch', { inputs: { payload: ALIGN_PAYLOAD }, repository: { owner: { login: 'acme' } } });
+  assert.deepEqual([ev.kind, ev.number, ev.labels], ['align-suites', null, []]);
+  const w = world({ runs: [] });
+  await w.ask();
+  // Nothing found: no card, and none of the other work of an event (labels, queue, guard).
+  assert.equal(w.created().length, 0);
+  assert.ok(!w.calls.some((c) => ['listOpenIssues', 'dispatch'].includes(c[0])), JSON.stringify(w.calls.map((c) => c[0])));
+});
