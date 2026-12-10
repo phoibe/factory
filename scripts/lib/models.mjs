@@ -16,8 +16,8 @@ export const MODEL_FAMILIES = [
 // The two roles, in the order of the page (issue #788). `effort` is the default effort of the role, the owner can set
 // another one (issue #630).
 export const MODEL_ROLES = [
-  { id: 'think', name: 'Réfléchir', help: 'Plan d’une grosse demande, relecture finale, revue de sécurité, relectures d’une review générale et de la chasse.', effort: 'high', default: 'fable' },
-  { id: 'execute', name: 'Exécuter', help: 'Code et petites tâches : aides au code, captures, recherches, corrections du design.', effort: 'medium', default: 'opus' },
+  { id: 'think', name: 'Réfléchir', help: 'Plans des grosses demandes et relectures.', effort: 'high', default: 'fable' },
+  { id: 'execute', name: 'Exécuter', help: 'Code, captures, recherches et petites tâches.', effort: 'medium', default: 'opus' },
 ];
 
 // The five roles before issue #788 whose saved value each new role takes over, in order, when it has none of its own.

@@ -111,8 +111,10 @@ function closeUsage(back = false) {
 // ---- The table ------------------------------------------------------------------------------------------------------
 const rowKey = (r) => JSON.stringify([r.type, r.family, r.version, r.effort]);
 // « tarif inconnu » in place of the dollars is a phrase: small and grey, as in `fig`.
+// On a phone the tokens may go on two lines (style.css): « 1,5 M » then « de tokens », never inside one of them.
+const tokensText = (tokens) => { const [, n, space, unit] = fmtTokens(tokens).match(/^(.*\d(?: M)?)( ?)(.*)$/); return [el('span', { class: 'nowrap' }, n), space, el('span', { class: 'nowrap' }, unit)]; };
 const money = (dollars, tokens) => el('td', { class: 'fig' }, dollars === null ? el('span', { class: 'usage-word' }, fmtDollars(dollars)) : fmtDollars(dollars),
-  el('small', {}, fmtTokens(tokens)));
+  el('small', {}, ...tokensText(tokens)));
 // A figure cell; a phrase in place of a figure (« trop peu de mesures », « tarif inconnu », « — ») stays in the text's
 // font, small and grey: only digits are mono (numbers.mjs).
 const fig = (text) => el('td', { class: 'fig' }, /\d/.test(text) || text === '' ? text : el('span', { class: 'usage-word' }, text));
@@ -120,9 +122,10 @@ const fig = (text) => el('td', { class: 'fig' }, /\d/.test(text) || text === '' 
 function table(rows, total, perPoint, periodId) {
   const span = weeks(periodId);
   const share = (dollars, per) => (dollars === null ? 'tarif inconnu' : fmtShare(dollars / per / span));
-  // The plan columns, each once its gauge is calibrated: (row, isFable) → the cell's text.
+  // The plan columns, each once its gauge is calibrated: (row, isFable) → the cell's text. A row of another engine has
+  // no Fable share to show: a dash, not a measure of « 0 % » (design critique of #788); the total keeps its figure.
   const gauges = [
-    perPoint.fable != null && { name: 'Semaine Fable', cell: (dollars, fable, isFable) => (isFable && dollars === null ? 'tarif inconnu' : fmtShare(fable / perPoint.fable / span)) },
+    perPoint.fable != null && { name: 'Semaine Fable', cell: (dollars, fable, isFable, total = false) => (!isFable && !total ? '—' : isFable && dollars === null ? 'tarif inconnu' : fmtShare(fable / perPoint.fable / span)) },
     perPoint.all != null && { name: 'Semaine tous moteurs', cell: (dollars) => share(dollars, perPoint.all) },
   ].filter(Boolean);
   const head = el('thead', {}, el('tr', {}, ...['Type de tâche', 'Moteur · effort', 'Tâches', 'Total', 'En moyenne', ...gauges.map((g) => g.name)]
@@ -146,7 +149,7 @@ function table(rows, total, perPoint, periodId) {
       ...gauges.map((g) => fig(g.cell(k.dollars, isFable ? k.dollars ?? 0 : 0, isFable))))));
   });
   body.append(el('tr', { class: 'usage-total' }, el('th', { scope: 'row' }, 'Total'), el('td', { class: 'usage-engine' }, ''), fig(String(total.tasks)), money(total.dollars, total.tokens), fig(''),
-    ...gauges.map((g) => fig(g.cell(total.dollars, total.fableDollars, false)))));
+    ...gauges.map((g) => fig(g.cell(total.dollars, total.fableDollars, false, true)))));
   // A region that scrolls sideways on a phone: reachable with the keyboard, named for screen readers.
   // `more`: columns lie beyond the right edge, which then fades (style.css) to show the frame scrolls.
   // The frame keeps its border; only the scrolling content inside it fades.

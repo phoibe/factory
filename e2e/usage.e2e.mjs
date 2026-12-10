@@ -221,7 +221,8 @@ test('sans étalonnage seuls les dollars s\'affichent et après étalonnage 1 % 
     await page.getByText(/^Étalonnage du .+ · 1\s%\sde la semaine tous moteurs ≈\s2,22\s\$ · 1\s%\sde la semaine Fable ≈\s1,20\s\$ \(provisoire\)$/).waitFor();
     assert.deepEqual(await headers(page), ['Type de tâche', 'Moteur · effort', 'Tâches', 'Total', 'En moyenne', 'Semaine Fable', 'Semaine tous moteurs']);
     assert.deepEqual((await cells(page, 'Réfléchir')).slice(5), ['≈ 10 %', '≈ 5,4 %']);
-    assert.deepEqual((await cells(page, 'Exécuter')).slice(5), ['0 %', '≈ 4,6 %']);
+    // A row that never used Fable shows a dash in « Semaine Fable », not a measure of zero (design critique of #788).
+    assert.deepEqual((await cells(page, 'Exécuter')).slice(5), ['—', '≈ 4,6 %']);
     assert.deepEqual((await cells(page, 'Total')).slice(5), ['≈ 10 %', '≈ 10 %']);
     await page.locator('#usage tbody').getByRole('button', { name: 'Réfléchir' }).click();
     const fit = await page.locator('.usage-table-wrap').evaluate((w) => [w.scrollWidth, w.clientWidth]);
@@ -250,6 +251,49 @@ test('sur téléphone la page tient sur une colonne et le tableau défile sans f
     assert.equal(m.overflow, 'auto');
     assert.ok(m.inner > m.outer && m.right <= m.width, JSON.stringify(m));
     assert.ok(m.fields.length > 0 && m.fields.every((r) => r <= m.width), JSON.stringify(m));
+  });
+});
+
+// Design critique of #788: from 320 px, the « Total » dollars of every row show on the first screen, clear of the fade.
+test('sur téléphone de 320 à 390 px, le Total de chaque ligne se lit sans défiler, hors du fondu', async () => {
+  for (const width of [320, 360, 390]) {
+    await withPanel({ usage: USAGE, viewport: { width, height: 844 }, factoryFiles: { 'settings.json': quotaWith([], CALIBRATED) } }, async ({ page, url }) => {
+      await page.goto(url);
+      await page.getByRole('tab', { name: 'Suivi' }).waitFor();
+      await page.getByText('Plus', { exact: true }).click();
+      await page.getByRole('button', { name: 'Réglages généraux' }).click();
+      await page.getByRole('button', { name: 'Voir la consommation' }).click();
+      await page.locator('#usage table').waitFor();
+      const m = await page.evaluate(() => {
+        const wrap = document.querySelector('.usage-table-wrap');
+        const edge = wrap.getBoundingClientRect().right - parseFloat(getComputedStyle(wrap).maskImage.match(/(\d+)px/)?.[1] || 0);
+        const totalHead = [...document.querySelectorAll('#usage thead th')].find((th) => th.textContent === 'Total');
+        const dollars = [...document.querySelectorAll('#usage tbody tr:not([hidden])')].map((tr) => {
+          const range = document.createRange(); range.selectNodeContents(tr.querySelectorAll('td.fig')[1].firstChild);
+          return Math.round(range.getBoundingClientRect().right);
+        });
+        const headRange = document.createRange(); headRange.selectNodeContents(totalHead);
+        return { edge: Math.floor(edge), head: Math.round(headRange.getBoundingClientRect().right), dollars, scroll: document.documentElement.scrollWidth, width: innerWidth };
+      });
+      assert.ok(m.scroll <= m.width, `${width} px: horizontal scroll ${JSON.stringify(m)}`);
+      assert.ok(m.dollars.length === 3 && m.dollars.every((r) => r <= m.edge), `${width} px: a total under the fade ${JSON.stringify(m)}`);
+      assert.ok(m.head <= m.edge, `${width} px: the Total header under the fade ${JSON.stringify(m)}`);
+    });
+  }
+});
+
+// Design critique of #788: at night the rows a type opens stand apart from the table (surface 2 was 1,06:1).
+test('de nuit les lignes dépliées se détachent du tableau', async () => {
+  await withPanel({ usage: USAGE, device: { colorScheme: 'dark' } }, async ({ page, url }) => {
+    await openUsage(page, url);
+    await page.locator('#usage tbody').getByRole('button', { name: 'Réfléchir' }).click();
+    const [kind, row] = await page.evaluate(() => [document.querySelector('#usage .usage-kind td'), document.querySelector('#usage tbody tr:not(.usage-kind) td')]
+      .map((n) => getComputedStyle(n).backgroundColor));
+    const lum = (c) => { const [r, g, b] = c.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const surface = await page.locator('.usage-table-frame').evaluate((n) => getComputedStyle(n).backgroundColor);
+    const base = row === 'rgba(0, 0, 0, 0)' ? surface : row;
+    const [x, y] = [lum(kind), lum(base)].sort((a, b) => b - a);
+    assert.ok((x + 0.05) / (y + 0.05) >= 1.2, `${kind} on ${base}: ${((x + 0.05) / (y + 0.05)).toFixed(2)}:1`);
   });
 });
 

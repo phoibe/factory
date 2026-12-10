@@ -8,11 +8,11 @@ const other = { id: 'other', name: 'autres' };
 export const TASK_TYPES = [
   { id: 'think', name: 'Réfléchir', kinds: [
     { id: 'plan', name: 'plan' }, { id: 'final-review', name: 'relecture finale' }, { id: 'review-round', name: 'relectures après correction' },
-    { id: 'scope-check', name: 'vérification de portée' }, { id: 'security', name: 'revue de sécurité' }, { id: 'audit', name: 'review générale' },
-    { id: 'questions', name: 'questions et fiche (avant ce changement)' }, other] },
+    { id: 'scope-check', name: 'vérification de portée' }, { id: 'security', name: 'revue de sécurité' }, { id: 'audit', name: 'relecture générale' },
+    { id: 'questions', name: 'questions et fiche (anciennes mesures)' }, other] },
   { id: 'execute', name: 'Exécuter', kinds: [
-    { id: 'questions', name: 'questions et spec' }, { id: 'build', name: 'construction' }, { id: 'fixes', name: 'corrections' },
-    { id: 'design-critique', name: 'critique du design' }, { id: 'audit', name: 'review générale, amélioration UI et chasse' },
+    { id: 'questions', name: 'questions et fiche' }, { id: 'build', name: 'construction' }, { id: 'fixes', name: 'corrections' },
+    { id: 'design-critique', name: 'critique du design' }, { id: 'audit', name: 'relecture générale, améliorations de l’interface et recherche d’erreurs répétées' },
     { id: 'research', name: 'recherches' }, { id: 'screenshots', name: 'captures' }, other] },
 ];
 

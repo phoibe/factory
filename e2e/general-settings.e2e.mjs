@@ -51,7 +51,8 @@ test('la page montre Réfléchir sur Fable et Exécuter sur Opus par défaut, av
     for (const r of roles) assert.deepEqual(await page.getByRole('combobox', { name: r, exact: true }).locator('option').allTextContents(), MODEL_FAMILIES.map(familyLabel));
     for (const r of ROLES) assert.equal(await page.locator(`#model-${r}`).getAttribute('aria-describedby'), `model-${r}-help`);
     assert.ok((await page.locator('#model-think-help').textContent()).trim().length > 20);
-    await page.getByText(/garde le modèle de la routine du projet sur claude\.ai/).waitFor();
+    // Design critique of #788: no explanatory paragraph under the two roles (« Textes à l'écran »).
+    assert.equal(await group.locator('p:not([id$="-help"])').count(), 0);
     const machine = page.getByRole('group', { name: 'Machine des tâches' });
     assert.equal(await machine.getByRole('radio', { name: 'Serveur de dev' }).isChecked(), true);
     await machine.getByRole('radio', { name: 'Machines GitHub' }).waitFor();

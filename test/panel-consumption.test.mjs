@@ -23,6 +23,8 @@ test('two task types, Réfléchir then Exécuter, each kind with a French name',
   assert.deepEqual(TASK_TYPES[0].kinds.map((k) => k.id), ['plan', 'final-review', 'review-round', 'scope-check', 'security', 'audit', 'questions', 'other']);
   assert.deepEqual(TASK_TYPES[1].kinds.map((k) => k.id), ['questions', 'build', 'fixes', 'design-critique', 'audit', 'research', 'screenshots', 'other']);
   for (const t of TASK_TYPES) for (const k of t.kinds) assert.ok(k.name, `${t.id}/${k.id}`);
+  // Design critique of #788: the owner reads the kinds in plain French, without the factory's English or slang.
+  for (const t of TASK_TYPES) for (const k of t.kinds) assert.doesNotMatch(k.name, /\b(review|chasse|UI|spec)\b|avant ce changement/i, `${t.id}/${k.id}`);
   assert.deepEqual(EFFORT_NAMES, { low: 'faible', medium: 'moyen', high: 'élevé', xhigh: 'très élevé' });
 });
 

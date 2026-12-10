@@ -136,8 +136,7 @@ function renderGeneral() {
         el('select', { id: `effort-${r.id}`, disabled: general.unreadable, 'aria-label': `Effort, ${r.name}`, onchange: (e) => { general.efforts[r.id] = e.target.value; renderGeneral(); } },
           ...EFFORT_LEVELS.map((l) => el('option', { value: l.id, selected: general.efforts[r.id] === l.id }, l.name))))))));
   // Issue #788: two roles, « Réfléchir » and « Exécuter »; no mode, no « Se passer de Fable », no « Revues allégées ».
-  const models = el('fieldset', {}, el('legend', {}, 'Modèles'), ...modelRows,
-    el('p', { class: 'models-note' }, frenchSpaces('L’agent principal de chaque lancement garde le modèle de la routine du projet sur claude.ai : la factory ne peut pas encore le changer. « Exécuter » sert à ses aides en attendant.')));
+  const models = el('fieldset', {}, el('legend', {}, 'Modèles'), ...modelRows);
   // The « Consommation » page (issue #628): it replaces this page and leaves its unsaved choices as they are.
   const usageLink = el('p', { class: 'usage-link' }, el('button', { type: 'button', id: 'usage-open', class: 'link-button', onclick: () => call('openUsage').catch((err) => toast(errorText(err))) }, 'Voir la consommation'));
   const tasks = el('fieldset', { class: 'machine' }, el('legend', {}, 'Machine des tâches'),

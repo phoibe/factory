@@ -22,7 +22,9 @@ test('two roles, Réfléchir then Exécuter, with their defaults', () => {
   assert.deepEqual(MODEL_ROLES.map((r) => r.id), ['think', 'execute']);
   assert.deepEqual(MODEL_ROLES.map((r) => r.name), ['Réfléchir', 'Exécuter']);
   assert.deepEqual(MODEL_ROLES.map((r) => [r.default, r.effort]), [['fable', 'high'], ['opus', 'medium']]);
-  for (const r of MODEL_ROLES) assert.ok(r.help.length > 20, r.id);
+  // Design critique of #788: one short line each, that a phone shows on one or two lines.
+  for (const r of MODEL_ROLES) assert.ok(r.help.length > 20 && r.help.length <= 50, `${r.id}: ${r.help}`);
+  for (const r of MODEL_ROLES) assert.doesNotMatch(r.help, /\b(review|chasse)\b/i, r.id);
 });
 
 test('the modes, « Se passer de Fable » and economy mode are gone', () => {

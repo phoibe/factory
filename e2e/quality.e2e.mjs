@@ -126,6 +126,8 @@ test('un projet sans demande livrée récente affiche un message clair au lieu d
     await page.locator('#quality .usage-empty').waitFor();
     assert.equal(await page.locator('#quality table').count(), 0);
     assert.ok((await page.locator('#quality .usage-empty').innerText()).trim().length > 0);
+    // Design critique of #788: plain grey text inside the « Qualité » frame, never a card in a card.
+    assert.equal(await page.locator('#quality .usage-empty').evaluate((n) => getComputedStyle(n).borderTopStyle), 'none');
     assert.ok(await page.locator('#quality-project').isVisible());
   });
 });

@@ -117,16 +117,8 @@ _À éviter_ : fragment, changelog.d (le nom du dossier, pas de la chose), note 
 ## Demandes
 
 **Taille d'une demande** :
-Le classement d'une demande en petite ou grosse, fait par l'agent dès sa première lecture et affiché sur sa carte (« petite demande #12 ») ; le propriétaire peut le corriger en l'écrivant dans la demande. Une grosse demande a un plan écrit avant le code, une petite n'en a pas ; la relecture finale, les tests, les contrôles et les captures restent les mêmes. Une demande classée « moyenne » avant ce changement compte comme grosse.
-_À éviter_ : complexité, story points
-
-**Bug simple** :
-Un bug dont l'analyse donne une cause claire, à corriger dans 3 fichiers de code au plus ; si la cause s'avère différente de celle annoncée, ou la correction plus large, il ne l'est plus.
-_À éviter_ : petit bug, bug facile
-
-**Tâche parallélisable** :
-Une tâche du plan d'une grande demande qui ne dépend d'aucune autre tâche encore à faire et ne touche pas les mêmes fichiers ni les mêmes tests qu'elles ; elle peut être construite en même temps que d'autres, au plus trois à la fois. Les autres sont des **tâches séquentielles**, construites après la tâche dont elles dépendent.
-_À éviter_ : tâche indépendante, tâche concurrente
+Le classement d'une demande en petite ou grosse, fait par l'agent dès sa première lecture et affiché sur sa carte (« petite demande #12 ») ; le propriétaire peut le corriger en l'écrivant dans la demande. Une grosse demande a un plan écrit avant le code, une petite n'en a pas ; la relecture finale, les tests, les contrôles et les captures restent les mêmes. Une demande classée « moyenne » avant ce changement compte comme grosse. Une petite demande est une retouche précise, 3 fichiers de code au plus, bug compris ; si elle grossit en route, elle devient grosse. Les tâches du plan d'une grosse demande se construisent l'une après l'autre, jamais en parallèle.
+_À éviter_ : complexité, story points, bug simple, tâche parallélisable
 
 **Review générale** :
 La remise à niveau de toute l'appli d'un projet, que le propriétaire lance à la main depuis le tableau de bord : une passe design sur tous les écrans, puis une relecture de tout le code, chacune suivie de ses corrections, puis la chasse aux erreurs répétées avec sa passe de sécurité, comme pour une chasse lancée seule.

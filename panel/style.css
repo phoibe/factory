@@ -843,7 +843,6 @@ details.advanced fieldset > legend { font-weight: 600; }
 }
 #general :is(button, select, input):disabled { opacity: .55; cursor: default; } /* DESIGN.md: inactive buttons and fields at 55 % */
 #general button:disabled:hover { border-color: var(--line); }
-.models-note { margin: 12px 0 0; color: var(--muted); font-size: .8125rem; max-width: 65ch; }
 .rules-more { margin: 0 0 16px; }
 @media (prefers-reduced-motion: reduce) { details.advanced > summary::before { transition: none; } }
 
@@ -919,6 +918,10 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .usage-table .usage-kind th { padding-left: 36px; font-weight: 400; }
 .usage-kind th, .usage-kind td { background: var(--surface-2); }
 .usage-table .usage-kind th { background: var(--surface-2); }
+/* At night surface 2 sits 1,06:1 from the surface: the opened rows take the line's tone (design critique of #788). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .usage-table .usage-kind th, :root:not([data-theme="light"]) .usage-table .usage-kind td { background: var(--line); }
+}
 .usage-total th, .usage-total td { border-top: 2px solid var(--line); font-weight: 700; }
 .usage-total small { font-weight: 400; }
 .usage-toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin: -10px 0; padding: 0; border: none; border-radius: 6px; background: none; color: var(--text); font-weight: 600; text-align: left; }
@@ -948,7 +951,7 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .usage-quality { margin-top: 24px; }
 .usage-quality .usage-field { width: max-content; min-width: 14em; margin: 0 0 12px; }
 .usage-quality .usage-empty, .usage-quality .usage-note { margin: 12px 0 0; }
-.usage-quality .usage-empty { max-width: 640px; }
+.usage-quality .usage-empty { max-width: 640px; padding: 0; border: none; color: var(--muted); } /* never a card in the card */
 .quality-error { margin: 0 0 8px; color: var(--danger); }
 #quality-retry { margin: 0 0 12px; }
 .quality-table { table-layout: fixed; max-width: 640px; }
@@ -966,7 +969,12 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
   .usage-engine { display: none; }
   .usage-engine-inline { display: block; margin-top: 2px; color: var(--muted); font-size: .8125rem; font-weight: 400; white-space: normal; }
   .usage-table thead th { white-space: nowrap; }
-  .usage-table tbody th, .usage-table thead th:first-child { min-width: 10.5em; max-width: 11em; white-space: normal; box-shadow: inset -1px 0 0 var(--line); }
+  /* Narrow enough for « Total » to show beside « Tâches » from 320 px (design critique of #788): the type names are one word. */
+  .usage-table tbody th, .usage-table thead th:first-child { min-width: 7em; max-width: 7.5em; white-space: normal; box-shadow: inset -1px 0 0 var(--line); }
+  .usage-table small { white-space: normal; }
+  .usage-table th, .usage-table td { padding-left: 6px; padding-right: 6px; }
+  .usage-table th:first-child { padding-left: 12px; }
+  .usage-table .usage-kind th { padding-left: 24px; }
   .quality-table thead th { white-space: normal; }
   .quality-table tbody th, .quality-table thead th:first-child { min-width: 0; max-width: none; box-shadow: none; }
   .usage-quality .usage-field { width: auto; min-width: 0; }
