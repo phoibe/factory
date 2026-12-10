@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { aliveAt, markAlive, runOf, beatDue, heartbeat, beat, SESSION_MARKER, BEAT_MINUTES } from '../agent/scripts/alive.mjs';
+import { aliveAt, markAlive, runOf, beatDue, heartbeat, beat, beatAndStamp, SESSION_MARKER, BEAT_MINUTES } from '../agent/scripts/alive.mjs';
 import { SESSION_MARKER as RELAY_MARKER } from '../scripts/lib/labels.mjs';
 
 const MIN = 60_000;
+// GitHub as the beat sees it: the card's « Dernier lancement » comment, and every edit taken.
+const okGh = (args) => (args.includes('PATCH') ? '{}' : JSON.stringify([{ id: 2, body: `${SESSION_MARKER}\nDernier lancement`, user: { login: 'github-actions[bot]' } }]));
 
 test('the agent finds the same « Dernier lancement » comment as the relay', () => {
   assert.equal(SESSION_MARKER, RELAY_MARKER);
@@ -42,7 +44,8 @@ test('the hook beats at most every ten minutes, and only for a factory run', () 
   const journalFile = join(dir, 'j.jsonl');
   const session = `test-${process.pid}-${Date.now()}`;
   const launched = [];
-  const launch = (run, iso) => launched.push([run, iso]);
+  // The beat goes through: the detached process stamps its time.
+  const launch = (run, iso, stamp) => { launched.push([run, iso]); beatAndStamp({ ...run, iso, stamp }, okGh); };
   assert.equal(heartbeat({ session, journalFile, now: 0, launch }), false, 'no journal: no run');
   writeFileSync(journalFile, '{"kind":"run","stage":"build","issue":7,"pr":null,"repo":"phoibe/app"}\n');
   const t0 = Date.parse('2026-11-16T18:00:00Z');
@@ -50,6 +53,25 @@ test('the hook beats at most every ten minutes, and only for a factory run', () 
   assert.equal(heartbeat({ session, journalFile, now: t0 + 5 * MIN, launch }), false);
   assert.equal(heartbeat({ session, journalFile, now: t0 + 10 * MIN, launch }), true);
   assert.deepEqual(launched.map(([r, iso]) => [r.issue, iso]), [[7, '2026-11-16T18:00:00.000Z'], [7, '2026-11-16T18:10:00.000Z']]);
+});
+
+// Review of #754: the time of a beat is saved only once the beat went through. A beat that failed is made again at the
+// agent's next tool call, not 10 minutes later (the guard would take the silent agent for one that never started).
+test('a beat that failed is made again at the next tool call; one that went through waits ten minutes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'alive-'));
+  const journalFile = join(dir, 'j.jsonl');
+  writeFileSync(journalFile, '{"kind":"run","stage":"fix-checks","issue":7,"pr":9,"repo":"phoibe/app"}\n');
+  const session = `test-fail-${process.pid}-${Date.now()}`;
+  const t0 = Date.parse('2026-11-16T18:00:00Z');
+  const down = () => { throw new Error('gh: 502'); };
+  const results = [];
+  const launch = (gh) => (run, iso, stamp) => results.push(beatAndStamp({ ...run, iso, stamp }, gh));
+  assert.equal(heartbeat({ session, journalFile, now: t0, launch: launch(down) }), true);
+  assert.deepEqual(results, [false], 'the beat failed');
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 2 * MIN, launch: launch(okGh) }), true, 'made again at the next tool call');
+  assert.deepEqual(results, [false, true]);
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 5 * MIN, launch: launch(okGh) }), false, 'then ten minutes from the one that went through');
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 12 * MIN, launch: launch(okGh) }), true);
 });
 
 test('the beat edits the « Dernier lancement » comment of the issue and of the PR, and survives a GitHub failure', () => {

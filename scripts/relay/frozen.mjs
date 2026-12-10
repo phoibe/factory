@@ -38,6 +38,8 @@ const inFamily = (kind) => (j) => FAMILIES[kind].some((name) => named(name)(j));
 const open = (j) => j?.status !== 'completed';
 // How far back the cause of a frozen stage is looked for in the runs dispatched on the default branch.
 export const CAUSE_WINDOW_MS = 2 * 60 * 60_000;
+// A launch run as a Claude routine is taken for never started only this long after its lock (review of #754).
+export const ROUTINE_LAUNCH_MS = 2 * FROZEN_MS;
 
 export function frozenPart(ctx) {
   const { gh, repo, env, now, log, sleep, fetchImpl } = ctx;
@@ -71,6 +73,9 @@ export function frozenPart(ctx) {
       for (const { jobs } of await openRunJobs(pass)) {
         if (!jobs.length || jobs.some((j) => named('decide')(j) && open(j))) return true;
         if (jobs.some((j) => inFamily(kind)(j) && open(j) && (!(j.steps || []).length || j.steps.some((s) => s.name === turn)))) return true;
+        // An agent job (« GitHub Actions » engine) has no « Machine turn » step and writes no sign of life: any open one
+        // may be this PR's agent at work. Never a second agent on it.
+        if (kind === 'launch' && jobs.some((j) => inFamily(kind)(j) && open(j))) return true;
       }
       return false;
     } catch (e) {
@@ -226,6 +231,18 @@ export function frozenPart(ctx) {
     }
   }
 
+  // How long a launch's lock waits for a sign of life. A Claude routine's first beat may come up to BEAT_MINUTES late
+  // (a beat that failed is made again at its next tool call, agent/scripts/alive.mjs): twice the rule's 10 minutes.
+  // On the « GitHub Actions » engine its open job says it runs (stageRunning): the rule's 10 minutes.
+  const launchWait = () => (ctx.config?.runner === 'github-actions' ? FROZEN_MS : ROUTINE_LAUNCH_MS);
+
+  // Why an agent launch froze. On the « GitHub Actions » engine, from its jobs like any stage. Run as a Claude routine,
+  // the routine took the call (fireAgent throws otherwise): the task stopped with no result, nothing GitHub did.
+  async function launchCause(pr, sha, since) {
+    if (ctx.config?.runner !== 'github-actions') return 'no-result';
+    return causeOf('launch', { pr, sha, since });
+  }
+
   // An agent launch announced on a PR (factory:fixing and factory:running) that never started (issue #754): its lock
   // is FROZEN_MS old, the agent gave no sign of life and made no commit since, and no job of a launch runs. Started
   // again like the other stages (3 tries per commit, then the card is blocked). Never during the plan limit pause: no
@@ -259,7 +276,7 @@ export function frozenPart(ctx) {
     pass.pause ||= ctx.planPause();
     if ((await pass.pause).active) return;
     const start = await ctx.lockStart(n);
-    if (start === null || now() - start < FROZEN_MS) return;
+    if (start === null || now() - start < launchWait()) return;
     if (await ctx.lastAlive([n, issue], start)) return;
     if (await committedSince(sha, start)) return;
     const which = noted?.stage ? { stage: noted.stage, extra: noted.extra || {} } : await lockedLaunch(n, sha, start);
@@ -272,10 +289,10 @@ export function frozenPart(ctx) {
     if (action === 'wait' || action === 'blocked') return;
     const since = start - FROZEN_MS;
     let note = { ...state, kind: 'launch', stage: which.stage, extra: which.extra };
-    if (action === 'block') return blockFrozen({ pr, issue }, note, await causeOf('launch', { pr: n, sha, since }), pass);
+    if (action === 'block') return blockFrozen({ pr, issue }, note, await launchCause(n, sha, since), pass);
     let body = pr.body;
     if (action === 'retry') {
-      note = { ...note, cause: await causeOf('launch', { pr: n, sha, since }) };
+      note = { ...note, cause: await launchCause(n, sha, since) };
       body = writeFrozen(body, note);
       // Written before the launch (started: false): a launch that fails is made again next pass without a try more.
       await gh.updateIssue(n, { body });
@@ -283,7 +300,9 @@ export function frozenPart(ctx) {
     }
     if (action !== 'confirm') {
       // The lock goes first: the launch takes it again, and a launch saved for later (retryLaunches) holds none.
-      for (const k of [n, issue].filter(Boolean)) await gh.removeLabel(k, L.running);
+      // The issue's first, the PR's last: until the PR's goes, a failed call leaves the card as this pass found it
+      // (fixing and running on the PR), and the next pass makes the relaunch again (redo).
+      for (const k of [issue, n].filter(Boolean)) await gh.removeLabel(k, L.running);
       const started = await ctx.launch({ stage: which.stage, issue, pr: n, extra: { ...which.extra, relaunch: true }, quiet: true });
       // Saved for a passing failure, or held: retryLaunches owns it from here (the card carries factory:relaunch).
       if (!started) return log(`guard: agent launch of #${n} not started again now: left to its saved relaunch`);
@@ -537,5 +556,5 @@ export function frozenPart(ctx) {
     });
   }
 
-  return { frozenStages, stageRunning, clearFrozen, openRunJobs, dispatchedJobs, causeOf, frozenChecks, frozenLaunch, frozenWatch, finishWatchBlock, blockFrozen, finishBlock, blockTold, alertOutages, frozenBlocked, watchRetry, launchRetry, lockedLaunch, committedSince };
+  return { frozenStages, stageRunning, clearFrozen, openRunJobs, dispatchedJobs, causeOf, frozenChecks, frozenLaunch, frozenWatch, finishWatchBlock, blockFrozen, finishBlock, blockTold, alertOutages, frozenBlocked, watchRetry, launchRetry, lockedLaunch, committedSince, launchCause, launchWait };
 }

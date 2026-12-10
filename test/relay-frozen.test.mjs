@@ -625,12 +625,14 @@ async function frozenFix({ die = 1, alive = false, commits = false, spy: wrap = 
   return { w, n, pr, pause, fixes: () => w.stages().filter((s) => s === 'fix-checks').length };
 }
 
-test('an agent launch with no sign of life after 10 minutes is started again, once per pass', async () => {
+// A Claude routine's first sign of life may come up to 10 minutes late (a beat that failed is made again at the agent's
+// next tool call): such a launch is taken for never started only 20 minutes after its lock.
+test('an agent launch run as a routine with no sign of life after 20 minutes is started again, once per pass', async () => {
   const { w, pr, fixes } = await frozenFix({ die: 2 });
-  w.idle(9);
+  w.idle(19);
   w.tick();
   await w.settle();
-  assert.equal(fixes(), 1, 'not before 10 minutes');
+  assert.equal(fixes(), 1, 'not before 20 minutes');
   w.idle(2);
   w.tick();
   w.tick();
@@ -649,12 +651,14 @@ test('an agent launch with no sign of life after 10 minutes is started again, on
 
 test('an agent launch that never starts is blocked after 3 relaunches', async () => {
   const { w, n, pr, fixes } = await frozenFix({ die: 99 });
-  await w.wait(60);
+  await w.wait(120);
   assert.equal(fixes(), 4, w.log.slice(-20).join('\n'));
   assert.ok(w.labels(n).includes(L.blocked));
   assert.ok(![L.fixing, L.running].some((l) => w.labels(pr).includes(l)), w.labels(pr).join(', '));
   assert.equal(blockComments(w, n).length, 1);
   assert.match(blockComments(w, n)[0].body, /Lancement de l'agent/);
+  // Run as a Claude routine, whose call went through: not GitHub's fault.
+  assert.ok(blockComments(w, n)[0].body.includes(FROZEN_CAUSES['no-result']), blockComments(w, n)[0].body);
   await w.wait(60);
   assert.equal(fixes(), 4, 'nothing starts by itself once blocked');
   assert.equal(blockComments(w, n).length, 1);
@@ -662,7 +666,7 @@ test('an agent launch that never starts is blocked after 3 relaunches', async ()
 
 test('réessaie on a card whose agent launch is blocked starts the same agent again, with 3 tries', async () => {
   const { w, n, pr, fixes } = await frozenFix({ die: 4 });
-  await w.wait(60);
+  await w.wait(120);
   assert.equal(fixes(), 4);
   assert.ok(w.labels(n).includes(L.blocked));
   // The agent starts this time: the card ends as usual.
@@ -673,6 +677,22 @@ test('réessaie on a card whose agent launch is blocked starts the same agent ag
   assert.ok(w.get(n).comments.some((c) => (c.body || '').includes(RETRY_TOLD)));
   await w.wait(15);
   assert.ok(w.get(pr).merged_at, w.log.slice(-20).join('\n'));
+});
+
+// On the « GitHub Actions » engine the agent is a job of a run dispatched on main: it has no « Machine turn » step and
+// writes no sign of life. Its open job alone says it works.
+test('an agent job in progress in an open run is left alone, its decide job ended', async () => {
+  const working = (g) => ({ ...g,
+    openRuns: async () => [{ id: 4242, status: 'in_progress', head_sha: 'main-sha', event: 'workflow_dispatch' }],
+    runJobs: async (id) => (id === 4242 ? [
+      { id: 1, name: 'decide', status: 'completed', conclusion: 'success', steps: [{ name: 'Set up job', conclusion: 'success' }] },
+      { id: 2, name: 'agent-build', status: 'in_progress', conclusion: null, steps: [{ name: 'Set up job', status: 'completed', conclusion: 'success' }, { name: 'Run anthropics/claude-code-action', status: 'in_progress' }] },
+    ] : g.runJobs(id)),
+  });
+  const { w, pr, fixes } = await frozenFix({ die: 1, spy: working });
+  await w.wait(30);
+  assert.equal(fixes(), 1, `no second agent\n${w.log.slice(-20).join('\n')}`);
+  assert.equal(readFrozen(w.get(pr).body), null);
 });
 
 test('an agent with a sign of life is left alone', async () => {
@@ -714,14 +734,15 @@ test('during the plan pause a launch is neither restarted nor blocked, checks ar
 // again; once the agent is started, its writes are retried in place, never a second agent.
 for (const [what, fails] of [
   ['the note before the launch', (m, a) => m === 'updateIssue' && readFrozen(a[1]?.body)?.kind === 'launch' && readFrozen(a[1]?.body)?.started === false],
-  ['the lock taken off', (m, a) => m === 'removeLabel' && a[1] === L.running],
+  ["the PR's lock taken off", (m, a, s) => m === 'removeLabel' && a[1] === L.running && a[0] === s.pr],
+  ["the issue's lock taken off", (m, a, s) => m === 'removeLabel' && a[1] === L.running && a[0] === s.n],
   ['the note after the launch', (m, a) => m === 'updateIssue' && readFrozen(a[1]?.body)?.kind === 'launch' && readFrozen(a[1]?.body)?.started === true],
 ]) {
   test(`an agent relaunch whose write of ${what} fails once starts one agent`, async () => {
     const state = { armed: false, failed: 0 };
-    const { w, pr, fixes } = await frozenFix({ die: 1, spy: failingOnce(fails, state) });
-    state.armed = true;
-    await w.wait(15);
+    const { w, n, pr, fixes } = await frozenFix({ die: 1, spy: failingOnce(fails, state) });
+    Object.assign(state, { armed: true, n, pr });
+    await w.wait(25);
     assert.equal(state.failed, 1, w.log.slice(-20).join('\n'));
     await w.wait(30);
     assert.equal(fixes(), 2, `one relaunch only\n${w.log.slice(-30).join('\n')}`);
