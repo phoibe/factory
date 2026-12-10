@@ -1636,6 +1636,56 @@ describe('dev-server.sh', { concurrency: true }, () => {
     });
   }
 
+  test('a command cut while it deletes the old software of a switched runner leaves it switched, never half-way', async () => {
+    const { fake } = await fourPrivate();
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    // The first « rm -rf » of a runner's old software that is over (it holds « .done ») deletes « .done » and « bin »
+    // first, then the run is cut (Ctrl-C, lost connection) while it deletes the rest.
+    mkdirSync(join(fake, 'wrap'));
+    writeFileSync(join(fake, 'wrap', 'rm'), `#!/usr/bin/env bash
+if [ "\${1:-}" = -rf ] && [ $# = 2 ] && [[ "$2" == "$DEV_SERVER_SHARED/.switch/"* ]] && [ -e "$2/.done" ] && [ ! -e "$FAKE/cut-done" ]; then
+  touch "$FAKE/cut-done"
+  PATH=/usr/bin:/bin rm -rf "$2/.done" "$2/bin"
+  kill -INT $PPID 2>/dev/null
+  exit 130
+fi
+PATH=/usr/bin:/bin exec rm "$@"
+`, { mode: 0o755 });
+    const cutRun = await run(['phoibe/prive'], { fake, env: { PATH: `${join(fake, 'wrap')}:${STUBS}:/usr/bin:/bin` } });
+    assert.notEqual(cutRun.code, 0, cutRun.out);
+    assert.ok(existsSync(join(fake, 'cut-done')), 'the cut did happen');
+    const shared = (p) => statSync(join(dir, p)).ino === statSync(join(fake, 'shared', '2.329.0', p)).ino;
+    for (const again of [1, 2]) {
+      const r = await run(['phoibe/prive'], { fake });
+      assert.equal(r.code, 0, r.out);
+      assert.ok(shared('bin/Runner.Listener'), `run ${again}: bin\n${r.out}`);
+      assert.ok(shared('externals/node24/bin/node'), `run ${again}: externals\n${r.out}`);
+      assert.match(readFileSync(join(dir, '.runner'), 'utf8'), /"disableUpdate": true/, `run ${again}`);
+      assert.doesNotMatch(r.out, /remis comme avant/, `run ${again}`);
+      assert.ok(!existsSync(join(dir, '.runner.factory-old')));
+      assert.deepEqual(switchStates(fake), []);
+      assert.deepEqual(readdirSync(join(fake, 'shared', '.switch')), [], `run ${again}: old software left`);
+    }
+  });
+
+  test('resuming a cut switch never stops or starts a service that a job named in the runner folder', async () => {
+    const { fake } = await fourPrivate();
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    const id = lineOf(readFileSync(join(fake, 'runners.txt'), 'utf8'), 'devbox-prive-1').split(' ')[0];
+    // A switch of runner 1 was cut while its software was moving, and its own service is gone: a job of its account
+    // names the service of another account's runner in « .service », where svc.sh leaves the runner's own.
+    rmSync(join(fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-1.service'));
+    const keyUnit = 'actions.runner.phoibe-autre.autre-cles.service';
+    writeFileSync(join(fake, 'systemd', keyUnit), `[Service]\nExecStart=${fake}/key-runners/phoibe-autre-cles/runsvc.sh\nUser=factory-cles\nWorkingDirectory=${fake}/key-runners/phoibe-autre-cles\n`);
+    writeFileSync(join(dir, '.service'), `${keyUnit}\n`);
+    mkdirSync(join(fake, 'state'), { recursive: true });
+    writeFileSync(join(fake, 'state', `switch-${id}`), 'phoibe/prive devbox-prive-1\nfactory-dev\n');
+    mkdirSync(join(fake, 'shared', '.switch', id), { recursive: true });
+    writeFileSync(join(fake, 'shared', '.switch', id, '.added'), '');
+    const r = await run(['phoibe/prive'], { fake });
+    assert.doesNotMatch(r.log, new RegExp(`^systemctl (stop|start|restart) ${escape(keyUnit)}$`, 'm'), r.log);
+  });
+
   test('a link planted in place of the software of a runner is moved as a link: what it points to is never touched', async () => {
     const { fake } = await fourPrivate();
     const outside = mkdtempSync(join(tmpdir(), 'dev-server-outside-'));

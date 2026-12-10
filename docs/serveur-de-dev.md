@@ -211,11 +211,14 @@ propre copie, elle les fait passer à la copie partagée :
 - Elle commence par vérifier qu'il y a la place pour la copie partagée (si elle n'est pas encore sur le serveur),
   en gardant 5 % du disque libre. Sinon, elle s'arrête avec les trois chiffres, sans avoir touché à aucun runner.
 - Elle annonce combien de runners passent et la place gagnée, puis les fait passer **un à la fois**.
-- Une tâche n'est jamais coupée : la commande n'arrête un runner que lorsqu'il ne fait rien, vu deux fois de suite
-  à la fois chez GitHub et sur le serveur lui-même (aucune tâche de ce runner en cours sur la machine). GitHub peut
-  encore lui donner une tâche pendant l'attente : la commande la voit et attend qu'elle soit finie. S'il est encore
-  occupé au bout d'une demi-heure, elle le laisse tel quel et le nomme à la fin comme « à faire à la prochaine
+- La commande ne coupe pas de tâche en cours : elle n'arrête un runner que lorsqu'il ne fait rien, vu deux fois de
+  suite à la fois chez GitHub et sur le serveur lui-même (aucune tâche de ce runner en cours sur la machine). GitHub
+  peut encore lui donner une tâche pendant l'attente : la commande la voit et attend qu'elle soit finie. S'il est
+  encore occupé au bout d'une demi-heure, elle le laisse tel quel et le nomme à la fin comme « à faire à la prochaine
   relance ».
+- Un cas rare reste possible : GitHub peut confier une tâche au runner dans les quelques secondes entre le dernier
+  regard et l'arrêt. Cette tâche apparaît alors en échec (croix rouge) ; il suffit de la relancer, elle ira sur un
+  autre runner ou sur celui-ci une fois revenu.
 - Une fois le runner passé, elle vérifie qu'il est de nouveau connecté chez GitHub. S'il ne l'est pas au bout de
   quelques minutes, elle le remet exactement comme avant, avec sa propre copie, et s'arrête en disant lequel et s'il
   est de nouveau connecté. Les runners déjà passés le restent.
@@ -318,16 +321,23 @@ même commande.
   par défaut qu'on ne peut pas retirer) ; ce qui protège une tâche, c'est l'attente : deux relevés de suite où GitHub
   le montre `busy=false` et où aucun processus `Runner.Worker` lancé depuis son dossier ne tourne sur le serveur
   (`job_running`, lu par root dans `/proc`), le dernier juste avant l'arrêt (au plus `IDLE_WAIT`, 30 min, sinon
-  étiquettes rendues et runner sauté) ; arrêt du service ; attente que GitHub le montre hors ligne ; l'ancien
+  étiquettes rendues et runner sauté). Fenêtre acceptée : une tâche `self-hosted` donnée par GitHub entre ce dernier
+  relevé et l'arrêt (quelques secondes) est annulée par l'arrêt et se relance à la main ; la fermer demanderait
+  l'aide du runner lui-même ; arrêt du service ; attente que GitHub le montre hors ligne ; l'ancien
   `bin`, `externals` et les scripts partent dans `$SHARED_DIR/.switch/<id>` (root, 700, même disque : de simples
   renommages, jamais d'écriture à travers un lien posé par une tâche) ; mise en place des arbres liés ; démarrage ;
-  attente qu'il soit en ligne (au plus `ONLINE_WAIT`, 3 min). En ligne : ancienne copie effacée, étiquettes rendues,
+  attente qu'il soit en ligne (au plus `ONLINE_WAIT`, 3 min). En ligne : ancienne copie effacée (d'abord renommée
+  d'un coup en `<id>.gone`, nom que la reprise ne lit jamais, puis supprimée ; un `.gone` laissé par une commande
+  coupée est supprimé au début de la suivante : une copie à moitié effacée n'est jamais prise pour un passage en
+  cours), étiquettes rendues,
   fichier d'état retiré. Sinon : arrêt, ancienne copie remise, `.runner` d'origine, démarrage, étiquettes rendues,
   et la commande s'arrête en nommant le runner. Un runner encore montré en ligne après son arrêt est redémarré sans
   rien changer et laissé pour la prochaine relance.
 - Reprise : à la relance, avant tout, chaque fichier `switch-<id>` de ce projet (ceux des autres ne sont jamais
   touchés) est terminé (passage fini et runner en ligne) ou défait (ancienne copie remise depuis
-  `$SHARED_DIR/.switch/<id>`), puis les étiquettes sont rendues. Un `.factory-old` trouvé dans un dossier de runner
+  `$SHARED_DIR/.switch/<id>`), puis les étiquettes sont rendues. Le service ainsi arrêté puis démarré doit avoir
+  pour `User=` le compte du dossier et démarrer ce dossier (`runs_folder`) : un `.service` réécrit par une tâche ne
+  fait jamais arrêter le runner d'un autre compte. Un `.factory-old` trouvé dans un dossier de runner
   ne compte pas : seuls les fichiers de root font foi. Une seule commande à la fois : `flock` sur
   `/var/lib/factory-dev-server/run.lock`, libéré dès que la commande se termine, de quelque façon que ce soit.
 - Runners installés à la main : seulement ceux dont le `.runner` nomme ce projet et que GitHub liste pour lui,

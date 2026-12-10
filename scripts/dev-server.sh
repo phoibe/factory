@@ -1235,6 +1235,13 @@ runner_unit() {
 # The account service $1 runs as (empty: root).
 unit_user() { root sed -n 's/^User=//p' "$SYSTEMD_DIR/$1" 2>/dev/null | head -1 || true; }
 
+# Service $1 runs runner folder $2 as the folder's account $3: its « User= » is that account (the check switch_candidates
+# makes) and it starts that folder. A cut switch is resumed with the runner's service only then: « .service », which
+# the account's jobs can rewrite, could name the service of another account's runner.
+runs_folder() {
+  [ "$(unit_user "$1")" = "$3" ] && root grep -qsE "^(WorkingDirectory=$2/?\$|ExecStart=$2/run)" "$SYSTEMD_DIR/$1"
+}
+
 # The runners of this project with a folder here that are not on the current shared copy, one tab-separated line each:
 # « switch <id> <name> <dir> <unit> <owner> <factory|hand> », or « skip <name> <reason> » for one that is left exactly
 # as it is (root: the administrator's folder; rootrun: its service runs it as the administrator; nounit: no service
@@ -1337,6 +1344,25 @@ esac
 '
 switch_step() { root bash -c "$SWITCH_STEPS" _ "$@"; }
 
+# The old copy of runner $1 (GitHub id) goes: renamed first, in one step, to « <id>.gone », a name switch_state never
+# reads, then deleted. Deleting 700 MB takes a while and goes entry by entry: a run cut meanwhile must not leave a
+# half-deleted old copy that the next run would take for a switch under way and « put back » half of. What a cut run
+# left as « .gone » goes at the start of the next run (drop_gone_copies).
+drop_old_copy() {
+  local old
+  old=$(old_copy "$1")
+  root rm -rf "$old.gone"
+  if root test -e "$old" || root test -L "$old"; then root mv -T "$old" "$old.gone"; fi
+  root rm -rf "$old.gone"
+}
+
+# The old copies a cut run was deleting (« .gone ») go, before anything reads where a switch stands.
+drop_gone_copies() {
+  if root test -d "$SHARED_DIR/.switch"; then
+    root find "$SHARED_DIR/.switch" -mindepth 1 -maxdepth 1 -name '*.gone' -exec rm -rf -- {} +
+  fi
+}
+
 # Where the switch of runner $1 (GitHub id) stands: « done » (every file step done), « moving », or « none » (no old copy).
 switch_state() {
   if root test -e "$(old_copy "$1")/.done"; then echo done
@@ -1360,12 +1386,12 @@ no_self_update() {
 undo_switch() {
   switch_step undo "$1" "$2" "$(old_copy "$3")"
   in_dir_as "$2" "$1" bash -c 'if [ -e .runner.factory-old ]; then mv -f .runner.factory-old .runner; fi'
-  root rm -rf "$(old_copy "$3")"
+  drop_old_copy "$3"
 }
 
 # The switch of runner $3 (GitHub id) of folder $1 (account $2) is over: its old software and « .runner » backup go.
 finish_switch() {
-  root rm -rf "$(old_copy "$3")"
+  drop_old_copy "$3"
   in_dir_as "$2" "$1" rm -f .runner.factory-old
 }
 
@@ -1462,10 +1488,11 @@ resume_one() {
   state=$(switch_state "$id")
   if [ -z "$dir" ] || [ -z "$owner" ] || [ "$owner" = root ]; then
     # Nothing to put back into: its folder is gone (or no longer an account's).
-    root rm -rf "$(old_copy "$id")"
+    drop_old_copy "$id"
     warn "Runner $name : passage au logiciel partagé interrompu la dernière fois, son dossier n'est plus là"
   else
     unit=$(runner_unit "$dir" "$name")
+    if [ -n "$unit" ] && ! runs_folder "$unit" "$dir" "$owner"; then unit=""; fi
     now=$(runner_now "$name")
     if [ "$state" = done ] && [ "${now% *}" = online ]; then
       finish_switch "$dir" "$owner" "$id"
@@ -1605,6 +1632,7 @@ main() {
   pick_user
   runner_names
   # A switch to the shared copy that an earlier run left half-way is finished or undone before anything else.
+  drop_gone_copies
   resume_switches
   # What an earlier install left behind goes first, even on a disk too full to add anything: it frees room, which
   # the check below then counts (installs cut by this version, then by earlier ones).
