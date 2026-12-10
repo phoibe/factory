@@ -18,3 +18,6 @@ Deux évaluations indépendantes (A : revue design ; B : détecteur + navigateur
 7. [P3] Carte dans une carte (`.usage-quality .usage-empty`).
 
 Questions skipped: run autonome de la factory
+
+## Recritique (une évaluation, après corrections)
+**Score : 32/40.** Les deux P1 sont réglés (paragraphe retiré ; « Total » lisible de 320 à 390 px). Aucune régression (pas de défilement de côté, aucun texte coupé, axe : 0 violation). Reste corrigé ensuite : libellé trop long « relecture générale, améliorations de l'interface et recherche d'erreurs répétées » → « relecture générale et retouches ».

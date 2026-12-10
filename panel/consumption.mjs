@@ -12,7 +12,7 @@ export const TASK_TYPES = [
     { id: 'questions', name: 'questions et fiche (anciennes mesures)' }, other] },
   { id: 'execute', name: 'Exécuter', kinds: [
     { id: 'questions', name: 'questions et fiche' }, { id: 'build', name: 'construction' }, { id: 'fixes', name: 'corrections' },
-    { id: 'design-critique', name: 'critique du design' }, { id: 'audit', name: 'relecture générale, améliorations de l’interface et recherche d’erreurs répétées' },
+    { id: 'design-critique', name: 'critique du design' }, { id: 'audit', name: 'relecture générale et retouches' },
     { id: 'research', name: 'recherches' }, { id: 'screenshots', name: 'captures' }, other] },
 ];
 
