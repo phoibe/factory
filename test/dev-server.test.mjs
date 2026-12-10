@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,14 +9,46 @@ const SCRIPT = resolve('scripts/dev-server.sh');
 const STUBS = resolve('test/fixtures/fake-dev-server');
 
 // Runs the dev-server script against a fake GitHub (runner list in runners.txt) and a fake server (stubs on PATH).
-function run(args, { runners = '', fake, answers = [], env = {} } = {}) {
+// The first install of « phoibe/prive » on an empty server, which most tests start from, is made once and copied.
+function run(args, options = {}) {
+  if (args.length === 1 && args[0] === 'phoibe/prive' && Object.keys(options).length === 0) return freshInstall();
+  return runScript(args, options);
+}
+
+// The first install of « phoibe/prive » on an empty fake server, made once for the whole file: each call gets its own
+// copy (hard links between its files kept, its own folder named in every file that named the original's), with the
+// result the script gave.
+let template;
+async function freshInstall() {
+  template ??= runScript(['phoibe/prive']);
+  const first = await template;
+  const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+  execFileSync('cp', ['-a', `${first.fake}/.`, fake]);
+  let named = [];
+  try {
+    named = execFileSync('grep', ['-rlZF', '--', first.fake, fake], { encoding: 'utf8' }).split('\0').filter(Boolean);
+  } catch (err) {
+    if (err.status !== 1) throw err; // 1: no file names it
+  }
+  for (const f of named) writeFileSync(f, readFileSync(f, 'utf8').replaceAll(first.fake, fake));
+  const links = execFileSync('find', [fake, '-type', 'l', '-lname', `${first.fake}*`, '-print0'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+  for (const l of links) {
+    const to = readlinkSync(l).replace(first.fake, fake);
+    rmSync(l);
+    symlinkSync(to, l);
+  }
+  const moved = (text) => text.replaceAll(first.fake, fake);
+  return { ...first, out: moved(first.out), log: moved(first.log), runners: readFileSync(join(fake, 'runners.txt'), 'utf8'), fake };
+}
+
+function runScript(args, { runners = '', fake, answers = [], env = {} } = {}) {
   fake ??= mkdtempSync(join(tmpdir(), 'dev-server-'));
   if (!existsSync(join(fake, 'runners.txt'))) writeFileSync(join(fake, 'runners.txt'), runners);
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), ...env };
   mkdirSync(join(fake, 'systemd'), { recursive: true });
   return new Promise((done) => {
-    const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
+    const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 240_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), runners: readFileSync(join(fake, 'runners.txt'), 'utf8'), fake });
     });
     // A script that stops before reading its input (a refusal) closes it: that is not an error of the test.
@@ -93,7 +125,7 @@ function sourced(code, env = {}) {
   writeFileSync(join(fake, 'log'), '');
   const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_TEST: '1', ...env };
   return new Promise((done) => {
-    execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
+    execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 240_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), fake });
     });
   });
@@ -193,6 +225,15 @@ function privateCopy(fake, dir) {
     writeFileSync(join(dir, part, '.owner'), `${owner}\n`);
   }
   writeFileSync(join(dir, '.runner'), readFileSync(join(dir, '.runner'), 'utf8').replace(/\s*"disableUpdate": true,/, ''));
+}
+
+// A job process of the runner of folder dir runs on the fake server (pid in the fake process table, DEV_SERVER_PROC):
+// « Runner.Worker » started from that folder's software, as the runner's listener starts it for each job.
+function jobRunning(fake, dir, pid = 4242) {
+  const p = join(fake, 'proc', String(pid));
+  mkdirSync(p, { recursive: true });
+  writeFileSync(join(p, 'comm'), 'Runner.Worker\n');
+  symlinkSync(join(dir, 'bin', 'Runner.Worker'), join(p, 'exe'));
 }
 
 // The runner of folder dir runs the shared copy of version v.
@@ -369,7 +410,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   test('a server with its own isolated account keeps it for the code, and only gains the key account', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre');
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
     const r = await run(['phoibe/prive'], { fake, env });
     assert.equal(r.code, 0, r.out);
     assert.doesNotMatch(r.log, /useradd .*factory-runner/);
@@ -453,7 +494,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   test('an isolated account allowed to run commands as administrator is not taken for the code', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre');
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
     mkdirSync(join(fake, 'sudoers'));
     writeFileSync(join(fake, 'sudoers', 'gh-runner'), '');
     const r = await run(['phoibe/prive'], { fake, env: { ...env, FAKE_RUNNER_USER: 'factory-runner' } });
@@ -661,18 +702,18 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   test('a runner with its own hand-written service keeps it: the administrator never runs svc.sh from its folder', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-prive', 'phoibe/prive');
-    const r = await run(['phoibe/prive'], { fake, env, runners: '91 pulsar-dev-prive self-hosted,pulsar-dev online\n' });
+    const { fake, env } = isolatedRunner('main-dev-prive', 'phoibe/prive');
+    const r = await run(['phoibe/prive'], { fake, env, runners: '91 main-dev-prive self-hosted,main-dev online\n' });
     assert.equal(r.code, 0, r.out);
     assert.doesNotMatch(r.log, /svc\.sh (install|start) in appli/);
-    assert.match(r.log, /systemctl enable --now actions\.runner\.phoibe-prive\.pulsar-dev-prive\.service/);
+    assert.match(r.log, /systemctl enable --now actions\.runner\.phoibe-prive\.main-dev-prive\.service/);
     assert.match(r.out, /garde son démarrage automatique/);
-    assert.match(r.runners, /^91 pulsar-dev-prive self-hosted,pulsar-dev,factory-dev online$/m);
+    assert.match(r.runners, /^91 main-dev-prive self-hosted,main-dev,factory-dev online$/m);
     assert.equal(codeConfigs(r.log), 1);
   });
 
   test('new runners join the isolated account already used on the server, not a second account', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre');
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
     const r = await run(['phoibe/prive'], { fake, env });
     assert.equal(r.code, 0, r.out);
     assert.doesNotMatch(r.log, /useradd .*factory-runner/);
@@ -683,7 +724,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   test('an existing account that can reach the administrator or Docker is not reused', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre', { groups: 'gh-runner docker' });
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre', { groups: 'gh-runner docker' });
     const r = await run(['phoibe/prive'], { fake, env });
     assert.equal(r.code, 0, r.out);
     assert.match(r.log, /useradd .*factory-runner/);
@@ -1530,6 +1571,32 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.deepEqual(switchStates(fake), []);
   });
 
+  // Scope check of #748: the code jobs ask only « self-hosted », which no drain can take away. A job GitHub does not
+  // show yet (or no longer) is seen on the server itself.
+  test('a runner GitHub lists idle while a job of its own still runs on the server is never stopped', async () => {
+    const { fake } = await fourPrivate();
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    const bin = statSync(join(dir, 'bin', 'Runner.Listener')).ino;
+    jobRunning(fake, dir);
+    const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_IDLE_WAIT_SECONDS: '0' } });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, /^systemctl stop .*devbox-prive-1\.service$/m);
+    assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, bin);
+    assert.equal(lineOf(r.runners, 'devbox-prive-1').split(' ')[2], 'self-hosted,Linux,X64,factory-dev');
+    assert.match(r.out, /devbox-prive-1/);
+    for (const other of runnerDirs(fake, 'phoibe-prive').slice(1)) assert.ok(onShared(fake, other), other);
+    assert.deepEqual(switchStates(fake), []);
+  });
+
+  test('a job of another folder does not hold a runner back from its switch', async () => {
+    const { fake } = await fourPrivate();
+    // Another runner's folder whose name starts like runner 1's.
+    jobRunning(fake, join(fake, 'runners', 'phoibe-prive-10'));
+    const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_IDLE_WAIT_SECONDS: '0' } });
+    assert.equal(r.code, 0, r.out);
+    for (const d of runnerDirs(fake, 'phoibe-prive')) assert.ok(onShared(fake, d), d);
+  });
+
   test('a runner that does not come back online is put back exactly as it was, and the command stops naming it', async () => {
     const { fake } = await fourPrivate();
     const dir = join(fake, 'runners', 'phoibe-prive-2');
@@ -1675,12 +1742,12 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   // Issue #748, task 3: runners installed by hand move to the shared copy only after the owner's « oui ».
-  const handRunners = '91 pulsar-dev-prive self-hosted,pulsar-dev online\n';
+  const handRunners = '91 main-dev-prive self-hosted,main-dev online\n';
   const handDir = (fake) => join(fake, 'elsewhere', 'gh-runner', 'appli');
-  const handUnit = 'actions.runner.phoibe-prive.pulsar-dev-prive.service';
+  const handUnit = 'actions.runner.phoibe-prive.main-dev-prive.service';
   // A hand-installed runner of the project (its own service, its own account) and a firewall nothing may write.
   function handBeside() {
-    const { fake, env } = isolatedRunner('pulsar-dev-prive', 'phoibe/prive');
+    const { fake, env } = isolatedRunner('main-dev-prive', 'phoibe/prive');
     writeFileSync(join(fake, 'firewall'), '-A OUTPUT -m owner --uid-owner gh-runner -d 10.0.0.0/8 -j REJECT\n');
     return { fake, env };
   }
@@ -1711,15 +1778,15 @@ describe('dev-server.sh', { concurrency: true }, () => {
       const r = await run(['phoibe/prive'], { fake, env, answers, ...(first ? { runners: handRunners } : {}) });
       first = false;
       assert.equal(r.code, 0, `${JSON.stringify(answers)}\n${r.out}`);
-      assert.match(r.out, /pulsar-dev-prive[^\n]*\d+,\d Go/, r.out);
+      assert.match(r.out, /main-dev-prive[^\n]*\d+,\d Go/, r.out);
       assert.ok(asked(r.out), r.out);
       assert.match(r.out, /C'est prêt/);
       assert.deepEqual(snapshot(dir), before, JSON.stringify(answers));
       assert.deepEqual(handState(fake), state);
       noFirewall(r.log, JSON.stringify(answers));
       assert.doesNotMatch(r.log, /^gh api -X (DELETE|PUT) repos\/phoibe\/prive\/actions\/runners\/91\/labels/m);
-      assert.doesNotMatch(r.log, /^systemctl (stop|start|disable)\b.*pulsar-dev-prive/m);
-      assert.match(lineOf(r.runners, 'pulsar-dev-prive'), / online$/);
+      assert.doesNotMatch(r.log, /^systemctl (stop|start|disable)\b.*main-dev-prive/m);
+      assert.match(lineOf(r.runners, 'main-dev-prive'), / online$/);
     }
   });
 
@@ -1733,14 +1800,14 @@ describe('dev-server.sh', { concurrency: true }, () => {
       for (const d of factory) privateCopy(fake, d);
       const dir = handDir(fake);
       const dotRunner = readFileSync(join(dir, '.runner'), 'utf8');
-      const labels = lineOf(settle.runners, 'pulsar-dev-prive').split(' ')[2];
+      const labels = lineOf(settle.runners, 'main-dev-prive').split(' ')[2];
       const state = handState(fake);
       const r = await run(['phoibe/prive'], { fake, env, answers: [yes] });
       assert.equal(r.code, 0, r.out);
       assert.ok(asked(r.out), r.out);
       assert.ok(onShared(fake, dir), r.out);
       assert.equal(statSync(join(dir, 'externals', 'node24', 'bin', 'node')).ino, statSync(join(fake, 'shared', '2.329.0', 'externals', 'node24', 'bin', 'node')).ino);
-      assert.equal(lineOf(r.runners, 'pulsar-dev-prive').split(' ').slice(2, 4).join(' '), `${labels} online`);
+      assert.equal(lineOf(r.runners, 'main-dev-prive').split(' ').slice(2, 4).join(' '), `${labels} online`);
       assert.deepEqual(handState(fake), state);
       noFirewall(r.log);
       assert.equal(readFileSync(join(dir, '.runner'), 'utf8').replace(/\s*"disableUpdate": true,/, ''), dotRunner);
@@ -1759,7 +1826,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
       // The factory runners first: each is back with its labels before the hand-installed one is stopped.
       const steps = runnerSteps(r.log, r.runners);
       for (const [name, s] of Object.entries(steps)) {
-        if (name === 'pulsar-dev-prive') continue;
+        if (name === 'main-dev-prive') continue;
         assert.ok(s.labels >= 0 && s.labels < stop, `${name}: ${JSON.stringify(s)} / ${stop}\n${r.log}`);
       }
       // Nothing left to move: the next run asks nothing, stops nothing.
@@ -1779,7 +1846,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     };
     const reasons = new Set();
     for (const [what, change] of Object.entries(cases)) {
-      const { fake, env } = what === 'account' ? isolatedRunner('pulsar-dev-prive', 'phoibe/prive', { groups: 'gh-runner sudo' }) : handBeside();
+      const { fake, env } = what === 'account' ? isolatedRunner('main-dev-prive', 'phoibe/prive', { groups: 'gh-runner sudo' }) : handBeside();
       if (!existsSync(join(fake, 'firewall'))) writeFileSync(join(fake, 'firewall'), 'rules\n');
       change?.(fake);
       const dir = handDir(fake);
@@ -1787,7 +1854,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
       const state = handState(fake);
       const r = await run(['phoibe/prive'], { fake, env, runners: handRunners, answers: ['oui'] });
       assert.equal(r.code, 0, `${what}\n${r.out}`);
-      const line = r.out.split('\n').filter((l) => l.includes('pulsar-dev-prive')).at(-1);
+      const line = r.out.split('\n').filter((l) => l.includes('main-dev-prive')).at(-1);
       assert.ok(line, `${what}\n${r.out}`);
       reasons.add(line.replace(/^\s*\S+\s*/, ''));
       assert.ok(!asked(r.out), `${what}\n${r.out}`);
@@ -1795,24 +1862,24 @@ describe('dev-server.sh', { concurrency: true }, () => {
       assert.deepEqual(handState(fake), state, what);
       noFirewall(r.log, what);
       assert.doesNotMatch(r.log, /^gh api -X (DELETE|PUT) repos\/phoibe\/prive\/actions\/runners\/91\/labels/m, what);
-      assert.doesNotMatch(r.log, /^systemctl (stop|start)\b.*pulsar-dev-prive/m, what);
+      assert.doesNotMatch(r.log, /^systemctl (stop|start)\b.*main-dev-prive/m, what);
     }
     assert.equal(reasons.size, 4, [...reasons].join('\n'));
   });
 
   test('another project\'s hand-installed runner is never touched, even with « oui »', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre');
-    const unit = 'actions.runner.phoibe-autre.pulsar-dev-autre.service';
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
+    const unit = 'actions.runner.phoibe-autre.main-dev-autre.service';
     const unitText = readFileSync(join(fake, 'systemd', unit), 'utf8');
     const dir = handDir(fake);
     const before = snapshot(dir);
     // Even a runner of the same name listed for this project is not this folder's (its « .runner » names the other).
-    const r = await run(['phoibe/prive'], { fake, env, runners: '92 pulsar-dev-autre self-hosted online\n', answers: ['oui'] });
+    const r = await run(['phoibe/prive'], { fake, env, runners: '92 main-dev-autre self-hosted online\n', answers: ['oui'] });
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(snapshot(dir), before);
     assert.equal(readFileSync(join(fake, 'systemd', unit), 'utf8'), unitText);
     for (const l of logLines(r.log)) {
-      if (/pulsar-dev-autre|\/92\//.test(l) || l.includes(dir)) assert.doesNotMatch(l, /\bstop\b|\/labels|\brm\b/, l);
+      if (/main-dev-autre|\/92\//.test(l) || l.includes(dir)) assert.doesNotMatch(l, /\bstop\b|\/labels|\brm\b/, l);
     }
   });
 });

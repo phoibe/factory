@@ -5,8 +5,8 @@
 # « stop <unit> » of a runner (« actions.runner.<slug>.<name>.service ») makes it offline in the fake GitHub's list,
 # « start <unit> » online again, unless its name is a line of $FAKE/never-online (« * »: every runner).
 # A call matching the regex in $FAKE/fail-once fails, once.
-echo "$(basename "$0") $*" >> "$FAKE/log"
-if [ -f "$FAKE/fail-once" ] && printf '%s\n' "$(basename "$0") $*" | grep -Eq -f "$FAKE/fail-once"; then rm -f "$FAKE/fail-once"; exit 1; fi
+echo "${0##*/} $*" >> "$FAKE/log"
+if [ -f "$FAKE/fail-once" ] && printf '%s\n' "${0##*/} $*" | grep -Eq -f "$FAKE/fail-once"; then rm -f "$FAKE/fail-once"; exit 1; fi
 status() {
   awk -v n="$1" -v s="$2" '$2==n { $4 = s } { print }' "$FAKE/runners.txt" > "$FAKE/r.tmp" && mv "$FAKE/r.tmp" "$FAKE/runners.txt"
 }

@@ -28,7 +28,7 @@
 ## Global Constraints
 
 - SENSITIVE: the server also runs a stack placing real stock orders. The command touches only this project's runners (runners GitHub lists for `$REPO` whose `.runner` names `$REPO`), hand-installed ones only after « oui », and in `$SHARED_DIR` only folders named `^[0-9]+\.[0-9]+\.[0-9]+$` and `.stage`. Never a unit file of a hand-installed runner, never a firewall rule, never `_work`, never another project's runner, state file or folder.
-- A job is never cut: a runner is stopped only when drained and idle; one still busy after `IDLE_WAIT` gets its labels back, is skipped, and is named as « à faire à la prochaine relance ».
+- A job is never cut: a runner is stopped only when idle on GitHub and with no job process of its own on the server (the drain alone does not keep jobs away: code jobs ask only `self-hosted`); one still busy after `IDLE_WAIT` gets its labels back, is skipped, and is named as « à faire à la prochaine relance ».
 - An old copy is deleted only after the runner is seen online on GitHub; otherwise it is put back exactly as before (same files, same `.runner`, same labels, service started again) and the command stops naming that runner. Runners already switched stay switched.
 - The registration key stays root's only (« Pièges connus »): `config.sh` is run by root in `$SHARED_DIR/.stage/…` (root-only), the folder then given to its account; never the key in another account's environment or command line. `test/dev-server.test.mjs` « every runner is registered by root alone » stays green unchanged.
 - The key account and the code account can read the shared copy and write none of it; the code account still cannot enter the key account's folders (`verify_separation`).
@@ -132,12 +132,12 @@
 - `switch_runners` → when there are `hand` lines, before switching anything: shows for each hand runner its name and the space it frees, the total, says its automatic start and its firewall stay as they are, then `ask_yes "Faire passer ces runners installés à la main à la copie partagée ? Répondez « oui » pour continuer :"`. « oui » → they are switched after the factory runners, same `switch_one`, using their own unit (`hand_unit`/`svc_unit`) for stop/start only; no → « Runners installés à la main laissés tels quels : relancez la commande pour les faire passer plus tard », the command goes on and ends normally. The `skip` reasons are shown in the same list.
 - No other change: `start_on_boot` already never rewrites a hand-written unit.
 
-- [ ] **Step 1: failing tests** in `test/dev-server.test.mjs` (hand runner from `isolatedRunner('pulsar-dev-prive', 'phoibe/prive')`, online):
-  - **without « oui »** (criterion 3): no answer, then `answers: ['non']`, then `answers: ['']` → code 0; output names `pulsar-dev-prive` and a size in Go; its folder (every file, inodes of `bin`), its unit file and `$FAKE/firewall` byte-identical; no labels call, no `systemctl stop` naming it.
+- [ ] **Step 1: failing tests** in `test/dev-server.test.mjs` (hand runner from `isolatedRunner('main-dev-prive', 'phoibe/prive')`, online):
+  - **without « oui »** (criterion 3): no answer, then `answers: ['non']`, then `answers: ['']` → code 0; output names `main-dev-prive` and a size in Go; its folder (every file, inodes of `bin`), its unit file and `$FAKE/firewall` byte-identical; no labels call, no `systemctl stop` naming it.
   - **with « oui »** (criterion 4): `answers: ['oui']`, and also `[' OUI ']` → its `bin/Runner.Listener` on the shared inode, online, labels as before, unit file and firewall byte-identical, `.runner` + `disableUpdate` only; `systemctl stop`/`start` of its own unit name only (no `enable`, `disable`, `daemon-reload` naming it); the factory runners were switched first.
   - **never asked when nothing to switch**: hand runner already on the shared copy → the question is not shown.
   - **excluded hand runners**: folder owned by root (`.owner` = root), a unit without `User=`, an account in the `sudo` group (`isolatedRunner(…, { groups: 'gh-runner sudo' })`), folder on another disk (`$FAKE/other-disk`) → each listed with its reason, none switched even with « oui ».
-  - **another project's hand runner**: `isolatedRunner('pulsar-dev-autre', 'phoibe/autre')` + run for `phoibe/prive` with « oui » → its folder and unit byte-identical, never in a `stop`, `labels` or `rm` log line.
+  - **another project's hand runner**: `isolatedRunner('main-dev-autre', 'phoibe/autre')` + run for `phoibe/prive` with « oui » → its folder and unit byte-identical, never in a `stop`, `labels` or `rm` log line.
 - [ ] **Step 2:** `node --test test/dev-server.test.mjs` → the new tests fail.
 - [ ] **Step 3: implement.**
 - [ ] **Step 4:** `node --test test/dev-server.test.mjs` green; `bash -n`. Commit `feat(dev-server): hand-installed runners move to the shared copy after the owner's « oui » (#748)`.

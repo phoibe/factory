@@ -114,6 +114,8 @@ check_machine() {
   POLL=${DEV_SERVER_POLL_SECONDS:-10}
   IDLE_WAIT=${DEV_SERVER_IDLE_WAIT_SECONDS:-1800}
   ONLINE_WAIT=${DEV_SERVER_ONLINE_WAIT_SECONDS:-180}
+  # The process table, where a job running on this server is seen.
+  PROC_DIR=${DEV_SERVER_PROC:-/proc}
 }
 
 # Jobs run project code: never as root nor as the owner (whose home holds his GitHub login), always as a dedicated
@@ -133,7 +135,7 @@ pick_user() {
     case "$owner" in ''|root|"$me"|"$DEDICATED_USER"|"$KEY_USER") continue ;; esac
     if isolated "$owner"; then RUNNER_USER=$owner; break; fi
   done <<EOF
-$(root find $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null || true)
+$(root find $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null | not_shared || true)
 EOF
   RUNNER_HOME=${DEV_SERVER_ROOT:-/home/$RUNNER_USER/actions-runners}
   if [ "$RUNNER_USER" != "$DEDICATED_USER" ]; then ok "Les runners tournent sous le compte isolé déjà en place sur ce serveur : $RUNNER_USER"; fi
@@ -288,18 +290,29 @@ runner_files() {
     return
   fi
   # shellcheck disable=SC2086
-  root find "$RUNNER_HOME" $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null | awk -v keys="$KEY_HOME/" 'index($0, keys) != 1' || true
+  root find "$RUNNER_HOME" $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null | awk -v keys="$KEY_HOME/" 'index($0, keys) != 1' | not_shared || true
 }
 
+# The lines of stdin that are not under the shared copy's folder: root's alone (versions, stage, old copies of a
+# switch), where no runner ever lives. A runner whose install was cut while its folder waited in the stage is not
+# there for good: it must be taken for half-installed and redone, never started from root's stage (issue #748).
+not_shared() { awk -v shared="${SHARED_DIR%/}/" 'index($0, shared) != 1'; }
+
 # The folder of this server that holds this project's runner called $1, empty when it is not on this server.
+# Every « .runner » is read in one root process (as runner_name and of_this_project read it): this is asked many times
+# per run.
 local_dir() {
-  local f d
-  while IFS= read -r f; do
-    d=${f%/.runner}
-    if [ "$(runner_name "$d")" = "$1" ] && of_this_project "$d"; then printf '%s' "$d"; return; fi
-  done <<EOF
-$(runner_files "$1")
-EOF
+  local files=()
+  mapfile -t files < <(runner_files "$1" | grep -v '^$' || true)
+  [ "${#files[@]}" -gt 0 ] || return 0
+  # shellcheck disable=SC2016
+  root bash -c '
+    want=$1 url=$2
+    shift 2
+    field() { sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p" "$1" 2>/dev/null | head -1 || true; }
+    for f; do
+      if [ "$(field "$f" agentName)" = "$want" ] && [ "$(field "$f" gitHubUrl)" = "$url" ]; then printf "%s" "${f%/.runner}"; exit 0; fi
+    done' _ "$1" "https://github.com/$REPO" "${files[@]}"
 }
 
 # The runners GitHub lists are kept in RUNNER_LIST, never in LINES: in a terminal, bash rewrites LINES with the
@@ -419,6 +432,11 @@ root_stage() {
   root mktemp -d -p "$SHARED_DIR/.stage"
 }
 
+# Stages left by a cut run (links that keep an old version alive, a registered runner's files), and the stage of
+# earlier versions of this command: nothing else uses them (one run at a time). Removed at the start of every run,
+# whatever it then adds, so that a runner cut while its folder waited there is never found again.
+clean_stage() { root rm -rf "$SHARED_DIR/.stage" "$CACHE_DIR/stage"; }
+
 # The shared copy of the latest version of the runner software.
 shared_copy() { printf '%s/%s' "$SHARED_DIR" "$(latest_version)"; }
 
@@ -432,9 +450,6 @@ ensure_shared_copy() {
   root mkdir -p "$SHARED_DIR"
   root chown root:root "$SHARED_DIR"
   root chmod 755 "$SHARED_DIR"
-  # Stages left by a cut run (links that keep an old version alive, a registered runner's files), and the stage of
-  # earlier versions of this command: nothing else uses them (one run at a time), they go before anything is built.
-  root rm -rf "$SHARED_DIR/.stage" "$CACHE_DIR/stage"
   if ! root test -e "$copy/bin/Runner.Listener"; then
     archive=$(runner_archive)
     tmp=$(root_stage)
@@ -1145,15 +1160,34 @@ runner_now() {
   printf '%s\n' "$list" | awk -v n="$1" '$2==n { print $4, $5; exit }'
 }
 
-# Sets IDLE=1 once GitHub lists runner $1 idle on two reads in a row (a job taken between them is seen), IDLE=0 when
-# it is still busy after IDLE_WAIT seconds. Reads at least twice, whatever the wait.
+# A job of the runner of folder $1 runs on this server now: a « Runner.Worker » process (the listener starts one for each
+# job) whose program is in that folder, or in the folder its « bin » leads to. Read by root in the process table, not
+# asked of GitHub: the code jobs ask only « self-hosted », a label no drain can take away, so GitHub may hand the
+# runner a job it does not show busy yet. A process that ends while it is read is not counted.
+job_running() {
+  # shellcheck disable=SC2016
+  root bash -c '
+    proc=$1
+    d=$(readlink -f -- "$2") || exit 1
+    b=$(readlink -f -- "$2/bin" 2>/dev/null) || b=$d/bin
+    for p in "$proc"/[0-9]*; do
+      [ "$(cat "$p/comm" 2>/dev/null)" = Runner.Worker ] || continue
+      e=$(readlink "$p/exe" 2>/dev/null) || continue
+      case "$e" in "$d"/*|"$b"/*) exit 0 ;; esac
+    done
+    exit 1' _ "$PROC_DIR" "$1"
+}
+
+# Sets IDLE=1 once runner $1 of folder $2 is idle on two reads in a row (a job taken between them is seen): GitHub lists
+# it idle and no job of its own runs on this server. IDLE=0 when it is still busy after IDLE_WAIT seconds. Reads at
+# least twice, whatever the wait; the last read comes right before its stop.
 wait_idle() {
   local start seen=0 now
   start=$(date +%s)
   IDLE=0
   while :; do
     now=$(runner_now "$1")
-    if [ -n "$now" ] && [ "${now#* }" = false ]; then seen=$((seen + 1)); else seen=0; fi
+    if [ -n "$now" ] && [ "${now#* }" = false ] && ! job_running "$2"; then seen=$((seen + 1)); else seen=0; fi
     if [ "$seen" -ge 2 ]; then IDLE=1; return 0; fi
     if [ "$seen" = 0 ] && [ $(($(date +%s) - start)) -ge "$IDLE_WAIT" ]; then return 0; fi
     sleep "$POLL"
@@ -1366,9 +1400,11 @@ switch_one() {
   printf '%s %s\n%s\n' "$REPO" "$name" "$labels" | root tee "$STATE_DIR/switch-$id" >/dev/null
   root chmod 600 "$STATE_DIR/switch-$id"
   SWITCHING=$name
-  # Drained: no new job comes to it; the one it may be running ends before it is stopped.
+  # Its custom labels go, so that the jobs asking for them go to the other runners. That alone does not keep jobs away:
+  # the code jobs ask only « self-hosted », which GitHub never takes off. What protects a job is wait_idle: the runner
+  # is stopped only once GitHub lists it idle and no job of its own runs on this server, twice in a row.
   if [ -n "$labels" ]; then gh api -X DELETE "repos/$REPO/actions/runners/$id/labels" >/dev/null; fi
-  wait_idle "$name"
+  wait_idle "$name" "$dir"
   if [ "$IDLE" != 1 ]; then
     leave_unchanged "$id" "" "$labels"
     SWITCH_RESULT=busy
@@ -1572,6 +1608,7 @@ main() {
   resume_switches
   # What an earlier install left behind goes first, even on a disk too full to add anything: it frees room, which
   # the check below then counts (installs cut by this version, then by earlier ones).
+  clean_stage
   clean_half_installed
   clean_leftovers
   # The reporter first too: only small files of the administrator, no runner, and a refused run is the one whose

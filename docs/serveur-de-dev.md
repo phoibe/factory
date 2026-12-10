@@ -211,9 +211,11 @@ propre copie, elle les fait passer à la copie partagée :
 - Elle commence par vérifier qu'il y a la place pour la copie partagée (si elle n'est pas encore sur le serveur),
   en gardant 5 % du disque libre. Sinon, elle s'arrête avec les trois chiffres, sans avoir touché à aucun runner.
 - Elle annonce combien de runners passent et la place gagnée, puis les fait passer **un à la fois**.
-- Un runner occupé par une tâche ne reçoit plus de nouvelle tâche, et la commande attend qu'il ait fini : une tâche
-  n'est jamais coupée. S'il est encore occupé au bout d'une demi-heure, elle le laisse tel quel, lui rend ses
-  tâches, et le nomme à la fin comme « à faire à la prochaine relance ».
+- Une tâche n'est jamais coupée : la commande n'arrête un runner que lorsqu'il ne fait rien, vu deux fois de suite
+  à la fois chez GitHub et sur le serveur lui-même (aucune tâche de ce runner en cours sur la machine). GitHub peut
+  encore lui donner une tâche pendant l'attente : la commande la voit et attend qu'elle soit finie. S'il est encore
+  occupé au bout d'une demi-heure, elle le laisse tel quel et le nomme à la fin comme « à faire à la prochaine
+  relance ».
 - Une fois le runner passé, elle vérifie qu'il est de nouveau connecté chez GitHub. S'il ne l'est pas au bout de
   quelques minutes, elle le remet exactement comme avant, avec sa propre copie, et s'arrête en disant lequel et s'il
   est de nouveau connecté. Les runners déjà passés le restent.
@@ -311,8 +313,11 @@ même commande.
   par nouveau runner, + 5 % du disque. Un runner dont le dossier est sur un autre disque que `$SHARED_DIR` ne peut
   pas y être lié : un nouveau reçoit une copie complète à root (700 Mo comptés), un ancien garde la sienne.
 - Passage d'un runner (`switch_one`) : fichier d'état `/var/lib/factory-dev-server/switch-<id>` (root, 600 : le
-  projet, le nom, les étiquettes) ; étiquettes propres retirées (plus de nouvelle tâche, sauf pour un runner qui
-  n'a que les étiquettes par défaut) ; deux relevés `busy=false` de suite (au plus `IDLE_WAIT`, 30 min, sinon
+  projet, le nom, les étiquettes) ; étiquettes propres retirées (les tâches qui les demandent vont ailleurs, mais
+  cela n'empêche pas GitHub de lui en donner une autre : les tâches du code ne demandent que `self-hosted`, étiquette
+  par défaut qu'on ne peut pas retirer) ; ce qui protège une tâche, c'est l'attente : deux relevés de suite où GitHub
+  le montre `busy=false` et où aucun processus `Runner.Worker` lancé depuis son dossier ne tourne sur le serveur
+  (`job_running`, lu par root dans `/proc`), le dernier juste avant l'arrêt (au plus `IDLE_WAIT`, 30 min, sinon
   étiquettes rendues et runner sauté) ; arrêt du service ; attente que GitHub le montre hors ligne ; l'ancien
   `bin`, `externals` et les scripts partent dans `$SHARED_DIR/.switch/<id>` (root, 700, même disque : de simples
   renommages, jamais d'écriture à travers un lien posé par une tâche) ; mise en place des arbres liés ; démarrage ;
