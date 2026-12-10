@@ -120,7 +120,10 @@ test('[role:think] [kind:final-review] is recorded as think/final-review', () =>
 test('the two roles: their kinds, and the stage gives one without a kind tag', () => {
   assert.deepEqual(KINDS.think, ['plan', 'final-review', 'review-round', 'scope-check', 'security', 'audit', 'questions', 'other']);
   assert.deepEqual(KINDS.execute, ['questions', 'build', 'fixes', 'design-critique', 'audit', 'research', 'screenshots', 'other']);
-  assert.equal(kindOf({ role: 'think', label: 'x', stage: 'grilling' }), 'questions');
+  // Review M14 of #788: think's « questions » only reads the records of before (« avant ce changement ») and the questions
+  // are the pilot's own work: an untagged think sub-agent of the upstream stages is « other », an execute one helps the questions.
+  for (const stage of ['grilling', 'spec', 'bugfix', 'framing']) assert.equal(kindOf({ role: 'think', label: 'x', stage }), 'other', stage);
+  for (const stage of ['grilling', 'spec']) assert.equal(kindOf({ role: 'execute', label: 'x', stage }), 'questions', stage);
   assert.equal(kindOf({ role: 'think', label: 'x', stage: 'audit' }), 'audit');
   assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'fix-checks' }), 'fixes');
   assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'bugfix' }), 'build');

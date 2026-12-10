@@ -46,7 +46,7 @@ les numéros d'étape cités sont ceux de `build.md`.
 
 **Revue de sécurité**, seulement si la spec est **sensible** (connexion, codes, comptes, données
    personnelles, argent, partage, suppression de données : mêmes critères que `spec.md`) : skill
-   `security-review` (outil Skill) sur le diff ; s'il n'existe pas, un sous-agent neuf (rôle `think`, description
+   `security-review` (outil Skill) sur le diff, après la relecture finale ; s'il n'existe pas, un sous-agent neuf (rôle `think`, description
    `[role:think] [kind:security] Sécurité`) relit le diff uniquement
    sous l'angle sécurité (accès sans droit, données d'un autre visibles, injection, secrets, force brute).
    Corrige ce qu'il trouve avec un test qui échoue d'abord, et ajoute une ligne « Sécurité » au résumé de la PR.

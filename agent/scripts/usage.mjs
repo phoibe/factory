@@ -43,9 +43,10 @@ export function kindOf({ role, up = false, label = '', stage = '' }) {
   const text = String(label || '').replace(KIND_TAG, '').trim();
   const at = (...stages) => stages.includes(stage);
   if (role === 'think') {
-    if (at('grilling', 'spec', 'bugfix', 'framing')) return 'questions';
+    // Its « questions » kind only reads the records of before #788: the questions are the pilot's own work now.
     if (at('audit', 'hunt')) return 'audit';
   } else if (role === 'execute') {
+    if (at('grilling', 'spec')) return 'questions';
     if (at('feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume')) return 'fixes';
     if (at('build', 'bugfix', 'foundation')) return 'build';
     if (at('screenshots')) return 'screenshots';

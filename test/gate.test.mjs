@@ -128,7 +128,7 @@ test('a build in a project with docs/CHANGELOG.md is refused until docs/changelo
   assert.equal(decide(bash('gh pr create --fill'), env(fullBuild(), ['app/page.tsx', 'docs/changelog.d/42.md', '.factory/journal/s.jsonl'], project)), null);
   const bug = j({ t: '1', kind: 'run', stage: 'bugfix', issue: 7 }, ...['systematic-debugging', 'requesting-code-review', 'impeccable'].map(skill),
     { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true });
-  assert.match(reason(decide(bash('gh pr create --fill'), env(bug, ['app/page.tsx', '.factory/journal/s.jsonl'], { 'CHANGELOG.md': '# x' }))), /journal des changements[\s\S]*changelog\.d\/7\.md/);
+  assert.match(reason(decide(bash('gh pr create --fill'), env(bug, ['app/page.tsx', '.factory/journal/s.jsonl'], { 'CHANGELOG.md': '# x' }))), /journal des changements[\s\S]*`CHANGELOG\.md`/);
   const audit = j(run('audit'), skill('impeccable'), skill('requesting-code-review'));
   assert.equal(decide(bash('gh pr create --fill'), env(audit, ['app/page.tsx', '.factory/journal/s.jsonl'], project)), null, 'only a build or a bugfix writes an entry');
 });

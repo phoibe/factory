@@ -32,7 +32,7 @@ séries qu'il faut jusqu'à ce qu'aucune décision ne reste ouverte ; puis un r�
 1. Charge le skill `grilling` (si `grill-with-docs` est installé, lis aussi `.factory/stages/docs.md` : tu charges alors `grilling`
    et `domain-modeling`) et applique-le **en asynchrone** : une série = un commentaire, puis tu termines.
 2. Relis l'issue et toutes les réponses. Recalcule les questions encore ouvertes dont les prérequis sont réglés (la « frontière »).
-3. Cherche toi-même les faits dans le code ; ne demande que des **décisions** fonctionnelles (comportement, priorités, cas limites, textes).
+3. Cherche toi-même les faits dans le code ; ne demande que des **décisions** fonctionnelles (comportement, priorités, cas limites, textes, apparence).
 3 bis. **Écran nouveau ou très visuel**, avec un vrai choix de présentation : montre plutôt que de décrire (skill `prototype`, deux ou
    trois variantes jetables dans la direction de `DESIGN.md`, capturées avec `.factory/scripts/shots.mjs capture`, puis
    publiées avec `shots.mjs publish --pr <numéro de l'issue>` (sans `--before`), et « Laquelle préférez-vous : 1, 2 ou 3 ? »). Jamais dans une PR.

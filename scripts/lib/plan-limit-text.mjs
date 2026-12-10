@@ -15,7 +15,7 @@ export function rolesUsing(family, models) {
   return MODEL_ROLES.map((r) => r.id).filter((id) => models[id]?.model === family);
 }
 
-// 'A', 'A et pour B', 'A, pour B et pour C'.
+// 'A', or 'A et pour B' when both roles use the family (issue #788: two roles; a longer list reads 'A, pour B et pour C').
 export function rolesText(ids) {
   const phrases = ids.map((id) => ROLE_PHRASES[id]).filter(Boolean);
   if (phrases.length <= 1) return phrases[0] || '';

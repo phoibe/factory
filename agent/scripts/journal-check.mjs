@@ -67,9 +67,14 @@ export function problems(files, readFile, stages, { stage = null, current = null
     out.push('preuve TDD : lance un test qui échoue avec la commande de test du projet, puis fais-le passer');
   }
   if (CHANGELOG_STAGES.includes(stage) && changelogExpected(readFile) && !changelogDone(files)) {
-    const dir = typeof readFile('docs/CHANGELOG.md') === 'string' ? 'docs/changelog.d' : 'changelog.d';
+    // Entries are gathered in changelog.d only where the CHANGELOG has a « Non publié » / « Unreleased » section (and the
+    // base branch is preprod, which the lock does not know): elsewhere the entry goes into the CHANGELOG itself.
+    const log = typeof readFile('docs/CHANGELOG.md') === 'string' ? 'docs/CHANGELOG.md' : 'CHANGELOG.md';
     const n = lastRunEntry(current)?.issue ?? '<n>';
-    out.push(`entrée du journal des changements : écris l'entrée de la demande dans \`${dir}/${n}.md\` (« Entrée du CHANGELOG » dans AGENT.md)`);
+    const where = /^## \[(Non publié|Unreleased)\]/m.test(readFile(log))
+      ? `\`${log.replace('CHANGELOG.md', 'changelog.d')}/${n}.md\` (branche de départ \`preprod\`), sinon dans \`${log}\` lui-même`
+      : `\`${log}\``;
+    out.push(`entrée du journal des changements : écris l'entrée de la demande dans ${where} (« Entrée du CHANGELOG » dans AGENT.md)`);
   }
   if (handing === 'checks' && CAPTURE_STAGES.includes(stage) && stages.screenshots !== false && ui
     && !runs.some((r) => r.shots.some((e) => e.step === 'publish'))) {

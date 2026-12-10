@@ -168,3 +168,9 @@ test('the hunt summary ends with the count of rules whose error came back (issue
   const body = `Résumé\n${literal.replace('<N>', '3')}`;
   assert.equal(returnedRules([{ merged_at: '2026-12-08T10:00:00Z', body }])[0].count, 3);
 });
+
+// Review I1 of #788: a modification with a note is not read by the slices, so its note's lines reach the families too.
+test('the errors of the notes already written reach the families', () => {
+  assert.ok(point('1. **Historique à lire.**', '2. **Lecture par tranches**').includes('chaque ligne est une erreur possible, comptée au point 3'));
+  assert.ok(point('3. **Familles.**', '4. **Protection**').includes('reçoit ces erreurs et celles des notes'));
+});

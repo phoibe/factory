@@ -84,3 +84,18 @@ test('report() asks for neither the saved spec nor an end note any more', () => 
   const read = (f) => (f.endsWith('.jsonl') ? journal : null);
   assert.match(report(['lib/x.ts', '.factory/journal/s1.jsonl'], read, stages, { stage: 'bugfix', current: journal }), /rien ne manque/);
 });
+
+// Issue #788 (review M5): the changelog entry goes to changelog.d/<n>.md only in a project that gathers its entries
+// (a « Non publié » or « Unreleased » section, approval mode); any other project writes it in its CHANGELOG itself.
+test('the missing changelog entry names the CHANGELOG itself when the project does not gather its entries', () => {
+  const journal = j({ t: '1', kind: 'run', stage: 'bugfix', issue: 12 }, ...['systematic-debugging', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name })),
+    { t: '5', kind: 'test', ok: false }, { t: '6', kind: 'test', ok: true });
+  const line = (project) => report(['lib/x.ts', '.factory/journal/s1.jsonl'], (f) => (f.endsWith('.jsonl') ? journal : project[f] ?? null), stages,
+    { stage: 'bugfix', current: journal }).split('\n').find((l) => /journal des changements/.test(l)) || '';
+  const plain = line({ 'CHANGELOG.md': '# Changelog\n\n## 1.0.0\n' });
+  assert.match(plain, /`CHANGELOG\.md`/);
+  assert.doesNotMatch(plain, /changelog\.d/);
+  const gathered = line({ 'docs/CHANGELOG.md': '# Journal\n\n## [Unreleased]\n' });
+  assert.match(gathered, /`docs\/changelog\.d\/12\.md`/);
+  assert.match(gathered, /`docs\/CHANGELOG\.md`/, 'a project on its default branch still writes in the CHANGELOG itself');
+});
