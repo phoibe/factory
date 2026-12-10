@@ -121,3 +121,5 @@
 {"t":"2026-12-10T14:56:35.298Z","kind":"test","cmd":"sed -i 's|  - `CLEANUP_LOW = 15`; `freePercent|  - `CLEANUP_LOW = 15`; `NIGHT_HOUR = 2`, `NIGHT_END_HOUR = 6` (the night window, local hours, end excluded); `freePercent|' docs/plans/issue-749.md && g","ok":true,"id":"toolu_01QB9hwwgaxZPet3o1gXW32m"}
 {"t":"2026-12-10T14:56:53.268Z","kind":"test","cmd":"timeout 300 node --test --test-name-pattern=\"French guide explains the cleanup|CLEANUP_SHA256|sha256\" test/dev-server.test.mjs 2>&1 | grep -E \"^# (pass|fail)|not ok\" ","ok":true,"id":"toolu_01JSf63CNrCK46XHvmh125G6"}
 {"t":"2026-12-10T15:02:38.000Z","kind":"test","cmd":"grep -B2 -A12 \"^not ok\\|^    not ok\\|^        not ok\" /tmp/claude-0/-home-user-factory/ad2f3c58-6251-5d83-849b-180688a3763b/tasks/b4b2km8zc.output | head -30; npm test > /tmp/claude-0/-home-user-facto","ok":true,"id":"toolu_018q2AzvchWTkVCwhDgcGh7M"}
+{"t":"2026-12-10T15:03:05.204Z","kind":"agent","model":"opus","effort":"medium","role":"review","task":"review-round","label":"Tour 2","id":"toolu_01X1j4USaujRqXjsGwLwYbo7"}
+{"t":"2026-12-10T15:03:10.722Z","kind":"design","scope":"retouche","id":"toolu_013JnCPb8APU69k9czgk9A2o"}
