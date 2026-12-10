@@ -46,6 +46,15 @@
         "additionalProperties": false
       }
     },
+    "noEffectPaths": {
+      "type": "array",
+      "description": "Dossiers ou fichiers sans effet sur les contrôles, un par entrée : si seuls eux ont changé sur la branche cible depuis les contrôles verts d'une modification, elle est intégrée sans les relancer. Les fichiers de la factory, le glossaire et les décisions sont déjà compris.",
+      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+    },
+    "checksReadDocs": {
+      "type": "boolean",
+      "description": "Les tests du projet lisent le glossaire et les décisions : une modification de ces fichiers relance les contrôles."
+    },
     "skills": {
       "type": "object",
       "additionalProperties": {

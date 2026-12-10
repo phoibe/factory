@@ -136,12 +136,29 @@ test('rehearsal: two features built together: the second is checked again on the
   await w.owner.say(pa, 'ok');
   await w.owner.say(pb, 'ok');
   const said = (n) => w.get(n).comments.map((c) => c.body).join('\n');
-  assert.match(said(pb), /Une autre modification a été intégrée depuis les derniers contrôles : je les relance sur le nouveau mélange/);
-  assert.doesNotMatch(said(pa), /Une autre modification a été intégrée/);
+  assert.match(said(pb), new RegExp(`La n° ${pa} a été intégrée depuis les derniers contrôles : je les relance sur le nouveau mélange`));
+  assert.doesNotMatch(said(pa), /depuis les derniers contrôles/);
   for (const n of [pa, pb]) {
     assert.ok(w.get(n).merged_at, `PR #${n} merged`);
     assert.equal(w.get(n).comments.filter((c) => c.body.trim() === 'ok').length, 1, `one « ok » on PR #${n}`);
   }
+  healthy(w);
+});
+
+// Issue #779: a factory update lands on the target between the green checks and the owner's « ok »: it changes
+// nothing the checks look at, so the feature is merged on its green checks.
+test('rehearsal: a factory update lands between the checks and the « ok »: merged without a second checks pass', async () => {
+  const asked = [];
+  const spy = (gh) => ({ ...gh, dispatch: async (wf, ref, inputs) => { if (/checksFor/.test(inputs?.payload || '')) asked.push(inputs.payload); return gh.dispatch(wf, ref, inputs); } });
+  const w = createWorld({ config: base, previews: true, spy });
+  const n = await w.owner.openIssue({ title: 'A', labels: [L.feature] });
+  await w.owner.say(n, 'go');
+  const pr = w.prOf(n);
+  await w.land(['.factory/AGENT.md']);
+  await w.owner.say(pr, 'ok');
+  assert.ok(w.get(pr).merged_at, 'merged');
+  assert.doesNotMatch(w.get(pr).comments.map((c) => c.body).join('\n'), /depuis les derniers contrôles/);
+  assert.deepEqual(asked, [], 'no second checks pass');
   healthy(w);
 });
 

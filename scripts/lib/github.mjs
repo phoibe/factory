@@ -340,6 +340,21 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     mergeBranches: (base, head, message) => request('POST', '/repos/{repo}/merges', { base, head, commit_message: message }),
     // What `head` changed since it left `base` (files with their blob sha; at most 300 listed).
     compare: (base, head) => request('GET', `/repos/{repo}/compare/${enc(base)}...${enc(head)}`),
+    // The whole comparison (issue #779): commits on every page until an empty one (20 pages at most: what is left
+    // unread then shows as fewer commits than total_commits, i.e. unreadable), status, total and files from page 1
+    // (GitHub lists files there only, 300 at most, without saying it cut the list). Null when GitHub knows neither.
+    compareAll: async (base, head) => {
+      let first = null;
+      const commits = [];
+      for (let page = 1; page <= 20; page += 1) {
+        const r = await request('GET', `/repos/{repo}/compare/${enc(base)}...${enc(head)}?per_page=100&page=${page}`);
+        if (page === 1) { if (!r) return null; first = r; }
+        const list = Array.isArray(r?.commits) ? r.commits : [];
+        if (!list.length) break;
+        commits.push(...list);
+      }
+      return { status: first.status, total_commits: first.total_commits, commits, files: first.files }; // no files list: unreadable
+    },
     getTree: (sha) => request('GET', `/repos/{repo}/git/trees/${sha}?recursive=1`),
     createTree: (baseTree, tree) => request('POST', '/repos/{repo}/git/trees', { base_tree: baseTree, tree }),
     createGitCommit: (message, tree, parents) => request('POST', '/repos/{repo}/git/commits', { message, tree, parents }),

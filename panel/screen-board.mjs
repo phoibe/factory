@@ -2,7 +2,7 @@ import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFr
 import { answerForPr } from './answer.mjs';
 import { history, groupOf, finishedCount, HISTORY, estimate, humanMinutes, parseEstimate, kindParts } from './eta.mjs';
 import { noteClick, noteReturn, pendingNow, untakenAnswer, heldCards, holdLine, goLabel, sentLine } from './pending.mjs';
-import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, stepName, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsParts, waitsEta, stillWaited, relaunchWaits, planLimitWaits, retriedLine, yesToAllRound, agentQuiet, lastSign, handedBackAt } from './live.mjs';
+import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, stepName, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsParts, waitsEta, stillWaited, relaunchWaits, planLimitWaits, retriedLine, rerunLine, yesToAllRound, agentQuiet, lastSign, handedBackAt } from './live.mjs';
 import { waitedFor } from './waits.mjs';
 import { readRelaunch, relaunchLine, planLimitLine } from './relaunch.mjs';
 import { retriedState } from './frozen.mjs';
@@ -530,6 +530,12 @@ function diskLine(c, lane) {
   return note ? el('p', { class: 'muted small' }, note) : null;
 }
 
+// Issue #779: why the merge sent this card back to its checks (panel/live.mjs rerunLine).
+function rerunCard(c, lane, running) {
+  const line = rerunLine(c, { lane, running });
+  return line ? el('p', { class: 'muted small rerun' }, line) : null;
+}
+
 function card(c, lane, hist, now, moved) {
   const plan = live.plans.get(c.number);
   const kind = c.column === 'release' ? 'Mise en production' : c.labels.includes('factory:bug') ? 'Bug' : c.labels.includes('factory:audit') ? 'Review générale' : c.labels.includes('factory:ui-polish') ? 'Amélioration UI' : c.labels.includes('factory:stack') ? 'Fiche stack' : c.labels.includes('factory:hunt') ? 'Chasse aux erreurs répétées' : 'Fonctionnalité';
@@ -590,6 +596,7 @@ function card(c, lane, hist, now, moved) {
     asks && c.column === 'blocked' ? el('span', { class: 'blocked-tag' }, 'Bloqué') : null,
     testIt && preview && !asks ? null : status,
     diskLine(c, lane),
+    rerunCard(c, lane, running),
     c.column === 'release' ? changeList(releaseChanges(c)) : null,
     // On a card that waits for an answer the buttons sit together on one row (within reach, without taking over the card).
     // A questions card whose messages are being read keeps the row empty, at the buttons' height (no jump when they come).

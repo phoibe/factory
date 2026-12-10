@@ -53,6 +53,20 @@ const PASSAGES = [
   } },
   // Issue #735: on the « GitHub Actions » engine the agent writes with the workflow's token, and the end of its run
   // (release) starts what its writes used to start.
+  { name: 'two features built together: the second is checked again on the new mix', world: () => ({ config: base, previews: true }), run: async (w, step) => {
+    const a = await step(() => w.owner.openIssue({ title: 'A', labels: [L.feature] }));
+    const b = await step(() => w.owner.openIssue({ title: 'B', labels: [L.feature] }));
+    await step(() => w.owner.say(a, 'go'));
+    await step(() => w.owner.say(b, 'go'));
+    await step(() => w.owner.say(w.prOf(a), 'ok'));
+    await step(() => w.owner.say(w.prOf(b), 'ok'));
+  } },
+  { name: 'a factory update lands before the « ok »: merged on the green checks', world: () => ({ config: base, previews: true }), run: async (w, step) => {
+    const n = await step(() => w.owner.openIssue({ title: 'Mode sombre', labels: [L.feature] }));
+    await step(() => w.owner.say(n, 'go'));
+    await step(() => w.land(['.factory/AGENT.md']));
+    await step(() => w.owner.say(w.prOf(n), 'ok'));
+  } },
   { name: 'a bug fixed and merged on the GitHub Actions engine', world: () => ({ config: { ...base, runner: 'github-actions' } }), run: async (w, step) => {
     await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
   } },

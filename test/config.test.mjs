@@ -164,3 +164,40 @@ test('the schema of the rules accepts reserveMachine as a boolean, on by default
   assert.equal(prop?.type, 'boolean');
   assert.equal(prop.default, true);
 });
+
+import { wholeProjectLine, noEffectPath, noEffectProblem, noEffectSettings, noEffectHint } from '../scripts/lib/config-core.mjs';
+
+test('a line covering the whole project is refused, a folder or a file is kept', () => {
+  for (const l of ['/', '.', '*', './', '**', '/**', ' / ']) assert.equal(wholeProjectLine(l), true, l);
+  for (const l of ['', 'docs', '.github/', 'notes/**']) assert.equal(wholeProjectLine(l), false, l);
+  assert.equal(noEffectPath('./notes/**'), 'notes');
+  assert.equal(noEffectPath('/a/b/'), 'a/b');
+});
+
+test('the refusal names the line and says nothing is saved', () => {
+  assert.equal(noEffectProblem(['notes', '/']), '« / » couvre tout le projet : indiquez un dossier ou un fichier précis. Rien n\'est enregistré tant que cette ligne reste.');
+  assert.equal(noEffectProblem(['notes']), null);
+});
+
+test('no-effect files and the docs box are absent by default and kept when set', () => {
+  const none = resolveConfig({}, catalog).config;
+  assert.equal('noEffectPaths' in none, false);
+  assert.equal('checksReadDocs' in none, false);
+  const { config, warnings } = resolveConfig({ noEffectPaths: ['notes/', '', '/', 'notes/'], checksReadDocs: true }, catalog);
+  assert.deepEqual(config.noEffectPaths, ['notes/']);
+  assert.equal(config.checksReadDocs, true);
+  assert.equal(warnings.filter((w) => w.includes('couvre tout le projet')).length, 1);
+  const bad = resolveConfig({ checksReadDocs: 'oui' }, catalog);
+  assert.equal('checksReadDocs' in bad.config, false);
+  assert.equal(bad.warnings.length, 1);
+});
+
+test('noEffectSettings reads the two settings from a raw config', () => {
+  assert.deepEqual(noEffectSettings({}), { paths: [], checksReadDocs: false });
+  assert.deepEqual(noEffectSettings({ noEffectPaths: ['notes', '/'], checksReadDocs: true }), { paths: ['notes'], checksReadDocs: true });
+});
+
+test('the hint of the no-effect files follows the docs box and says a line is a path', () => {
+  assert.equal(noEffectHint(false), 'Un dossier ou un fichier par ligne, avec son chemin tel quel (par exemple notes/ ou docs/guide.md), pas un modèle comme *.md. Si seuls ces fichiers ont changé sur la version du projet, une modification déjà verte est intégrée sans relancer ses contrôles. Déjà compris : les fichiers de la factory, le glossaire et les décisions.');
+  assert.equal(noEffectHint(true), 'Un dossier ou un fichier par ligne, avec son chemin tel quel (par exemple notes/ ou docs/guide.md), pas un modèle comme *.md. Si seuls ces fichiers ont changé sur la version du projet, une modification déjà verte est intégrée sans relancer ses contrôles. Déjà compris : les fichiers de la factory. Le glossaire et les décisions comptent, puisque vos tests les lisent.');
+});

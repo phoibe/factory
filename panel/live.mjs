@@ -3,6 +3,7 @@ import { COLUMNS, columnFor } from './lib.mjs';
 import { humanMinutes, rangeText } from './eta.mjs';
 import { readRelaunch } from './relaunch.mjs';
 import { retriedState, frozenLine } from './frozen.mjs';
+import { readChecked, rerunCardText } from './checked.mjs';
 
 // Issue #383: the card's launch failed for a moment and the factory starts it again by itself. An answered blocked card
 // counts too; only a launch given up after 3 hours (or refused by a setting) waits for the owner. A card set aside by
@@ -19,6 +20,14 @@ export function planLimitWaits(item) {
   if (!(item.labels || []).includes('factory:relaunch')) return null;
   const state = readRelaunch(item.body);
   return state?.planLimit ? state : null;
+}
+
+// Issue #779: « Contrôles relancés : la n° 12 est passée », on a checks card the merge sent back to its checks, until
+// they report (the relay then drops the reason from the note). Never while an agent works on it.
+export function rerunLine(item, { lane, running } = {}) {
+  if (!item?.pull_request || item.column !== 'checks' || lane !== 'working' || running) return null;
+  const note = readChecked(item.body);
+  return note?.merging && note.why ? rerunCardText(note.why) : null;
 }
 
 // Issue #754: « Relancée automatiquement à 21h43 (essai 2 sur 3) », the card line of a stage the guard started again,
