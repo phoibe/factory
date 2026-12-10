@@ -16,7 +16,6 @@ const between = (file, from, to) => { const t = flat(read(`stages/${file}`)); co
 const STEPS = {
   'build.md': () => between('build.md', ' 5. **Revue de code**', ' 5 bis.'),
   'bugfix.md': () => between('bugfix.md', ' 3. Revue par', ' 3 bis.'),
-  'skills-fix.md': () => between('skills-fix.md', ' 1. **`requesting-code-review`**', ' 2. '),
   'audit.md': () => between('audit.md', 'Puis une revue neuve des corrections', ' 3 bis.'),
 };
 
@@ -56,7 +55,6 @@ test('a round counts only when a blocking problem was confirmed then fixed; the 
 test('the technical part of the PR lists the proven problems with their command, and the remarks', () => {
   const g = guide();
   for (const s of ['`Code review`', '`Blocking problems`', '`Remarks`', '`none`']) assert.ok(g.includes(s), s);
-  assert.match(flat(read('stages/skills-fix.md')), /4\. [^]*section `Code review`/);
 });
 
 test('the PR steps of build.md and bugfix.md point to the `Code review` section of the guide', () => {

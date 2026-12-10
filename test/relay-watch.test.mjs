@@ -168,6 +168,17 @@ test('questions published, lock left behind, nothing moves since: the tick frees
   assert.equal(sent.length, 0); // no agent relaunched: the card waits for the owner
 });
 
+test('a round ending with the new round marker frees the stuck card the same way (issue #788)', async () => {
+  const gh = stuck({ body: '<!-- factory-agent -->\n1. Une question ?\n<!-- factory-round -->\n\n---\n_Généré par Claude Code_' });
+  const { relay, sent } = onTick(gh);
+  await relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(lockRemoved(gh), JSON.stringify(gh.calls));
+  assert.equal(sent.length, 0);
+  const stranger = stuck({ body: '<!-- factory-agent -->\n<!-- factory-round -->', login: 'stranger' });
+  await onTick(stranger).relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(!lockRemoved(stranger), 'a stranger\'s round marker frees nothing');
+});
+
 test('the answer given on GitHub meanwhile is handled once the stuck lock is freed (issue #658)', async () => {
   const gh = stuck({ extra: [{ id: 3, user: { login: 'phoibe' }, created_at: minutesAgo(5), body: 'oui à tout' }], labels: [L.feature, L.grilling, L.running, L.pending] });
   const { relay, sent } = onTick(gh);

@@ -36,7 +36,7 @@ test('each stage that dispatches a sub-agent names a role, not a fixed model', (
   const expected = {
     'stages/build.md': ['`code`', '`review`', '`plan`'], 'stages/bugfix.md': ['`review`', '`plan`', '`code`'], 'stages/audit.md': ['`audit`', '`code`', '`review`'], 'stages/ui-polish.md': ['`code`'],
     'stages/grilling.md': ['`plan`'], 'stages/spec.md': ['`plan`'], 'stages/framing.md': ['`plan`'], 'stages/docs.md': ['`plan`'],
-    'stages/design-pass.md': ['`code`'], 'stages/visual-fix.md': ['`code`'], 'stages/acceptance-fix.md': ['`code`'], 'stages/skills-fix.md': ['`review`'],
+    'stages/design-pass.md': ['`code`'], 'stages/visual-fix.md': ['`code`'], 'stages/acceptance-fix.md': ['`code`'],
   };
   for (const [file, roles] of Object.entries(expected)) {
     const text = read(file);

@@ -58,117 +58,37 @@ test('no journal at all: the sub-agents line says it was not measured', () => {
   assert.equal(agentsLine([]), '**Sous-agents** : non mesuré');
 });
 
-// Issue #417: the independent tasks of a large plan run at the same time, each in its own copy (worktree).
-const copies = (...ts) => ts.map(([t, label]) => JSON.stringify({ t, kind: 'agent', model: 'sonnet', label, copy: true }));
-const parallelJournal = (...lines) => [JSON.stringify({ t: '2026-11-15T10:00:00Z', kind: 'run', stage: 'build' }),
-  JSON.stringify({ t: '2026-11-15T10:00:30Z', kind: 'skill', name: 'subagent-driven-development' }), ...lines].join('\n');
-
-test('the journal marks a sub-agent working in its own copy', () => {
-  assert.deepEqual(agentEntry({ tool_name: 'Agent', tool_input: { description: 'Tâche 2', model: 'sonnet', effort: 'medium', isolation: 'worktree' } }),
-    { kind: 'agent', model: 'sonnet', effort: 'medium', role: null, label: 'Tâche 2', copy: true });
-  assert.equal('copy' in agentEntry({ tool_name: 'Agent', tool_input: { description: 'Tâche 2', isolation: 'remote' } }), false);
-  const lines = [
-    { type: 'user', timestamp: '1', message: { content: '{"repo":"o/r","issue":1,"pr":null,"stage":"build"}' } },
-    { type: 'assistant', timestamp: '2', message: { content: [{ type: 'tool_use', id: 'y', name: 'Agent', input: { description: 'Tâche 3', model: 'sonnet', isolation: 'worktree' } }] } },
-  ].map((o) => JSON.stringify(o));
-  assert.equal(fromTranscript(lines)[1].copy, true);
-});
-
-test('sub-agents launched together in their own copies form one wave; a later launch starts a new one', async () => {
-  const { parallelWaves } = await import('../scripts/lib/fabrication.mjs');
-  const runs = parseJournal([parallelJournal(...copies(['2026-11-15T10:01:00Z', 'Tâche 1'], ['2026-11-15T10:01:01Z', 'Tâche 2'], ['2026-11-15T10:01:02Z', 'Tâche 3'], ['2026-11-15T10:20:00Z', 'Tâche 4']),
-    JSON.stringify({ t: '2026-11-15T10:01:03Z', kind: 'agent', model: 'sonnet', label: 'Revue tâche 1' }))]);
-  assert.deepEqual(parallelWaves(runs).map((w) => w.map((a) => a.label)), [['Tâche 1', 'Tâche 2', 'Tâche 3'], ['Tâche 4']]);
-});
-
-test('the fabrication section shows which tasks ran at the same time', async () => {
-  const { parallelLine } = await import('../scripts/lib/fabrication.mjs');
-  const runs = parseJournal([parallelJournal(...copies(['2026-11-15T10:01:00Z', 'Tâche 1'], ['2026-11-15T10:01:01Z', 'Tâche 2'], ['2026-11-15T10:20:00Z', 'Tâche 4']))]);
-  assert.equal(parallelLine(runs), '**Tâches en parallèle** : 3 tâches construites chacune dans sa copie, lancées en 2 vagues (Tâche 1 + Tâche 2, puis Tâche 4), au plus 2 lancées ensemble');
-  const { body, alerts } = summarize(runs, { stages: { plan: false, tdd: false, review: false } });
-  assert.match(body, /\*\*Tâches en parallèle\*\* : 3 tâches/);
-  assert.match(body, /\*\*Parcours\*\* : grande demande, plan exécuté tâche par tâche, tâches indépendantes construites en même temps \(3 au plus\), chaque tâche relue/);
-  assert.deepEqual(alerts, []);
-});
-
-test('more than 3 sub-agents launched together raise an alert', () => {
-  const runs = parseJournal([parallelJournal(...copies(['2026-11-15T10:01:00Z', 'A'], ['2026-11-15T10:01:01Z', 'B'], ['2026-11-15T10:01:02Z', 'C'], ['2026-11-15T10:01:03Z', 'D']))]);
-  const { alerts } = summarize(runs, { stages: { plan: false, tdd: false, review: false } });
-  assert.deepEqual(alerts, ['Tâches en parallèle : 4 sous-agents lancés ensemble, plus que les 3 permis.']);
-});
-
-test('without any task in its own copy, nothing about parallel tasks is shown', async () => {
-  const { parallelLine } = await import('../scripts/lib/fabrication.mjs');
-  const runs = parseJournal([journal([{ model: 'sonnet', label: 'Tâche 1' }])]);
-  assert.equal(parallelLine(runs), null);
-  assert.doesNotMatch(summarize(runs, { stages: {} }).body, /parallèle|en même temps/);
-});
-
 // Review of #417: a sub-agent is stamped when it is launched (PreToolUse), not when a foreground one finishes.
+// Issue #788: no more tasks built in their own copies: the copy is no longer noted.
 test('the journal stamps a sub-agent at launch, before it runs', async () => {
   assert.deepEqual(entryFor({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { description: 'Tâche 1', model: 'sonnet', isolation: 'worktree' } }, now),
-    { t: now.toISOString(), kind: 'agent', model: 'sonnet', effort: null, role: null, label: 'Tâche 1', copy: true });
+    { t: now.toISOString(), kind: 'agent', model: 'sonnet', effort: null, role: null, label: 'Tâche 1' });
   const { withJournalHook } = await import('../scripts/sync.mjs');
   const pre = withJournalHook({}).hooks.PreToolUse;
   assert.ok(pre.some((g) => /Agent/.test(g.matcher) && /journal\.mjs/.test(g.hooks[0].command)));
 });
 
-test('a task sent again in the same wave counts once; only launches close together share a wave', async () => {
-  const { parallelWaves } = await import('../scripts/lib/fabrication.mjs');
-  const runs = parseJournal([parallelJournal(...copies(['2026-11-15T10:01:00Z', 'Tâche 1'], ['2026-11-15T10:01:01Z', 'Tâche 2'], ['2026-11-15T10:01:02Z', 'Tâche 3'],
-    ['2026-11-15T10:01:20Z', 'Tâche 1'], ['2026-11-15T10:02:30Z', 'Tâche 4']))]);
-  assert.deepEqual(parallelWaves(runs).map((w) => w.map((a) => a.label)), [['Tâche 1', 'Tâche 2', 'Tâche 3'], ['Tâche 4']]);
-  assert.deepEqual(summarize(runs, { stages: {} }).alerts.filter((a) => a.includes('parallèle')), []);
-});
-
-test('a single task in its own copy is not called parallel work', async () => {
-  const { parallelLine } = await import('../scripts/lib/fabrication.mjs');
-  const runs = parseJournal([parallelJournal(...copies(['2026-11-15T10:01:00Z', 'Tâche 1']))]);
-  assert.equal(parallelLine(runs), '**Tâches en parallèle** : 1 tâche construite dans sa propre copie, lancée seule (Tâche 1)');
-  assert.match(summarize(runs, { stages: {} }).body, /\*\*Parcours\*\* : grande demande, plan exécuté tâche par tâche, chaque tâche relue/);
-});
-
-test('outside a large build, a sub-agent in its own copy shows nothing about parallel tasks', async () => {
-  const { parallelLine } = await import('../scripts/lib/fabrication.mjs');
-  const medium = parseJournal([[JSON.stringify({ t: '2026-11-15T10:00:00Z', kind: 'run', stage: 'build' }),
-    JSON.stringify({ t: '2026-11-15T10:00:30Z', kind: 'skill', name: 'writing-plans' }), ...copies(['2026-11-15T10:01:00Z', 'Relecture'], ['2026-11-15T10:01:01Z', 'Autre'])].join('\n')]);
-  assert.equal(parallelLine(medium), null);
-});
-
-test('a task sent again later counts once, and tasks never launched together say so', async () => {
-  const { parallelLine } = await import('../scripts/lib/fabrication.mjs');
-  const runs = parseJournal([parallelJournal(...copies(['2026-11-15T10:01:00Z', 'Tâche 1'], ['2026-11-15T10:01:01Z', 'Tâche 2'], ['2026-11-15T10:10:00Z', 'Tâche 1']))]);
-  assert.equal(parallelLine(runs), '**Tâches en parallèle** : 2 tâches construites chacune dans sa copie, lancées en 2 vagues (Tâche 1 + Tâche 2, puis Tâche 1), au plus 2 lancées ensemble');
-  const apart = parseJournal([parallelJournal(...copies(['2026-11-15T10:01:00Z', 'A'], ['2026-11-15T10:05:00Z', 'B']))]);
-  assert.equal(parallelLine(apart), '**Tâches en parallèle** : 2 tâches construites chacune dans sa copie, jamais lancées ensemble (A, puis B)');
-});
-
 // Issue #628: the kind tag after the role is for the « Consommation » page, not for the label shown in the PR.
 test('the journal label leaves out the kind tag after the role', () => {
   assert.equal(agentEntry({ tool_name: 'Agent', tool_input: { description: '[role:review] [kind:review-round] Tour 2' } }).label, 'Tour 2');
-  assert.equal(agentEntry({ tool_name: 'Agent', tool_input: { description: '[role:plan:amont] [kind:bug] Analyse' } }).label, 'Analyse');
+  assert.equal(agentEntry({ tool_name: 'Agent', tool_input: { description: '[role:think] [kind:plan] Analyse' } }).label, 'Analyse');
   assert.equal(agentEntry({ tool_name: 'Agent', tool_input: { description: 'Relecture [kind:x]' } }).label, 'Relecture [kind:x]');
 });
 
 // Issue #559: the pilot announces each sub-agent's role at launch, and the journal keeps it.
 test('the journal records the role announced at the start of the description', () => {
-  assert.deepEqual(agentEntry({ tool_name: 'Agent', tool_input: { description: '[role:plan:amont] Questions de la demande 12', model: 'fable' } }),
-    { kind: 'agent', model: 'fable', effort: null, role: 'plan', up: true, label: 'Questions de la demande 12' });
+  assert.deepEqual(agentEntry({ tool_name: 'Agent', tool_input: { description: '[role:think] Plan de la demande 12', model: 'fable' } }),
+    { kind: 'agent', model: 'fable', effort: null, role: 'think', label: 'Plan de la demande 12' });
   const code = agentEntry({ tool_name: 'Agent', tool_input: { description: '[role:code] Tâche 2', isolation: 'worktree' } });
   assert.equal(code.role, 'code');
-  assert.equal('up' in code, false);
   assert.equal(code.label, 'Tâche 2');
-  assert.equal(code.copy, true);
-  const review = agentEntry({ tool_name: 'Agent', tool_input: { description: '[Role: Review : amont] x' } });
-  assert.equal(review.role, 'review');
-  assert.equal(review.up, true);
+  assert.equal(agentEntry({ tool_name: 'Agent', tool_input: { description: '[Role: Execute ] x' } }).role, 'execute');
   const chef = agentEntry({ tool_name: 'Agent', tool_input: { description: '[role:chef] x' } });
   assert.equal(chef.role, null);
   assert.equal(chef.label, '[role:chef] x');
-  const later = agentEntry({ tool_name: 'Agent', tool_input: { description: 'Relire la fiche [role:plan:amont]', model: 'fable' } });
+  const later = agentEntry({ tool_name: 'Agent', tool_input: { description: 'Relire la fiche [role:think]', model: 'fable' } });
   assert.equal(later.role, null, 'a tag not at the start announces nothing');
-  assert.equal('up' in later, false);
-  assert.equal(later.label, 'Relire la fiche [role:plan:amont]');
+  assert.equal(later.label, 'Relire la fiche [role:think]');
   assert.equal(agentEntry({ tool_name: 'Agent', tool_input: { description: '  [role:code] x' } }).role, 'code', 'leading spaces are fine');
   const none = agentEntry({ tool_name: 'Agent', tool_input: { description: 'Relecture' } });
   assert.equal(none.role, null);
@@ -193,11 +113,10 @@ test('the journal recognizes every role of the models page', () => {
 test('the transcript fallback recovers the announced role', () => {
   const lines = [
     { type: 'user', timestamp: '1', message: { content: '{"repo":"o/r","issue":1,"pr":null,"stage":"build"}' } },
-    { type: 'assistant', timestamp: '2', message: { content: [{ type: 'tool_use', id: 'z', name: 'Agent', input: { description: '[role:review:amont] Relais', model: 'fable' } }] } },
+    { type: 'assistant', timestamp: '2', message: { content: [{ type: 'tool_use', id: 'z', name: 'Agent', input: { description: '[role:think] Relais', model: 'fable' } }] } },
   ].map((o) => JSON.stringify(o));
   const a = fromTranscript(lines)[1];
-  assert.equal(a.role, 'review');
-  assert.equal(a.up, true);
+  assert.equal(a.role, 'think');
   assert.equal(a.id, 'z');
   assert.equal(a.label, 'Relais');
 });

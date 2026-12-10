@@ -6,7 +6,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { atRest, releaseRun, runFrom, agentReply } from '../agent/scripts/release.mjs';
+import { atRest, releaseRun, runFrom, agentReply, ROUND_MARKER } from '../agent/scripts/release.mjs';
 import { say } from '../scripts/relay/shared.mjs';
 
 const RUNNING = 'factory:running';
@@ -124,11 +124,32 @@ test('releaseRun frees the lock of an agent that handed the card back since its 
   }
 });
 
+// Issue #788: every round of questions, spec and project sheet ends with the round marker; old rounds keep theirs.
+const roundCard = (body) => ({ 562: { labels: ['factory:feature', 'factory:grilling', RUNNING], events: [labeled('factory:grilling', '09:00'), labeled(RUNNING, '09:40')],
+  comments: [{ body, created_at: at('10:00'), user: { login: 'claude[bot]' } }] } });
+
+test('a round ending with factory-round hands the card back', () => {
+  const f = fakeGh({ cards: roundCard(`<!-- factory-agent -->\nQuestions\n${ROUND_MARKER}\n\n---\n_Généré par Claude Code_`) });
+  assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'grilling', issue: 562, pr: null }, f.gh), [562]);
+  assert.equal(ROUND_MARKER, '<!-- factory-round -->');
+});
+
+test('an old round marker still hands the card back', () => {
+  const f = fakeGh({ cards: roundCard('<!-- factory-agent -->\nQuestions\n<!-- factory-upstream stage=grilling model=m role=plan text=0123 -->') });
+  assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'grilling', issue: 562, pr: null }, f.gh), [562]);
+});
+
+test('a comment that only mentions the round marker in other words does not hand the card back', () => {
+  const f = fakeGh({ cards: roundCard('<!-- factory-agent -->\nQuestions <!-- factory-rounds -->') });
+  assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'grilling', issue: 562, pr: null }, f.gh), []);
+});
+
 // Security pass #732: only a trusted author's round of questions hands the card back.
 test("an outsider's comment with the questions marker does not free the lock", () => {
-  for (const user of [{ login: 'stranger' }, { login: 'dependabot[bot]' }]) {
+  for (const [user, marker] of [[{ login: 'stranger' }, '<!-- factory-upstream stage=grilling model=m role=plan -->'], [{ login: 'dependabot[bot]' }, '<!-- factory-upstream stage=grilling model=m role=plan -->'],
+    [{ login: 'stranger' }, '<!-- factory-round -->']]) {
     const f = fakeGh({ cards: { 562: { labels: ['factory:feature', 'factory:grilling', RUNNING], events: [labeled('factory:grilling', '09:00'), labeled(RUNNING, '09:40')],
-      comments: [{ body: 'x <!-- factory-upstream stage=grilling model=m role=plan -->', created_at: at('10:00'), user, author_association: 'NONE' }] } } });
+      comments: [{ body: `x ${marker}`, created_at: at('10:00'), user, author_association: 'NONE' }] } } });
     assert.deepEqual(releaseRun({ repo: 'o/r', stage: 'grilling', issue: 562, pr: null }, f.gh), [], user.login);
     assert.deepEqual(f.deleted(), [], user.login);
   }

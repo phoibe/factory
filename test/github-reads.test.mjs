@@ -77,7 +77,10 @@ test('the counted reads of each typical passage stay within their measured budge
   // check's read of its state ('sync'), always made on GitHub, is now counted: 2 reads more for the idle tick. And
   // every event reads the guard's last pass ('guard', events.mjs wakeGuard) to wake it: with the sync state's reads,
   // 4 reads more for « go ».
+  // #788: the « Fabrication » of a build or bugfix PR without a changelog entry reads whether the project keeps a
+  // CHANGELOG on the PR's base (CHANGELOG.md, then docs/CHANGELOG.md: two 404s in the fake world), at each of its
+  // 3 refreshes: 6 reads more for « go ».
   // A change that reads more must raise these on purpose, with its reason.
-  const budget = { idle: 8, message: 80, waiting: 6 };
+  const budget = { idle: 8, message: 86, waiting: 6 };
   for (const [name, max] of Object.entries(budget)) assert.ok(p[name].counted <= max, `${name}: ${p[name].counted} counted reads, budget ${max} (${p[name].calls} calls)`);
 });

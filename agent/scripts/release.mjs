@@ -16,8 +16,10 @@ const PR_AT_REST = ['factory:checks', 'factory:visual-review', 'factory:acceptan
 
 // The labels by which an agent hands its card back: to the checks, to the owner (a question, a spec), or to the close.
 const HAND_BACK = ['factory:checks', 'factory:blocked', 'factory:spec-review', 'factory:close'];
-// A round of questions keeps its label: it is handed back by its comment, ended by the upstream proof (upstream.mjs).
-const UPSTREAM = /<!-- factory-upstream stage=/;
+// A round of questions keeps its label: it is handed back by its comment, ended by the round marker (issue #788). A
+// project not synced yet still ends its rounds with the old upstream proof line: both count.
+export const ROUND_MARKER = '<!-- factory-round -->';
+const ROUND = /<!-- factory-(round -->|upstream stage=)/;
 // The PR steps where the owner has the turn (captures, recette), and the labels that mark a PR's step.
 const OWNER_TURN = ['factory:visual-review', 'factory:acceptance'];
 const STEPS = [...PR_AT_REST, 'factory:fixing', 'factory:blocked'];
@@ -110,7 +112,7 @@ export function handedBack(gh, repo, issue, pr, prLabels = null, stage = null) {
   }
   if (!issue) return false;
   // Security pass #732: only a trusted author's marker counts, anyone can post one on a public project.
-  return comments(issue).some((c) => trusted(c, owner) && UPSTREAM.test(c?.body || '') && time(c) >= start);
+  return comments(issue).some((c) => trusted(c, owner) && ROUND.test(c?.body || '') && time(c) >= start);
 }
 
 const labelsOf = (gh, repo, n) => {

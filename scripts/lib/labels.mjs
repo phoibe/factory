@@ -21,7 +21,6 @@ export const L = {
   acceptance: 'factory:acceptance',
   fixing: 'factory:fixing',
   pending: 'factory:pending',
-  skillsAlert: 'factory:skills-alert',
   autoGo: 'factory:auto-go',
   release: 'factory:release',
   noPick: 'factory:no-pick',
@@ -45,6 +44,10 @@ export const L = {
 // the reason, and a message from the owner reopens the request.
 export const CLOSE_REASONS = [L.alreadyDone, L.duplicate, L.obsolete];
 export const closeReason = (labels) => CLOSE_REASONS.find((l) => (labels || []).includes(l)) || null;
+
+// Labels the factory no longer uses, deleted from each project by the sync (issue #788: the skills alert lives in the
+// PR's « Fabrication » alone).
+export const OBSOLETE_LABELS = ['factory:skills-alert'];
 
 // Colors and French descriptions, used to create the labels in a project.
 export const LABEL_DEFS = [
@@ -81,7 +84,6 @@ export const LABEL_DEFS = [
   [L.production, '0e8a16', 'Mise en production demandée depuis le tableau de bord'],
   [L.releaseChecking, '5319e7', 'Mise en production : vérification du site en ligne'],
   [L.relaunch, 'bfdadc', "Le lancement de l'agent a échoué un instant : la factory le relance toute seule"],
-  [L.skillsAlert, 'b60205', 'Un skill attendu n\'a pas été utilisé : voir la section Fabrication de la PR'],
 ];
 
 export const AGENT_MARKER = '<!-- factory-agent -->';

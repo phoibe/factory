@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Claude Code hook: the lock. A build, bugfix, foundation, audit or ui-polish run cannot open its PR (nor hand it to the next
-// step with factory:checks / factory:visual-review) while its journal lacks a step, nor open it without saying what
-// was tried in real conditions (issue #385), and it is sent back once
-// when it tries to stop early. Installed by scripts/sync.mjs. After MAX_DENIALS refusals in one run it lets
-// the agent through (the relay's catch-up run and the PR alert remain), so a run can never be stuck.
+// Claude Code hook: the lock, the only step guard (issue #788). A build, bugfix, foundation, audit or ui-polish run
+// cannot open its PR (nor hand it to the next step with factory:checks / factory:visual-review) while its journal
+// lacks a step or its changelog entry, nor hand it to the checks before its changed screens' captures are published,
+// and it is sent back once when it tries to stop early. Installed by scripts/sync.mjs. After MAX_DENIALS refusals in
+// one run it lets the agent through (the PR's « Fabrication » alert remains), so a run can never be stuck.
 // When it lets the agent stop, it takes off the run's lock if the card is at rest (release.mjs, issue #674).
 // It also refuses, in every factory run and without limit, reading the messages of a thread other than through
 // thread.mjs (issue #565), and leaves the witness that it runs in this session, without which thread.mjs reads nothing (issue #733).
@@ -13,8 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { UNPROVED_HOW } from './fabrication.mjs';
-import { baseRef, branchFiles, GATED, problems } from './journal-check.mjs';
+import { baseRef, branchFiles, problems } from './journal-check.mjs';
 import { guardDecision, mergeFindings, pushes } from './merge-guard.mjs';
 import { sessionRoot, witnessGate } from './run-root.mjs';
 import { brokenShotRows } from './shots.mjs';
@@ -137,31 +136,7 @@ export function shotsRefusal(tool, input, io) {
     + 'Retire le tableau de ton message (garde tes phrases), puis republie.'].join('\n');
 }
 
-// Issue #385: the PR a building run opens says what was tried in the project's real conditions, or what was not.
-// Accents are optional (« Pas verifie en vrai » counts), whatever their Unicode form.
-// Also « Essayée », « **Essayé** en vrai », a non-breaking space, and a JSON body with \u00e9 escapes.
-const REAL_CHECK = /essayee?s?\W+en\W+vrai|pas\W+verifiee?s?\W+en\W+vrai/i;
-const plain = (t) => t.replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(Number.parseInt(h, 16)))
-  .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-export function realCheckRefusal(tool, input, io) {
-  if (!opensPr(tool, input)) return null;
-  if (postedTexts(tool, input, io).some((t) => REAL_CHECK.test(plain(t)))) return null;
-  return ['Verrou de la factory : le résumé de la PR ne dit pas ce qui a été essayé en conditions réelles.',
-    'Rejoue le parcours de la demande sur les vraies données du projet (vrai GitHub, vrai site en ligne, vrai message publié), '
-    + 'en lecture seule : ne crée, ne modifie, n\'envoie ni ne supprime rien de réel.',
-    'Puis ajoute au résumé une ligne « Essayé en vrai : … » (ce que tu as regardé et ce que tu as vu), et une ligne '
-    + '« Pas vérifié en vrai : … » pour ce qui ne pouvait pas l\'être (il faudrait écrire de vraies données, un service extérieur intervient). '
-    + 'Écris le résumé dans un fichier et envoie-le avec `-F body=@fichier` (chemin sans variable), puis réessaie.'].join('\n');
-}
-
 const entries = (text) => String(text || '').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-
-// Review #556: the « unproved » upstream step may be out of the agent's reach (its instruction even says to go on).
-// Once a refusal was caused by that line alone (recorded as cause « upstream »), the line is no longer asked for in
-// this run. Every refusal that showed it still counts toward the MAX_DENIALS: one when it came alone, more when it
-// first came with other missing steps (no cause is recorded then, so it is asked again). The PR alert still reports it.
-const isUpstream = (line) => line.startsWith(UNPROVED_HOW);
-const UPSTREAM = 'upstream';
 
 // The hook's answer for one input, or null to let it through. `env` gives the files and the stages (each a value, or a
 // function that reads it only when needed: the thread refusal must depend neither on git nor on the config), the
@@ -188,23 +163,17 @@ export function decide(input, { files: givenFiles, read, stages: givenStages, se
   }
   const denials = entries(sessionText).filter((e) => e.kind === 'gate').length;
   if (denials >= MAX_DENIALS) return null;
-  const opts = { stage: runEntry.stage, current: sessionText };
-  const upstreamGiven = entries(sessionText).some((e) => e.kind === 'gate' && e.cause === UPSTREAM);
-  const missing = () => problems(files(), read, stages(), opts).filter((l) => !(upstreamGiven && isUpstream(l)));
-  const cause = (list, other) => (!other && list.length && list.every(isUpstream) ? { cause: UPSTREAM } : {});
+  const missing = (handing = null) => problems(files(), read, stages(), { stage: runEntry.stage, current: sessionText, handing });
   if (ev === 'PreToolUse') {
     const shots = shotsRefusal(input.tool_name, input.tool_input, { readFile, cwd: input.cwd || cwd });
     if (shots) return { gate: true, out: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: shots } } };
     if (!handsOver(input.tool_name, input.tool_input)) return null;
-    const list = missing();
-    const real = GATED.includes(runEntry.stage) ? realCheckRefusal(input.tool_name, input.tool_input, { readFile, cwd: input.cwd || cwd }) : null;
-    if (!list.length) {
-      return real ? { gate: true, out: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: real } } } : null;
-    }
+    const list = missing(opensPr(input.tool_name, input.tool_input) ? 'pr' : 'checks');
+    if (!list.length) return null;
     // Everything at once: each refusal spends one of the run's MAX_DENIALS.
     const reason = ['Verrou de la factory : la PR ne peut pas avancer, ces étapes manquent dans le journal :', ...list.map((l) => `- ${l}`),
-      'Fais-les (avec l\'outil Skill), commit, puis réessaie.', ...(real ? ['', real] : [])].join('\n');
-    return { gate: true, ...cause(list, real), out: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } } };
+      'Fais-les (avec l\'outil Skill pour un skill), commit, puis réessaie.'].join('\n');
+    return { gate: true, out: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } } };
   }
   if (ev === 'Stop') {
     if (input.stop_hook_active) return null;
@@ -215,7 +184,7 @@ export function decide(input, { files: givenFiles, read, stages: givenStages, se
     if (!list.length) return null;
     const reason = ['Verrou de la factory : avant de t\'arrêter, ces étapes manquent dans le journal :', ...list.map((l) => `- ${l}`),
       "Fais-les, puis termine le run comme prévu. Si tu t'arrêtes exprès (question au propriétaire, blocage expliqué sur l'issue), arrête-toi simplement."].join('\n');
-    return { gate: true, ...cause(list), out: { decision: 'block', reason } };
+    return { gate: true, out: { decision: 'block', reason } };
   }
   return null;
 }
@@ -247,7 +216,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         // A merge guard refusal has its own entry (issue #731).
         const entry = res.guard
           ? { t: new Date().toISOString(), kind: 'merge-guard', ...(id ? { id } : {}), ...res.guard }
-          : { t: new Date().toISOString(), kind: 'gate', event: input.hook_event_name, ...(id ? { id } : {}), ...(res.cause ? { cause: res.cause } : {}) };
+          : { t: new Date().toISOString(), kind: 'gate', event: input.hook_event_name, ...(id ? { id } : {}) };
         if (!counted && !res.thread) appendFileSync(sessionPath, JSON.stringify(entry) + '\n');
         process.stdout.write(JSON.stringify(res.out));
         if (res.out?.decision === 'block') stopsHere = null; // sent back to work: its lock stays

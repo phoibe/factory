@@ -171,7 +171,7 @@ test('rehearsal: red checks are fixed by the agent, then the feature goes live',
   healthy(w);
 });
 
-test('rehearsal: an agent that skipped the code review catches up once, and no alert stays', async () => {
+test('rehearsal: an agent that skipped the code review gets no catch-up run, and the card ends well (issue #788)', async () => {
   const w = createWorld({
     config: base,
     agent: {
@@ -185,7 +185,7 @@ test('rehearsal: an agent that skipped the code review catches up once, and no a
   });
   const n = await w.owner.openIssue({ title: 'Sans revue', labels: [L.feature] });
   await w.owner.say(n, 'go');
-  assert.ok(w.stages().includes('skills-fix'));
+  assert.ok(!w.stages().includes('skills-fix'));
   healthy(w);
 });
 

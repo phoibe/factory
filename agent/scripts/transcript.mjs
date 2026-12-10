@@ -1,10 +1,8 @@
-// Fallback journal, read from Claude Code's own record of the session. A routine that serves several
-// projects starts in their parent folder, where Claude Code does not load the projects' hooks: nothing is
-// journaled live. The transcript (~/.claude/projects/<folder>/<session>.jsonl) still holds every tool call
-// and its result, written by Claude Code itself, so the journal is rebuilt from it.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+// Claude Code's own record of the session (~/.claude/projects/<folder>/<session>.jsonl) read as journal entries: it
+// holds every tool call and its result. Read by usage.mjs and plan-limit.mjs to find the run of a session.
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { FAILED_TEXT, agentEntry, bashEntries, isTestCommand, runFromPrompt, shownCommand } from './journal.mjs';
 
 const text = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (typeof b === 'string' ? b : b?.text || '')).join('\n') : '');
@@ -65,42 +63,4 @@ export function findTranscript(repo, { projectsDir = join(homedir(), '.claude/pr
     }
   }
   return best?.p || null;
-}
-
-// Claude Code writes each sub-agent's tool calls to <session>/subagents/agent-*.jsonl, not to the session file. Their
-// entries (never a run: a sub-agent's prompt may quote the routine's) are merged with the session's in time order.
-function withSubagents(p, main) {
-  const dir = join(dirname(p), basename(p, '.jsonl'), 'subagents');
-  let files = [];
-  try { files = readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort(); } catch { return main; }
-  const subs = files.flatMap((f) => {
-    try { return fromTranscript(readFileSync(join(dir, f), 'utf8').split('\n')).filter((e) => e.kind !== 'run'); } catch { return []; }
-  });
-  return [...main, ...subs].map((e, i) => ({ e, i }))
-    .sort((a, b) => String(a.e.t ?? '').localeCompare(String(b.e.t ?? '')) || a.i - b.i).map((x) => x.e);
-}
-
-// Writes .factory/journal/<session>.jsonl from the transcript when the hooks wrote nothing for this run. A journal
-// already written from the transcript is rebuilt (the session went on since), keeping the entries other scripts
-// added to it (journal-check's « upstream » entries), each after the transcript entries older than it. A kept entry
-// whose kind and `id` the transcript already gives is not written twice.
-export function importTranscript(root, repo, opts = {}) {
-  const p = findTranscript(repo, opts);
-  if (!p) return null;
-  const session = basename(p, '.jsonl').replace(/[^\w-]/g, '').slice(0, 36);
-  const file = join(root, '.factory/journal', `${session}.jsonl`);
-  const existing = existsSync(file) ? readFileSync(file, 'utf8').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) : [];
-  if (existing.some((e) => e.kind === 'run' && e.source !== 'transcript')) return file; // the hooks did it
-  const entries = withSubagents(p, fromTranscript(readFileSync(p, 'utf8').split('\n'))).map((e) => ({ ...e, source: 'transcript' }));
-  if (!entries.some((e) => e.kind === 'run')) return null;
-  const key = (e) => `${e.kind} ${e.id}`;
-  const ids = new Set(entries.filter((e) => e.id != null).map(key));
-  for (const e of existing.filter((x) => x.source !== 'transcript' && !(x.id != null && ids.has(key(x))))) {
-    const next = e.t == null ? -1 : entries.findIndex((x) => x.source === 'transcript' && String(x.t) > String(e.t));
-    if (next === -1) entries.push(e);
-    else entries.splice(next, 0, e);
-  }
-  mkdirSync(join(root, '.factory/journal'), { recursive: true });
-  writeFileSync(file, entries.map((e) => JSON.stringify(e)).join('\n') + '\n');
-  return file;
 }

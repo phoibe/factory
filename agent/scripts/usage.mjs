@@ -4,9 +4,9 @@
 //
 //   node .factory/scripts/usage.mjs [--dry-run]     (from the project folder; --dry-run prints the record only)
 //
-// Record: { at, issue, stage, size, economy, tasks: [{ type, kind, model, effort }], use: [[hour, task, model, input, cw5, cw1,
-// cacheRead, output]] }. tasks[0] is the pilot (the session itself), the others its sub-agents. `economy` (issue #630):
-// true when the run was launched in economy mode; records written before it have no such field and count as off.
+// Record: { at, issue, stage, size, tasks: [{ type, kind, model, effort }], use: [[hour, task, model, input, cw5, cw1,
+// cacheRead, output]] }. tasks[0] is the pilot (the session itself), the others its sub-agents. Records written
+// between issues #630 and #788 also carry `economy` (economy mode, now gone).
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -199,7 +199,7 @@ export function recordUsage({ cwd = process.cwd(), projectsDir, now = new Date()
   const last = main.concat(...subagents.map((s) => s.lines)).map(parse)
     .filter((o) => o?.type === 'assistant' && o.message?.usage).map((o) => new Date(o.timestamp)).filter((d) => !Number.isNaN(d.getTime()))
     .reduce((a, b) => (b > a ? b : a), null);
-  const run = { at: (last || new Date(now)).toISOString(), issue, stage, size, economy: first?.economy === true, tasks, use };
+  const run = { at: (last || new Date(now)).toISOString(), issue, stage, size, tasks, use };
   if (dryRun) return { session, run, pushed: false };
   return { session, run, pushed: publish({ git, session, run, now }) };
 }

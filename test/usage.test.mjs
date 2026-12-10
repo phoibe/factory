@@ -184,7 +184,7 @@ test('the record is pushed to claude/factory-usage, once per session, and expire
   assert.equal(dry.run.issue, 12);
   assert.equal(dry.run.size, 'large');
   assert.equal(dry.run.stage, 'build');
-  assert.equal(dry.run.economy, false, 'the fixture payload has no economy field');
+  assert.ok(!('economy' in dry.run), 'economy mode is gone (#788)');
   assert.throws(() => git(['ls-remote', '--exit-code', bare, 'claude/factory-usage']), 'the dry run pushes nothing');
 
   recordUsage(opts);
@@ -269,15 +269,6 @@ test('the command never fails the run: one line and exit 0 when nothing can be r
   const out = `${res.stdout}${res.stderr}`.split('\n').filter(Boolean);
   assert.equal(out.length, 1, out.join('\n'));
   assert.match(out[0], /^Consommation : /);
-});
-
-test('a run launched in economy mode records it', () => {
-  const { opts } = project();
-  const file = join(opts.projectsDir, '-repo', 'session-1.jsonl');
-  const text = readFileSync(file, 'utf8');
-  assert.ok(text.includes('\\"stage\\":\\"build\\"'));
-  writeFileSync(file, text.replace('\\"stage\\":\\"build\\"', '\\"stage\\":\\"build\\",\\"economy\\":true'));
-  assert.equal(recordUsage({ ...opts, dryRun: true }).run.economy, true);
 });
 
 test('a sub-agent run at xhigh keeps its effort in the record, a max meta is ignored', () => {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nextTag, notes, readyToPromote, ownerRequestActive, hourlyRunActive } from '../scripts/stable.mjs';
+import { nextTag, notes, readyToPromote, ownerRequestActive, hourlyRunActive, TROUBLE_LABELS } from '../scripts/stable.mjs';
 
 test('nextTag numbers the stable versions by day', () => {
   const d = new Date('2026-11-04T10:00:00Z');
@@ -30,6 +30,10 @@ test('readyToPromote: nothing new, too fresh, red tests or trouble on the factor
   assert.match(readyToPromote({ ...calm, lastCommitAt: now - 20 * 60_000 }).reason, /moins d'une heure/);
   assert.match(readyToPromote({ ...calm, mainGreen: false }).reason, /tests/);
   assert.match(readyToPromote({ ...calm, troubles: ['#12 bloquée'] }).reason, /#12 bloquée/);
+});
+
+test('only a blocked card is a trouble on the factory (the skills alert is gone)', () => {
+  assert.deepEqual(TROUBLE_LABELS, ['factory:blocked']);
 });
 
 // GitHub keeps a single pending run per concurrency group and cancels the older one: the hourly run must never

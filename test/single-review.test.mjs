@@ -12,7 +12,6 @@ const between = (file, from, to) => { const t = flat(read(`stages/${file}`)); co
 const STEPS = {
   'build.md': () => between('build.md', ' 5. **Revue de code**', ' 5 bis.'),
   'bugfix.md': () => between('bugfix.md', ' 3. Revue par', ' 3 bis.'),
-  'skills-fix.md': () => between('skills-fix.md', ' 1. **`requesting-code-review`**', ' 2. '),
   'audit.md': () => between('audit.md', 'Puis une revue neuve des corrections', ' 3 bis.'),
 };
 const guide = flat(read('stages/code-review.md'));
