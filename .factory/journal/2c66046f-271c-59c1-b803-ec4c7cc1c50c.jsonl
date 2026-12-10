@@ -187,3 +187,9 @@
 {"t":"2026-12-10T10:34:38.747Z","kind":"skill","name":"impeccable","id":"toolu_018PRaPFC45Srcqd4Bue8aTd"}
 {"t":"2026-12-10T10:34:52.451Z","kind":"test","cmd":"node --test test/chat-key-public.test.mjs test/panel-chat-key.test.mjs test/wake-modal.test.mjs 2>&1 | tail -12; echo ---; node /tmp/claude-0/-home-user-factory/2c66046f-271c-59c1-b803-ec4c7cc1c50c/sc","ok":true,"id":"toolu_01FG4jSXH1vWNHf4eLwtr3Dc"}
 {"t":"2026-12-10T10:37:29.439Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/chat-key.e2e.mjs e2e/phone-widths.e2e.mjs 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" ; npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" ","ok":true,"id":"toolu_01AijEZBwee6GuVWVKou1ecH"}
+{"t":"2026-12-10T10:39:05.401Z","kind":"skill","name":"verification-before-completion","id":"toolu_01XjbDrsEkdAb7oEZjhpscfq"}
+{"t":"2026-12-10T10:41:48.533Z","kind":"test","cmd":"grep -n '\"\\(typecheck\\|lint\\|test\\|build\\|test:e2e\\|test:a11y\\)\"' package.json; npm test 2>&1 | grep -E \"^# (tests|pass|fail)\"","ok":true,"id":"toolu_01TiLdcaAXz6mTHmnFkFSBqc"}
+{"t":"2026-12-10T10:42:23.761Z","kind":"test","cmd":"npm run typecheck >/dev/null 2>&1; echo tc=… npm run lint >/dev/null 2>&1; echo lint=… npm run build >/dev/null 2>&1; echo build=… CHROMIUM_PATH=… timeout 300 npm run test:a11y 2>&1 | grep -E \"^# (pas","ok":true,"id":"toolu_01CzP86CixMPeJiR7ALbb4eK"}
+{"t":"2026-12-10T10:52:16.155Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 590 npm run test:e2e 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" | head","ok":false,"id":"toolu_019NniNqvyEX8rY523kYPGsH"}
+{"t":"2026-12-10T10:52:18.930Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 1500 npm run test:e2e > /tmp/claude-0/s/e2e.log 2>&1; grep -E \"^# (tests|pass|fail)|^not ok\" /tmp/claude-0/s/e2e.log | head","ok":true,"id":"toolu_01U1H8zPfT1CYemjgEE4iqoo"}
+{"t":"2026-12-10T10:52:21.261Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"opus","role":"plan"}]}
