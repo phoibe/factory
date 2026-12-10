@@ -13,6 +13,8 @@ status() {
 case "${1:-} ${2:-}" in
   "stop actions.runner."*|"start actions.runner."*)
     name=${2%.service}; name=${name##*.}
+    # $FAKE/on-stop, $FAKE/on-start: what a job of the runner's account does at that moment (run with the runner's name).
+    if [ -f "$FAKE/on-$1" ]; then bash "$FAKE/on-$1" "$name"; fi
     if [ "$1" = stop ]; then status "$name" offline
     elif ! { [ -f "$FAKE/never-online" ] && grep -qxF -e "$name" -e '*' "$FAKE/never-online"; }; then status "$name" online; fi
     exit 0 ;;

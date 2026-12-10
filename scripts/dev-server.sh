@@ -1090,7 +1090,8 @@ take_run_lock() {
   local got
   root mkdir -p "$STATE_DIR"
   root chmod 700 "$STATE_DIR"
-  # The coprocess never ends before this script: « held » or « taken » is always there to read.
+  # The coprocess never ends before this script: « held » or « taken » is always there to read. Bash keeps its pipe
+  # out of every program this script starts (close-on-exec), so none of them can hold the lock after the script ends.
   coproc RUN_LOCK {
     root flock -n "$STATE_DIR/run.lock" bash -c 'echo held; read -r _ || true' 2>/dev/null || true
     echo taken
@@ -1243,54 +1244,58 @@ software_items() {
   if root test -e "$2/runsvc.sh" || root test -L "$2/runsvc.sh"; then echo runsvc.sh; fi
 }
 
-# Root's steps of a switch, run as « root bash -c "$SWITCH_STEPS" _ <step> <dir> <owner> [args] ». The jobs of the
-# runner's account can swap any entry of its folder, the folder itself included, at any time: root enters the folder
-# (cd -P) and checks it is the account's, then names entries of that folder only, never a path through one of them.
-# The old software waits in « .factory-old », root's (mode 700), entered the same way and checked to sit right in the
-# folder; « .added » lists the items the folder did not have, « .done » says every file step is done. Root only renames
-# (mv -T: a link is moved as a link), links in trees it built in its own stage, and deletes (rm -rf never follows a
-# link): it never writes through a link, nor reads a file of the account.
+# Where the old software of runner $1 (GitHub id) waits during its switch: root's, out of the reach of every account
+# (« .switch » in the shared copy's folder, mode 700), on the disk of the runner folder (switch_candidates checks it),
+# so that it moves there and back by renaming only. Never in the runner's folder, which its account owns: a job could
+# move or swap anything there while root works in it.
+old_copy() { printf '%s/.switch/%s' "$SHARED_DIR" "$1"; }
+
+# Root's steps of a switch, run as « root bash -c "$SWITCH_STEPS" _ <step> <dir> <owner> <old copy> [args] ». The jobs
+# of the runner's account can swap any entry of its folder, or move the folder itself, at any time: root enters the
+# folder (cd -P), checks it is the account's, and from there names entries of that folder only (relative names, that
+# stay in that folder wherever it is moved), never a path through one of them. The other end of every move is the old
+# copy, root's alone. « .added » lists the items the folder did not have. Root only renames (mv -T: a link is moved as a
+# link), links in trees it built in its own stage, and deletes (rm -rf never follows a link): it never writes through a
+# link, nor reads a file of the account.
 # shellcheck disable=SC2016
 SWITCH_STEPS='
 set -euo pipefail
-step=$1 dir=$2 owner=$3
-shift 3
+step=$1 dir=$2 owner=$3 old=$4
+shift 4
 cd -P -- "$dir"
 [ "$(stat -c %U .)" = "$owner" ] || { echo "$dir: not $owner" >&2; exit 1; }
-here=$(stat -c %d:%i .)
-old() {
-  [ -d .factory-old ] && [ ! -L .factory-old ] || return 1
-  cd -P .factory-old
-  [ "$(stat -c %d:%i ..)" = "$here" ] || { echo "$dir/.factory-old: moved" >&2; exit 1; }
-}
 case "$step" in
   aside)
-    mkdir -m 700 .factory-old
-    old
-    : > .added
-    for e in "$@"; do if [ ! -e "../$e" ] && [ ! -L "../$e" ]; then printf "%s\n" "$e" >> .added; fi; done
-    for e in "$@"; do if [ -e "../$e" ] || [ -L "../$e" ]; then mv -T -- "../$e" "$e"; fi; done ;;
+    mkdir -p -m 700 "${old%/*}"
+    mkdir -m 700 "$old"
+    : > "$old/.added"
+    for e in "$@"; do if [ ! -e "$e" ] && [ ! -L "$e" ]; then printf "%s\n" "$e" >> "$old/.added"; fi; done
+    for e in "$@"; do if [ -e "$e" ] || [ -L "$e" ]; then mv -T -- "$e" "$old/$e"; fi; done ;;
   link)
     shared=$1 stage=$2
     for p in bin externals; do cp -al -- "$shared/$p" "$stage/$p"; mv -T -- "$stage/$p" "$p"; done ;;
-  done) old; : > .done ;;
-  state) if old 2>/dev/null; then if [ -e .done ]; then echo done; else echo moving; fi; else echo none; fi ;;
   undo)
-    old
-    for e in * .[!.]* ..?*; do
-      [ -e "$e" ] || [ -L "$e" ] || continue
+    for f in "$old"/* "$old"/.[!.]* "$old"/..?*; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      e=${f##*/}
       case "$e" in .added|.done) continue ;; esac
-      rm -rf -- "../$e"
-      mv -T -- "$e" "../$e"
+      rm -rf -- "$e"
+      mv -T -- "$f" "$e"
     done
-    if [ -f .added ]; then
-      while IFS= read -r e; do case "$e" in ""|.|..|*/*) continue ;; esac; rm -rf -- "../$e"; done < .added
+    if [ -f "$old/.added" ]; then
+      while IFS= read -r e; do case "$e" in ""|.|..|*/*) continue ;; esac; rm -rf -- "$e"; done < "$old/.added"
     fi ;;
-  drop) rm -rf .factory-old ;;
   *) exit 1 ;;
 esac
 '
 switch_step() { root bash -c "$SWITCH_STEPS" _ "$@"; }
+
+# Where the switch of runner $1 (GitHub id) stands: « done » (every file step done), « moving », or « none » (no old copy).
+switch_state() {
+  if root test -e "$(old_copy "$1")/.done"; then echo done
+  elif root test -d "$(old_copy "$1")"; then echo moving
+  else echo none; fi
+}
 
 # As account $2 in its folder $1: « .runner » saved once (.runner.factory-old), then made to hold
 # « "disableUpdate": true » (a « false » replaced, or the line added after the first « { »), every other byte kept.
@@ -1303,23 +1308,41 @@ no_self_update() {
     elif ! grep -q "\"disableUpdate\": *true" .runner; then sed -i "0,/{/s//{\n  \"disableUpdate\": true,/" .runner; fi'
 }
 
-# Runner folder $1 (account $2) as it was before its switch: every item of .factory-old back in place (what stood there
-# goes), the items it did not have removed, its « .runner » back.
+# Runner $3 (GitHub id) of folder $1 (account $2) as it was before its switch: every item of its old copy back in place
+# (what stood there goes), the items it did not have removed, its « .runner » back.
 undo_switch() {
-  switch_step undo "$1" "$2"
+  switch_step undo "$1" "$2" "$(old_copy "$3")"
   in_dir_as "$2" "$1" bash -c 'if [ -e .runner.factory-old ]; then mv -f .runner.factory-old .runner; fi'
-  switch_step drop "$1" "$2"
+  root rm -rf "$(old_copy "$3")"
 }
 
-# The switch of runner folder $1 (account $2) is over: its old software and its « .runner » backup go.
+# The switch of runner $3 (GitHub id) of folder $1 (account $2) is over: its old software and « .runner » backup go.
 finish_switch() {
-  switch_step drop "$1" "$2"
+  root rm -rf "$(old_copy "$3")"
   in_dir_as "$2" "$1" rm -f .runner.factory-old
 }
 
-# Moves runner $2 (GitHub id $1, folder $3, service $4, account $5) to the shared copy. SWITCH_RESULT: « switched », or
-# « busy » when it is still busy with a job after IDLE_WAIT (its labels back, nothing else changed). A runner that does
-# not come back online is put back as it was and started again, then the command stops naming it.
+# The runner whose switch is under way: a run that stops on an unexpected error names it (on_exit).
+SWITCHING=""
+on_exit() {
+  if [ "$1" != 0 ] && [ -n "$SWITCHING" ]; then
+    printf '\n❌ Le passage du runner %s au logiciel partagé a été interrompu : relancez la commande, elle le remettra en ordre (ou le finira) avant toute autre chose.\n' "$SWITCHING" >&2
+  fi
+}
+
+# The switch of runner $1 (GitHub id) ends without change: started again if it was stopped ($2 = its service), labels
+# $3 back, state file gone.
+leave_unchanged() {
+  if [ -n "$2" ]; then root systemctl start "$2" || true; fi
+  restore_labels "$1" "$3"
+  root rm -f "$STATE_DIR/switch-$1"
+  SWITCHING=""
+}
+
+# Moves runner $2 (GitHub id $1, folder $3, service $4, account $5) to the shared copy. SWITCH_RESULT: « switched »;
+# « busy » when it is still busy with a job after IDLE_WAIT, « stale » when GitHub still lists it online after its stop
+# (both: labels back, started, nothing else changed). A runner that does not come back online is put back as it was and
+# started again, then the command stops naming it.
 switch_one() {
   local id=$1 name=$2 dir=$3 unit=$4 owner=$5 labels shared stage items e others=()
   SWITCH_RESULT=""
@@ -1329,24 +1352,30 @@ switch_one() {
   # Written before anything changes: from here on, a cut run is finished or undone by the next one (resume_switches).
   printf '%s %s\n%s\n' "$REPO" "$name" "$labels" | root tee "$STATE_DIR/switch-$id" >/dev/null
   root chmod 600 "$STATE_DIR/switch-$id"
+  SWITCHING=$name
   # Drained: no new job comes to it; the one it may be running ends before it is stopped.
   if [ -n "$labels" ]; then gh api -X DELETE "repos/$REPO/actions/runners/$id/labels" >/dev/null; fi
   wait_idle "$name"
   if [ "$IDLE" != 1 ]; then
-    restore_labels "$id" "$labels"
-    root rm -f "$STATE_DIR/switch-$id"
+    leave_unchanged "$id" "" "$labels"
     SWITCH_RESULT=busy
     return 0
   fi
   root systemctl stop "$unit"
-  # GitHub lists it offline before it is started again: an « online » read after the start is the new start's.
+  # GitHub lists it offline before it is started again: an « online » read after the start is the new start's. If it
+  # never does, nothing is changed (an « online » after the start could not be told from the old one).
   wait_online "$name" offline
+  if [ "$ONLINE" != 1 ]; then
+    leave_unchanged "$id" "$unit" "$labels"
+    SWITCH_RESULT=stale
+    return 0
+  fi
   items=$(software_items "$shared" "$dir")
   # shellcheck disable=SC2086
   set -f; set -- $items; set +f
-  switch_step aside "$dir" "$owner" "$@"
+  switch_step aside "$dir" "$owner" "$(old_copy "$id")" "$@"
   stage=$(root_stage)
-  switch_step link "$dir" "$owner" "$shared" "$stage"
+  switch_step link "$dir" "$owner" "$(old_copy "$id")" "$shared" "$stage"
   root rm -rf "$stage"
   for e in "$@"; do case "$e" in bin|externals) ;; *) others+=("$e") ;; esac; done
   if [ "${#others[@]}" -gt 0 ]; then
@@ -1354,44 +1383,47 @@ switch_one() {
     in_dir_as "$owner" "$dir" bash -c 'set -e; s=$1; shift; for e; do if [ "$e" = runsvc.sh ]; then cp --preserve=mode -- "$s/bin/runsvc.sh" runsvc.sh; else cp -R --preserve=mode -- "$s/$e" "$e"; fi; done' _ "$shared" "${others[@]}"
   fi
   no_self_update "$dir" "$owner"
-  switch_step done "$dir" "$owner"
+  root touch "$(old_copy "$id")/.done"
   root systemctl start "$unit" || true
   wait_online "$name"
   if [ "$ONLINE" = 1 ]; then
-    finish_switch "$dir" "$owner"
+    finish_switch "$dir" "$owner" "$id"
     restore_labels "$id" "$labels"
     root rm -f "$STATE_DIR/switch-$id"
+    SWITCHING=""
     SWITCH_RESULT=switched
     return 0
   fi
   root systemctl stop "$unit" || true
-  undo_switch "$dir" "$owner"
-  root systemctl start "$unit" || true
+  undo_switch "$dir" "$owner" "$id"
+  leave_unchanged "$id" "$unit" "$labels"
   wait_online "$name"
-  restore_labels "$id" "$labels"
-  root rm -f "$STATE_DIR/switch-$id"
   if [ "$ONLINE" = 1 ]; then
     die "Le runner $name n'est pas revenu en ligne avec le logiciel partagé : je l'ai remis comme avant, il est de nouveau en ligne, et je m'arrête là. Les runners déjà passés le restent. Relancez la commande ; si cela recommence, signalez-le."
   fi
   die "Le runner $name n'est pas revenu en ligne avec le logiciel partagé : je l'ai remis comme avant et redémarré, mais il n'est toujours pas en ligne. Je m'arrête là, les runners déjà passés le restent. Regardez-le dans les réglages du projet (https://github.com/$REPO/settings/actions/runners) ; si cela dure, signalez-le."
 }
 
-# Finishes or undoes the switch of runner $2 (GitHub id $1) that a run cut off, then gives its custom labels $3 back
-# (« keep »: none saved, labels left as GitHub has them).
+# Finishes or undoes the switch of runner $2 (GitHub id $1) that a run cut off, then gives its custom labels $3 back.
 resume_one() {
   local id=$1 name=$2 labels=$3 dir owner unit state now
   dir=$(local_dir "$name")
-  if [ -n "$dir" ]; then
-    owner=$(root stat -c %U "$dir" 2>/dev/null || true)
+  owner=""
+  if [ -n "$dir" ]; then owner=$(root stat -c %U "$dir" 2>/dev/null || true); fi
+  state=$(switch_state "$id")
+  if [ -z "$dir" ] || [ -z "$owner" ] || [ "$owner" = root ]; then
+    # Nothing to put back into: its folder is gone (or no longer an account's).
+    root rm -rf "$(old_copy "$id")"
+    warn "Runner $name : passage au logiciel partagé interrompu la dernière fois, son dossier n'est plus là"
+  else
     unit=$(runner_unit "$dir" "$name")
-    state=$(switch_step state "$dir" "$owner")
     now=$(runner_now "$name")
     if [ "$state" = done ] && [ "${now% *}" = online ]; then
-      finish_switch "$dir" "$owner"
+      finish_switch "$dir" "$owner" "$id"
       ok "Runner $name : passage au logiciel partagé interrompu la dernière fois, terminé"
     elif [ "$state" != none ]; then
       if [ -n "$unit" ]; then root systemctl stop "$unit" || true; fi
-      undo_switch "$dir" "$owner"
+      undo_switch "$dir" "$owner" "$id"
       if [ -n "$unit" ]; then root systemctl start "$unit" || true; fi
       warn "Runner $name : passage au logiciel partagé interrompu la dernière fois, remis comme avant"
     else
@@ -1402,14 +1434,14 @@ resume_one() {
       else warn "Runner $name : passage au logiciel partagé interrompu la dernière fois, remis comme avant"; fi
     fi
   fi
-  if [ "$labels" != keep ] && [ -n "$(github_line "$name")" ]; then restore_labels "$id" "$labels"; fi
+  if [ -n "$(github_line "$name")" ]; then restore_labels "$id" "$labels"; fi
 }
 
-# Switches a run cut off: first thing after GitHub's list is read, before anything else is changed. The state files of
-# this project, then the « .factory-old » folders of its runners with none (only their first line is read for another
-# project's state files: they are never touched).
+# Switches a run cut off: first thing after GitHub's list is read, before anything else is changed. Only root's own
+# state files say a switch was under way (for another project's, only the first line is read: they are never
+# touched); nothing found in a runner folder, which its account can write, is ever taken for one.
 resume_switches() {
-  local f id repo name labels resumed=" " rid rname rest
+  local f id repo name labels
   while IFS= read -r f <&4; do
     [ -n "$f" ] || continue
     id=${f##*/switch-}
@@ -1421,17 +1453,8 @@ EOF
     labels=$(root sed -n 2p "$f" 2>/dev/null || true)
     resume_one "$id" "$name" "$labels"
     root rm -f "$f"
-    resumed="$resumed$name "
   done 4<<EOF
 $(root find "$STATE_DIR" -mindepth 1 -maxdepth 1 -type f -name 'switch-*' 2>/dev/null || true)
-EOF
-  while read -r rid rname rest <&4; do
-    [ -n "$rid" ] || continue
-    case "$resumed" in *" $rname "*) continue ;; esac
-    f=$(local_dir "$rname")
-    if [ -n "$f" ] && root test -d "$f/.factory-old"; then resume_one "$rid" "$rname" keep; fi
-  done 4<<EOF
-$RUNNER_LIST
 EOF
   RUNNER_LIST=$(list_runners)
 }
@@ -1470,6 +1493,9 @@ EOF
       if [ "$SWITCH_RESULT" = switched ]; then
         switched=$((switched + 1)); gain=$((gain + g)); CHANGED=1
         ok "Runner $name passé à la copie partagée"
+      elif [ "$SWITCH_RESULT" = stale ]; then
+        left="$left $name"
+        warn "Runner $name : GitHub le montre encore connecté après son arrêt, je l'ai redémarré sans rien changer, ce sera fait à la prochaine relance"
       else
         left="$left $name"
         warn "Runner $name occupé par une tâche depuis trop longtemps : je n'y ai pas touché, ce sera fait à la prochaine relance"
@@ -1484,6 +1510,7 @@ EOF
 }
 
 main() {
+  trap 'on_exit $?' EXIT
   check_machine
   take_run_lock
   need_gh
