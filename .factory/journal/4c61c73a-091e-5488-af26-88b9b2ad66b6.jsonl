@@ -93,3 +93,4 @@
 {"t":"2026-12-10T07:25:57.114Z","kind":"test","cmd":"timeout 580 npm test 2>&1 | tail -n 400 | grep -E \"^not ok|^# (tests|pass|fail)|^# Subtest\" | grep -v \"^# Subtest\" | head -30","ok":false,"id":"toolu_01Xj5oEj6wvxMrSb2NAobyWm"}
 {"t":"2026-12-10T07:26:13.140Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…'    if (personal === null) {\n      const read = readTwice(getJson, `repos/${repo}`);\n      if (read.failed) return false;\n      personal = read.value?.owner?.type === '","ok":true,"id":"toolu_01DcM3Q8AUySV9FMzD5rX6Mn"}
 {"t":"2026-12-10T07:28:11.829Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=… The question « can this person write'):s.index('const statusOf')]\nnew=…'// The question « can this person write in the project? », asked of GitHub through `getJson(path","ok":true,"id":"toolu_01UM9UHhNvPg55BDbdYUEnNA"}
+{"t":"2026-12-10T07:28:30.028Z","kind":"skill","name":"requesting-code-review","id":"toolu_01WSn319yfpAwstFnb8v1LFc"}
