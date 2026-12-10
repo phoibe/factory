@@ -17,8 +17,7 @@ d'explorer en une ligne (« Répondez « explorons » pour en parler plus longue
   quelle comme spec (`.factory/stages/spec.md`, sans redécouper) ; elle démarre seule sauf en mode Explorer.
 - **Demande déjà décidée** : la description contient `<!-- factory-decided -->` (une demande ouverte par la factory) : aucune
   question. Passe à `.factory/stages/spec.md` dans ce même run : une spec courte tirée de la description, publiée pour information
-  et jamais à valider (même si l'étape « validation de chaque spec » est active, même sensible), puis `factory:spec-review` et
-  `factory:auto-go`.
+  et jamais à valider (même avec « validation de chaque spec », même sensible), puis `factory:spec-review` et `factory:auto-go`.
 - un sujet purement technique (rien ne change pour l'utilisateur) qui dit déjà quoi faire : passe à `.factory/stages/spec.md`.
 
 **Mode Préciser** (par défaut) : une seule série de 3 questions au plus, seulement si la demande est ambiguë, chacune avec ta
@@ -33,8 +32,7 @@ séries qu'il faut jusqu'à ce qu'aucune décision ne reste ouverte ; puis un r�
 1. Charge le skill `grilling` (si `grill-with-docs` est installé, lis aussi `.factory/stages/docs.md` : tu charges alors `grilling`
    et `domain-modeling`) et applique-le **en asynchrone** : une série = un commentaire, puis tu termines.
 2. Relis l'issue et toutes les réponses. Recalcule les questions encore ouvertes dont les prérequis sont réglés (la « frontière »).
-3. Cherche toi-même les faits dans le code ; ne demande au propriétaire que des **décisions** fonctionnelles (comportement,
-   priorités, cas limites visibles, textes, apparence).
+3. Cherche toi-même les faits dans le code ; ne demande que des **décisions** fonctionnelles (comportement, priorités, cas limites, textes).
 3 bis. **Écran nouveau ou très visuel**, avec un vrai choix de présentation : montre plutôt que de décrire (skill `prototype`, deux ou
    trois variantes jetables dans la direction de `DESIGN.md`, capturées avec `.factory/scripts/shots.mjs capture`, puis
    publiées avec `shots.mjs publish --pr <numéro de l'issue>` (sans `--before`), et « Laquelle préférez-vous : 1, 2 ou 3 ? »). Jamais dans une PR.
@@ -46,5 +44,4 @@ séries qu'il faut jusqu'à ce qu'aucune décision ne reste ouverte ; puis un r�
    numéro (ex. « 1 oui, 2 non : … »), ou « oui à tout ». » et, juste avant la signature, la ligne `<!-- factory-round -->`.
 5. Laisse le label `factory:grilling`.
 
-Quand la frontière est vide, passe à `.factory/stages/spec.md` dans ce même run (avec `grill-with-docs`, ouvre d'abord la petite PR
-de documents de `.factory/stages/docs.md`).
+Frontière vide : `.factory/stages/spec.md` dans ce même run (avec `grill-with-docs`, d'abord la PR de documents de `.factory/stages/docs.md`).

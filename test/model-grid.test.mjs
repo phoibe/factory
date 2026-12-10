@@ -6,9 +6,10 @@ const read = (f) => readFileSync(new URL(`../agent/${f}`, import.meta.url), 'utf
 const agent = read('AGENT.md');
 const grid = agent.slice(agent.indexOf('**Modèles.**'));
 const line = (role) => grid.split('\n').find((l) => l.startsWith('|') && l.includes(`\`${role}\``)) || '';
-// The files rewritten by task 4 of #788 (the other stages are shortened by task 5).
+// The files rewritten by tasks 4 and 5 of #788: every stage.
 const TASK4 = ['build', 'bugfix', 'grilling', 'spec', 'code-review', 'sensitive', 'design-pass', 'screenshots', 'docs',
-  'acceptance-fix', 'resume', 'fix-checks', 'visual-fix', 'update-branch', 'feedback'].map((f) => `stages/${f}.md`);
+  'acceptance-fix', 'resume', 'fix-checks', 'visual-fix', 'update-branch', 'feedback', 'audit', 'hunt', 'framing', 'foundation',
+  'question', 'stack', 'ui-polish'].map((f) => `stages/${f}.md`);
 
 // Issue #788: two roles, « Réfléchir » (think) and « Exécuter » (execute).
 test('AGENT.md holds the two-role table with its defaults', () => {
@@ -50,19 +51,14 @@ test('each stage that dispatches a sub-agent names a role, not a fixed model', (
   for (const file of TASK4) for (const m of ['haiku', 'sonnet', 'opus']) assert.ok(!read(file).includes(`\`${m}\``), `${file} should not name \`${m}\``);
 });
 
-// Issue #570: only the part-by-part reviewers of a general review run on the `audit` role.
-test('the general review sends its part-by-part reviews to the audit role, and nothing else', async () => {
-  const { readdirSync } = await import('node:fs');
+// Issue #570, then #788: the part-by-part reviewers of a general review are think sub-agents of kind `audit`; the pilot fixes.
+test('the general review sends its part-by-part reviews to think sub-agents, and fixes them itself', () => {
   const step = read('stages/audit.md').replace(/\s+/g, ' ').match(/3\. \*\*Revue de code générale\*\*.*?(?= 3 bis\.)/)[0];
-  assert.match(step, /sous-agents neufs du rôle `audit` \(`model` et `effort` de `models\.audit`, description `\[role:audit\] …`\)/);
-  assert.match(step, /un seul pour une petite appli relue d'un bloc, lui aussi sur le rôle `audit`/);
-  assert.match(step, /échoue \(pas de réponse, ou rapport inutilisable deux fois\) repart sur le rôle `review`/);
-  assert.match(step, /sous-agent du rôle `review` fait la synthèse/);
-  assert.match(step, /corriger chaque point par des sous-agents du rôle `code`/);
-  assert.match(step, /revue neuve des corrections par un sous-agent du rôle `review`, au plus \{\{maxLoops\}\} tours/);
-  for (const f of readdirSync(new URL('../agent/stages/', import.meta.url)).filter((n) => n !== 'audit.md')) {
-    assert.ok(!/rôle `audit`|\[role:audit/.test(read(`stages/${f}`)), `${f} must not use the audit role`);
-  }
+  assert.match(step, /sous-agents neufs `\[role:think\] \[kind:audit\] Relecture : <partie>` \(`model` et `effort` de `models\.think`\)/);
+  assert.match(step, /un seul pour une petite appli/);
+  assert.match(step, /`\[role:think\] \[kind:audit\] Synthèse`/);
+  assert.match(step, /Corrige chaque point toi-même/);
+  assert.match(step, /revue neuve des corrections, une seule, `\[role:think\] \[kind:final-review\]`/);
 });
 
 test('the documents branch never carries the journal', () => {

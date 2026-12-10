@@ -6,6 +6,5 @@ Le propriétaire a commenté les captures de la PR sans les valider. Une idée n
    push. Pas de nouvelle passe design, sauf s'il la demande (`node .factory/scripts/design-scope.mjs critique`, puis `design-pass.md`).
 2. Refais les captures (`screenshots.md`), seulement les écrans touchés par cette retouche, et commente comme le dit `screenshots.md`.
    Plus aucun écran ne diffère (`<!-- factory-shots-unchanged -->`) : sa phrase, sans question, et pourquoi la retouche ne se voit pas.
-   Dans les deux cas, retire `factory:visual-review` de la PR et remets `factory:checks` (la factory remet la carte en « Captures à
-   valider » dès que de nouvelles captures sont publiées).
+   Dans les deux cas, retire `factory:visual-review` de la PR et remets `factory:checks` (les nouvelles captures la remettent en attente).
 Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR.

@@ -31,8 +31,7 @@ précise pour qu'un autre projet refasse la page sans la voir (largeurs chiffré
 
 - **Petite retouche, sans critique design** : tous les bugs d'affichage et les retouches d'un écran existant (un texte, une couleur, un
   espacement, un élément déplacé ou retiré) : la correction suit `DESIGN.md` et « Textes à l'écran », ni score, ni section « Design ».
-- **Avec critique design** : un nouvel écran, la refonte d'un écran, ou un nouveau bloc important (une fenêtre, un panneau, un
-  formulaire) ; pour un nouveau bloc, la critique ne porte que sur cet écran.
+- **Avec critique design** : nouvel écran, refonte, nouveau bloc important (une fenêtre, un panneau, un formulaire : elle ne porte que sur cet écran).
 Classe dès ta première lecture ; ses mots passent avant (« fais quand même la critique design », « c'est une simple retouche »).
 Déclare-le, seul sur sa ligne de commande : `node .factory/scripts/design-scope.mjs retouche` ou `node .factory/scripts/design-scope.mjs critique` (sans
 déclaration, le verrou réclame la critique dès que l'interface change). Ton message de fin le dit : « Petite retouche : pas de critique
@@ -50,8 +49,7 @@ design » ou « Critique design faite sur l'écran … ». La review générale 
    changement du design validé va aussi dans `DESIGN.md`. Un écran qui contredit sa mise en page est un défaut. C'est l'écran
    qui est corrigé, pas le document ; un document en retard est complété dans la PR (« Mise en page ajoutée au design : … »), sauf
    un design repris : ne complète jamais le document, écris « Mise en page absente de <projet de référence> : … ».
-4. **Recritique, une fois au plus**, seulement si la première a trouvé des problèmes P0 ou P1 (une seule évaluation) ; ce qui reste
-   va dans la PR, section « Design : points restants ».
+4. **Recritique, une fois au plus**, seulement si la première a trouvé des P0 ou P1 (une évaluation) ; le reste : « Design : points restants ».
 5. Relance les tests ; la PR a une section « Design » : score de la première et de la dernière critique, une ligne par point corrigé,
    une ligne par texte retiré. Les rapports de `.impeccable/critique/` font partie de la PR.
 6. **Score dans la demande**, seulement pour une feature (`build.md`), une amélioration UI (`ui-polish.md`), une review générale (`audit.md`)

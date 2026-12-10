@@ -22,7 +22,7 @@ test('one final review, fixes without a new review, rounds only in sensitive.md'
   assert.match(guide, /sans nouvelle relecture/);
   assert.match(guide, /sensitive\.md/);
   for (const f of readdirSync(new URL('../agent/stages/', import.meta.url))) {
-    if (f === 'sensitive.md' || f === 'audit.md') continue; // the general review keeps its own review of the fixes (task 5)
+    if (f === 'sensitive.md') continue;
     assert.doesNotMatch(read(`stages/${f}`), /\[kind:review-round\]/, f);
   }
 });

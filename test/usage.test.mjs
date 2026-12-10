@@ -178,7 +178,7 @@ test('AGENT.md lists every kind and the stages tag their sub-agents', () => {
   const build = read('stages/build.md') + read('stages/sensitive.md');
   for (const k of ['[kind:final-review]', '[kind:review-round]', '[kind:scope-check]', '[kind:security]', '[kind:plan]']) assert.ok(build.includes(k), k);
   const question = read('stages/question.md');
-  assert.ok(question.indexOf('node .factory/scripts/usage.mjs') > question.indexOf('5. **Dernière action**'), 'the chat records it in its last step');
+  assert.ok(question.indexOf('node .factory/scripts/usage.mjs') > question.indexOf('4. **Dernière action**'), 'the chat records it in its last step');
   assert.ok(question.indexOf('node .factory/scripts/usage.mjs') < question.indexOf('DELETE repos/<repo>/issues/<n>/labels/factory:running'), 'before removing the lock');
 });
 

@@ -1,7 +1,6 @@
 # Étape : spec
 
-1. Relis l'issue, les questions, ses réponses et ses remarques sur une version précédente : tu écris la spec toi-même. Pas encore
-   d'estimation de ta part : publie-la d'abord (« Taille d'abord » de `grilling.md`).
+1. Relis l'issue, les questions, ses réponses et ses remarques : tu écris la spec toi-même (sans estimation : « Taille d'abord » de `grilling.md`).
 2. Si `to-spec` est installé (le dossier `.claude/skills/to-spec/` existe), lis `.claude/skills/to-spec/SKILL.md` (outil Read ; jamais
    avec l'outil Skill, réservé au lancement à la main, qui te le refuserait, issue #622) et suis sa méthode : aucune nouvelle question,
    la synthèse de ce qui est connu, avec les mots du glossaire ; laisse de côté ce qu'il dit de vérifier avec l'utilisateur, de
@@ -23,5 +22,4 @@
    qui le refuserait, issue #622) et suis sa partie « 3. Draft vertical slices », sans ses questions ni sa publication. Cette issue
    garde la première tranche (une ligne « Ensuite : » liste les autres) ; ouvre une issue par autre tranche, titre et texte
    en français (« Ouvrir une issue » dans AGENT.md, avec `factory:kept`), avec sa partie de la spec, `Découpée de #<n>.` et `<!-- factory-split -->`.
-5. Labels de l'issue : retire `factory:grilling`, ajoute `factory:spec-review`, et `factory:auto-go` si la spec n'est pas à valider
-   (la construction démarre dès la fin de ce run).
+5. Labels : retire `factory:grilling`, ajoute `factory:spec-review`, et `factory:auto-go` si la spec n'est pas à valider (construction à la fin du run).

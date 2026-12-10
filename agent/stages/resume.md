@@ -4,8 +4,7 @@ L'issue ou la PR était `factory:blocked` et le propriétaire a répondu ; la fa
 
 **Reprise après une fusion** (`"merged": [12, …]` dans le JSON) : les demandes attendues sont fusionnées. Mets ta branche à jour
 (`git fetch origin {{base}} && git merge origin/{{base}}`) et reprends l'étape interrompue, en tenant compte de ses messages.
-**Demande que tu avais fermée toi-même** et qu'il a rouverte : relis ta raison et sa réponse. Il a raison : reprends l'étape. Sinon,
-explique pourquoi et redemande-lui (`factory:blocked`), sans la refermer seul.
+**Demande que tu avais fermée toi-même** et qu'il a rouverte : il a raison, reprends l'étape ; sinon redemande-lui (`factory:blocked`), sans la refermer seul.
 
 1. Relis ton message de blocage et sa réponse.
 2. La réponse débloque : reprends l'étape interrompue (souvent `build.md` ou `bugfix.md`, depuis la branche existante).

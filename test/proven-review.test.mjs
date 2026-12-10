@@ -91,7 +91,7 @@ test('only the four reviews with rounds follow the guide', () => {
   assert.match(read('stages/foundation.md'), /\*\*Revue de code\*\* et \*\*passe design\*\* comme dans `\.factory\/stages\/build\.md` \(étapes 5 et 6/);
   // Out of scope: the security review still fixes everything; the first full read of a general review is untouched.
   assert.match(sensitive(), /\*\*Revue de sécurité\*\*[^]*Corrige ce qu'il trouve avec un test qui échoue d'abord/);
-  assert.match(between('audit.md', ' 3. **Revue de code générale**', 'Puis une revue neuve des corrections'), /Fais corriger chaque point par des sous-agents du rôle `code`/);
+  assert.match(between('audit.md', ' 3. **Revue de code générale**', 'Puis une revue neuve des corrections'), /Corrige chaque point toi-même/);
   assert.match(guide(), /Il ne change rien à la revue ni à la passe de sécurité, ni à la première lecture de tout le code d'une review générale/);
 });
 

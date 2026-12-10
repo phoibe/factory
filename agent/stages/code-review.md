@@ -10,8 +10,7 @@ la revue ni à la passe de sécurité, ni à la première lecture de tout le cod
 Deux listes : les **problèmes bloquants** et les **simples remarques**. Un problème n'est bloquant que s'il est **prouvé** par une
 commande que le relecteur a lancée lui-même : il donne la commande exacte, ce qu'elle a affiché, et ce qu'elle aurait dû afficher.
 Afficher un morceau de code (`cat`, `grep`, `git diff`) est une lecture, pas une preuve. Pour chaque problème bloquant, il dit aussi
-son genre : prouvé par une commande, sécurité ou perte de données, écart avec la spec, écart avec une règle écrite. Trois cas restent
-bloquants sans commande, parce qu'ils se constatent à la lecture :
+son genre : prouvé par une commande, sécurité ou perte de données, écart avec la spec, écart avec une règle écrite. Trois cas restent bloquants sans commande :
 - un problème de **sécurité ou de perte de données** qu'on ne peut pas démontrer sans toucher à du réel : il explique le scénario ;
 - un **écart avec la spec** qui se voit à la lecture, par exemple un critère d'acceptation qui n'est pas fait : il cite le critère ;
 - un **écart avec une règle écrite** du projet ou de la factory : il cite la règle et l'endroit qui ne la respecte pas.
