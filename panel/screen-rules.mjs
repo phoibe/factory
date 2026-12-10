@@ -1,5 +1,5 @@
 import { toggleSkill, setPath, toBase64, fromBase64, mergeConfig } from './lib.mjs';
-import { resolveConfig, parseRawConfig, effectiveProduction, MAX_EXTRA_CHECKS } from './config-core.mjs';
+import { resolveConfig, parseRawConfig, effectiveProduction, MAX_EXTRA_CHECKS, noEffectProblem } from './config-core.mjs';
 import { errorText, saidError } from './errors.mjs';
 import { machineLine, installCommand, repoKey, forgottenProjects, runnerAlertText, RUNNER_KEYS_URL, RUNNER_KEYS_HELP, readRunnersFile, diskBanner, diskCardNote } from './machine.mjs';
 import { TRIGGER_FILE, upgradeTrigger, knownTrigger, wakeErrorText, TRIGGER_REFUSED } from './trigger.mjs';
@@ -245,6 +245,7 @@ export function renderRules() {
         el('label', { for: 'reserveMachine' }, 'Réserver le serveur de dev pendant les contrôles'))]
       : []));
   const extras = extraChecksFieldset(c, update);
+  const noEffect = noEffectFieldset(c, update);
   // One « Savoir-faire » block, one row per pack: its switch, its name, how many of its skills are on, and the fold to pick them.
   const packs = el('fieldset', {}, el('legend', {}, 'Savoir-faire'),
     app.catalog.packs.map((p) => {
@@ -281,7 +282,7 @@ export function renderRules() {
     el('summary', {}, el('span', { class: 'advanced-title' }, 'Avancé'), el('span', { class: 'advanced-summary' }, summary)),
     machineFieldset(update, line),
     el('p', { class: 'rules-more' }, el('button', { type: 'button', class: 'link-button', onclick: (e) => call('openGeneral', e.currentTarget).catch((err) => toast(errorText(err))) }, 'Changer le réglage de tous les projets')),
-    engine, checks, extras, packs);
+    engine, checks, extras, noEffect, packs);
   form.replaceChildren(
     rulesSection('rules-project', `Ce projet : ${name}`, [production, site, stages, parallel, ...alert, advanced]),
     bar);
@@ -316,12 +317,39 @@ function extraChecksFieldset(c, update) {
       onclick: () => { set([...list, { label: '', command: '', enabled: true }]); $(`extra-label-${list.length}`)?.focus(); } }, 'Ajouter un contrôle'));
 }
 
+// Issue #779: « Fichiers sans effet sur les contrôles ». When the target of a green change moved only in these files
+// (besides what the factory installs, the glossary and decisions), the change is merged without its checks again. A
+// line covering the whole project is refused while it stays. A project with nothing set keeps no trace of it.
+function noEffectFieldset(c, update) {
+  const lines = c.noEffectPaths || [];
+  const problem = noEffectProblem(lines);
+  const set = (key, value) => {
+    const out = structuredClone(c);
+    if (value) out[key] = value; else delete out[key];
+    update(out);
+  };
+  const error = problem ? el('p', { id: 'no-effect-error', class: 'error field-error', role: 'alert' }, problem) : null;
+  return el('fieldset', {}, el('legend', { id: 'no-effect-legend' }, 'Fichiers sans effet sur les contrôles'),
+    el('p', { id: 'no-effect-hint', class: 'muted small' }, 'Un dossier ou un fichier par ligne. Si seuls ces fichiers ont changé sur la version du projet, une modification déjà verte est intégrée sans relancer ses contrôles. Déjà compris : les fichiers de la factory, le glossaire et les décisions.'),
+    el('textarea', { id: 'no-effect-paths', 'aria-labelledby': 'no-effect-legend', rows: '3', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', class: 'mono no-effect-paths',
+      'aria-describedby': problem ? 'no-effect-hint no-effect-error' : 'no-effect-hint', 'aria-invalid': problem ? 'true' : null,
+      onchange: (e) => {
+        const next = e.target.value.split('\n').map((l) => l.trim()).filter(Boolean);
+        set('noEffectPaths', next.length ? next : null);
+      } }, lines.join('\n')),
+    error,
+    el('div', { class: 'row' }, checkbox('checks-read-docs', c.checksReadDocs === true, (on) => set('checksReadDocs', on ? true : null)),
+      el('label', { for: 'checks-read-docs' }, 'Mes tests lisent le glossaire et les décisions')));
+}
+
 async function saveRules(e) {
   e.preventDefault();
   if ((app.current.config.extraChecks || []).some((x) => !x.label?.trim() || !x.command?.trim())) {
     toast('Chaque contrôle supplémentaire a besoin d\'un nom et d\'une commande.');
     return;
   }
+  const wholeProject = noEffectProblem(app.current.config.noEffectPaths || []);
+  if (wholeProject) { toast(wholeProject); return; }
   if (savingRules) return; // a second tap would send the same version twice, and GitHub refuses the second one
   savingRules = true;
   try { await writeRules(); } finally { savingRules = false; }
