@@ -1,0 +1,4 @@
+{"t":"2026-12-10T11:10:56.759Z","kind":"run","stage":"grilling","issue":770,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"},"economy":true}
+{"t":"2026-12-10T11:11:25.818Z","kind":"agent","model":"opus","effort":"high","role":"plan","up":true,"task":"questions","label":"Issue 770","id":"toolu_01PNnDQfxJNfsV8Sx5br2zN8"}
+{"t":"2026-12-10T11:11:32.286Z","kind":"skill","name":"grilling","id":"toolu_01MH8xGe7BdtXYNCNsSaAfYU"}
+{"t":"2026-12-10T11:11:32.531Z","kind":"skill","name":"domain-modeling","id":"toolu_01AyTYfFSegTYP6VPaPEzz96"}
