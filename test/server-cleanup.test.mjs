@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as realFs from 'node:fs';
 import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import {
   LIST_VERSION, LOCATIONS, TEMP_QUIET_MS, TOOL_IDLE_DAYS, CACHE_IDLE_DAYS,
   measure, inventory, plan, removeAll, ownerDuplicates,
+  CLEANUP_LOW, freePercent, decideRun, busyRunners, machineHeld, noatimeMounts, mountPaths, main,
 } from '../scripts/server-cleanup.mjs';
 
 const NOW = Date.parse('2026-12-10T03:00:00Z');
@@ -203,7 +204,7 @@ test('links are never followed', () => {
   const before = files.map((f) => lstatSync(f));
   const { candidates } = scan(conf);
   assert.deepEqual(candidates, []);
-  const out = removeAll(plan({ ...plain, candidates }).remove, { fs: realFs, uid, isBusy: () => false });
+  const out = removeAll(plan({ ...plain, candidates }).remove, { fs: realFs, uid, isBusy: () => false, mountPoints: [] });
   assert.deepEqual(out.removed, []);
   files.forEach((f, i) => assert.deepEqual(lstatSync(f), before[i]));
 });
@@ -236,7 +237,7 @@ test('a candidate swapped for a link before removal is not followed', () => {
   renameSync(swapped, join(base, 'moved'));
   symlinkSync(outside, swapped);
   const before = lstatSync(precious);
-  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false });
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, mountPoints: [] });
   assert.deepEqual(lstatSync(precious), before);
   assert.ok(out.errors.some((e) => e.path === swapped));
   assert.deepEqual(out.removed.map((r) => r.path), [list[1].path]);
@@ -252,7 +253,7 @@ test('a candidate whose parent became a link is not removed', () => {
   put(join(copy, '1.0.0/bin/node'));
   renameSync(join(runner, '_work/_tool/node'), join(base, 'moved'));
   symlinkSync(copy, join(runner, '_work/_tool/node'));
-  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false });
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, mountPoints: [] });
   assert.deepEqual(out.removed, []);
   assert.equal(out.errors.length, 1);
   assert.ok(existsSync(join(copy, '1.0.0/bin/node')));
@@ -267,7 +268,7 @@ test('a runner that takes a job after the plan keeps its files', () => {
   const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
   assert.equal(list.length, 4);
   const asked = [];
-  const out = removeAll(list, { fs: realFs, uid, isBusy: (r) => { asked.push(r); return r === a; } });
+  const out = removeAll(list, { fs: realFs, uid, isBusy: (r) => { asked.push(r); return r === a; }, mountPoints: [] });
   assert.deepEqual(asked.sort(), [a, b]);
   assert.ok(existsSync(join(a, '_work/_temp/x')) && existsSync(join(a, '_work/_temp/y')));
   assert.deepEqual(out.removed.map((r) => r.path).sort(), [join(b, '_work/_temp/x'), join(b, '_work/_temp/y')]);
@@ -279,7 +280,7 @@ test('an error on one file does not stop the pass', () => {
   const stuck = join(runner, '_work/_temp/b');
   const fs = { ...realFs, unlinkSync: (p) => { if (p === stuck) throw Object.assign(new Error('denied'), { code: 'EACCES' }); return realFs.unlinkSync(p); } };
   const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
-  const out = removeAll(list, { fs, uid, isBusy: () => false });
+  const out = removeAll(list, { fs, uid, isBusy: () => false, mountPoints: [] });
   assert.deepEqual(out.errors, [{ path: stuck, code: 'EACCES' }]);
   assert.deepEqual(out.removed.map((r) => r.path).sort(), [join(runner, '_work/_temp/a'), join(runner, '_work/_temp/c')]);
   assert.ok(out.removed.every((r) => r.id === 'temp' && r.bytes > 0));
@@ -323,7 +324,7 @@ test('removal never enters another disk and keeps it with its parents', () => {
   const inside = put(join(mounted, 'data'));
   const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
   assert.equal(list.length, 1);
-  const out = removeAll(list, { fs: otherDevAt(mounted), uid, isBusy: () => false });
+  const out = removeAll(list, { fs: otherDevAt(mounted), uid, isBusy: () => false, mountPoints: [] });
   assert.ok(existsSync(inside));
   assert.ok(!existsSync(join(unitDir, 'bin')) && !existsSync(join(unitDir, 'lib/a')));
   assert.ok(out.errors.some((e) => e.path === mounted && e.code === 'EXDEV'));
@@ -351,7 +352,7 @@ test('the room won is what was really removed', () => {
   const file = put(join(unitDir, 'lib/x'), { size: 5000 });
   linkSync(file, join(runner, 'kept-link'));
   const expected = du(unitDir) - realFs.statSync(file).blocks * 512;
-  const out = removeAll(plan({ ...plain, candidates: scan(conf).candidates }).remove, { fs: realFs, uid, isBusy: () => false });
+  const out = removeAll(plan({ ...plain, candidates: scan(conf).candidates }).remove, { fs: realFs, uid, isBusy: () => false, mountPoints: [] });
   assert.deepEqual(out.removed.map((r) => [r.path, r.bytes]), [[unitDir, expected]]);
   assert.ok(existsSync(join(runner, 'kept-link')));
 });
@@ -366,7 +367,7 @@ test('a busy account keeps its browsers and bases at removal time', () => {
   const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
   assert.equal(list.length, 3);
   let asked = 0;
-  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, isAccountBusy: () => { asked += 1; return true; } });
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, isAccountBusy: () => { asked += 1; return true; }, mountPoints: [] });
   assert.equal(asked, 1);
   assert.deepEqual(out.removed.map((r) => r.id), ['temp']);
   assert.ok(existsSync(join(home, '.cache/grype/db/1/x')) && existsSync(join(home, '.cache/ms-playwright/chromium-1/x')));
@@ -402,4 +403,321 @@ test('the owner\'s duplicates are measured, never removed', () => {
   assert.equal(out.count, 2);
   assert.equal(out.bytes, du(join(home, '.cache/ms-playwright/chromium-1100')) + du(join(home, '.cache/grype/db/4')));
   assert.deepEqual(paths.map((p) => lstatSync(p).mtimeMs), before);
+});
+
+test('without the machine\'s mount points nothing is removed', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/_temp/old'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  assert.equal(list.length, 1);
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false });
+  assert.deepEqual(out.removed, []);
+  assert.ok(existsSync(join(runner, '_work/_temp/old')));
+  assert.ok(out.errors.some((e) => e.path === list[0].path));
+});
+
+test('without an answer on the account, its browsers and bases stay', () => {
+  const { home, conf } = server();
+  put(join(home, '.cache/grype/db/1/x'));
+  put(join(home, '.cache/grype/db/2/x'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  assert.equal(list.length, 1);
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, mountPoints: [] });
+  assert.deepEqual(out.removed, []);
+  assert.ok(existsSync(join(home, '.cache/grype/db/1/x')));
+  assert.ok(out.skipped.some((s) => s.reason === 'busy'));
+});
+
+test('the errors of one unit are capped, with a count of the rest', () => {
+  const { runner, conf } = server();
+  const unitDir = join(runner, '_work/_tool/node/1.0.0');
+  for (let i = 0; i < 25; i += 1) put(join(unitDir, `f${i}`));
+  const fs = { ...realFs, unlinkSync: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } };
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  const out = removeAll(list, { fs, uid, isBusy: () => false, mountPoints: [] });
+  assert.equal(out.errors.filter((e) => e.code === 'EACCES').length, 20);
+  const rest = out.errors.find((e) => e.code !== 'EACCES');
+  assert.equal(rest.more, 5);
+  assert.equal(out.errors.length, 21);
+});
+
+describe('tick', () => {
+  const TODAY = '2026-12-10';
+  const base0 = { now: NOW, hour: 3, today: TODAY, state: { lastNightly: TODAY, lowDone: false }, free: 50, approved: 1 };
+
+  test('nothing runs without an approved list', () => {
+    assert.equal(decideRun({ ...base0, approved: 0, free: 3, state: { lastNightly: null, lowDone: false } }).run, null);
+    assert.equal(decideRun({ ...base0, approved: '1', free: 3, state: { lastNightly: null, lowDone: false } }).run, null);
+  });
+
+  test('under 15 % one pass per drop, never a loop', () => {
+    assert.equal(CLEANUP_LOW, 15);
+    let r = decideRun({ ...base0, free: 12 });
+    assert.equal(r.run, 'low');
+    assert.equal(r.state.lowDone, true);
+    r = decideRun({ ...base0, free: 12, state: r.state });
+    assert.equal(r.run, null);
+    r = decideRun({ ...base0, free: 16, state: r.state });
+    assert.equal(r.run, null);
+    assert.equal(r.state.lowDone, false);
+    r = decideRun({ ...base0, free: 12, state: r.state });
+    assert.equal(r.run, 'low');
+  });
+
+  test('one night pass a day, from 2 o\'clock', () => {
+    const y = { lastNightly: '2026-12-09', lowDone: false };
+    assert.equal(decideRun({ ...base0, hour: 1, state: y }).run, null);
+    const r = decideRun({ ...base0, hour: 2, state: y });
+    assert.equal(r.run, 'nightly');
+    assert.equal(r.state.lastNightly, TODAY);
+    assert.equal(decideRun({ ...base0, hour: 2, state: r.state }).run, null);
+    assert.equal(decideRun({ ...base0, hour: 14, state: y }).run, 'nightly');
+    assert.equal(decideRun({ ...base0, hour: 14, state: {} }).run, 'nightly');
+    const both = decideRun({ ...base0, hour: 4, free: 5, state: y });
+    assert.equal(both.run, 'low');
+    assert.equal(both.state.lastNightly, TODAY);
+  });
+
+  test('free percentage rounds like df', () => {
+    assert.equal(freePercent({ blocks: 1000, bfree: 120, bavail: 100 }), 100 - Math.ceil(880 * 100 / 980));
+  });
+
+  test('a Runner.Worker of a runner\'s folder makes it busy, another folder\'s or another program\'s does not', () => {
+    const base = fresh();
+    const proc = join(base, 'proc');
+    const a = join(base, 'r/a');
+    const b = join(base, 'r/b');
+    const task = (pid, comm, exe) => {
+      mkdirSync(join(proc, pid), { recursive: true });
+      writeFileSync(join(proc, pid, 'comm'), `${comm}\n`);
+      symlinkSync(exe, join(proc, pid, 'exe'));
+    };
+    task('100', 'Runner.Worker', `${a}/bin/Runner.Worker (deleted)`);
+    task('101', 'Runner.Worker', `${b}-other/bin/Runner.Worker`);
+    task('102', 'node', `${b}/bin/node`);
+    mkdirSync(join(proc, 'self'));
+    assert.deepEqual([...busyRunners(proc, [a, b], { fs: realFs })], [a]);
+    assert.deepEqual([...busyRunners(join(base, 'none'), [a, b], { fs: realFs })], []);
+  });
+
+  test('the machine is held only when flock says so', () => {
+    const base = fresh();
+    const lock = put(join(base, 'lock'));
+    const calls = [];
+    assert.equal(machineHeld(lock, { spawnSync: (...args) => { calls.push(args); return { status: 1 }; }, fs: realFs }), true);
+    assert.equal(calls[0][0], 'flock');
+    assert.equal(machineHeld(lock, { spawnSync: () => ({ status: 0 }), fs: realFs }), false);
+    assert.equal(machineHeld(lock, { spawnSync: () => ({ status: null, error: Object.assign(new Error('x'), { code: 'ENOENT' }) }), fs: realFs }), false);
+    assert.equal(machineHeld(join(base, 'missing'), { spawnSync: () => ({ status: 1 }), fs: realFs }), false);
+  });
+
+  test('noatime mounts are found, escapes decoded', () => {
+    const text = '/dev/sda1 / ext4 rw,relatime 0 0\n/dev/sdb1 /data ext4 rw,noatime 0 0\n/dev/sdc1 /mnt/my\\040disk ext4 rw,noatime 0 0\n';
+    assert.deepEqual(noatimeMounts(text), ['/data', '/mnt/my disk']);
+    assert.deepEqual(mountPaths(text), ['/', '/data', '/mnt/my disk']);
+    assert.deepEqual(mountPaths('x /a\\011b\\012c\\134d y z\n'), ['/a\tb\nc\\d']);
+  });
+
+  // The account that runs the tests owns the trees given to main(); as root (main refuses uid 0) they are handed to
+  // a stand-in account.
+  const RUN_UID = uid === 0 ? 4242 : uid;
+  function own(path) {
+    if (uid !== 0) return;
+    realFs.lchownSync(path, RUN_UID, RUN_UID);
+    if (lstatSync(path).isDirectory()) for (const name of readdirSync(path)) own(join(path, name));
+  }
+
+  function bench({ approved = 1, mounts } = {}) {
+    const s = server();
+    const traceDir = join(s.base, 'trace');
+    const procDir = join(s.base, 'proc');
+    mkdirSync(traceDir);
+    mkdirSync(procDir);
+    const machineLock = put(join(s.base, 'machine.lock'));
+    const mountsFile = join(s.base, 'mounts');
+    writeFileSync(mountsFile, mounts ?? '/dev/sda1 / ext4 rw,relatime 0 0\n');
+    const conf = { ...s.conf, account: 'factory-runner', approved, traceDir, disk: s.base, machineLock, procDir, mounts: mountsFile };
+    const confPath = join(s.base, 'cleanup-code.json');
+    writeFileSync(confPath, JSON.stringify(conf));
+    const out = [];
+    const deps = (extra = {}) => ({
+      uid: RUN_UID, user: 'factory-runner', now: NOW, hour: 3, today: TODAY, fs: realFs,
+      spawnSync: () => ({ status: 0 }), stdout: { write: (t) => { out.push(t); return true; } }, stderr: { write: () => true },
+      statfs: () => ({ blocks: 1000, bfree: 500, bavail: 500 }), ...extra,
+    });
+    return { ...s, traceDir, confPath, conf, out, deps };
+  }
+  const lines = (dir) => realFs.readFileSync(join(dir, 'trace.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const oldTool = (runner) => put(join(runner, '_work/_tool/node/18.0.0/bin/node'), { atime: NOW - 30 * DAY });
+
+  test('the tick refuses root and any account but its own', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    assert.equal(await main(['tick', b.confPath], b.deps({ uid: 0 })), 2);
+    assert.deepEqual(readdirSync(b.traceDir), []);
+    assert.equal(await main(['tick', b.confPath], b.deps({ user: 'someone' })), 2);
+    assert.deepEqual(readdirSync(b.traceDir), []);
+    assert.equal(await main(['dry-run', b.confPath], b.deps({ uid: 0 })), 2);
+    assert.ok(existsSync(tool));
+  });
+
+  test('the night pass waits for a check pass to end', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    const calls = [];
+    const held = (...args) => { calls.push(args); return { status: args[0] === 'flock' ? 1 : 0 }; };
+    assert.equal(await main(['tick', b.confPath], b.deps({ spawnSync: held })), 0);
+    assert.ok(calls.some((c) => c[0] === 'flock'));
+    assert.ok(existsSync(tool));
+    const state = existsSync(join(b.traceDir, 'state.json')) ? JSON.parse(realFs.readFileSync(join(b.traceDir, 'state.json'), 'utf8')) : {};
+    assert.notEqual(state.lastNightly, TODAY);
+    assert.equal(await main(['tick', b.confPath], b.deps()), 0);
+    assert.ok(!existsSync(tool));
+    assert.equal(JSON.parse(realFs.readFileSync(join(b.traceDir, 'state.json'), 'utf8')).lastNightly, TODAY);
+  });
+
+  test('a pass leaves its trace, even when nothing goes', async () => {
+    const b = bench();
+    oldTool(b.runner);
+    own(b.base);
+    assert.equal(await main(['tick', b.confPath], b.deps()), 0);
+    assert.deepEqual(b.out, []);
+    let last = lines(b.traceDir).at(-1);
+    assert.equal(last.kind, 'nightly');
+    assert.equal(last.removed[0].path, join(b.runner, '_work/_tool/node/18.0.0'));
+    assert.ok(last.freed > 0);
+    const lj = JSON.parse(realFs.readFileSync(join(b.traceDir, 'last.json'), 'utf8'));
+    assert.deepEqual(lj, { at: Math.floor(NOW / 1000), freed: last.freed });
+    assert.ok(Number.isInteger(lj.at) && Number.isInteger(lj.freed));
+
+    const later = NOW + DAY;
+    assert.equal(await main(['tick', b.confPath], b.deps({ now: later, today: '2026-12-11' })), 0);
+    const all = lines(b.traceDir);
+    assert.equal(all.length, 2);
+    last = all.at(-1);
+    assert.deepEqual(last.removed, []);
+    assert.equal(last.freed, 0);
+    assert.equal(JSON.parse(realFs.readFileSync(join(b.traceDir, 'last.json'), 'utf8')).freed, 0);
+    assert.equal(lstatSync(join(b.traceDir, 'trace.jsonl')).mode & 0o777, 0o600);
+    assert.equal(lstatSync(join(b.traceDir, 'last.json')).mode & 0o777, 0o644);
+  });
+
+  test('a tick with nothing due writes no pass', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    assert.equal(await main(['tick', b.confPath], b.deps({ hour: 1 })), 0);
+    assert.ok(existsSync(tool));
+    assert.ok(!existsSync(join(b.traceDir, 'trace.jsonl')));
+  });
+
+  test('a disk mounted noatime keeps its tools, and says why', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    writeFileSync(join(b.base, 'mounts'), `/dev/sda1 / ext4 rw,relatime 0 0\n/dev/sdb1 ${b.base} ext4 rw,noatime 0 0\n`);
+    assert.equal(await main(['tick', b.confPath], b.deps()), 0);
+    assert.ok(existsSync(tool));
+    assert.ok(lines(b.traceDir).at(-1).skipped.some((s) => s.reason === 'noatime' && s.root === b.runner));
+  });
+
+  test('a mount point inside a unit keeps the unit', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    const unitDir = join(b.runner, '_work/_tool/node/18.0.0');
+    writeFileSync(join(b.base, 'mounts'), `/dev/sda1 / ext4 rw 0 0\n/dev/sdb1 ${join(unitDir, 'bin')} ext4 rw 0 0\n`);
+    assert.equal(await main(['tick', b.confPath], b.deps()), 0);
+    assert.ok(existsSync(tool));
+    assert.ok(lines(b.traceDir).at(-1).errors.some((e) => e.path === unitDir && e.code === 'EBUSY'));
+  });
+
+  test('an unreadable mount list removes nothing', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    realFs.rmSync(join(b.base, 'mounts'));
+    assert.equal(await main(['tick', b.confPath], b.deps()), 0);
+    assert.ok(existsSync(tool));
+    assert.deepEqual(lines(b.traceDir).at(-1).removed, []);
+  });
+
+  test('a busy runner keeps its files through the tick', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    const pid = join(b.base, 'proc/321');
+    mkdirSync(pid);
+    writeFileSync(join(pid, 'comm'), 'Runner.Worker\n');
+    symlinkSync(join(b.runner, 'bin/Runner.Worker'), join(pid, 'exe'));
+    own(b.base);
+    assert.equal(await main(['tick', b.confPath], b.deps()), 0);
+    assert.ok(existsSync(tool));
+    assert.ok(lines(b.traceDir).at(-1).skipped.some((s) => s.reason === 'busy' && s.root === b.runner));
+  });
+
+  test('under 15 % a low pass runs, once', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    const statfs = () => ({ blocks: 1000, bfree: 50, bavail: 50 });
+    assert.equal(await main(['tick', b.confPath], b.deps({ hour: 1, statfs })), 0);
+    assert.ok(!existsSync(tool));
+    assert.equal(lines(b.traceDir).at(-1).kind, 'low');
+    assert.equal(await main(['tick', b.confPath], b.deps({ hour: 1, statfs })), 0);
+    assert.equal(lines(b.traceDir).length, 1);
+  });
+
+  test('the dry run removes nothing and lists by place', async () => {
+    const b = bench({ approved: 0 });
+    const tool = oldTool(b.runner);
+    const pw = join(b.home, '.cache/ms-playwright');
+    const browser = put(join(pw, 'chromium-1100/chrome'), { atime: NOW - 60 * DAY });
+    put(join(pw, 'chromium-1200/chrome'), { atime: NOW - 60 * DAY });
+    own(b.base);
+    assert.equal(await main(['dry-run', b.confPath], b.deps()), 0);
+    const res = JSON.parse(b.out.join(''));
+    const by = Object.fromEntries(res.locations.map((l) => [l.id, l]));
+    assert.equal(by.tools.count, 1);
+    assert.equal(by.browsers.count, 1);
+    assert.ok(by.tools.bytes > 0 && by.browsers.bytes > 0);
+    assert.equal(res.total, res.locations.reduce((n, l) => n + l.bytes, 0));
+    assert.equal(res.total, by.tools.bytes + by.browsers.bytes);
+    for (const l of res.locations) assert.ok(typeof l.label === 'string' && Number.isInteger(l.since) && Array.isArray(l.items));
+    assert.ok(Array.isArray(res.skipped));
+    assert.ok(existsSync(tool) && existsSync(browser));
+    assert.ok(!existsSync(join(b.traceDir, 'last.json')));
+    assert.equal(lines(b.traceDir).at(-1).kind, 'dry');
+  });
+
+  test('measure-owner prints the duplicates and refuses root', async () => {
+    const b = bench();
+    put(join(b.home, '.cache/grype/db/4/vulnerability.db'), { size: 9000 });
+    put(join(b.home, '.cache/grype/db/5/vulnerability.db'));
+    assert.equal(await main(['measure-owner', b.home], b.deps()), 0);
+    const res = JSON.parse(b.out.join(''));
+    assert.equal(res.count, 1);
+    assert.ok(res.bytes > 0);
+    b.out.length = 0;
+    assert.equal(await main(['measure-owner', b.home], b.deps({ uid: 0 })), 2);
+    assert.deepEqual(b.out, []);
+  });
+
+  test('version prints the list version', async () => {
+    const b = bench();
+    assert.equal(await main(['version'], b.deps()), 0);
+    assert.equal(b.out.join('').trim(), String(LIST_VERSION));
+  });
+
+  test('a broken settings file stops at once', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    writeFileSync(b.confPath, '{ not json');
+    assert.equal(await main(['tick', b.confPath], b.deps()), 1);
+    assert.equal(await main(['dry-run', b.confPath], b.deps()), 1);
+    assert.ok(existsSync(tool));
+    assert.deepEqual(readdirSync(b.traceDir), []);
+  });
 });
