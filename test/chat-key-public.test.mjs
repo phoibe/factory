@@ -1,0 +1,212 @@
+// Issue #737: the chat server's address is secret. The deploy publishes only a template with « {key} », never the
+// address itself, and no Actions log shows it; the key reaches only the deploy step, as a secret.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+const read = (f) => readFileSync(join(ROOT, f), 'utf8');
+const PAGES = '.github/workflows/pages.yml';
+const KEY = 'ab'.repeat(16);
+
+const indent = (line) => line.match(/^ */)[0].length;
+
+// The lines of a step, from its « - name: » to the next step (or the end of its job).
+function stepLines(yml, name) {
+  const lines = yml.split('\n');
+  const start = lines.findIndex((l) => l.trim() === `- name: ${name}`);
+  assert.ok(start >= 0, `step « ${name} » not found in ${PAGES}`);
+  const at = indent(lines[start]);
+  let end = start + 1;
+  while (end < lines.length && (lines[end].trim() === '' || indent(lines[end]) > at)) end++;
+  return { lines: lines.slice(start, end), start };
+}
+
+// The shell script of a step's « run: | » block, dedented.
+function runBlock(yml, name) {
+  const { lines } = stepLines(yml, name);
+  const at = lines.findIndex((l) => /^\s*run: \|\s*$/.test(l));
+  assert.ok(at > 0, `step « ${name} » has no run: | block`);
+  const body = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() !== '' && indent(line) <= indent(lines[at])) break;
+    body.push(line);
+  }
+  const cut = Math.min(...body.filter((l) => l.trim()).map(indent));
+  return body.map((l) => l.slice(cut)).join('\n') + '\n';
+}
+
+function stub(dir, name, script) {
+  writeFileSync(join(dir, name), `#!/bin/bash\n${script}\n`);
+  chmodSync(join(dir, name), 0o755);
+}
+
+// Runs the « Chat server » step of the real workflow with fake pip, modal and python. The fakes print the address on
+// stdout and on stderr (as a Modal error or a Python traceback would), so any output that reaches the log shows up.
+function runChatServerStep(key, { deployFails = false, pythonFails = false } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'chat-key-'));
+  try {
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    mkdirSync(join(dir, '_site'));
+    cpSync(join(ROOT, 'server/chat'), join(dir, 'server/chat'), { recursive: true });
+    const calls = join(dir, 'calls.txt');
+    const url = 'https://ws--chat-$FACTORY_CHAT_KEY.us-east.modal.run';
+    stub(bin, 'pip', 'exit 0');
+    stub(bin, 'modal', [
+      `echo "$*" >> '${calls}'`,
+      // `modal secret create` runs before the key is used: only the commands that see the label print it.
+      `[ "$1" = secret ] || echo "modal: ${url}" >&2`,
+      'if [ "$1" = deploy ]; then',
+      deployFails ? `  echo "Error: invalid label chat-$FACTORY_CHAT_KEY" >&2; exit 1` : `  echo "Created web function web => ${url}"`,
+      'fi',
+    ].join('\n'));
+    stub(bin, 'python', pythonFails
+      ? `echo "Traceback: no web function at ${url}" >&2; exit 1`
+      : `echo "warning: ${url}" >&2; echo "${url}"`);
+    const script = join(dir, 'step.sh');
+    writeFileSync(script, runBlock(read(PAGES), 'Chat server'));
+    const r = spawnSync('bash', ['-e', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        HOME: dir,
+        MODAL_TOKEN_ID: 'ak-test',
+        MODAL_TOKEN_SECRET: 'as-test',
+        CLAUDE_CODE_OAUTH_TOKEN: 'sk-test',
+        OWNER: 'o',
+        GITHUB_WORKSPACE: dir,
+        FACTORY_CHAT_KEY: key,
+      },
+    });
+    const file = join(dir, '_site/chat-server.json');
+    return {
+      status: r.status,
+      output: `${r.stdout}${r.stderr}`,
+      json: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined,
+      calls: existsSync(calls) ? readFileSync(calls, 'utf8') : '',
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('the chat server step never prints nor publishes the address', () => {
+  const r = runChatServerStep(KEY);
+  assert.equal(r.status, 0, r.output);
+  assert.ok(!r.output.includes(KEY), 'the key is in the log');
+  assert.ok(!r.output.includes('modal.run'), 'the address is in the log');
+  assert.deepEqual(r.json, { template: 'https://ws--chat-{key}.us-east.modal.run' });
+  assert.match(r.calls, /^deploy /m);
+});
+
+test('without a key the step deploys no address', () => {
+  for (const key of ['', 'not-a-key']) {
+    const r = runChatServerStep(key);
+    assert.equal(r.status, 0, r.output);
+    assert.deepEqual(r.json, { template: null }, `key « ${key} »`);
+    assert.match(r.calls, /^deploy /m);
+    assert.ok(!r.output.includes('modal.run'), 'the address is in the log');
+    assert.ok(!key || !r.output.includes(key), 'the stored value is in the log');
+  }
+  const r = runChatServerStep('', { deployFails: true });
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.calls, /^app stop factory-chat$/m);
+  assert.deepEqual(r.json, { template: null });
+  assert.ok(!r.output.includes('modal.run'));
+});
+
+test('a failed keyed deploy stops the old server and publishes no address', () => {
+  for (const fails of [{ deployFails: true }, { pythonFails: true }]) {
+    const r = runChatServerStep(KEY, fails);
+    assert.notEqual(r.status, 0, `${JSON.stringify(fails)}: the step must fail`);
+    assert.match(r.output, /::error::/);
+    assert.ok(!r.output.includes(KEY), `${JSON.stringify(fails)}: the key is in the log`);
+    assert.ok(!r.output.includes('modal.run'), `${JSON.stringify(fails)}: the address is in the log`);
+    assert.match(r.calls, /^app stop factory-chat$/m);
+    assert.deepEqual(r.json, { template: null });
+  }
+});
+
+function runAddressCheck(json) {
+  const dir = mkdtempSync(join(tmpdir(), 'chat-check-'));
+  try {
+    mkdirSync(join(dir, '_site'));
+    symlinkSync(join(ROOT, 'panel'), join(dir, 'panel'));
+    if (json !== undefined) writeFileSync(join(dir, '_site/chat-server.json'), JSON.stringify(json));
+    const script = join(dir, 'step.sh');
+    writeFileSync(script, runBlock(read(PAGES), 'Chat server address'));
+    const r = spawnSync('bash', ['-e', script], { cwd: dir, encoding: 'utf8' });
+    return { status: r.status, output: `${r.stdout}${r.stderr}` };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('the address check never prints the template', () => {
+  const bad = runAddressCheck({ template: 'https://evil.example/{key}' });
+  assert.notEqual(bad.status, 0, 'a template the panel refuses passes the check');
+  assert.ok(!bad.output.includes('evil.example'), 'the template is in the log');
+  assert.equal(runAddressCheck({ template: 'https://ws--chat-{key}.us-east.modal.run' }).status, 0);
+  assert.equal(runAddressCheck({ template: null }).status, 0);
+  assert.equal(runAddressCheck(undefined).status, 0);
+});
+
+test('the key reaches only the chat server step, as a secret', () => {
+  const workflows = readdirSync(join(ROOT, '.github/workflows')).filter((f) => f.endsWith('.yml'));
+  let secrets = 0;
+  for (const f of workflows) {
+    const text = read(`.github/workflows/${f}`);
+    assert.ok(!/vars\.FACTORY_CHAT_KEY/.test(text), `${f} reads vars.FACTORY_CHAT_KEY: a variable is shown in the log`);
+    const uses = text.match(/secrets\.FACTORY_CHAT_KEY/g) || [];
+    if (f !== 'pages.yml') assert.equal(uses.length, 0, `${f} reads secrets.FACTORY_CHAT_KEY`);
+    secrets += uses.length;
+    const envs = text.match(/environment:\s*(?:\n\s*name:\s*)?['"]?github-pages/g) || [];
+    if (f !== 'pages.yml') assert.equal(envs.length, 0, `${f} uses the github-pages environment`);
+  }
+  assert.equal(secrets, 1, 'secrets.FACTORY_CHAT_KEY must appear exactly once');
+
+  const yml = read(PAGES);
+  const { lines } = stepLines(yml, 'Chat server');
+  const env = lines.findIndex((l) => /^\s*env:\s*$/.test(l));
+  const run = lines.findIndex((l) => /^\s*run:/.test(l));
+  const at = lines.findIndex((l) => l.includes('secrets.FACTORY_CHAT_KEY'));
+  assert.ok(env > 0 && at > env && (run < 0 || at < run), 'the key must be on an env: line of « Chat server », before run:');
+  assert.match(lines[at], /^\s+FACTORY_CHAT_KEY: \$\{\{ secrets\.FACTORY_CHAT_KEY \}\}\s*$/);
+
+  // The github-pages environment (that holds the secret) is only the deploy job's.
+  const all = yml.split('\n');
+  const envAt = all.findIndex((l) => /^\s*environment:/.test(l));
+  const job = all.slice(0, envAt).reverse().find((l) => /^ {2}[a-z0-9_-]+:\s*$/.test(l));
+  assert.equal(job?.trim(), 'deploy:');
+  assert.equal((yml.match(/environment:\s*(?:\n\s*name:\s*)?['"]?github-pages/g) || []).length, 1);
+});
+
+function filesUnder(dir) {
+  return readdirSync(join(ROOT, dir)).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(join(ROOT, p)).isDirectory() ? filesUnder(p) : [p];
+  });
+}
+
+test('no Modal address in the published files', () => {
+  const paths = read(PAGES).match(/^\s*paths:\s*\[(.*)\]/m);
+  assert.ok(paths, 'no paths: list in pages.yml');
+  const libs = [...paths[1].matchAll(/'(scripts\/lib\/[^']+\.mjs)'/g)].map((m) => m[1]);
+  assert.ok(libs.length > 0);
+  const files = [...filesUnder('panel'), ...filesUnder('defaults'), 'packs/catalog.json', ...libs];
+  const address = /[a-z0-9-]+--[a-z0-9-]+(\.[a-z0-9-]+)?\.modal\.run/;
+  const found = files.filter((f) => address.test(read(f)));
+  assert.deepEqual(found, [], 'a published file holds a Modal address');
+});
+
+test('the rule is in CLAUDE.md', () => {
+  const claude = read('CLAUDE.md');
+  const section = claude.slice(claude.indexOf('## Pièges connus'));
+  assert.ok(section.split('\n').some((l) => l.startsWith('- **') && l.includes('test/chat-key-public.test.mjs') && l.includes('#737')),
+    'no rule citing test/chat-key-public.test.mjs and #737 in « Pièges connus »');
+});

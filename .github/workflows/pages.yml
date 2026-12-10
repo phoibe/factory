@@ -26,8 +26,11 @@ jobs:
       # Every file of the panel is addressed with ?v=<sha>, so a reloaded page never mixes two versions.
       # The open panels compare version.json with their own build and reload themselves when a new one is live.
       - run: node scripts/stamp-panel.mjs _site "$GITHUB_SHA"
-      # The chat server (server/chat) on Modal, when its secrets are set. The panel finds it in chat-server.json;
-      # without it, the chat falls back to the slower path through the agent's routine.
+      # The chat server (server/chat) on Modal, when its secrets are set. Its address is secret (issue #737): Modal
+      # serves it under the label « chat-<key> », the key living in the secret FACTORY_CHAT_KEY of this environment.
+      # chat-server.json only holds the template with « {key} »; the panel fills it with the key it reads from GitHub.
+      # Neither the address nor the key is ever printed. Without chat-server.json, the chat falls back to the slower
+      # path through the agent's routine.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
@@ -38,34 +41,59 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          FACTORY_CHAT_KEY: ${{ secrets.FACTORY_CHAT_KEY }}
           OWNER: ${{ github.repository_owner }}
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ] || [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             echo "::notice::Chat server not deployed: MODAL_TOKEN_ID, MODAL_TOKEN_SECRET or CLAUDE_CODE_OAUTH_TOKEN is missing."
             exit 0
           fi
+          if ! [[ "$FACTORY_CHAT_KEY" =~ ^[0-9a-f]{32}$ ]]; then
+            echo "::warning::La clé rangée du serveur de discussion est absente ou illisible : le serveur reste sans adresse."
+            unset FACTORY_CHAT_KEY
+          fi
+          json="$GITHUB_WORKSPACE/_site/chat-server.json"
           pip install -q modal==1.6.3
           modal secret create factory-chat "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN" "OWNER=$OWNER" --force > /dev/null
           cd server/chat
-          modal deploy app.py
-          url=$(python -c "import modal; print(modal.Function.from_name('factory-chat', 'web').get_web_url())")
-          printf '{ "url": "%s" }\n' "$url" > "$GITHUB_WORKSPACE/_site/chat-server.json"
-          echo "Chat server: $url"
+          # Modal and Python may print the address (or the label « chat-<key> ») on stdout or stderr, cut or changed so
+          # that GitHub would not mask it: their output never reaches the log, a fixed sentence says what failed.
+          # A failed deploy stops the server, so an old address never stays up.
+          failed() {
+            modal app stop factory-chat > /dev/null 2>&1 || true
+            printf '{ "template": null }\n' > "$json"
+            echo "::error::$1"
+            exit 1
+          }
+          if [ -z "${FACTORY_CHAT_KEY:-}" ]; then
+            # Without a key the app has no web endpoint; if even that fails, stop the old one rather than leave it up.
+            modal deploy app.py > /dev/null 2>&1 || modal app stop factory-chat > /dev/null 2>&1
+            printf '{ "template": null }\n' > "$json"
+            exit 0
+          fi
+          modal deploy app.py > /dev/null 2>&1 || failed "La mise en ligne du serveur de discussion a échoué : il est arrêté."
+          url=$(python -c "import modal; print(modal.Function.from_name('factory-chat', 'web').get_web_url())" 2> /dev/null) \
+            || failed "L'adresse du serveur de discussion est illisible : il est arrêté."
+          template="${url//$FACTORY_CHAT_KEY/\{key\}}"
+          if [[ "$template" != *"{key}"* ]] || [[ "$template" == *"$FACTORY_CHAT_KEY"* ]]; then
+            failed "L'adresse du serveur de discussion ne contient pas sa clé : elle n'est pas publiée."
+          fi
+          printf '{ "template": "%s" }\n' "$template" > "$json"
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
-      # Issue #642: the panel must recognise the address it was just given, or the chat silently takes the slow path.
-      # After the deploy, so the panel is still published, but the run turns red.
+      # Issue #642: the panel must recognise the address it builds from the template, or the chat silently takes the
+      # slow path. After the deploy, so the panel is still published, but the run turns red. The template is not printed.
       - name: Chat server address
         run: |
           [ -f _site/chat-server.json ] || exit 0
           node --input-type=module -e "
             import { readFileSync } from 'node:fs';
-            import { chatServerUrl } from './panel/lib.mjs';
-            const { url } = JSON.parse(readFileSync('_site/chat-server.json', 'utf8'));
-            if (!chatServerUrl(url)) {
-              console.log('::error::Le tableau de bord ne reconnaît pas l\'adresse du serveur de discussion : ' + url);
+            import { chatServerAddress } from './panel/lib.mjs';
+            const { template } = JSON.parse(readFileSync('_site/chat-server.json', 'utf8'));
+            if (template !== null && !chatServerAddress(template, '0'.repeat(32))) {
+              console.log('::error::Le tableau de bord ne reconnaît pas le modèle d\'adresse du serveur de discussion publié.');
               process.exit(1);
             }
           "
