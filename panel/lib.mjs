@@ -231,10 +231,18 @@ export function aliveFrom(comments) {
   return times.length ? Math.max(...times) : null;
 }
 
-// The chat server's address comes from a file published with the panel, and the GitHub token is sent to it:
-// only a Modal address (or a local one, for development) is accepted. Modal may add its region to the address
-// (« …-web.us-east.modal.run », issue #642).
-export const chatServerUrl = (url) => (/^(https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)?\.modal\.run|http:\/\/localhost:\d+)$/.test(String(url || '')) ? url : null);
+// The chat server's address is secret (issue #737): the panel publishes only a template holding « {key} », and the
+// address is built with the key read from GitHub (chatServerAddress). The GitHub read token is sent to it, so only a
+// Modal address (or a local one, for development and e2e, with or without a 32-hex path) is accepted. Modal may add
+// its region to the address (« …-web.us-east.modal.run », issue #642).
+export const chatServerUrl = (url) => (/^(https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)?\.modal\.run|http:\/\/localhost:\d+(?:\/[0-9a-f]{32})?)$/.test(String(url || '')) ? url : null);
+
+// The secret address: the template's single « {key} » replaced by the key (32 lowercase hex), then checked like any address.
+export const chatServerAddress = (template, key) => {
+  if (typeof template !== 'string' || template.split('{key}').length !== 2) return null;
+  if (typeof key !== 'string' || !/^[0-9a-f]{32}$/.test(key)) return null;
+  return chatServerUrl(template.replace('{key}', key));
+};
 
 // All pages of a GitHub list (100 per page), up to `max` pages. `get(page)` returns one page's array.
 export async function allPages(get, max = 10) {
