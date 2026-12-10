@@ -34,12 +34,15 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
     let prodCheck = null;
     let checksFor = null;
     let pushed = null;
-    try { ({ replay = null, tick = false, previewCheck = null, prodCheck = null, checksFor = null, pushed = null } = JSON.parse(payload) || {}); } catch {}
+    let alignSuites = false;
+    try { ({ replay = null, tick = false, previewCheck = null, prodCheck = null, checksFor = null, pushed = null, alignSuites = false } = JSON.parse(payload) || {}); } catch {}
     // Sent by the panel when the number of parallel features goes up, so the new place is used at once.
     if (tick === true) return { ...base, kind: 'tick', number: null, labels: [], fromOwner: false };
     // Sent by the factory itself: open a preview before the recette, or the live site after a merge (see smoke.mjs).
     if (previewCheck?.pr) return { ...base, kind: 'preview-check', check: previewCheck, number: null, labels: [] };
     if (prodCheck?.pr) return { ...base, kind: 'prod-check', check: prodCheck, number: null, labels: [] };
+    // Sent by the panel's « Demander la correction » (issue #783): open the alignment card of the project's suites.
+    if (alignSuites === true) return { ...base, kind: 'align-suites', number: null, labels: [] };
     // A PR the factory opened itself (its token starts no workflow): its checks are asked for this way.
     if (checksFor) return { ...base, kind: 'pr', event: 'pull_request', action: 'labeled', addedLabel: L.checks, number: Number(checksFor), labels: [L.checks], fromOwner: true };
     // A push the agent of the « GitHub Actions » engine made with the workflow's token (issue #735, see release).
@@ -125,6 +128,7 @@ export function eventsPart(ctx) {
   const dropCard = (...a) => ctx.dropCard(...a);
   const reopenCard = (...a) => ctx.reopenCard(...a);
   const heal = (...a) => ctx.heal(...a);
+  const ensureSuitesCard = (...a) => ctx.ensureSuitesCard(...a);
   const syncIfBehind = (...a) => ctx.syncIfBehind(...a);
   const outageBlockedPr = (...a) => ctx.outageBlockedPr(...a);
   const clearFrozen = (...a) => ctx.clearFrozen(...a);
@@ -291,17 +295,17 @@ export function eventsPart(ctx) {
 
   async function handleOne(ev, { ownerLogin } = {}, outermost = true) {
     if (strangerMessage(ev)) return { action: { type: 'ignore', reason: "message de quelqu'un d'autre que le propriétaire" }, outputs };
-    if (!['dispatch', 'preview-check', 'prod-check'].includes(ev.kind)) await repairLabels().catch((e) => log(`labels: ${e.message}`));
+    if (!['dispatch', 'preview-check', 'prod-check', 'align-suites'].includes(ev.kind)) await repairLabels().catch((e) => log(`labels: ${e.message}`));
     const result = await handleEvent(ev, { ownerLogin });
     // Issue #674: an agent that stopped without taking off its lock left its card « Un agent travaille » until the next
     // tick (a few a day), the owner's « ok » waiting behind it. Every event now looks for such locks (the tick does it
     // in its guard), after the event itself so that a lock it just took is known.
-    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'tick'].includes(ev.kind)) {
+    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'align-suites', 'tick'].includes(ev.kind)) {
       await releaseStaleLocks(ownerLogin, { dispatch: true }).catch((e) => log(`stale locks: ${e.message}`));
     }
     // A PR in conflict with main gets no pull_request event at all, and GitHub's scheduled tick is too rare to
     // count on (a few runs a day): every event the relay sees looks for a PR stuck that way.
-    const own = ['dispatch', 'preview-check', 'prod-check'].includes(ev.kind); // the factory's own runs: nothing else to look at
+    const own = ['dispatch', 'preview-check', 'prod-check', 'align-suites'].includes(ev.kind); // the factory's own runs: nothing else to look at
     if (!own) await unstickConflicts().catch((e) => log(`conflicts: ${e.message}`));
     // For the same reason, every event also fills the free places: a feature leaving its questions (« go »), an agent's
     // comment or a label change lets a waiting card start now instead of hours later at the next tick.
@@ -310,7 +314,7 @@ export function eventsPart(ctx) {
     // a day behind (2026-11-06), its agents still announcing 50 min to 2 h for 20-minute builds.
     if (!own) await syncIfBehind().catch((e) => log(`sync check: ${e.message}`));
     await notifyWaiting();
-    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'tick'].includes(ev.kind)) await wakeGuard();
+    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'align-suites', 'tick'].includes(ev.kind)) await wakeGuard();
     return result;
   }
 
@@ -357,6 +361,10 @@ export function eventsPart(ctx) {
       outputs.agentLevel = await agentLevel(ev.payload);
       outputs.heads = await cardHeads(ev.payload);
       return { action: { type: 'agent' }, outputs };
+    }
+    if (ev.kind === 'align-suites') {
+      await ensureSuitesCard({ asked: true });
+      return { action: { type: 'align-suites' }, outputs };
     }
     if (ev.kind === 'preview-check' || ev.kind === 'prod-check') {
       const which = ev.kind === 'preview-check' ? 'preview' : 'production';

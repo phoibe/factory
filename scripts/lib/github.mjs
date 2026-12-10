@@ -385,7 +385,9 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     },
     // The project's factory runs that failed lately, their jobs, and a re-run of their failed jobs (same event again).
     failedRuns: async (workflow) => (await request('GET', `/repos/{repo}/actions/workflows/${workflow}/runs?status=failure&per_page=100&created=${encodeURIComponent(`>${new Date(Date.now() - 24 * 3600_000).toISOString().slice(0, 19)}Z`)}`))?.workflow_runs || [], // one page: the failures of one workflow in the last 24 hours
-    runJobs: async (id) => (await request('GET', `/repos/{repo}/actions/runs/${id}/jobs?per_page=50`))?.jobs || [], // one page: a factory run has a handful of jobs
+    runJobs: async (id) => (await request('GET', `/repos/{repo}/actions/runs/${id}/jobs?per_page=100`))?.jobs || [], // one page: a factory run has a handful of jobs, a test workflow far fewer than 100
+    // Issue #783: the project's latest runs, all workflows, newest first (its branch suites are looked for there).
+    recentRuns: async () => (await request('GET', '/repos/{repo}/actions/runs?exclude_pull_requests=true&per_page=100'))?.workflow_runs || [], // one page: only the newest run of each suite counts, the 100 newest hold them
     // The project's factory runs under way (issue #740): a checks pass may wait there for hours for the dev server.
     activeRuns: async (workflow) => (await request('GET', `/repos/{repo}/actions/workflows/${workflow}/runs?status=in_progress&per_page=100`))?.workflow_runs || [], // one page: only a handful of factory runs are under way at once
     // Issue #754: the runs of a workflow not completed (queued, waiting for a runner, running), each once.

@@ -23,7 +23,8 @@ const NOTES = [
   { note: '<!-- factory-prod-check -->\n<!-- factory-redo-of #9 abcdef1 -->', found: (i) => !!redoOf(i.body) },
   ...['<!-- factory-reopen {"at":1} -->', '<!-- factory-redo-recheck {"n":1} -->', '<!-- factory-revert -->',
     '<!-- factory-revert-redo #9 -->', '<!-- factory-nothing-to-test -->', '<!-- factory-version-tag v1 -->',
-    '<!-- factory-stack-delivery -->', '<!-- factory-split -->', '<!-- factory-image: attachments/1/a.png -->']
+    '<!-- factory-stack-delivery -->', '<!-- factory-split -->', '<!-- factory-image: attachments/1/a.png -->',
+    '<!-- factory-machine-suites -->', '<!-- factory-decided -->']
     .map((note) => ({ note, found: has })),
 ];
 const VISIBLE = 'Texte visible ![i](https://x/i.png)';

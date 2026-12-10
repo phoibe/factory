@@ -13,7 +13,7 @@ import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { PREVIEW_STEPS } from './frozen.mjs';
 import { frozenCause, FROZEN_BLOCKED_MARKER } from '../lib/frozen.mjs';
 import { isTickRun } from '../lib/tick.mjs';
-import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue } from './shared.mjs';
+import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
 
 // The factory's files never change while it runs: their fingerprint is read from disk once per process.
 let factoryFingerprint = null;
@@ -44,6 +44,7 @@ export function watchPart(ctx) {
   const syncPreprod = (...a) => ctx.syncPreprod(...a);
   const settledPr = (...a) => ctx.settledPr(...a);
   const syncVersionTag = (...a) => ctx.syncVersionTag(...a);
+  const ensureSuitesCard = (...a) => ctx.ensureSuitesCard(...a);
   const ensureStackSheet = (...a) => ctx.ensureStackSheet(...a);
   const ensureHunt = (...a) => ctx.ensureHunt(...a);
   const unstickRedos = (...a) => ctx.unstickRedos(...a);
@@ -202,6 +203,9 @@ export function watchPart(ctx) {
     await ensureHunt(closed).catch((e) => log(`hunt: ${e.message}`));
     await syncPreprod().catch((e) => log(`${PREPROD_BRANCH}: ${e.message}`));
     await syncVersionTag().catch((e) => log(`version tag: ${e.message}`));
+    // Issue #783: the project's own suites on the dev server that take it without their turn. The log names neither
+    // the repository nor a workflow (the error's path does): its status only.
+    await ensureSuitesCard().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`machine suites: not checked (${errorCode(e)})`); });
   }
 
   // A relay run stopped by GitHub's « too many requests » or an outage (issue #490) left its event undone: re-running its failed jobs replays

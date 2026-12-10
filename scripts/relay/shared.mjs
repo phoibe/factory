@@ -144,3 +144,8 @@ export const sentLine = (n, version) => `${version ? `Version ${version} envoyé
 export const CHECK_IT_YOURSELF = 'Pour vous en assurer, ouvrez-le dans quelques minutes : vous devriez y voir ces changements.';
 // Text safe inside a Markdown link's [text]: its brackets, backslashes, backticks and angle brackets are escaped.
 export const linkText = (text) => String(text).replace(/[\\[\]`<>]/g, (c) => `\\${c}`);
+
+// What a log may say of a failure: its HTTP status, never the path (it names the repository and the workflows).
+export function errorCode(e) {
+  return /\b[1-5]\d\d\b/.exec(String(e?.message || e))?.[0] || 'error';
+}

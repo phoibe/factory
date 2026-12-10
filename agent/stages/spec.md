@@ -49,6 +49,11 @@ terminé par la ligne de `node .factory/scripts/upstream.mjs <n> <fichier>`, et 
    Une spec écrite avec les questions sautées n'est en principe pas sensible (sinon les questions auraient été posées) ;
    si en l'écrivant tu découvres un point sensible, demande quand même la validation. Les évidences de « Ce que j'ai
    décidé pour vous » ne sont pas des hypothèses importantes non confirmées.
+   **Demande déjà décidée** (la description contient `<!-- factory-decided -->`) : pas de questions, une spec courte
+   tirée de la description, publiée pour information et jamais à valider, même si l'étape
+   « validation de chaque spec » est active et même si elle te semble sensible : termine-la comme « Pas à valider »
+   ci-dessous, et pose
+   `factory:spec-review` puis `factory:auto-go` (étape 5).
    - **À valider** : termine par « Répondez « go » pour lancer la construction, ou dites-moi ce qu'il faut
      changer. » (et, si la validation est désactivée, dis en une phrase pourquoi tu demandes quand même).
    - **Pas à valider** : termine par « Je lance la construction sans attendre votre validation (réglage du
