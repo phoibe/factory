@@ -471,3 +471,37 @@ test('the agent is told to stop and say so when the lock cannot be set up', () =
   assert.ok(line && line.includes('Cas : #733'), line);
   assert.ok(existsSync(new URL('../test/lock-multi.test.mjs', import.meta.url)));
 });
+
+// --- Issue #738: on an organisation's project, a member who can only read is an outsider ---
+import { OUTSIDER_TITLE } from '../agent/scripts/thread.mjs';
+
+const ORG_PROJECT = { full_name: 'acme/app', private: false, owner: { login: 'acme', type: 'Organization' } };
+const orgThread = (login, project = ORG_PROJECT) => ({
+  'repos/acme/app': project,
+  'repos/acme/app/issues/7': issue({ number: 7, user: { login, type: 'User' }, author_association: 'MEMBER', title: 'Un titre' }),
+  'repos/acme/app/issues/7/comments?per_page=100&page=1': [msg(1, login, 'MEMBER', SECRET)],
+  'repos/acme/app/issues/7/comments?per_page=100&page=2': [],
+  'repos/acme/app/collaborators/reader/permission': { permission: 'read', role_name: 'read' },
+  'repos/acme/app/collaborators/boss/permission': { permission: 'admin', role_name: 'admin' },
+});
+
+test("a read-only member's message and description are left aside on an organisation project", () => {
+  const res = main(['7', '--repo', 'acme/app'], { gh: fakeGh(orgThread('reader')).gh });
+  assert.equal(res.code, 0, res.err);
+  assert.ok(res.out.includes(LEFT_ASIDE), res.out);
+  assert.ok(res.out.includes(OUTSIDER_TITLE), res.out);
+  assert.ok(!leaks(res.out), res.out);
+  const boss = main(['7', '--repo', 'acme/app'], { gh: fakeGh(orgThread('boss')).gh });
+  assert.equal(boss.code, 0, boss.err);
+  assert.match(boss.out, /bouton rouge/);
+  assert.ok(!boss.out.includes(OUTSIDER_TITLE));
+});
+
+test('a personal project asks no permission', () => {
+  const answers = orgThread('carol', { ...ORG_PROJECT, owner: { login: 'acme', type: 'User' } });
+  answers['repos/acme/app/issues/7/comments?per_page=100&page=1'] = [msg(1, 'carol', 'COLLABORATOR', SECRET)];
+  const { gh, calls } = fakeGh(answers);
+  const res = main(['7', '--repo', 'acme/app'], { gh });
+  assert.match(res.out, /bouton rouge/);
+  assert.ok(!calls.some((p) => p.includes('/collaborators/')), calls.join('\n'));
+});

@@ -167,6 +167,46 @@ export function apiUrl(path) {
   return full;
 }
 
+// Issue #738: what trust depends on in an answer (every author's association and every `untrusted` mark), as one
+// string. An unchanged answer (304) checked again with other rights differs here, so the screen draws it again.
+export function trustMarks(data) {
+  const out = [];
+  const walk = (v) => {
+    if (Array.isArray(v)) { for (const x of v) walk(x); return; }
+    if (!v || typeof v !== 'object') return;
+    if ('author_association' in v) out.push(v.author_association);
+    if (v.untrusted) out.push('!');
+    for (const k in v) if (v[k] && typeof v[k] === 'object') walk(v[k]);
+  };
+  walk(data);
+  return out.join(',');
+}
+
+// Issue #738: who can write in an organisation's project, asked to GitHub (`ask(repo, login)` → true/false) and kept
+// five minutes per project and person, so that rights taken away show within minutes. A personal project asks
+// nothing. A failure never trusts and is not kept: the next read asks again. The entry is set before any wait, so two
+// reads at the same time share one question.
+export const WRITERS_TTL_MS = 5 * 60_000;
+export function writerMemo({ ask, now = Date.now, ttlMs = WRITERS_TTL_MS }) {
+  const known = new Map();
+  return {
+    isWriter(repo, login, personal) {
+      if (personal === true) return Promise.resolve(true);
+      const key = `${repo} ${String(login).toLowerCase()}`;
+      const hit = known.get(key);
+      if (hit && now() - hit.at <= ttlMs) return hit.ok;
+      const entry = { at: now(), ok: null };
+      entry.ok = Promise.resolve().then(() => ask(repo, login)).then((yes) => yes === true, () => {
+        if (known.get(key) === entry) known.delete(key);
+        return false;
+      });
+      known.set(key, entry);
+      return entry.ok;
+    },
+    clear() { known.clear(); },
+  };
+}
+
 // Phone link (issue #736, ADR 0055): the dashboard address with a non-secret « this is a phone » mark, never a token,
 // and never the page's query either (it could hold one).
 export const phoneLink = (pageUrl) => {

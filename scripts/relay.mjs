@@ -95,7 +95,8 @@ async function main() {
   const relay = createRelay({ gh, repo, config, env: process.env });
   if (command === 'decide') {
     const payload = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-    const ev = eventFromPayload(process.env.GITHUB_EVENT_NAME, payload);
+    // Issue #738: a read-only member of an organisation's project is an outsider in the event too.
+    const ev = eventFromPayload(process.env.GITHUB_EVENT_NAME, await gh.writersOnly(payload));
     // A stranger's comment, or his own request opened, closed or reopened, decides nothing: it never waits for the lock
     // nor delays the owner's events behind it.
     if (strangerMessage(ev)) console.log("decision: ignore (message ou demande de quelqu'un d'autre que le propriétaire)");

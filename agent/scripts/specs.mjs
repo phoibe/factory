@@ -31,6 +31,63 @@ export const trusted = (c, owner) => {
   return Boolean(login) && (login === String(owner).toLowerCase() || ['github-actions[bot]', 'claude[bot]'].includes(login)
     || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c?.author_association));
 };
+
+// Issue #738: on an organisation's project, a member or collaborator counts only when GitHub says they can write
+// (write, maintain, admin); read, triage, none or no answer never do. Same rule as scripts/lib/trust.mjs.
+export const READ_ONLY = 'READ_ONLY';
+const WRITE_ROLES = ['admin', 'maintain', 'write'];
+export const canWrite = (answer) => WRITE_ROLES.includes(answer?.permission) || WRITE_ROLES.includes(answer?.role_name);
+
+// The question « can this person write in the project? », asked of GitHub through `getJson(path)`. Lazy: nothing is read
+// before the first question. A personal project (owner of type User) asks nothing: everyone it lists can write. A failed
+// read is tried once more right away; if it fails again, the repository counts as an organisation's (its permission
+// question is asked) and the person as one who cannot write, for this question only: never trusted by default, never
+// kept, so a passing failure does not demote the owner for the whole check. A real answer is kept for this check (one
+// script process = one pass): the repository's owner, GitHub's permission, or a 404 (not a collaborator).
+const statusOf = (e) => Number(/HTTP (\d{3})/.exec(`${e?.message ?? ''} ${e?.stderr ?? ''}`)?.[1]) || null;
+function readTwice(getJson, path) {
+  try { return { value: getJson(path) }; } catch { /* asked again below */ }
+  try { return { value: getJson(path) }; } catch (e) { return { failed: true, gone: statusOf(e) === 404 }; }
+}
+
+export function writerCheck(getJson, repo, { project } = {}) {
+  let personal = project === undefined ? null : project?.owner?.type === 'User';
+  const answers = new Map();
+  return (login) => {
+    let mine = personal;
+    if (mine === null) {
+      const read = readTwice(getJson, `repos/${repo}`);
+      mine = !read.failed && read.value?.owner?.type === 'User';
+      if (!read.failed || read.gone) personal = mine;
+    }
+    if (mine) return true;
+    const key = String(login).toLowerCase();
+    if (!answers.has(key)) {
+      const read = readTwice(getJson, `repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`);
+      if (read.failed && !read.gone) return false;
+      answers.set(key, !read.failed && canWrite(read.value));
+    }
+    return answers.get(key);
+  };
+}
+
+const isBotUser = (user) => user?.type === 'Bot' || /\[bot\]$/i.test(String(user?.login || ''));
+// An item (or a flat list of them) whose author is a member or collaborator who cannot write comes back as a copy with
+// `author_association: READ_ONLY`, so trusted() sees an outsider. The owner, bots and other associations are never asked
+// about. Never mutates: the same reference comes back when nothing changed.
+export function writersOnly(items, owner, isWriter) {
+  if (Array.isArray(items)) {
+    let changed = false;
+    const out = items.map((v) => { const c = writersOnly(v, owner, isWriter); if (c !== v) changed = true; return c; });
+    return changed ? out : items;
+  }
+  if (!items || typeof items !== 'object') return items;
+  const login = String(items.user?.login || '');
+  if (!login || !['MEMBER', 'COLLABORATOR'].includes(items.author_association)) return items;
+  if (login.toLowerCase() === String(owner).toLowerCase() || isBotUser(items.user)) return items;
+  return isWriter(login) ? items : { ...items, author_association: READ_ONLY };
+}
+
 export function latestSpec(comments, owner = null) {
   return [...(comments || [])].filter((c) => /^<!-- factory-spec -->\s*$/m.test(String(c.body || '')))
     .filter((c) => owner == null || trusted(c, owner)).at(-1) || null;
@@ -130,9 +187,14 @@ export function defaultGh(path, { exec = execFileSync } = {}) {
   }
 }
 
-export async function saveSpec({ dir, repo, n, gh = defaultGh }) {
+// The `gh(args)` style of alive, plan-limit and release as a `getJson(path)` for writerCheck.
+export const argsJson = (gh) => (path) => JSON.parse(gh(['api', path]) || 'null');
+
+// `check`: can this person write in the project (issue #738)? A read-only member's spec never counts.
+export async function saveSpec({ dir, repo, n, gh = defaultGh, check = writerCheck(defaultGh, repo) }) {
   const issue = await gh(`repos/${repo}/issues/${n}`);
-  const spec = latestSpec(await gh(`repos/${repo}/issues/${n}/comments`), repo.split('/')[0]);
+  const owner = repo.split('/')[0];
+  const spec = latestSpec(writersOnly(await gh(`repos/${repo}/issues/${n}/comments`), owner, check), owner);
   if (!spec) throw new Error(`la demande #${n} n'a aucune spec validée (commentaire ${SPEC_MARK})`);
   const existing = findSpecFile(dir, n);
   const keep = existing ? parseSpec(readFileSync(join(dir, DIR, existing), 'utf8')).modifiedBy : [];

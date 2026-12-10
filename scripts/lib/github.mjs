@@ -1,6 +1,6 @@
 // Minimal GitHub REST client on fetch. `request` is the only network call, so tests can fake it.
-import { rateLimitDelay, RateLimited, MAX_PAUSE_MS, markGitHubDown } from './ratelimit.mjs';
-import { trustNotes, trustBodies } from './trust.mjs';
+import { rateLimitDelay, RateLimited, MAX_PAUSE_MS, markGitHubDown, isGitHubDown, isRateLimited } from './ratelimit.mjs';
+import { trustNotes, trustBodies, writersOnly, canWrite } from './trust.mjs';
 import { LIVE_REF } from './version-tag.mjs';
 const HTML = 'application/vnd.github.full+json';
 
@@ -63,8 +63,9 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     const route = `GET ${routeOf(url)}`;
     use.routes[route] = (use.routes[route] || 0) + 1;
   }
+  // The login after `collaborators/` (issue #738) is one route, whoever is asked.
   const routeOf = (url) => url.replace(api, '').split('?')[0].replace(`/repos/${repo}`, '/repos/{repo}')
-    .split('/').map((part) => (/^\d+$/.test(part) ? ':n' : /^[0-9a-f]{40}$/.test(part) ? ':sha' : part)).join('/');
+    .split('/').map((part, i, parts) => (parts[i - 1] === 'collaborators' ? ':login' : /^\d+$/.test(part) ? ':n' : /^[0-9a-f]{40}$/.test(part) ? ':sha' : part)).join('/');
   async function sendRaw(method, url, init, guard) {
     let pauses = 0;
     for (let attempt = 0; ; attempt++) {
@@ -115,14 +116,41 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
   // no effect. Every answer goes through here, so no method and no caller of request/paginate can skip it. An
   // unreadable repository counts as public.
   // Only a project known to be private (`false`) is left as is: an unknown visibility (null) counts as public.
+  // The repository is read once per client (its visibility, and whether a person or an organisation owns it); a failed
+  // read is not kept.
+  let info = null;
+  const repoInfo = () => (info ||= rawRequest('GET', '/repos/{repo}').catch((e) => { info = null; throw e; }));
   let visibility = isPublic === undefined || isPublic === null ? null : Promise.resolve(isPublic !== false);
-  const publicRepo = () => (visibility ||= rawRequest('GET', '/repos/{repo}').then((r) => !r?.private, (e) => { visibility = null; throw e; }));
+  const publicRepo = () => (visibility ||= repoInfo().then((r) => !r?.private, (e) => { visibility = null; throw e; }));
   const owner = repo.split('/')[0];
-  async function guard(data) {
-    const clean = trustBodies(data, owner);
-    return clean === data || !(await publicRepo()) ? data : clean;
+  // Issue #738: whether a member or collaborator can write in the project, asked once per person by this client (one
+  // client = one relay pass: rights removed since the last pass are seen by the next one). A personal project asks
+  // nothing; an unreadable repository counts as an organisation's. GitHub down or the rate limit stops the step (it is
+  // replayed, and the failure is not kept); any other refusal, or a 404 (not on the project), is « cannot write ».
+  const writers = new Map();
+  async function askWriter(login) {
+    const project = await repoInfo().catch(() => null);
+    if (project?.owner?.type === 'User') return true;
+    try { return canWrite(await rawRequest('GET', `/repos/{repo}/collaborators/${encodeURIComponent(login)}/permission`)); } catch (e) {
+      if (isGitHubDown(e) || isRateLimited(e)) throw e;
+      return false;
+    }
   }
-  const request = async (method, path, body, accept) => guard(await rawRequest(method, path, body, accept, method !== 'GET' ? assertTurn : undefined));
+  const isWriter = (login) => {
+    const key = String(login).toLowerCase();
+    if (!writers.has(key)) writers.set(key, askWriter(login).catch((e) => { writers.delete(key); throw e; }));
+    return writers.get(key);
+  };
+  const onlyWriters = (data) => writersOnly(data, owner, isWriter);
+  // Only a read's answer is checked for write permission: no trust decision uses a write's answer (its author is the
+  // relay itself, or only its number, id or sha is read), and GitHub down on the question after a write that went
+  // through would stop the step, so that its replay wrote a second time.
+  async function guard(data, method = 'GET') {
+    const seen = method === 'GET' ? await onlyWriters(data) : data;
+    const clean = trustBodies(seen, owner);
+    return clean === seen || !(await publicRepo()) ? seen : clean;
+  }
+  const request = async (method, path, body, accept) => guard(await rawRequest(method, path, body, accept, method !== 'GET' ? assertTurn : undefined), method);
   const paginate = async (...args) => guard(await rawPaginate(...args));
   // Follows the Link header so long histories (events, comments) are read in full.
   // `key`: the list sits in that field of an object that announces its `total_count` (the Actions API's runs and jobs);
@@ -231,6 +259,8 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
   };
   return {
     usage: () => structuredClone(use),
+    // Any GitHub answer (a webhook payload too) with its read-only members downgraded (issue #738), see guard.
+    writersOnly: onlyWriters,
     queueLock,
     assertTurn,
     getState,
