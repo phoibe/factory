@@ -5,13 +5,14 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
 0. **Estimation de durée.** Avant de commencer, évalue honnêtement la taille de la feature (`small`, `medium` ou `large`,
    voir « Taille d'une demande » dans AGENT.md : si le propriétaire l'a donnée ou corrigée dans l'issue, reprends la sienne)
    et le temps de travail réaliste qu'il te reste, en minutes, sous forme de fourchette (ni marge de sécurité excessive, ni
-   vœu pieux ; le haut ne dépasse pas 2,5 fois le bas). Publie-la en commentaire sur l'issue, avec en 2e ligne le marqueur
+   vœu pieux ; le haut ne dépasse pas 2 fois le bas). Publie-la en commentaire sur l'issue, avec en 2e ligne le marqueur
    `<!-- factory-estimate size=<taille> min=<bas> max=<haut> -->` et une phrase en français pour le propriétaire
    (ex. « Je pense que c'est une petite feature : entre 10 et 20 min »). Le tableau lit ce marqueur.
    **Repères mesurés** (de la spec validée à la PR ouverte, revue et passe design comprises) : une petite feature
-   prend 5 à 20 min, une moyenne 15 à 30 min, une grosse 30 à 60 min. Les estimations passées étaient 2 à 3 fois
-   trop hautes (« 40 à 90 min » pour des features faites en 10 à 25 min) : pars de ces repères, pas d'un temps humain. Si en cours de route
-   tu dépasses le haut de ta fourchette, publie une nouvelle estimation (même format) pour ce qu'il reste à faire.
+   prend environ 12 min, une moyenne environ 25 min, une grosse environ 45 min. Les estimations passées étaient 2 à 3 fois
+   trop hautes (« 40 à 90 min » pour des features faites en 10 à 25 min) : pars de ces repères, pas d'un temps humain.
+   Ensuite le tableau tient seul le temps restant et suit ta phase d'après le journal (le `[kind:…]` de tes
+   sous-agents) : rien à publier pour cela. Ne republie une estimation que si la taille change.
 0 bis. **Rattrapage des documents du projet** : si `grill-with-docs` est installé, lis la partie « Rattrapage » de
    `.factory/stages/docs.md` et fais-la d'abord si le projet n'a pas encore de glossaire (une seule fois par projet).
 0 ter. **Classement design**, seulement si la demande change l'interface : classe-la dès cette première lecture,
@@ -37,9 +38,9 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
      ordres de bourse. Si elle touche finalement plus de 3 fichiers de
      code, elle devient moyenne : lance `node .factory/scripts/journal-check.mjs lane exit files`, fais écrire le plan
      avant la PR (le verrou le demande) et publie une nouvelle estimation
-     `size=medium` (même format), sans déranger le propriétaire. Un sujet sensible ou les ordres de bourse découverts
+     `size=medium` (même format, la taille a changé), sans déranger le propriétaire. Un sujet sensible ou les ordres de bourse découverts
      en route : `node .factory/scripts/journal-check.mjs lane exit sensitive`, puis les étapes 4 ter et 5 bis et les
-     tours habituels. Quelle que soit la raison de la sortie (`files`, `sensitive` ou `short-check`), publie une nouvelle estimation (même format) pour ce qu'il reste à faire, pour que la carte l'affiche ;
+     tours habituels (sans nouvelle estimation : la taille ne change pas) ;
    - **moyenne** (si l'étape plan est active) : un sous-agent du rôle `plan` (description `[role:plan] [kind:plan] Plan`)
      écrit le plan (skill `writing-plans`),
      court, enregistré dans `docs/plans/issue-<n>.md` ; puis **un seul** sous-agent du rôle `code` l'exécute
@@ -148,7 +149,7 @@ Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`)
    **Sur la voie rapide** (étape 3), après les corrections de la relecture finale, pas de `review-round` : **un seul
    contrôle court** (`[role:review] [kind:short-check] Contrôle court`, voir « Voie rapide : le contrôle court » dans
    le guide). Rien de prouvé : l'étape est finie. Un problème prouvé et confirmé : lance
-   `node .factory/scripts/journal-check.mjs lane exit short-check`, publie une nouvelle estimation (même format, étape 0), fais-le corriger, puis les tours habituels
+   `node .factory/scripts/journal-check.mjs lane exit short-check`, fais-le corriger, puis les tours habituels
    (`[kind:review-round] Tour 2`…), 3 au plus **en comptant celui déjà fait**. Passe design et captures
    (étapes 6 et 9) inchangées.
    S'il reste après le dernier tour un problème bloquant confirmé qui lancerait un tour (un écart avec la spec ou une

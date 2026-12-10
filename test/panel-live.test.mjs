@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stepsFor, progress, laneFor, actionFor, moves, agoText, statusText, pollDelay, timeLine, isIdle, cardChanges, yoursList, offersYesToAll, yesToAllRound, relaunchWaits, planLimitWaits, agentQuiet, lastSign, QUIET_MINUTES } from '../panel/live.mjs';
+import { stepsFor, progress, laneFor, actionFor, moves, agoText, statusText, pollDelay, timeLine, stepName, PHASE_WORDS, isIdle, cardChanges, yoursList, offersYesToAll, yesToAllRound, relaunchWaits, planLimitWaits, agentQuiet, lastSign, QUIET_MINUTES } from '../panel/live.mjs';
 import { writeRelaunch } from '../panel/relaunch.mjs';
 import { all } from './panel-source.mjs';
 
@@ -57,7 +57,11 @@ test('pollDelay is 8 s when active, 30 s when idle, and backs off after failures
 test('timeLine gives one short line per lane', () => {
   const clock = () => '00:17';
   assert.equal(timeLine({ status: 'working', nextLow: 20, nextHigh: 40, next: 28, total: 40, endAt: 1 }, clock), 'Entre 20 et 40 min avant la suite');
-  assert.equal(timeLine({ status: 'working', overrun: true, nextLow: 0, nextHigh: 0 }, clock), 'Plus long que prévu · nouvelle estimation en cours');
+  const over = timeLine({ status: 'working', overrun: true, next: 70, nextLow: 70, nextHigh: 70 }, clock);
+  assert.match(over, /^Plus long que prévu · encore environ \d/);
+  assert.equal(over, 'Plus long que prévu · encore environ 1 h 10'); // fixed by spec #770
+  assert.doesNotMatch(over, /nouvelle estimation/);
+  assert.equal(timeLine({ status: 'working', nextLow: 5, nextHigh: 5, next: 5 }, clock), 'Environ 5 min avant la suite');
   assert.equal(timeLine({ status: 'yours', total: 61 }, clock), 'Ensuite ~1 h 01 de travail des agents');
   assert.equal(timeLine({ status: 'queued' }, clock), "Démarre dès qu'une place se libère");
 });
@@ -345,4 +349,15 @@ test('lastSign: the later of the sign of life and the lock, only when the card h
   assert.equal(lastSign(at('09:00'), events, 571), at('10:39'), 'a new run started after an old note');
   assert.equal(lastSign(null, events, 570), null);
   assert.equal(lastSign(at('10:08'), [], 570), at('10:08'));
+});
+
+// Issue #770: the step line names the agent's phase during a build.
+test('stepName names the phase of the build when known', () => {
+  const p = { index: 2, total: 6, name: 'Construction' };
+  assert.equal(stepName(p, { phase: 'relecture' }), 'Étape 3/6 · Construction · relecture');
+  assert.equal(stepName(p, { phase: 'ecriture' }), 'Étape 3/6 · Construction · écriture');
+  assert.equal(stepName(p), 'Étape 3/6 · Construction');
+  assert.equal(stepName(p, { phase: 'nope' }), 'Étape 3/6 · Construction');
+  assert.equal(stepName(p, { upcoming: true }), 'Étape 3/6 · Construction à venir');
+  assert.deepEqual(Object.keys(PHASE_WORDS), ['plan', 'ecriture', 'relecture', 'captures']);
 });

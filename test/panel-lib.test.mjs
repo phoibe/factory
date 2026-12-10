@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenCreateUrl, sessionKeys, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, issuesUrl, chatServerUrl, chatServerAddress, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
+import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenCreateUrl, sessionKeys, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, phaseFrom, issuesUrl, chatServerUrl, chatServerAddress, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
 
 test('columnFor picks the most urgent state', () => {
   assert.equal(columnFor(['factory:feature', 'factory:grilling']), 'grilling');
@@ -508,4 +508,18 @@ test('the GitHub token only goes to https://api.github.com (security pass #732)'
   const src = readFileSync(new URL('../panel/github.mjs', import.meta.url), 'utf8');
   const api = src.match(/export async function api\([^]*?\n\}\n/)?.[0] || '';
   assert.match(api, /fetch\(apiUrl\(path\)/, 'panel/github.mjs api() must build its address with apiUrl(path) from panel/lib.mjs, so the token never leaves https://api.github.com');
+});
+
+// Issue #770: the agent's phase, from the factory's session comment only.
+test('phaseFrom reads the phase note of the factory comment only', () => {
+  const note = (phase, at, login = 'github-actions[bot]', session = true) => ({ user: { login },
+    body: `${session ? '<!-- factory-session -->\n' : ''}Dernier lancement\n<!-- factory-alive 2026-12-02T10:08:00Z -->\n<!-- factory-phase ${phase} ${at} -->` });
+  assert.deepEqual(phaseFrom([{ body: 'ok', user: { login: 'o' } }, note('relecture', '2026-12-02T10:08:00Z')]), { phase: 'relecture', at: Date.parse('2026-12-02T10:08:00Z') });
+  assert.equal(phaseFrom([note('relecture', '2026-12-02T10:08:00Z', 'o')]), null);
+  assert.equal(phaseFrom([note('relecture', '2026-12-02T10:08:00Z', 'stranger')]), null);
+  assert.equal(phaseFrom([note('relecture', '2026-12-02T10:08:00Z', 'github-actions[bot]', false)]), null);
+  assert.equal(phaseFrom([note('sieste', '2026-12-02T10:08:00Z')]), null);
+  assert.equal(phaseFrom([note('plan', 'pas-une-date')]), null);
+  assert.equal(phaseFrom([]), null);
+  assert.equal(phaseFrom(undefined), null);
 });

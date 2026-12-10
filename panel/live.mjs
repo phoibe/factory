@@ -186,9 +186,17 @@ export function syncTimes(old, fresh) {
 export function timeLine(e) {
   if (e.status === 'queued') return "Démarre dès qu'une place se libère";
   if (e.status === 'yours') return `Ensuite ~${humanMinutes(e.total)} de travail des agents`;
-  if (e.overrun) return 'Plus long que prévu · nouvelle estimation en cours';
+  // Issue #770: past the expected end, the board's own figure of what is left (never a promise of a new one).
+  if (e.overrun) return `Plus long que prévu · encore environ ${humanMinutes(e.next)}`;
   const text = rangeText(e.nextLow, e.nextHigh);
   return `${text[0].toUpperCase()}${text.slice(1)} avant la suite`;
+}
+
+// Issue #770: the phase of a build, as the card's step line names it (« Étape 3/6 · Construction · relecture »).
+export const PHASE_WORDS = { plan: 'plan', ecriture: 'écriture', relecture: 'relecture', captures: 'captures' };
+export function stepName(p, { upcoming = false, phase = null } = {}) {
+  const word = Object.hasOwn(PHASE_WORDS, phase ?? '') ? ` · ${PHASE_WORDS[phase]}` : '';
+  return `Étape ${p.index + 1}/${p.total} · ${p.name}${word}${upcoming ? ' à venir' : ''}`;
 }
 
 // What waits for the owner, oldest wait first. reply 'go' = a plain « go » answers it (the spec), 'ok' = a plain « ok »

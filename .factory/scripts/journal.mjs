@@ -31,6 +31,9 @@ export function designEntry(cmd = '') {
   return m ? { kind: 'design', scope: m[1] } : null;
 }
 
+// Issue #770: taking the screenshots is the « captures » phase of a build (alive.mjs tells the board).
+export const shotsEntry = (cmd = '') => (/(?:^|[\s;&|(])node\s+\S*shots\.mjs\s+capture(?=[\s;&|)]|$)/.test(withoutHeredocs(cmd)) ? { kind: 'shots' } : null);
+
 // Case matters: node --test prints « # fail 0 » on a green run.
 export const FAILED_TEXT = /(\b[1-9]\d* (?:failed|failing)\b|\bFAIL\b|Tests?:\s+[1-9]\d* failed|^not ok\b|^# fail [1-9]|\bERR!|exit code [1-9])/m;
 
@@ -98,9 +101,11 @@ function responseFailed(res) {
 export function bashEntries(cmd, failed) {
   const design = designEntry(cmd);
   const test = isTestCommand(cmd);
+  const shots = shotsEntry(cmd);
   return [
     ...(design && (test || !failed) ? [design] : []),
     ...(test ? [{ kind: 'test', cmd: shownCommand(cmd), ok: !failed }] : []),
+    ...(shots ? [shots] : []),
   ];
 }
 

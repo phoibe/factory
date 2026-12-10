@@ -220,7 +220,7 @@ test('the journal check lists the fast-lane steps', () => {
 });
 
 // Task 3: the stage texts.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 const read = (f) => readFileSync(new URL(`../agent/${f}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
 const from = (text, start, end) => { const i = text.indexOf(start); assert.ok(i >= 0, start); const k = end ? text.indexOf(end, i + start.length) : -1; return text.slice(i, k < 0 ? undefined : k); };
 const has = (text, parts) => { for (const p of parts) assert.ok(text.includes(p), p); };
@@ -251,10 +251,18 @@ test('build.md: the three other ways out', () => {
   has(small, ['lane exit files', 'size=medium', 'lane exit sensitive', '4 ter', '5 bis']);
 });
 
-test('build.md: leaving the fast lane for any reason publishes a new estimate', () => {
+// Issue #770: the board keeps the remaining time itself; the agent republishes an estimate only when the size changes.
+test('build.md: only a size change republishes an estimate', () => {
   const small = from(read('stages/build.md'), '- **petite** :', '- **moyenne**');
-  has(small, ['Quelle que soit la raison de la sortie (`files`, `sensitive` ou `short-check`), publie une nouvelle estimation (même format) pour ce qu\'il reste à faire']);
-  has(from(read('stages/build.md'), 'lane exit short-check', 'Passe design'), ['nouvelle estimation']);
+  has(small, ['lane exit files', 'size=medium']);
+  for (const f of readdirSync(new URL('../agent/stages/', import.meta.url)).filter((n) => n.endsWith('.md'))) {
+    const text = read(`stages/${f}`);
+    assert.doesNotMatch(text, /dépasses le haut de ta fourchette/, f);
+    assert.ok(!text.includes('Quelle que soit la raison de la sortie'), f);
+  }
+  assert.doesNotMatch(from(read('stages/build.md'), 'lane exit short-check', 'Passe design'), /nouvelle estimation/);
+  const step0 = from(read('stages/build.md'), '0. **Estimation de durée.**', '0 bis.');
+  assert.ok(step0.includes('2 fois') && !step0.includes('2,5 fois'), step0);
 });
 
 test('bugfix.md: the analysis says whether the bug is simple, and a simple bug takes the fast lane', () => {

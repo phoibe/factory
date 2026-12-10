@@ -102,3 +102,10 @@ test('the hook writes both entries of one chained call to the journal', () => {
   const lines = readFileSync(join(dir, '.factory/journal', `${session}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((e) => [e.kind, e.id]), [['design', 'toolu_1'], ['test', 'toolu_1']]);
 });
+
+// Issue #770: the screenshots give the board its « captures » phase.
+test('a screenshot capture is a « shots » entry, publishing them is not', () => {
+  assert.deepEqual(entriesFor(bashCall('node .factory/scripts/shots.mjs capture --base-url http://localhost:3000 --routes / --out /tmp/shots/after', { stdout: 'ok', exitCode: 0 }), now).map((e) => e.kind), ['shots']);
+  assert.deepEqual(entriesFor(bashCall('node .factory/scripts/shots.mjs publish --pr 9 --after /tmp/shots/after', { stdout: 'ok', exitCode: 0 }), now), []);
+  assert.deepEqual(entriesFor(bashCall("cat <<'EOF' > notes.md\nnode .factory/scripts/shots.mjs capture\nEOF", { stdout: '', exitCode: 0 }), now), []);
+});

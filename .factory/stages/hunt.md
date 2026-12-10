@@ -8,8 +8,8 @@ angle de la sécurité. Pas de questions, pas de spec à valider : le propriéta
 1. **Branche** `claude/issue-<n>-hunt` depuis `main` (à jour : `origin/main`).
 2. **Estimation de durée** : après avoir listé les notes et l'historique à lire (point 1 de la chasse), publie sur
    l'issue une estimation au même format que l'étape 0 de `build.md` (taille `medium`, ou `large` s'il y a beaucoup de
-   modifications sans note à lire, marqueur `factory-estimate`). Compte aussi la passe de sécurité. Si tu dépasses le haut de ta fourchette, publie une
-   nouvelle estimation pour ce qu'il reste.
+   modifications sans note à lire, marqueur `factory-estimate`). Compte aussi la passe de sécurité. Le tableau tient
+   ensuite seul le temps restant.
 3. **Chasse** : suis toute la partie « Chasse aux erreurs répétées » de `.factory/stages/audit.md` (points 1 à 9,
    entretien de la liste et idées pour la factory compris), sur cette branche. Puis suis la partie
    « Passe de sécurité » de `.factory/stages/audit.md` (points 1 à 6), sur la même branche. Pas de passe design et pas de

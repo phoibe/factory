@@ -1,12 +1,12 @@
-import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFrom, focusComment, openIssueCount, issuesLinkText, sessionFrom, aliveFrom, tabTitle, ideaItems, ideasToShow, deliveredIssue, releaseOutcome, releaseList, siteLink, changeTitle } from './lib.mjs';
+import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFrom, focusComment, openIssueCount, issuesLinkText, sessionFrom, aliveFrom, phaseFrom, tabTitle, ideaItems, ideasToShow, deliveredIssue, releaseOutcome, releaseList, siteLink, changeTitle } from './lib.mjs';
 import { answerForPr } from './answer.mjs';
-import { stageMinutes, estimate, humanMinutes, parseEstimate, buildingMinutes, kindParts } from './eta.mjs';
+import { history, groupOf, finishedCount, HISTORY, estimate, humanMinutes, parseEstimate, kindParts } from './eta.mjs';
 import { noteClick, noteReturn, pendingNow, untakenAnswer, heldCards, holdLine, goLabel, sentLine } from './pending.mjs';
-import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsParts, waitsEta, stillWaited, relaunchWaits, planLimitWaits, retriedLine, yesToAllRound, agentQuiet, lastSign, handedBackAt } from './live.mjs';
+import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, stepName, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsParts, waitsEta, stillWaited, relaunchWaits, planLimitWaits, retriedLine, yesToAllRound, agentQuiet, lastSign, handedBackAt } from './live.mjs';
 import { waitedFor } from './waits.mjs';
 import { readRelaunch, relaunchLine, planLimitLine } from './relaunch.mjs';
 import { retriedState } from './frozen.mjs';
-import { trustNotes } from './trust.mjs';
+import { trustNotes, trustedCard } from './trust.mjs';
 import { errorText } from './errors.mjs';
 import { projectDot, blockedNumbers } from './projects.mjs';
 import { $, store, app, el, toast, onReset, shown, selectTab, openBoardGate, provide, call } from './common.mjs';
@@ -24,12 +24,12 @@ provide('stopLive', stopLive);
 // answer is a 304 that GitHub does not count against the hourly limit.
 // Issue #740: the machine turns of this project's checks passes (by PR), of its branch suites, and who holds the machine.
 function noTurns() { return { byPr: new Map(), branches: [], holder: null }; }
-const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), heads: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
+const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), heads: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 
 // Each project's board, kept while this tab stays open (issue #327; never in localStorage: a reload starts over).
 const boards = new Map();
-const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'handed', 'plans', 'releases', 'heads', 'waits', 'answered', 'read', 'unreadable', 'answering', 'turns', 'turnsAt', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
-const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), heads: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
+const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'phases', 'handed', 'plans', 'sizes', 'closed', 'releases', 'heads', 'waits', 'answered', 'read', 'unreadable', 'answering', 'turns', 'turnsAt', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
+const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), heads: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
 // The open requests the project list already read in the background for its dot (all pages, or nothing).
 function knownIssues(repo) {
   const issues = [];
@@ -131,18 +131,25 @@ async function refresh() {
       // A failed read is not « Rien de livré »: « Terminé » waits for a list it could read.
       if (!same() || !closed.data) return;
       live.done = doneItems(closed.data, closedIssues.data || []); live.doneLoaded = true; live.doneTried = true;
+      // Issue #770: the finished requests of trusted authors, for the history of durations (their kind and size).
+      if (closedIssues.data) {
+        live.closed = closedIssues.data.filter((i) => !i.pull_request && trustedCard(i, repo.split('/')[0]))
+          .map((i) => ({ number: i.number, comments: i.comments || 0, labels: (i.labels || []).map((l) => (typeof l === 'string' ? l : l.name)) }));
+      }
       if (closed.changed || closedIssues.changed || live.doneSig == null) drawBoard();
     });
-    // The older history of steps (the cards' durations), read once per project.
+    // The older history of steps (the cards' durations), read once per project: until the events hold the last
+    // HISTORY finished requests (issue #770), or an empty page.
     const deepEvents = async () => {
       if (live.eventsDeep) return false;
       let more = false;
-      for (let page = 2; page <= 3 && ev.data.length === 100; page++) {
-        const batch = await api(`/repos/${repo}/issues/events?per_page=100&page=${page}`).catch(() => []);
+      for (let page = 2; page <= 30 && finishedCount(live.events) < HISTORY; page++) { // at most 30 pages: 3,000 events cover far more than 50 finished requests
+        const batch = await api(`/repos/${repo}/issues/events?per_page=100&page=${page}`).catch(() => null);
         if (!same()) return false;
+        if (!batch) return more; // unread: tried again at the next refresh
+        if (!batch.length) break;
         mergeEvents(batch);
-        more ||= batch.length > 0;
-        if (batch.length < 100) break;
+        more = true;
       }
       if (same()) live.eventsDeep = true;
       return more;
@@ -192,6 +199,12 @@ async function refresh() {
       const alive = aliveFrom(thread);
       if ((live.alive.get(c.number) ?? null) !== alive) {
         live.alive.set(c.number, alive);
+        previewsChanged = true;
+      }
+      // Issue #770: where the agent stands in its build, from the factory's own comment.
+      const phase = phaseFrom(thread);
+      if (JSON.stringify(live.phases.get(c.number) ?? null) !== JSON.stringify(phase)) {
+        live.phases.set(c.number, phase);
         previewsChanged = true;
       }
       // Issue #722: when the agent last handed the card back (« depuis … » of a card waiting for the owner).
@@ -249,6 +262,26 @@ async function refresh() {
         previewsChanged = true;
       });
     };
+    // Issue #770: the size of the 50 most recent finished requests, from the agent's estimate in their comments (read
+    // once per request), so that a build is compared with builds of its size.
+    const doneSizes = async () => {
+      const need = (live.closed || []).filter((d) => groupOf(d.labels) === 'request' && !d.labels.includes('factory:production'))
+        .slice(0, HISTORY).filter((d) => !live.sizes.has(d.number) && !live.plans.has(d.number));
+      await mapLimit(need, 6, async (d) => {
+        if (!same()) return;
+        const all = [];
+        // Every page until an empty one: the count the list announced can be behind.
+        for (let page = 1; ; page++) {
+          const res = await cachedGet(`/repos/${repo}/issues/${d.number}/comments?per_page=100&page=${page}`).catch(quiet);
+          if (!same() || !res) return;
+          if (!res.data?.length) break;
+          all.push(...res.data);
+        }
+        if (!same()) return;
+        live.sizes.set(d.number, parseEstimate(trustNotes(all, repo.split('/')[0]))?.size ?? null);
+        previewsChanged = true;
+      });
+    };
     // Issue #740: the machine turns, only for a project the last dev server check puts on the dev server (or off it only
     // because it is almost full, #745). Any failure (rate limit, key without the Actions right) leaves them empty,
     // silently: the cards say what they said before.
@@ -259,7 +292,7 @@ async function refresh() {
       live.turns = t;
     });
     const release = app.current.config.production === 'approval' ? call('refreshRelease').catch(soft(null)) : null;
-    const [eventsChanged] = await Promise.all([deepEvents(), comments, release, doneRead.then(doneReleases), call('refreshGap'), turns]);
+    const [eventsChanged] = await Promise.all([deepEvents(), comments, release, doneRead.then(() => Promise.all([doneReleases(), doneSizes()])), call('refreshGap'), turns]);
     if (!same()) return;
     call('setDot', repo, projectDot(live.issues, live.waits));
     if (limited) live.pauseMs = Math.min(limited.waitMs, 5 * 60_000);
@@ -346,13 +379,13 @@ function drawStatus() {
   s.querySelector('.live-text').textContent = liveText();
 }
 
-function stepTrack(c) {
+function stepTrack(c, phase = null) {
   const p = progress(c);
   if (!p) return null;
   return el('div', { class: 'step' },
     el('ol', { class: 'track', 'aria-hidden': 'true' },
       Array.from({ length: p.total }, (_, i) => el('li', { class: i < p.index ? 'done' : i === p.index ? 'now' : '' }))),
-    el('span', { class: 'step-name' }, `Étape ${p.index + 1}/${p.total} · ${p.name}${c.column === 'queued' || c.waits?.length ? ' à venir' : ''}`));
+    el('span', { class: 'step-name' }, stepName(p, { upcoming: c.column === 'queued' || Boolean(c.waits?.length), phase })));
 }
 
 // The button names what it asks for, not a generic « Répondre ».
@@ -497,9 +530,8 @@ function diskLine(c, lane) {
   return note ? el('p', { class: 'muted small' }, note) : null;
 }
 
-function card(c, lane, minutes, now, moved) {
+function card(c, lane, hist, now, moved) {
   const plan = live.plans.get(c.number);
-  const typical = plan && minutes.bySize ? { ...minutes, building: minutes.bySize[plan.size] } : minutes;
   const kind = c.column === 'release' ? 'Mise en production' : c.labels.includes('factory:bug') ? 'Bug' : c.labels.includes('factory:audit') ? 'Review générale' : c.labels.includes('factory:ui-polish') ? 'Amélioration UI' : c.labels.includes('factory:stack') ? 'Fiche stack' : c.labels.includes('factory:hunt') ? 'Chasse aux erreurs répétées' : 'Fonctionnalité';
   const running = c.labels.includes('factory:running');
   // Issue #383: its launch failed for a moment, the factory starts it again by itself at that time.
@@ -512,7 +544,7 @@ function card(c, lane, minutes, now, moved) {
   // Issue #740: the checks pass of this card waits for the machine (dot off), or its time restarts when the pass starts.
   const turn = c.column === 'checks' ? live.turns.byPr.get(prOf(c)) ?? null : null;
   const waitsMachine = !running && turn?.state === 'waiting';
-  const e = estimate(c, live.events, typical, now, plan, { handedBackAt: live.handed.get(c.number), pausedAt, turnAt: turn?.since });
+  const e = estimate(c, live.events, hist, now, plan, { handedBackAt: live.handed.get(c.number), pausedAt, turnAt: turn?.since, phase: live.phases.get(c.number) ?? null });
   // Issue #754: « Relancée automatiquement à 21h43 (essai 2 sur 3) » in place of the time line (never « Plus long que prévu »).
   const retried = retriedLine(c, { lane, running, head: live.heads.get(c.number) ?? null });
   // Red means « waiting for you to unblock it »: not while an agent is working on it after your answer.
@@ -563,7 +595,7 @@ function card(c, lane, minutes, now, moved) {
     // A questions card whose messages are being read keeps the row empty, at the buttons' height (no jump when they come).
     c.column === 'release' ? null : asks && unread(c, lane) ? el('div', { class: 'card-actions', 'aria-hidden': 'true' })
       : asks ? el('div', { class: 'card-actions' }, answerButtons(c, previewLink, waiting)) : previewLink,
-    c.column === 'release' ? null : stepTrack(c),
+    c.column === 'release' ? null : stepTrack(c, e.phase),
     // No agent works on a card whose launch waits: no estimate of its work until it starts.
     retried ? el('p', { class: 'eta', 'data-time': '' }, retried)
       : c.column === 'release' || relaunch || planLimit ? null : el('p', { class: 'eta', 'data-time': '' }, c.waits?.length ? waitsEta(c) : timeLine(e)),
@@ -849,10 +881,10 @@ function drawBoard() {
     for (const d of live.done) if (!known.has(String(d.number))) toast(`« ${d.title} » : ${d.reason ? `fermée (${d.reason.toLowerCase()})` : COLUMNS.find((c) => c.id === 'done').title}`);
   }
   live.doneSig = doneSig;
-  const sizes = Object.fromEntries([...live.plans].filter(([, p]) => p).map(([n, p]) => [n, p.size]));
-  const minutes = { ...stageMinutes(live.events, now) };
-  // Without an estimate from the agent, a building card falls back to the history of builds of the same size.
-  minutes.bySize = buildingMinutes(live.events, now, sizes);
+  // Issue #770: the history of finished stays, each request compared with those of its kind (and size in building).
+  const sizes = Object.fromEntries([...[...live.sizes].filter(([, s]) => s), ...[...live.plans].filter(([, p]) => p).map(([n, p]) => [n, p.size])]);
+  const groups = Object.fromEntries([...(live.closed || []), ...(live.issues || [])].map((i) => [i.number, groupOf(i.labels)]));
+  const minutes = history(live.events, now, { sizes, groups });
   const byLane = Object.fromEntries(LANES.map(([id]) => [id, cards.filter((c) => laneFor(c) === id)]));
   const clicked = pendingNow(pendingState(), yoursList(cards), now);
   savePending(clicked.state);
