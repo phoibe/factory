@@ -11,7 +11,8 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { UNPROVED_HOW } from './fabrication.mjs';
+// Issue #788: fabrication.mjs no longer exports UNPROVED_HOW; the fixture keeps its value so it still loads next to today's scripts.
+const UNPROVED_HOW = "questions et fiche : la fiche publiée n'a pas de preuve valable";
 import { branchFiles, GATED, problems } from './journal-check.mjs';
 import { sessionRoot } from './run-root.mjs';
 import { brokenShotRows } from './shots.mjs';

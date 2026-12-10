@@ -40,3 +40,22 @@ test('the « chasse aux erreurs répétées » label exists and leads to its own
 test('every label description fits GitHub\'s 100-character limit, or the sync fails in every project', () => {
   for (const [name, , description] of LABEL_DEFS) assert.ok(description.length <= 100, `${name}: ${description.length} characters`);
 });
+
+test('an obsolete label (factory:skills-alert) is deleted, a 404 is ignored', async () => {
+  const { OBSOLETE_LABELS } = await import('../scripts/lib/labels.mjs');
+  assert.deepEqual(OBSOLETE_LABELS, ['factory:skills-alert']);
+  assert.ok(!LABEL_DEFS.some(([name]) => name === 'factory:skills-alert'));
+  for (const answer of ['ok', '404']) {
+    const calls = [];
+    const gh = { request: async (method, path) => {
+      calls.push(`${method} ${path}`);
+      if (method === 'GET') return [];
+      if (method === 'DELETE' && answer === '404') throw new Error(`DELETE ${path} -> 404 Not Found`);
+      return null;
+    } };
+    await ensureLabels(gh);
+    assert.ok(calls.includes(`DELETE /repos/{repo}/labels/${encodeURIComponent('factory:skills-alert')}`), answer);
+  }
+  const failing = { request: async (method) => { if (method === 'GET') return []; if (method === 'DELETE') throw new Error('DELETE x -> 500 boom'); return null; } };
+  await assert.rejects(ensureLabels(failing), /500/);
+});

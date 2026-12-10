@@ -5,8 +5,6 @@ import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, PROD_BUG_MARKER } from '../lib/l
 import { isGitHubDown } from '../lib/ratelimit.mjs';
 import { syncFingerprint } from '../lib/fingerprint.mjs';
 
-export const SKILLS_FIX_MARKER = '<!-- factory-skills-fix -->';
-export const STEP_NAMES = { 'requesting-code-review': 'la revue de code', impeccable: 'la passe design', screenshots: 'les captures avant/après' };
 // The shots table written by `shots.mjs publish` links images on this branch: its presence proves captures were shown.
 export const SHOTS_BRANCH = 'claude/factory-assets';
 

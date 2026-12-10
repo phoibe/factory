@@ -436,7 +436,6 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     'visual-fix': (r) => { push(AG, r.pr); comment(AG, r.pr, `${AGENT_MARKER}\nNouvelles captures https://x/claude/factory-assets/b.png`); if (!agent.serialChecks) addLabels(AG, r.pr, [L.checks]); },
     'acceptance-fix': (r) => { push(AG, r.pr); addLabels(AG, r.pr, [L.checks]); },
     'fix-checks': (r) => { push(AG, r.pr); addLabels(AG, r.pr, [L.checks]); },
-    'skills-fix': (r) => { push(AG, r.pr, [journal('skills-fix', r.missing || [])]); addLabels(AG, r.pr, [L.checks]); },
     'update-branch': (r) => { removeLabel(AG, r.pr, L.fixing); push(AG, r.pr); addLabels(AG, r.pr, [L.checks]); },
     question: (r, { answer, as }) => (answer ? answer(`${AGENT_MARKER}\nRéponse`) : comment(as, r.issue, `${AGENT_MARKER}\nRéponse`)),
   };
@@ -530,7 +529,6 @@ export function healthProblems(world) {
     const tag = `${i.pr ? 'PR' : 'issue'} #${i.number}`;
     if (i.labels.includes(L.running)) out.push(`${tag} still says an agent is working`);
     if (i.labels.includes(L.pending)) out.push(`${tag} has a message nobody handled`);
-    if (i.labels.includes(L.skillsAlert)) out.push(`${tag} shows a skills alert`);
     if (i.pr && i.open) out.push(`${tag} is still open`);
     if (!i.pr && i.open && !i.labels.includes(L.question)) out.push(`${tag} is still open (${i.labels.join(', ')})`);
   }

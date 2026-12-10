@@ -5,7 +5,7 @@ import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHEC
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
 import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
-import { CATCH_UP, FABRICATION_MARKER, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
+import { FABRICATION_MARKER, changelogDone, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
 import { readFrozen, writeFrozen } from '../lib/frozen.mjs';
 import { readOutage, writeOutage, outageStep, isRetry, OUTAGE_TOLD, SERVER_TOLD } from '../lib/outage.mjs';
 import { toJobOutput } from '../lib/job-output.mjs';
@@ -15,7 +15,7 @@ import { readChecked, writeChecked } from '../lib/checked.mjs';
 import { TICK_PAYLOAD } from '../lib/tick.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
-import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, MACHINE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace } from './shared.mjs';
+import { SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, MACHINE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace } from './shared.mjs';
 
 // A deployment status after which no preview will come on that deployment.
 const PREVIEW_ENDED = new Set(['failure', 'error', 'inactive']);
@@ -105,6 +105,16 @@ export const strangerMessage = (ev) => (['issue_comment', 'pull_request_review']
 // Issue #754: every event of the project wakes its guard at most this often (wakeGuard), GitHub's own 5-minute
 // schedule skipping ticks for an hour at times.
 export const GUARD_EVERY_MS = 5 * 60_000;
+
+// Whether a build or a bugfix PR wrote its changelog entry (issue #788): null when the project keeps no CHANGELOG on the
+// PR's base (nothing expected), or when it could not be read (unknown: nothing said).
+async function changelogState(gh, pr, files) {
+  if (changelogDone(files)) return true;
+  try {
+    for (const path of ['CHANGELOG.md', 'docs/CHANGELOG.md']) if (await gh.getContent(path, pr.base?.sha || pr.base?.ref)) return false;
+  } catch { /* unknown */ }
+  return null;
+}
 
 export function eventsPart(ctx) {
   const { gh, repo, config, now, log, sleep, outputs } = ctx; const part = ctx; // `ctx` is shadowed in handleEvent
@@ -624,22 +634,24 @@ export function eventsPart(ctx) {
     return { action, outputs };
   }
 
-  // Posts (or refreshes) the PR's « Fabrication » comment from the journal the hook wrote on the branch.
-  async function fabrication(prNumber, pr) {
+  // Posts (or refreshes) the PR's « Fabrication » comment from the journal the hook wrote on the branch; its alerts
+  // stay there (issue #788: no label, no catch-up run). `captures`: changed screens shown (true/false) or unknown (null).
+  async function fabrication(prNumber, pr, { captures = null, prFiles = null } = {}) {
     // Only the journal files this PR adds or changes: older runs already merged into main are not this PR's.
-    const changed = ((await gh.listPrFiles(prNumber)) || []).filter((f) => f.status !== 'removed');
+    const changed = (prFiles || (await gh.listPrFiles(prNumber)) || []).filter((f) => f.status !== 'removed');
     const files = changed.map((f) => f.filename);
     const texts = [];
     for (const path of files.filter((f) => /^\.factory\/journal\/[^/]+\.jsonl$/.test(f))) {
       const file = await gh.getContent(path, pr.head.sha);
       if (file?.content) texts.push(Buffer.from(file.content, 'base64').toString('utf8'));
     }
-    const { body, alerts, missing } = summarize(parseJournal(texts), { stages: config.stages, ui: uiChanged(changed), small: smallChange(changed) });
+    const runs = parseJournal(texts);
+    const changelog = runs.some((r) => ['build', 'bugfix'].includes(r.stage)) ? await changelogState(gh, pr, files) : null;
+    const { body } = summarize(runs, { stages: config.stages, ui: uiChanged(changed), small: smallChange(changed), changelog, captures });
     const mine = ((await gh.listComments(prNumber)) || []).find((c) => (c.body || '').includes(FABRICATION_MARKER));
     const text = say(body);
     if (mine) await gh.updateComment(mine.id, text); else await gh.comment(prNumber, text);
-    if (alerts.length) await gh.addLabels(prNumber, [L.skillsAlert]); else await gh.removeLabel(prNumber, L.skillsAlert);
-    return Object.assign(alerts, { missing, ui: uiChanged(changed) });
+    return { ui: uiChanged(changed) };
   }
 
   // Unstable checks (issue #706): one message each on the PR, and a bug issue that makes the check reliable (a line
@@ -762,32 +774,20 @@ export function eventsPart(ctx) {
       await gh.updateIssue(prNumber, { body: pr.body });
     }
     if (flaky?.length) await tellFlaky(pr, flaky, { runId, proceeds: result === 'success' });
-    let missing = [];
-    let ui = false;
-    try { ({ missing, ui } = await fabrication(prNumber, pr)); } catch (e) { log(`fabrication: ${e.message}`); }
     const issueNumber = prIssue(pr);
-    // The factory's own undo of a broken delivery: no agent built it, there is no step to catch up.
+    // The factory's own undo of a broken delivery: no agent built it, there are no captures to show.
     const reverting = String(pr.body || '').includes(REVERT_MARKER);
-    // A skipped review or design pass is caught up once, by a dedicated run, before the owner is asked anything.
-    const catchUp = reverting ? [] : (missing || []).filter((s) => CATCH_UP.includes(s));
-    // A visible change must have been shown to the owner: no captures table on the PR means the step was skipped.
+    // Green checks on a visible change: captures pushed but never posted are posted now (issue #455), and the
+    // « Fabrication » says whether any were shown; the PR goes on either way (issue #788). Unreadable files: no change.
+    let prFiles = null;
+    try { prFiles = (await gh.listPrFiles(prNumber)) || []; } catch (e) { log(`fabrication: ${e.message}`); }
+    const ui = Boolean(prFiles) && uiChanged(prFiles.filter((f) => f.status !== 'removed'));
+    let captures = null;
     if (result === 'success' && ui && config.stages.screenshots !== false && !reverting) {
-      // Captures pushed but whose table was never posted (a missed event): posted now rather than redone (issue #455).
       await showCaptures(prNumber, live);
-      const shown = ((await gh.listComments(prNumber)) || []).some(postedCaptures);
-      if (!shown) catchUp.push('screenshots');
+      captures = ((await gh.listComments(prNumber)) || []).some(postedCaptures);
     }
-    if (result === 'success' && catchUp.length) {
-      const done = ((await gh.listComments(prNumber)) || []).some((c) => (c.body || '').includes(SKILLS_FIX_MARKER));
-      if (!done) {
-        const steps = catchUp.map((s) => STEP_NAMES[s]).join(' et ');
-        await fireOrBlock({ stage: 'skills-fix', issue: issueNumber, pr: prNumber, extra: { missing: catchUp }, why: "L'agent a sauté une étape", then: {
-          labels: [{ n: prNumber, remove: [L.checks], add: [L.fixing] }],
-          comments: [{ n: prNumber, body: `${SKILLS_FIX_MARKER}\n${say(`L'agent a sauté ${steps}. Il ${catchUp.length > 1 ? 'les' : 'la'} rattrape maintenant, puis les contrôles repartent : rien à faire de votre côté pour l'instant. Si ça change l'apparence, je vous remontrerai les captures.`)}` }],
-        } });
-        return;
-      }
-    }
+    if (prFiles) try { await fabrication(prNumber, pr, { captures, prFiles }); } catch (e) { log(`fabrication: ${e.message}`); }
     const issue = issueNumber ? await gh.getIssue(issueNumber) : null;
     // A bug fix, or the factory undoing a broken delivery, goes live without a recette.
     const isBug = names(issue?.labels).includes(L.bug) || reverting;

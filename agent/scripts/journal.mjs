@@ -31,22 +31,17 @@ export function designEntry(cmd = '') {
   return m ? { kind: 'design', scope: m[1] } : null;
 }
 
-// Issue #770: taking the screenshots is the « captures » phase of a build (alive.mjs tells the board).
-export const shotsEntry = (cmd = '') => (/(?:^|[\s;&|(])node\s+\S*shots\.mjs\s+capture(?=[\s;&|)]|$)/.test(withoutHeredocs(cmd)) ? { kind: 'shots' } : null);
+// Issue #770: taking the screenshots is the « captures » phase of a build (alive.mjs tells the board). Issue #788:
+// publishing them is journaled too, the lock asks for it before the PR goes to its checks.
+export function shotsEntry(cmd = '') {
+  const m = withoutHeredocs(cmd).match(/(?:^|[\s;&|(])node\s+\S*shots\.mjs\s+(capture|publish)(?=[\s;&|)]|$)/);
+  return m ? { kind: 'shots', step: m[1] } : null;
+}
 
 // Case matters: node --test prints « # fail 0 » on a green run.
 export const FAILED_TEXT = /(\b[1-9]\d* (?:failed|failing)\b|\bFAIL\b|Tests?:\s+[1-9]\d* failed|^not ok\b|^# fail [1-9]|\bERR!|exit code [1-9])/m;
 
-// The models of the roles that may do the upstream thinking (issue #550): the payload's `models`, else the defaults
-// of scripts/lib/models.mjs (copied here because this script is installed alone in each project).
-export const ROLE_DEFAULTS = { plan: 'fable', review: 'fable' };
-const roleModels = (models) => Object.fromEntries(Object.entries(ROLE_DEFAULTS).map(([role, def]) => {
-  const v = models && typeof models === 'object' ? models[role] : null;
-  const m = typeof v === 'string' ? v : v?.model; // { model, effort } in the payload, or the model alone
-  return [role, m ? String(m) : def];
-}));
-
-// The run JSON ({"repo","issue","pr","stage","models","economy","planLimit"}) is somewhere in the first prompt of the run.
+// The run JSON ({"repo","issue","pr","stage","models","planLimit"}) is somewhere in the first prompt of the run.
 export function runFromPrompt(prompt = '') {
   const text = String(prompt);
   // Every balanced {...} block, outermost first, until one parses as a run (it may hold nested objects).
@@ -57,7 +52,7 @@ export function runFromPrompt(prompt = '') {
       else if (text[j] === '}' && --depth === 0) {
         try {
           const o = JSON.parse(text.slice(i, j + 1));
-          if (o && typeof o.stage === 'string') return { stage: o.stage, issue: o.issue ?? null, pr: o.pr ?? null, ...(o.repo ? { repo: o.repo } : {}), models: roleModels(o.models), ...(o.economy === true ? { economy: true } : {}),
+          if (o && typeof o.stage === 'string') return { stage: o.stage, issue: o.issue ?? null, pr: o.pr ?? null, ...(o.repo ? { repo: o.repo } : {}),
             ...(typeof o.planLimit === 'string' ? { planLimit: o.planLimit } : {}) };
         } catch { /* not JSON */ }
         break;
@@ -67,24 +62,21 @@ export function runFromPrompt(prompt = '') {
   return null;
 }
 
-// A sub-agent dispatch (tool Agent, called Task by older Claude Code): which model and effort it ran on, and whether
-// it worked in its own copy. No model means it inherited the session's.
-const ROLE_TAG = /^\s*\[\s*role\s*:\s*(plan|code|review|audit|simple)\s*(?::\s*(amont)\s*)?\]/i;
+// A sub-agent dispatch (tool Agent, called Task by older Claude Code): which model and effort it ran on. No model
+// means it inherited the session's. Roles: think and execute (issue #788), and the five of older instructions.
+const ROLE_TAG = /^\s*\[\s*role\s*:\s*(think|execute|plan|code|review|audit|simple)\s*\]/i;
 export function agentEntry(input) {
   if (!['Agent', 'Task'].includes(input?.tool_name)) return null;
   const i = input.tool_input || {};
-  // Issue #559: the description starts with the announced role, [role:<rôle>] or [role:plan:amont] for the upstream
-  // thinking. The key is always written: its presence tells a journal written since #559.
+  // Issue #559: the description starts with the announced role, [role:<rôle>]. The key is always written.
   const desc = String(i.description || '');
   const tag = desc.match(ROLE_TAG);
   // Issue #628: a [kind:<id>] right after the role is for the « Consommation » page, left out of the label.
   const kindTag = tag ? desc.slice(tag[0].length).match(/^\s*\[\s*kind\s*:\s*([\w-]+)\s*\]/i) : null;
   const label = String((tag ? desc.replace(tag[0], '').replace(/^\s*\[\s*kind\s*:\s*[\w-]+\s*\]/i, '') : desc) || i.subagent_type || '').replace(/\s+/g, ' ').trim().replace(/@/g, '@\u200b').slice(0, 80);
   // Issue #680: the kind is kept too (key `task`), so the lock can tell a short check from a full review round.
-  const entry = { kind: 'agent', model: i.model ? String(i.model) : null, effort: i.effort ? String(i.effort) : null, role: tag ? tag[1].toLowerCase() : null,
-    ...(tag?.[2] ? { up: true } : {}), ...(kindTag ? { task: kindTag[1].toLowerCase() } : {}), label };
-  // Issue #417: a task of a large plan built at the same time as others works in its own copy (git worktree).
-  return i.isolation === 'worktree' ? { ...entry, copy: true } : entry;
+  return { kind: 'agent', model: i.model ? String(i.model) : null, effort: i.effort ? String(i.effort) : null, role: tag ? tag[1].toLowerCase() : null,
+    ...(kindTag ? { task: kindTag[1].toLowerCase() } : {}), label };
 }
 
 function responseFailed(res) {
@@ -105,7 +97,8 @@ export function bashEntries(cmd, failed) {
   return [
     ...(design && (test || !failed) ? [design] : []),
     ...(test ? [{ kind: 'test', cmd: shownCommand(cmd), ok: !failed }] : []),
-    ...(shots ? [shots] : []),
+    // A publish that failed published nothing (the lock must not take it for done).
+    ...(shots && (shots.step !== 'publish' || !failed) ? [shots] : []),
   ];
 }
 

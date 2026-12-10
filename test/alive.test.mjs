@@ -142,9 +142,20 @@ test('phaseOf follows the sub-agents of a build', () => {
   assert.deepEqual(phaseOf(review.join('\n')), { phase: 'relecture', at: '2026-12-10T10:20:00.000Z' });
   const shots = [...review, line({ t: '2026-12-10T10:30:00.000Z', kind: 'shots' })];
   assert.deepEqual(phaseOf(shots.join('\n')), { phase: 'captures', at: '2026-12-10T10:30:00.000Z' });
-  // A small request has no plan: the fast lane starts at « écriture ».
-  assert.deepEqual(phaseOf([RUN, line({ t: '2026-12-10T10:02:00.000Z', kind: 'lane', lane: 'fast' })].join('\n')), { phase: 'ecriture', at: '2026-12-10T10:02:00.000Z' });
   assert.equal(PHASE_OF_TASK['review-fix'], 'relecture');
+  for (const gone of ['task-review', 'short-check']) assert.ok(!Object.hasOwn(PHASE_OF_TASK, gone), gone);
+  // The fast lane is gone: its entry tells nothing.
+  assert.equal(phaseOf([RUN, line({ t: '2026-12-10T10:02:00.000Z', kind: 'lane', lane: 'fast' })].join('\n')), null);
+});
+
+test('with no sub-agent, loading test-driven-development or systematic-debugging is the writing phase, writing-plans the plan phase', () => {
+  const skill = (t, name) => line({ t, kind: 'skill', name });
+  assert.deepEqual(phaseOf([RUN, skill('2026-12-10T10:01:00.000Z', 'superpowers:writing-plans')].join('\n')), { phase: 'plan', at: '2026-12-10T10:01:00.000Z' });
+  assert.deepEqual(phaseOf([RUN, skill('2026-12-10T10:01:00.000Z', 'writing-plans'), skill('2026-12-10T10:04:00.000Z', 'test-driven-development')].join('\n')),
+    { phase: 'ecriture', at: '2026-12-10T10:04:00.000Z' });
+  const bug = line({ t: '2026-12-10T10:00:00.000Z', kind: 'run', stage: 'bugfix', issue: 7, pr: null, repo: 'phoibe/app' });
+  assert.deepEqual(phaseOf([bug, skill('2026-12-10T10:02:00.000Z', 'systematic-debugging')].join('\n')), { phase: 'ecriture', at: '2026-12-10T10:02:00.000Z' });
+  assert.equal(phaseOf([RUN, skill('2026-12-10T10:02:00.000Z', 'impeccable')].join('\n')), null);
 });
 
 test('phaseOf says nothing outside a build, nor from an earlier run', () => {

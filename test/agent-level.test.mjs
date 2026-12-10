@@ -37,7 +37,7 @@ const TABLE = {
   answer: ['question'],
   prepare: ['grilling', 'spec', 'framing', 'stack', 'docs'],
   build: ['build', 'bugfix', 'fix-checks', 'audit', 'hunt', 'foundation', 'ui-polish', 'visual-fix', 'acceptance-fix',
-    'update-branch', 'skills-fix', 'screenshots', 'code-review', 'design-pass', 'readme'],
+    'update-branch', 'screenshots', 'code-review', 'design-pass', 'readme'],
 };
 
 test('each stage gets its level', () => {
@@ -45,7 +45,7 @@ test('each stage gets its level', () => {
 });
 
 test('an unknown stage gets the lowest level', () => {
-  for (const s of ['nope', '', undefined, null, 42, 'constructor', '__proto__', 'toString']) assert.equal(levelOf(s), 'answer', String(s));
+  for (const s of ['nope', '', undefined, null, 42, 'constructor', '__proto__', 'toString', 'skills-fix']) assert.equal(levelOf(s), 'answer', String(s));
 });
 
 test('a continuation stage takes the level of the card phase', () => {

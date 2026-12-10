@@ -609,7 +609,7 @@ test('vercelPreview reads the preview link from the Vercel bot comment once read
   assert.equal(vercelPreview([{ user: { login: 'someone' }, body: row('Ready') }]), null);
 });
 
-test('report posts the Fabrication comment from the journal and flags missing skills', async () => {
+test('report posts the Fabrication comment from the journal and lists missing skills as alerts', async () => {
   const gh = fakeGh({ issues: [{ number: 5, labels: [L.building] }], prs: [{ number: 10, labels: [L.checks], head: { sha: 'abc' }, body: 'Closes #5' }] });
   const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }].map((e) => JSON.stringify(e)).join('\n');
   gh.getContent = async (path, ref) => {
@@ -620,11 +620,12 @@ test('report posts the Fabrication comment from the journal and flags missing sk
   gh.listPrFiles = async () => [{ filename: 'src/lib/x.ts' }, { filename: '.factory/journal/s1.jsonl', status: 'added' }];
   gh.updateComment = async () => assert.fail('no previous comment');
   const relay = createRelay({ gh, repo: 'r', config: { ...config, stages: { ...config.stages, plan: true, tdd: true, review: true } }, env, log: quiet });
-  const alerts = await relay.fabrication(10, await gh.getPr(10));
-  assert.equal(alerts.length, 2); // TDD and review missing
+  const { ui } = await relay.fabrication(10, await gh.getPr(10));
+  assert.equal(ui, false);
   const posted = gh.calls.find((c) => c[0] === 'comment' && c[1] === 10);
   assert.match(posted[2], /## Fabrication/);
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[2] === L.skillsAlert));
+  assert.match(posted[2], /Alertes[\s\S]*requesting-code-review/);
+  assert.ok(!gh.calls.some((c) => ['add', 'remove'].includes(c[0]) && c.includes('factory:skills-alert')), 'no label');
 });
 
 function prWithSkippedSteps(comments = []) {
@@ -639,63 +640,48 @@ function prWithSkippedSteps(comments = []) {
 const SHOTS = { body: '<!-- factory-agent -->\n| Écran | ![x](https://github.com/r/blob/claude/factory-assets/pr-10/a.png) |', user: { login: 'claude[bot]' } };
 const allStages = { ...config, stages: { ...config.stages, plan: true, tdd: true, review: true, designPass: true } };
 
-test('green checks after a skipped review and design pass start one catch-up run instead of acceptance', async () => {
+test('a PR whose journal lacks the review gets its Fabrication alert, no label and no catch-up run', async () => {
   const gh = prWithSkippedSteps([SHOTS]);
   const sent = [];
-  await createRelay({ gh, repo: 'r', config: allStages, env, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
-  assert.equal(sent.length, 1);
-  const text = JSON.parse(sent[0].init.body).text;
-  assert.match(text, /"stage":"skills-fix"/);
-  assert.match(text, /"missing":\["requesting-code-review","impeccable"\]/);
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.fixing));
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 10 && /factory-skills-fix/.test(c[2]) && /les rattrape/.test(c[2])));
-  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance));
+  await createRelay({ gh, repo: 'r', config: allStages, env, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10, preview: { result: 'passed', url: 'https://p.example' } });
+  assert.ok(!sent.some((x) => /"stage":"skills-fix"/.test(JSON.parse(x.init.body).text)), 'no catch-up run');
+  const fab = gh.calls.find((c) => c[0] === 'comment' && c[1] === 10 && /## Fabrication/.test(c[2]));
+  assert.match(fab[2], /Alertes[\s\S]*requesting-code-review/);
+  assert.ok(!gh.calls.some((c) => c.includes('factory:skills-alert')), 'no label');
+  assert.ok(!gh.calls.some((c) => c[0] === 'comment' && /factory-skills-fix/.test(c[2])));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance), 'the PR goes on to the recette');
 });
 
-test('green checks on a visible change with no captures shown start a captures catch-up (PR 90)', async () => {
-  const gh = prWithSkippedSteps();
-  const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }, { t: '3', kind: 'skill', name: 'test-driven-development' },
-    { t: '4', kind: 'skill', name: 'requesting-code-review' }, { t: '5', kind: 'skill', name: 'impeccable' }, { t: '6', kind: 'test', ok: false }, { t: '7', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
-  gh.getContent = async () => ({ content: Buffer.from(journal).toString('base64') });
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config: allStages, env: { ...env }, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
-  assert.equal(sent.length, 1);
-  assert.match(JSON.parse(sent[0].init.body).text, /"missing":\["screenshots"\]/);
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && /les captures avant\/après/.test(c[2])));
-  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance));
-});
-
-test("a stranger naming the captures branch does not stand for the captures (issue #339)", async () => {
+test('green checks on a visible change with no captures shown: an alert in the Fabrication, no catch-up run', async () => {
   const gh = prWithSkippedSteps([{ body: 'see claude/factory-assets', user: { login: 'stranger' }, author_association: 'NONE' }]);
   const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }, { t: '3', kind: 'skill', name: 'test-driven-development' },
     { t: '4', kind: 'skill', name: 'requesting-code-review' }, { t: '5', kind: 'skill', name: 'impeccable' }, { t: '6', kind: 'test', ok: false }, { t: '7', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
-  gh.getContent = async () => ({ content: Buffer.from(journal).toString('base64') });
+  gh.getContent = async (path) => (path.startsWith('.factory/journal/') ? { content: Buffer.from(journal).toString('base64') } : null);
   const sent = [];
   await createRelay({ gh, repo: 'r', config: allStages, env: { ...env }, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
-  assert.equal(sent.length, 1);
-  assert.match(JSON.parse(sent[0].init.body).text, /"missing":\["screenshots"\]/);
+  assert.ok(!sent.some((x) => /"stage":"skills-fix"/.test(JSON.parse(x.init.body).text)));
+  const fab = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 10 && /## Fabrication/.test(c[2])).at(-1);
+  assert.match(fab[2], /Alertes[\s\S]*[Cc]aptures/, "a stranger naming the captures branch does not stand for the captures");
 });
 
-test('no captures catch-up when the screenshots step is off or the change is not visual', async () => {
-  const full = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }, { t: '3', kind: 'skill', name: 'test-driven-development' },
-    { t: '4', kind: 'skill', name: 'requesting-code-review' }, { t: '5', kind: 'skill', name: 'impeccable' }, { t: '6', kind: 'test', ok: false }, { t: '7', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
-  for (const [cfg, files] of [[{ ...allStages, stages: { ...allStages.stages, screenshots: false } }, null], [allStages, [{ filename: 'scripts/x.mjs' }]]]) {
-    const gh = prWithSkippedSteps();
-    gh.getContent = async () => ({ content: Buffer.from(full).toString('base64') });
-    if (files) gh.listPrFiles = async () => files;
-    const sent = [];
-    await createRelay({ gh, repo: 'r', config: cfg, env: { ...env }, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
-    assert.equal(sent.length, 0);
-  }
-});
-
-test('the catch-up happens once: afterwards the PR goes on to acceptance with the alert', async () => {
-  const gh = prWithSkippedSteps([SHOTS, { body: '<!-- factory-skills-fix -->\nrattrapage' }]);
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config: allStages, env, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10, preview: { result: 'passed', url: 'https://p.example' } });
-  assert.equal(sent.length, 0);
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance));
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[2] === L.skillsAlert));
+test('the Fabrication alerts a build without its changelog entry in a project that keeps a CHANGELOG, and only there', async () => {
+  const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'test-driven-development' }, { t: '3', kind: 'skill', name: 'requesting-code-review' },
+    { t: '4', kind: 'test', ok: false }, { t: '5', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
+  const body = async (changelog, files = []) => {
+    const gh = fakeGh({ issues: [{ number: 5, labels: [L.building] }], prs: [{ number: 10, labels: [L.checks], head: { sha: 'abc' }, base: { sha: 'b0' }, body: 'Closes #5' }] });
+    gh.getContent = async (path, ref) => {
+      if (path.startsWith('.factory/journal/')) return { content: Buffer.from(journal).toString('base64') };
+      if (changelog === 'throws') throw new Error('500');
+      return path === changelog && ref === 'b0' ? { content: Buffer.from('# Journal').toString('base64') } : null;
+    };
+    gh.listPrFiles = async () => [{ filename: 'lib/x.ts' }, ...files.map((filename) => ({ filename })), { filename: '.factory/journal/s1.jsonl', status: 'added' }];
+    await createRelay({ gh, repo: 'r', config: { ...config, stages: { ...config.stages, tdd: true, review: true } }, env, log: quiet }).fabrication(10, await gh.getPr(10));
+    return gh.calls.find((c) => c[0] === 'comment' && c[1] === 10)[2];
+  };
+  assert.match(await body('docs/CHANGELOG.md'), /Alertes[\s\S]*journal des changements/i);
+  assert.doesNotMatch(await body('docs/CHANGELOG.md', ['docs/changelog.d/5.md']), /Alertes[\s\S]*journal des changements/i);
+  assert.doesNotMatch(await body(null), /journal des changements/i, 'a project without CHANGELOG');
+  assert.doesNotMatch(await body('throws'), /journal des changements/i, 'unknown: nothing said');
 });
 
 test("the owner's pasted screenshots are copied for the agent and listed in its payload", async () => {
@@ -3693,7 +3679,7 @@ test('a rate limit while posting the captures is not swallowed: the relay run is
   await assert.rejects(createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks), RateLimited);
 });
 
-test('green checks with captures waiting on the assets branch post them instead of starting a captures catch-up (#378)', async () => {
+test('green checks with captures waiting on the assets branch post them, and count them as shown (#378)', async () => {
   const gh = prWithSkippedSteps();
   const state = { comments: [] };
   gh.listComments = async () => state.comments;
@@ -3711,6 +3697,8 @@ test('green checks with captures waiting on the assets branch post them instead 
   await createRelay({ gh, repo: 'phoibe/factory', config: allStages, env: { ...env }, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
   assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 10 && c[2].includes('ecran--desktop--sombre.png')), 'captures posted');
   assert.ok(!sent.some((s) => /"stage":"skills-fix"/.test(JSON.parse(s.init.body).text)), 'no catch-up run');
+  const fab = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 10 && /## Fabrication/.test(c[2])).at(-1);
+  assert.doesNotMatch(fab[2], /Alertes[\s\S]*[Cc]aptures/, 'the captures posted count as shown');
 });
 
 test('green checks with captures never posted put the card in « Captures à valider » before asking anything (#455)', async () => {

@@ -30,7 +30,7 @@ test('the score line is scoped: only build, ui-polish and audit, and only after 
   assert.match(md, /Sans passe design[^]{0,60}pas de ligne/);
   assert.match(md, /Score design : 30\/40 \(corrigé, sans nouvelle critique\)/);
   for (const f of ['build.md', 'audit.md', 'bugfix.md']) assert.match(read(f), /s'il y a eu une passe design, la ligne/, f);
-  for (const f of ['acceptance-fix.md', 'visual-fix.md', 'skills-fix.md', 'foundation.md']) {
+  for (const f of ['acceptance-fix.md', 'visual-fix.md', 'foundation.md']) {
     assert.doesNotMatch(read(f), /Score design/, f);
   }
 });

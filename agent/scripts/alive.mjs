@@ -36,9 +36,13 @@ export function markAlive(body, iso) {
 }
 
 // Issue #770: where the agent stands in its build, for the board's estimate and step line (« Construction ·
-// relecture »). Derived from the journal (the [kind:…] of the sub-agents it launches, the fast lane, the screenshots):
-// nothing for the agent to publish. Only for a build run; the board ignores a note older than the card's current run.
-export const PHASE_OF_TASK = { plan: 'plan', build: 'ecriture', bug: 'ecriture', 'task-review': 'ecriture', 'final-review': 'relecture', 'review-round': 'relecture', 'review-fix': 'relecture', 'short-check': 'relecture', 'scope-check': 'relecture', security: 'relecture', 'design-critique': 'relecture' };
+// relecture »). Derived from the journal (the [kind:…] of the sub-agents it launches, the skills the agent loads itself,
+// the screenshots): nothing for the agent to publish. Only for a build run; the board ignores a note older than the
+// card's current run.
+export const PHASE_OF_TASK = { plan: 'plan', build: 'ecriture', bug: 'ecriture', 'final-review': 'relecture', 'review-round': 'relecture', 'review-fix': 'relecture', 'scope-check': 'relecture', security: 'relecture', 'design-critique': 'relecture' };
+// Issue #788: the agent writes the plan and the code itself, the skills it loads tell where it stands.
+const PHASE_OF_SKILL = { 'writing-plans': 'plan', 'test-driven-development': 'ecriture', 'systematic-debugging': 'ecriture' };
+const skillPhase = (name) => PHASE_OF_SKILL[String(name || '').split(':').at(-1)] ?? null;
 const PHASE_STAGES = ['build', 'bugfix'];
 const PHASE = /<!-- factory-phase \S+ \S+ -->/;
 
@@ -53,7 +57,7 @@ export function phaseOf(journalText) {
   let found = null;
   for (const e of entries.slice(start + 1)) {
     const phase = e.kind === 'agent' && Object.hasOwn(PHASE_OF_TASK, e.task ?? '') ? PHASE_OF_TASK[e.task]
-      : e.kind === 'lane' && e.lane === 'fast' ? 'ecriture'
+      : e.kind === 'skill' ? skillPhase(e.name)
         : e.kind === 'shots' ? 'captures' : null;
     if (phase && phase !== found?.phase && typeof e.t === 'string') found = { phase, at: e.t };
   }
