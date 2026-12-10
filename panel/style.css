@@ -375,8 +375,10 @@ html { touch-action: manipulation; }
 #chat-key-form { display: grid; grid-template-columns: minmax(0, 420px) auto; justify-content: start; align-items: center; column-gap: 8px; }
 #chat-key-form label { grid-column: 1 / -1; margin-bottom: 8px; }
 #chat-key-token { grid-column: 1; grid-row: 2; min-width: 0; width: 100%; }
-#chat-key-save { grid-column: 2; grid-row: 2; white-space: normal; }
-#chat-key-error { grid-column: 1; grid-row: 3; margin: 8px 0 0; text-wrap: pretty; }
+/* As wide with « Vérification… » as with « Enregistrer »: the button does not move while the token is checked. */
+#chat-key-save { grid-column: 2; grid-row: 2; white-space: normal; min-width: 8.5em; }
+/* Never wider than the columns it sits under: a long refusal wraps there instead of widening the button. */
+#chat-key-error { grid-column: 1; grid-row: 3; margin: 8px 0 0; text-wrap: pretty; contain: inline-size; }
 #chat-key-error:empty { min-height: 0; margin: 0; }
 .chat-key-saved { margin: 0 0 16px; font-size: .8125rem; color: var(--muted); }
 .chat-key-saved a { color: var(--text); }
@@ -390,6 +392,16 @@ body.chat-fullscreen :is(#chat-key-card, #chat-key-saved) { display: none; }
   .chat-key-card h2 { margin-bottom: 4px; }
   .chat-key-card p { margin-bottom: 12px; }
   #chat-key-form label { margin-bottom: 4px; }
+}
+/* A little less room (a tablet, a narrow window): the GitHub button sits beside the field, the label above it. */
+@container chat-key (min-width: 620px) and (max-width: 799.98px) {
+  .chat-key-row { display: grid; grid-template-columns: max-content minmax(160px, 1fr) auto; align-items: center; column-gap: 8px; }
+  .chat-key-row > p { grid-column: 1; grid-row: 2; margin: 0 8px 0 0; }
+  #chat-key-form { display: contents; }
+  #chat-key-form label { grid-column: 2 / -1; grid-row: 1; }
+  #chat-key-token { grid-column: 2; grid-row: 2; }
+  #chat-key-save { grid-column: 3; grid-row: 2; }
+  #chat-key-error { grid-column: 2 / -1; grid-row: 3; }
 }
 @container chat-key (min-width: 800px) {
   .chat-key-row { display: grid; grid-template-columns: max-content auto minmax(160px, 320px) auto; justify-content: start; align-items: center; column-gap: 8px; }
