@@ -2,6 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -45,7 +46,7 @@ function runScript(args, { runners = '', fake, answers = [], env = {} } = {}) {
   fake ??= mkdtempSync(join(tmpdir(), 'dev-server-'));
   if (!existsSync(join(fake, 'runners.txt'))) writeFileSync(join(fake, 'runners.txt'), runners);
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), DEV_SERVER_NODE: join(STUBS, 'node'), DEV_SERVER_CLEANUP_TRACE: join(fake, 'trace'), DEV_SERVER_MACHINE_LOCK: join(fake, 'machine.lock'), ...env };
   mkdirSync(join(fake, 'systemd'), { recursive: true });
   return new Promise((done) => {
     const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 240_000 }, (err, out, stderr) => {
@@ -1352,7 +1353,9 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const first = await run(['phoibe/prive']);
     const again = await run(['phoibe/prive'], { fake: first.fake });
     assert.equal(again.code, 0, again.out);
-    assert.doesNotMatch(again.log, /\btar -xzf|\bcp -al\b|\bcurl\b/);
+    // The cleanup module (#749) is another download, of the factory, not of the runner software.
+    const runnerSoftware = again.log.split('\n').filter((l) => !/^(sudo )?curl .*\/server-cleanup\.mjs$/.test(l)).join('\n');
+    assert.doesNotMatch(runnerSoftware, /\btar -xzf|\bcp -al\b|\bcurl\b/);
   });
 
   test('with the shared copy already there, one runner more only needs its own folder', async () => {
@@ -2017,4 +2020,227 @@ test('the French guide tells the machine is reserved for one pass at a time, and
   assert.match(tech, /Machine turn/);
   assert.match(tech, /machine-turn\.mjs reserve --kind branch/);
   assert.match(tech, /machine-turn\.mjs release/);
+});
+
+describe('cleanup (#749)', { concurrency: true }, () => {
+  const MODULE = resolve('scripts/server-cleanup.mjs');
+  const CLEANUP = { FAKE_CLEANUP_SRC: MODULE };
+  const MB = 1024 * 1024;
+  const QUESTION = 'Activer le ménage automatique ?';
+  const asked = (out) => out.split(QUESTION).length - 1;
+  const approvedOf = (fake) => (existsSync(join(fake, 'lib', 'cleanup-approved')) ? readFileSync(join(fake, 'lib', 'cleanup-approved'), 'utf8').trim() : null);
+  const timersOn = (log) => ['code', 'keys'].every((a) => new RegExp(`^sudo systemctl enable --now factory-dev-cleanup-${a}\\.timer$`, 'm').test(log));
+  const place = (id, label, bytes, since = 1) => ({ id, label, since, count: bytes ? 2 : 0, bytes, items: bytes ? ['a', 'b'] : [] });
+  // An installed server, with what the module's commands answer (the fake node prints them) and a canary folder of a
+  // place of the list, that the command itself must never remove.
+  async function server({ version, extra = [] } = {}) {
+    const { fake } = await run(['phoibe/prive']);
+    const out = join(fake, 'cleanup-out');
+    mkdirSync(out, { recursive: true });
+    const code = [place('temp', 'Fichiers temporaires des runners', 300 * MB), place('tools', 'Outils téléchargés par les runners et plus utilisés', 2048 * MB), place('gone', 'Dossiers de travail de projets retirés du serveur', 0), ...extra];
+    const keys = [place('grype', 'Anciennes bases de vulnérabilités', 100 * MB)];
+    const total = (l) => l.reduce((n, p) => n + p.bytes, 0);
+    writeFileSync(join(out, 'dry-run-cleanup-code.json'), JSON.stringify({ locations: code, total: total(code), skipped: [] }));
+    writeFileSync(join(out, 'dry-run-cleanup-keys.json'), JSON.stringify({ locations: keys, total: total(keys), skipped: [] }));
+    writeFileSync(join(out, 'measure-owner'), JSON.stringify({ bytes: 1536 * MB, count: 3 }));
+    if (version) writeFileSync(join(out, 'version'), `${version}\n`);
+    const canary = join(fake, 'runners', 'phoibe-prive-1', '_work', '_tool', 'old');
+    mkdirSync(join(canary, '1.0'), { recursive: true });
+    writeFileSync(join(canary, '1.0', 'tool'), 'old tool');
+    return { fake, canary };
+  }
+  const again = (fake, answers = [], env = {}) => runScript(['phoibe/prive'], { fake, answers, env: { ...CLEANUP, ...env } });
+
+  test('the pinned hash matches the module', () => {
+    const sha = createHash('sha256').update(readFileSync(MODULE)).digest('hex');
+    assert.equal(readFileSync(SCRIPT, 'utf8').match(/^CLEANUP_SHA256=([0-9a-f]{64})$/m)?.[1], sha);
+  });
+
+  test('the first run shows the dry run by place with sizes and the owner\'s duplicates, and without « oui » removes nothing and leaves the cleanup off', async () => {
+    const { fake, canary } = await server();
+    const before = tree(canary);
+    const r = await again(fake, ['non']);
+    assert.equal(r.code, 0, r.out);
+    for (const label of ['Fichiers temporaires des runners', 'Outils téléchargés par les runners', 'Anciennes bases de vulnérabilités']) assert.ok(r.out.includes(label), label);
+    // A place with nothing to remove is not shown.
+    assert.ok(!r.out.includes('Dossiers de travail de projets retirés'), r.out);
+    // Sizes by place, the total (2,4 Go), and the owner's own duplicates (1,5 Go).
+    for (const size of ['300 Mo', '2,0 Go', '100 Mo', '2,4 Go', '1,5 Go']) assert.ok(r.out.includes(size), `${size}\n${r.out}`);
+    assert.equal(asked(r.out), 1, r.out);
+    assert.ok([null, '0'].includes(approvedOf(fake)), approvedOf(fake));
+    assert.doesNotMatch(r.log, /systemctl enable --now factory-dev-cleanup-/);
+    assert.deepEqual(tree(canary), before);
+    assert.match(r.out, /C'est prêt/);
+  });
+
+  test('with « oui » the cleanup is approved and its timers started, and still nothing is removed by the command', async () => {
+    const { fake, canary } = await server();
+    const before = tree(canary);
+    const r = await again(fake, ['  OUI ']);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(approvedOf(fake), '1');
+    assert.ok(timersOn(r.log), r.log);
+    assert.deepEqual(tree(canary), before);
+    for (const a of ['code', 'keys']) assert.equal(JSON.parse(readFileSync(join(fake, 'lib', `cleanup-${a}.json`), 'utf8')).approved, 1);
+  });
+
+  test('on a new server the question comes once the accounts exist, in the same run', async () => {
+    const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+    mkdirSync(join(fake, 'cleanup-out'));
+    for (const a of ['code', 'keys']) writeFileSync(join(fake, 'cleanup-out', `dry-run-cleanup-${a}.json`), JSON.stringify({ locations: [], total: 0, skipped: [] }));
+    writeFileSync(join(fake, 'cleanup-out', 'measure-owner'), JSON.stringify({ bytes: 0, count: 0 }));
+    const r = await runScript(['phoibe/prive'], { fake, answers: ['oui'], env: CLEANUP });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(asked(r.out), 1, r.out);
+    assert.equal(approvedOf(fake), '1');
+    assert.ok(timersOn(r.log), r.log);
+  });
+
+  test('once approved, a run asks nothing and keeps the timers', async () => {
+    const { fake } = await server();
+    await again(fake, ['oui']);
+    const r = await again(fake);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(asked(r.out), 0, r.out);
+    assert.ok(timersOn(r.log), r.log);
+    assert.equal(approvedOf(fake), '1');
+  });
+
+  test('a module already installed with the pinned hash is not downloaded again', async () => {
+    const { fake } = await server();
+    await again(fake, ['oui']);
+    const r = await again(fake);
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, /curl .*server-cleanup\.mjs/);
+    assert.ok(timersOn(r.log), r.log);
+  });
+
+  test('a newer list version asks again, and a no keeps the old approval', async () => {
+    const { fake } = await server({ extra: [place('cores', 'Une place ajoutée plus tard', 50 * MB, 2)] });
+    await again(fake, ['oui']);
+    writeFileSync(join(fake, 'cleanup-out', 'version'), '2\n');
+    const no = await again(fake, ['non']);
+    assert.equal(no.code, 0, no.out);
+    assert.equal(asked(no.out), 1, no.out);
+    assert.match(no.out, /Une place ajoutée plus tard.*\(nouveau\)/);
+    assert.doesNotMatch(no.out, /Fichiers temporaires des runners.*\(nouveau\)/);
+    assert.equal(approvedOf(fake), '1');
+    assert.ok(timersOn(no.log), no.log);
+    assert.doesNotMatch(no.log, /systemctl disable --now factory-dev-cleanup-/);
+    const yes = await again(fake, ['oui']);
+    assert.equal(approvedOf(fake), '2', yes.out);
+  });
+
+  test('the cleanup runs as the code and key accounts only', async () => {
+    const { fake } = await server();
+    const r = await again(fake, ['oui']);
+    assert.equal(r.code, 0, r.out);
+    for (const [a, user] of [['code', 'factory-runner'], ['keys', 'factory-cles']]) {
+      const service = readFileSync(join(fake, 'systemd', `factory-dev-cleanup-${a}.service`), 'utf8');
+      assert.deepEqual(service.match(/^User=.*$/gm), [`User=${user}`]);
+      assert.doesNotMatch(service, /User=(root|pierre)\b|sudo|runuser|ExecStart=[+!]/);
+      assert.match(service, /^NoNewPrivileges=yes$/m);
+      assert.match(service, /^ExecStart=.*server-cleanup\.mjs" tick ".*cleanup-(code|keys)\.json"$/m);
+      const timer = readFileSync(join(fake, 'systemd', `factory-dev-cleanup-${a}.timer`), 'utf8');
+      assert.match(timer, /^OnUnitActiveSec=15min$/m);
+      assert.match(r.log, new RegExp(`^sudo -u ${user} \\S+ \\S*server-cleanup\\.mjs dry-run \\S*cleanup-${a}\\.json$`, 'm'));
+    }
+    // The owner's duplicates are measured as the owner, without any change of account.
+    assert.match(r.log, /^node \S*server-cleanup\.mjs measure-owner /m);
+    assert.doesNotMatch(r.log, /^(sudo|runuser) .*measure-owner/m);
+    // Every dry run is asked through an account change, never straight as the owner nor as root.
+    const dry = r.log.split('\n').filter((l) => /server-cleanup\.mjs dry-run/.test(l));
+    assert.ok(dry.filter((l) => l.startsWith('sudo ')).every((l) => /^sudo -u factory-(runner|cles) /.test(l)), dry.join('\n'));
+  });
+
+  test('the settings files list each account\'s runners and every installed project, and are root\'s', async () => {
+    const hand = handMadeRunner('main-dev-autre', 'phoibe/autre');
+    const { fake } = await server();
+    cpSync(join(hand, 'elsewhere'), join(fake, 'elsewhere'), { recursive: true });
+    const r = await again(fake, ['non'], { DEV_SERVER_SCAN: join(fake, 'elsewhere') });
+    assert.equal(r.code, 0, r.out);
+    const code = JSON.parse(readFileSync(join(fake, 'lib', 'cleanup-code.json'), 'utf8'));
+    const keys = JSON.parse(readFileSync(join(fake, 'lib', 'cleanup-keys.json'), 'utf8'));
+    assert.equal(code.account, 'factory-runner');
+    assert.equal(keys.account, 'factory-cles');
+    assert.deepEqual(code.runners.map((x) => x.dir).sort(), [join(fake, 'runners', 'phoibe-prive-1'), join(fake, 'runners', 'phoibe-prive-2')]);
+    assert.deepEqual(keys.runners.map((x) => x.dir).sort(), [join(fake, 'key-runners', 'phoibe-prive-cles'), join(fake, 'key-runners', 'phoibe-prive-cles-2')]);
+    assert.ok(code.runners.every((x) => x.repo === 'prive'));
+    for (const c of [code, keys]) {
+      assert.deepEqual([...c.installedRepos].sort(), ['autre', 'prive']);
+      assert.equal(c.approved, 0);
+      assert.equal(c.machineLock, join(fake, 'machine.lock'));
+    }
+    assert.equal(code.traceDir, join(fake, 'trace', 'code'));
+    assert.equal(keys.traceDir, join(fake, 'trace', 'keys'));
+    assert.match(r.log, /^sudo chown root:factory-runner \S*\/lib\/cleanup-code\.json$/m);
+    assert.match(r.log, /^sudo chown root:factory-cles \S*\/lib\/cleanup-keys\.json$/m);
+    assert.match(r.log, /^sudo chmod 640 \S*\/lib\/cleanup-code\.json$/m);
+    assert.match(r.log, /^sudo install -m 644 -o root -g root \S+ \S*\/lib\/server-cleanup\.mjs$/m);
+  });
+
+  test('root never writes inside a trace folder an account owns', async () => {
+    const { fake } = await server();
+    const r = await again(fake, ['non']);
+    assert.match(r.log, new RegExp(`^sudo chown -h factory-runner: ${escape(join(fake, 'trace', 'code'))}$`, 'm'));
+    assert.match(r.log, new RegExp(`^sudo chown -h factory-cles: ${escape(join(fake, 'trace', 'keys'))}$`, 'm'));
+    assert.doesNotMatch(r.log, /chown -R \S*trace/);
+
+    // A trace folder swapped for a link to another folder: nothing goes through it.
+    const outside = join(fake, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'mine'), 'the owner\'s');
+    rmSync(join(fake, 'trace', 'code'), { recursive: true, force: true });
+    symlinkSync(outside, join(fake, 'trace', 'code'));
+    const before = tree(outside);
+    const linked = await again(fake, ['non']);
+    assert.equal(linked.code, 0, linked.out);
+    assert.deepEqual(tree(outside), before);
+    for (const l of linked.log.split('\n').filter((x) => x.includes(join(fake, 'trace', 'code')))) assert.doesNotMatch(l, /chown|chmod|tee|mkdir|install/, l);
+    assert.match(linked.out, /⚠️/);
+  });
+
+  test('a download that fails or does not match is never installed, and the install goes on', async () => {
+    const { fake } = await server();
+    const r = await again(fake, ['oui'], { FAKE_CLEANUP_SRC: '' });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(!existsSync(join(fake, 'lib', 'server-cleanup.mjs')));
+    assert.equal(asked(r.out), 0, r.out);
+    assert.match(r.out, /⚠️/);
+    assert.match(r.out, /C'est prêt/);
+    assert.ok([null, '0'].includes(approvedOf(fake)));
+
+    // A dry run that fails shows nothing to approve: no question, nothing approved, nothing started.
+    writeFileSync(join(fake, 'cleanup-exit'), '1\n');
+    const crashed = await again(fake, ['oui']);
+    assert.equal(crashed.code, 0, crashed.out);
+    assert.equal(asked(crashed.out), 0, crashed.out);
+    assert.ok([null, '0'].includes(approvedOf(fake)));
+    assert.doesNotMatch(crashed.log, /systemctl enable --now factory-dev-cleanup-/);
+    assert.match(crashed.out, /C'est prêt/);
+  });
+
+  test('--sans-menage turns the cleanup off without a project', async () => {
+    const { fake } = await server();
+    await again(fake, ['oui']);
+    const r = await runScript(['--sans-menage'], { fake, env: CLEANUP });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(approvedOf(fake), '0');
+    for (const a of ['code', 'keys']) {
+      assert.match(r.log, new RegExp(`^sudo systemctl disable --now factory-dev-cleanup-${a}\\.timer$`, 'm'));
+      assert.equal(JSON.parse(readFileSync(join(fake, 'lib', `cleanup-${a}.json`), 'utf8')).approved, 0);
+    }
+    assert.doesNotMatch(r.log, /gh api repos\//);
+    assert.doesNotMatch(r.log, /actions\.runner\.|config\.sh|svc\.sh/);
+    assert.equal(asked(r.out), 0);
+  });
+
+  test('as root, the owner\'s duplicates are not measured and the command says so', async () => {
+    const { fake } = await server();
+    const r = await again(fake, ['non'], { FAKE_UID: '0', FAKE_USER: 'root' });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(asked(r.out), 1, r.out);
+    assert.doesNotMatch(r.log, /measure-owner/);
+    assert.match(r.log, /^runuser -u factory-runner .*server-cleanup\.mjs dry-run/m);
+  });
 });
