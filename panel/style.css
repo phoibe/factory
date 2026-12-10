@@ -503,6 +503,9 @@ button.go:focus-visible { outline-color: var(--text); }
 /* Blue is for what waits for an answer: links are ink and underlined, focus rings are ink. */
 a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 a.button { text-decoration: none; }
+/* Issue #766: a link drawn as a button keeps its text in the middle of its 44 px, like a real button; the arrow stays in the same line of text. */
+a.button { display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+a.button span { display: contents; }
 .brand, .ticket .main { text-decoration: none; }
 .ticket .session, #site { color: var(--text); }
 button:focus-visible, .button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline-color: var(--text); }
