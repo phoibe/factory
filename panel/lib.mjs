@@ -167,6 +167,31 @@ export function apiUrl(path) {
   return full;
 }
 
+// Issue #738: who can write in an organisation's project, asked to GitHub (`ask(repo, login)` → true/false) and kept
+// five minutes per project and person, so that rights taken away show within minutes. A personal project asks
+// nothing. A failure never trusts and is not kept: the next read asks again. The entry is set before any wait, so two
+// reads at the same time share one question.
+export const WRITERS_TTL_MS = 5 * 60_000;
+export function writerMemo({ ask, now = Date.now, ttlMs = WRITERS_TTL_MS }) {
+  const known = new Map();
+  return {
+    isWriter(repo, login, personal) {
+      if (personal === true) return Promise.resolve(true);
+      const key = `${repo} ${String(login).toLowerCase()}`;
+      const hit = known.get(key);
+      if (hit && now() - hit.at <= ttlMs) return hit.ok;
+      const entry = { at: now(), ok: null };
+      entry.ok = Promise.resolve().then(() => ask(repo, login)).then((yes) => yes === true, () => {
+        if (known.get(key) === entry) known.delete(key);
+        return false;
+      });
+      known.set(key, entry);
+      return entry.ok;
+    },
+    clear() { known.clear(); },
+  };
+}
+
 // Token carried by a phone link (#jeton=…). The fragment never reaches a server.
 const HASH = /^#jeton=([A-Za-z0-9_]+)(?:&lecture=([A-Za-z0-9_]+))?$/;
 export function tokenFromHash(hash) {

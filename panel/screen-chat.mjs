@@ -156,12 +156,14 @@ async function chatGet(path) {
     cache: 'no-store',
     headers: { authorization: `Bearer ${app.token}`, accept: 'application/vnd.github+json', ...(hit ? { 'if-none-match': hit.etag } : {}) },
   });
-  if (res.status === 304 && hit) return hit.data;
+  // Issue #738: an unchanged answer is checked again (rights may have been taken away since), from the raw copy kept.
+  if (res.status === 304 && hit) { hit.data = await guardRead(path, hit.raw); return hit.data; }
   if (res.status === 401) sessionExpired();
   if (!res.ok) throw httpError(res.status, (await res.json().catch(() => ({}))).message);
-  const data = guardRead(path, await res.json());
+  const raw = await res.json();
+  const data = await guardRead(path, raw);
   const etag = res.headers.get('etag');
-  if (etag) cache.set(path, { etag, data });
+  if (etag) cache.set(path, { etag, raw, data });
   return data;
 }
 

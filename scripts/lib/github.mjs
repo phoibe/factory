@@ -142,12 +142,15 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     return writers.get(key);
   };
   const onlyWriters = (data) => writersOnly(data, owner, isWriter);
-  async function guard(data) {
-    const seen = await onlyWriters(data);
+  // Only a read's answer is checked for write permission: no trust decision uses a write's answer (its author is the
+  // relay itself, or only its number, id or sha is read), and GitHub down on the question after a write that went
+  // through would stop the step, so that its replay wrote a second time.
+  async function guard(data, method = 'GET') {
+    const seen = method === 'GET' ? await onlyWriters(data) : data;
     const clean = trustBodies(seen, owner);
     return clean === seen || !(await publicRepo()) ? seen : clean;
   }
-  const request = async (method, path, body, accept) => guard(await rawRequest(method, path, body, accept, method !== 'GET' ? assertTurn : undefined));
+  const request = async (method, path, body, accept) => guard(await rawRequest(method, path, body, accept, method !== 'GET' ? assertTurn : undefined), method);
   const paginate = async (...args) => guard(await rawPaginate(...args));
   // Follows the Link header so long histories (events, comments) are read in full.
   async function rawPaginate(path, accept = 'application/vnd.github+json') {
