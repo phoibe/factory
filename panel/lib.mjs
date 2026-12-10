@@ -207,10 +207,6 @@ export function writerMemo({ ask, now = Date.now, ttlMs = WRITERS_TTL_MS }) {
   };
 }
 
-// Token carried by a phone link (#jeton=…). The fragment never reaches a server.
-const HASH = /^#jeton=([A-Za-z0-9_]+)(?:&lecture=([A-Za-z0-9_]+))?$/;
-export function tokenFromHash(hash) {
-  return HASH.exec(hash || '')?.[1] || null;
 // Phone link (issue #736, ADR 0055): the dashboard address with a non-secret « this is a phone » mark, never a token,
 // and never the page's query either (it could hold one).
 export const phoneLink = (pageUrl) => {
