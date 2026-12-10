@@ -37,8 +37,8 @@ function passes(eventName, p) {
 
 // `chaos` (test/relay-chaos.test.mjs): the relay's runs are kept like GitHub Actions keeps them (a run stopped by
 // GitHub is re-run by the tick, a lost report is found from the checks' job), and `chaos.failCall: k` makes the k-th
-// GitHub call of the relay fail once, like an outage the client's retries did not outlast. `hunt`: the project has
-// the factory's states (lib/github.mjs getState) and the hunt counter starts at `hunt.count`.
+// GitHub call of the relay fail once, like an outage the client's retries did not outlast. `hunt`: the project knows
+// the hunt stage and its counter (a factory state, lib/github.mjs getState) starts at `hunt.count`.
 // `lost(pr, attempt)` (issue #754): how GitHub loses the `attempt`-th checks pass a decision asked for on a PR: null
 // (not lost), 'no-run' (no job at all, no report), 'vanished' (a checks job cancelled on the dev server before any
 // step, no report), 'queued' (a checks job still queued for a runner, no step yet, in a run that stays open) or
@@ -211,11 +211,10 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     jobAnnotations: async () => [],
     getJob: async (id) => [...jobRuns.values()].flat().find((j) => j.id === id) || null,
     checkRuns: async (sha) => jobRuns.get(sha) || [],
-    // The factory's states (lib/github.mjs getState), here for the phone alerts of a common outage (issue #754).
-    ...(ntfy ? {
-      getState: async (name) => refs[name] ?? null,
-      setState: async (name, value) => { if (value) refs[name] = value; else delete refs[name]; },
-    } : {}),
+    // The factory's states (lib/github.mjs getState): the guard's last pass, the phone alerts of a common outage
+    // (issue #754), the hunt counter.
+    getState: async (name) => refs[name] ?? null,
+    setState: async (name, value) => { if (value) refs[name] = value; else delete refs[name]; },
     ...(chaos ? {
       failedRuns: async () => runs.filter((r) => r.conclusion === 'failure').map(({ id, event, created_at, updated_at, run_attempt }) => ({ id, event, created_at, updated_at, run_attempt })),
       // Re-runs the run's failed jobs: its decision plays again on the very same event.
@@ -228,8 +227,6 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       },
     } : {}),
     ...(hunt ? {
-      getState: async (name) => refs[name] ?? null,
-      setState: async (name, value) => { if (value) refs[name] = value; else delete refs[name]; },
       createIssue: async (title, body, labels) => ({ number: openIssue('bot', { title, body, labels }) }),
       paginate: async (path) => {
         const q = new URLSearchParams(path.split('?')[1]);

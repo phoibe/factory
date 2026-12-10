@@ -101,6 +101,10 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
 export const strangerMessage = (ev) => (['issue_comment', 'pull_request_review'].includes(ev?.event) && !ev.fromOwner && !ev.fromApp)
   || (ev?.event === 'issues' && ev.outsiderOwn === true);
 
+// Issue #754: every event of the project wakes its guard at most this often (wakeGuard), GitHub's own 5-minute
+// schedule skipping ticks for an hour at times.
+export const GUARD_EVERY_MS = 5 * 60_000;
+
 export function eventsPart(ctx) {
   const { gh, repo, config, now, log, sleep, outputs } = ctx;
   const liveLabels = (...a) => ctx.liveLabels(...a);
@@ -305,7 +309,24 @@ export function eventsPart(ctx) {
     // a day behind (2026-11-06), its agents still announcing 50 min to 2 h for 20-minute builds.
     if (!own) await syncIfBehind().catch((e) => log(`sync check: ${e.message}`));
     await notifyWaiting();
+    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'tick'].includes(ev.kind)) await wakeGuard();
     return result;
+  }
+
+  // Issue #754: GitHub's 5-minute schedule skips ticks, sometimes for an hour; every event of the project (a stranger's
+  // returned before, in handleOne) wakes the guard when its last pass is 5 minutes old or more. The guard runs in its
+  // own run (a `{"tick":true}` dispatch, like scripts/wake.mjs sends), after the event itself: the owner's answer is
+  // never slowed. The time is noted before the dispatch, so two events in the same minute dispatch one tick. Never throws.
+  async function wakeGuard() {
+    if (!gh.getState || !gh.setState) return;
+    try {
+      const last = await gh.getState('guard');
+      if (now() - (Number(last?.at) || 0) < GUARD_EVERY_MS) return;
+      await gh.setState('guard', { at: now() });
+      const ref = (await gh.getRepo())?.default_branch || 'main';
+      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ tick: true }) });
+      log('guard woken');
+    } catch (e) { log(`guard not woken (${String(e.message || e).slice(0, 80)}): the next event or tick will`); }
   }
 
   // Issue #735: the rights level of the agent job, from the stage alone (and the card's phase for a continuation stage).
@@ -954,5 +975,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, refilling, refill };
+  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, wakeGuard, refilling, refill };
 }
