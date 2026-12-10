@@ -286,7 +286,8 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         return json(date ? [{ sha: 'c', commit: { committer: { date } } }] : []);
       }
       const thread = /^\/repos\/o\/r\/issues\/(\d+)\/comments$/.exec(path)?.[1];
-      if (thread && comments[thread]) return json(comments[thread]);
+      // Pages of 100, as GitHub (`page`, from 1).
+      if (thread && comments[thread]) { const pg = Number(new URL(req.url()).searchParams.get('page') || 1); return json(comments[thread].slice((pg - 1) * 100, pg * 100)); }
       const one = /^\/repos\/o\/r\/issues\/(\d+)$/.exec(path)?.[1];
       if (one && issues.some((i) => String(i.number) === one)) return json(issues.find((i) => String(i.number) === one));
       if (path === '/repos/o/r/issues/events') return json(new URL(req.url()).searchParams.get('page') === '1' ? events : []);

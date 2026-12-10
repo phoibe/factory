@@ -111,6 +111,29 @@ test('relecture brings the estimate down clearly', () => {
   assert.deepEqual(remaining({ done: 10, typical: 25, spread: 1 / 3, phase: 'zzz' }), remaining({ done: 10, typical: 25, spread: 1 / 3 }));
 });
 
+// Review of #770: once the time spent reaches the typical one, the card says it takes longer, instead of staying on
+// « environ 1 min » until the top of the range; and it never goes back up to an ordinary range.
+test('a build past its typical time does not sit on one minute left', () => {
+  const states = [];
+  for (let m = 0; m <= 60; m++) {
+    const evs = [ev(5, 'labeled', 'factory:building', -m), ev(5, 'labeled', 'factory:running', -m)];
+    states.push(estimate(buildCard(5), evs, NONE, T0, { size: 'medium', min: 20, max: 40, at: T0 - m * 60_000 }));
+  }
+  assert.ok(states.filter((e) => !e.overrun && e.next <= 1).length <= 2, states.map((e) => `${e.overrun ? '+' : ''}${e.next}`).join(' '));
+  const first = states.findIndex((e) => e.overrun);
+  assert.ok(first > 0 && states.slice(first).every((e) => e.overrun && e.next >= 5));
+});
+
+test('in relecture, the time left never jumps back up when the phase runs long', () => {
+  const seen = [];
+  for (let s = 0; s <= 30; s++) seen.push(remaining({ done: 10 + s, typical: 25, spread: 1 / 3, phase: 'relecture', sincePhase: s }));
+  const text = seen.map((r) => `${r.overrun ? '+' : ''}${r.next}`).join(' ');
+  const first = seen.findIndex((r) => r.overrun);
+  assert.ok(first > 0, text);
+  for (let i = 1; i < first; i++) assert.ok(seen[i].next <= seen[i - 1].next, text);
+  assert.ok(seen.slice(first).every((r) => r.overrun && r.next >= 5), text);
+});
+
 test('groupOf sets general reviews, hunts, UI polish and stack sheets apart', () => {
   assert.equal(groupOf(['factory:feature']), 'request');
   assert.equal(groupOf(['factory:bug', 'factory:building']), 'request');
@@ -140,6 +163,26 @@ test('a review is only compared with reviews', () => {
   const hunt = estimate({ ...audit, labels: ['factory:hunt', 'factory:building', 'factory:running'] },
     [ev(9, 'labeled', 'factory:building', 0), ev(9, 'labeled', 'factory:running', 0)], h, T0);
   assert.equal(hunt.next, BUILD_DEFAULTS.medium);
+});
+
+// Review of #770: the size an own-kind agent posts (a general review says « large ») must not hide its past work,
+// which the board records without a size.
+test('a review that posted its size is still compared with past reviews', () => {
+  const evs = [...stay(1, 'factory:building', 0, 30), ...stay(2, 'factory:building', 100, 30)];
+  const h = history(evs, T0 + 500 * 60_000, { groups: { 1: 'audit', 2: 'audit' } });
+  const t = typicalOf(h, 'audit', 'building', 'large');
+  assert.equal(t.minutes, 30);
+  assert.equal(t.samples.length, 2);
+  const audit = { number: 9, labels: ['factory:audit', 'factory:building', 'factory:running'], column: 'building' };
+  const now = T0 + 601 * 60_000;
+  const e = estimate(audit, [ev(9, 'labeled', 'factory:building', 600), ev(9, 'labeled', 'factory:running', 600)], h, now,
+    { size: 'large', min: 60, max: 120, at: now - 30_000 });
+  assert.ok(e.nextHigh < 45, `${e.nextLow}-${e.nextHigh}`);
+  // Past reviews feed the figure after an overrun too: they lasted 30 min, so at 45 min it is the 5-min floor.
+  const late = T0 + 645 * 60_000;
+  const o = estimate(audit, [ev(9, 'labeled', 'factory:building', 600), ev(9, 'labeled', 'factory:running', 600)], h, late,
+    { size: 'large', min: 60, max: 120, at: T0 + 600 * 60_000 });
+  assert.equal(o.overrun, true);
 });
 
 test('history keeps the 50 newest stays', () => {

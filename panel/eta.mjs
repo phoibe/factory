@@ -85,8 +85,10 @@ const SPREAD_MAX = 1 / 3;
 
 // The typical minutes of a step for a group: the median of its finished stays once there are 2 or more, else the
 // starting value. `spread` is how far apart the stays were (half the interquartile range over the median), within
-// [0.15, 1/3] from 4 stays on, else 1/3. In « building » without a known size, every size of the group counts.
+// [0.15, 1/3] from 4 stays on, else 1/3. In « building » without a known size, every size of the group counts. Only
+// requests are compared by size: a review, a hunt… is compared with all its own kind (the board records no size for them).
 export function typicalOf(hist, group, col, size = null) {
+  if (group !== 'request') size = null;
   const samples = col === 'building' && !SIZES.includes(size)
     ? [...hist].filter(([k]) => k.startsWith(`${group}:building:`)).flatMap(([, xs]) => xs)
     : hist.get(`${group}:${col}:${col === 'building' ? size : ''}`) || [];
@@ -105,19 +107,22 @@ const PHASE_LEFT = { plan: 0.9, ecriture: 0.75, relecture: 0.3, captures: 0.15 }
 
 // Remaining minutes of a step, `done` minutes into it. `samples` are the stays of comparable requests: those that
 // lasted longer than `done` tell how much more it took them. Under 10 min, one figure; the top of a range is at most
-// twice its bottom; past the expected end (`overrun`), one figure of at least 5 min.
+// twice its bottom; past the expected end (`overrun`), one figure of at least 5 min. The expected end is the top of
+// the range, or earlier when nothing is left of the typical time (or of the agent's phase): the card then says it
+// takes longer rather than staying on « environ 1 min », and never goes back up to an ordinary range.
 export function remaining({ done, typical, spread, samples = [], phase = null, sincePhase = 0 }) {
-  const limit = typical * (1 + spread);
-  const overrun = done >= limit;
   const left = samples.filter((s) => s > done).map((s) => s - done);
-  if (overrun) {
-    const next = Math.max(5, Math.round(left.length >= 2 ? median(left) : done / 4));
-    return { overrun, next, low: next, high: next };
-  }
   let mid = left.length >= 2 ? median(left) : typical - done;
+  let spent = mid <= 0;
   if (PHASE_LEFT[phase] !== undefined) {
     const p = typical * PHASE_LEFT[phase] - sincePhase;
     if (p > 0) mid = Math.min(mid, p);
+    else spent = true;
+  }
+  const overrun = spent || done >= typical * (1 + spread);
+  if (overrun) {
+    const next = Math.max(5, Math.round(left.length >= 2 ? median(left) : done / 4));
+    return { overrun, next, low: next, high: next };
   }
   mid = Math.max(1, mid);
   if (mid < 10) {

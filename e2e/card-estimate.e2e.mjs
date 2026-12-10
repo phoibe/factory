@@ -34,3 +34,17 @@ test('une construction plus longue que prévu dit combien de temps il reste enco
     assert.doesNotMatch(await page.locator('.ticket[data-number="6"] .eta').innerText(), /Plus long que prévu/);
   });
 });
+
+// Review of #770: the size of a finished request is read on every page of its comments, until an empty one, whatever
+// count the list announced (it can be behind).
+test('la taille d\'une demande terminée se lit sur toutes les pages de ses messages', async () => {
+  const done = issue(20, 'Ancienne demande', ['factory:feature'], { state: 'closed', comments: 100 });
+  const filler = Array.from({ length: 101 }, (_, i) => ({ id: 1000 + i, user: { login: 'o' }, author_association: 'OWNER', created_at: ago(400 - i), updated_at: ago(400 - i), html_url: 'u', body: 'message' }));
+  filler[100] = { ...filler[100], user: { login: 'github-actions[bot]' }, author_association: 'NONE', body: '<!-- factory-agent -->\n<!-- factory-estimate size=large min=40 max=60 -->' };
+  await withPanel({ issues: [issue(5, 'Exporter en PDF', BUILDING)], closed: [done], comments: { 20: filler }, events: [] }, async ({ page, url, reads }) => {
+    await page.goto(url);
+    const path = '/repos/o/r/issues/20/comments';
+    for (let i = 0; i < 150 && reads.filter((p) => p === path).length < 2; i++) await page.waitForTimeout(100);
+    assert.ok(reads.filter((p) => p === path).length >= 2, `pages read: ${reads.filter((p) => p === path).length}`);
+  });
+});

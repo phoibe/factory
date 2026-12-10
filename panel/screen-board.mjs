@@ -270,9 +270,11 @@ async function refresh() {
       await mapLimit(need, 6, async (d) => {
         if (!same()) return;
         const all = [];
-        for (let page = 1; page <= Math.ceil(d.comments / 100); page++) {
+        // Every page until an empty one: the count the list announced can be behind.
+        for (let page = 1; ; page++) {
           const res = await cachedGet(`/repos/${repo}/issues/${d.number}/comments?per_page=100&page=${page}`).catch(quiet);
           if (!same() || !res) return;
+          if (!res.data?.length) break;
           all.push(...res.data);
         }
         if (!same()) return;
