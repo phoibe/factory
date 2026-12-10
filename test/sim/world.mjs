@@ -65,6 +65,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   const jobRuns = new Map(); // the checks and report jobs of each commit (gh.checkRuns, gh.commitJobs)
   const alerts = []; // phone alerts sent to ntfy
   const checksAsked = new Map(); // checks passes asked for, per PR (for `lost`)
+  const committed = new Map(); // when each PR commit was made (gh.getCommit)
   const refs = hunt ? { hunt: { count: hunt.count, last: '2026-11-01T00:00:00Z' } } : {}; // the factory's states
   const iso = () => new Date(now).toISOString();
   const get = (n) => items.get(Number(n));
@@ -137,12 +138,14 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       user: { login: loginOf(actor) }, author_association: associationOf(actor),
     };
     items.set(n, i);
+    committed.set(i.sha, iso());
     emit(actor, 'pull_request', { action: 'opened', pull_request: asPr(i) });
     return n;
   }
   function push(actor, n, files = []) {
     const i = get(n);
     i.sha = `sha${n}${++seq}`;
+    committed.set(i.sha, iso());
     touch(i);
     i.files.push(...files);
     i.dirty = false;
@@ -154,6 +157,11 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     getIssue: async (n) => get(n) && asIssue(get(n)),
     getPr: async (n) => get(n)?.pr && asPr(get(n)),
     getRepo: async () => ({ default_branch: 'main' }),
+    // A git commit (git/commits): when it was made. An unknown one, like GitHub, is an error.
+    getCommit: async (sha) => {
+      if (!committed.has(sha)) throw new Error(`GET git/commits/${sha} -> 404`);
+      return { sha, committer: { date: committed.get(sha) } };
+    },
     getBranch: async () => ({ object: { sha: tipSha() } }),
     updateIssue: async (n, { body }) => { const i = get(n); if (body !== undefined) i.body = body; touch(i); },
     listIssues: async ({ labels, direction }) => {
