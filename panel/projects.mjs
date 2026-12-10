@@ -77,7 +77,11 @@ export function dotsWake({ now, last, pausedUntil }) {
 // changing or removing its settings file is a push. A repository read again carries its last ETag, so an unchanged
 // file is a 304 that GitHub does not count against the hourly limit.
 const REPO_FIELDS = ['id', 'name', 'full_name', 'html_url', 'homepage', 'private', 'default_branch', 'archived', 'is_template', 'pushed_at', 'created_at'];
-export const slimRepo = (r) => Object.fromEntries(REPO_FIELDS.filter((k) => k in r).map((k) => [k, r[k]]));
+// Issue #738: the owner's login and kind (`User` for a personal project, which asks no permission) are kept too.
+export const slimRepo = (r) => ({
+  ...Object.fromEntries(REPO_FIELDS.filter((k) => k in r).map((k) => [k, r[k]])),
+  ...(r.owner ? { owner: { login: r.owner.login, type: r.owner.type } } : {}),
+});
 const slimFile = (f) => (f ? { content: f.content, sha: f.sha } : null);
 
 // What to do for one repository: `skip` (nothing pushed since the last read: its known file, or none, still holds),

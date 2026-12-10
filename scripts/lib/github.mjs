@@ -1,6 +1,6 @@
 // Minimal GitHub REST client on fetch. `request` is the only network call, so tests can fake it.
-import { rateLimitDelay, RateLimited, MAX_PAUSE_MS, markGitHubDown } from './ratelimit.mjs';
-import { trustNotes, trustBodies } from './trust.mjs';
+import { rateLimitDelay, RateLimited, MAX_PAUSE_MS, markGitHubDown, isGitHubDown, isRateLimited } from './ratelimit.mjs';
+import { trustNotes, trustBodies, writersOnly, canWrite } from './trust.mjs';
 import { LIVE_REF } from './version-tag.mjs';
 const HTML = 'application/vnd.github.full+json';
 
@@ -63,8 +63,9 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     const route = `GET ${routeOf(url)}`;
     use.routes[route] = (use.routes[route] || 0) + 1;
   }
+  // The login after `collaborators/` (issue #738) is one route, whoever is asked.
   const routeOf = (url) => url.replace(api, '').split('?')[0].replace(`/repos/${repo}`, '/repos/{repo}')
-    .split('/').map((part) => (/^\d+$/.test(part) ? ':n' : /^[0-9a-f]{40}$/.test(part) ? ':sha' : part)).join('/');
+    .split('/').map((part, i, parts) => (parts[i - 1] === 'collaborators' ? ':login' : /^\d+$/.test(part) ? ':n' : /^[0-9a-f]{40}$/.test(part) ? ':sha' : part)).join('/');
   async function sendRaw(method, url, init, guard) {
     let pauses = 0;
     for (let attempt = 0; ; attempt++) {
@@ -115,27 +116,64 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
   // no effect. Every answer goes through here, so no method and no caller of request/paginate can skip it. An
   // unreadable repository counts as public.
   // Only a project known to be private (`false`) is left as is: an unknown visibility (null) counts as public.
+  // The repository is read once per client (its visibility, and whether a person or an organisation owns it); a failed
+  // read is not kept.
+  let info = null;
+  const repoInfo = () => (info ||= rawRequest('GET', '/repos/{repo}').catch((e) => { info = null; throw e; }));
   let visibility = isPublic === undefined || isPublic === null ? null : Promise.resolve(isPublic !== false);
-  const publicRepo = () => (visibility ||= rawRequest('GET', '/repos/{repo}').then((r) => !r?.private, (e) => { visibility = null; throw e; }));
+  const publicRepo = () => (visibility ||= repoInfo().then((r) => !r?.private, (e) => { visibility = null; throw e; }));
   const owner = repo.split('/')[0];
-  async function guard(data) {
-    const clean = trustBodies(data, owner);
-    return clean === data || !(await publicRepo()) ? data : clean;
+  // Issue #738: whether a member or collaborator can write in the project, asked once per person by this client (one
+  // client = one relay pass: rights removed since the last pass are seen by the next one). A personal project asks
+  // nothing; an unreadable repository counts as an organisation's. GitHub down or the rate limit stops the step (it is
+  // replayed, and the failure is not kept); any other refusal, or a 404 (not on the project), is « cannot write ».
+  const writers = new Map();
+  async function askWriter(login) {
+    const project = await repoInfo().catch(() => null);
+    if (project?.owner?.type === 'User') return true;
+    try { return canWrite(await rawRequest('GET', `/repos/{repo}/collaborators/${encodeURIComponent(login)}/permission`)); } catch (e) {
+      if (isGitHubDown(e) || isRateLimited(e)) throw e;
+      return false;
+    }
   }
-  const request = async (method, path, body, accept) => guard(await rawRequest(method, path, body, accept, method !== 'GET' ? assertTurn : undefined));
+  const isWriter = (login) => {
+    const key = String(login).toLowerCase();
+    if (!writers.has(key)) writers.set(key, askWriter(login).catch((e) => { writers.delete(key); throw e; }));
+    return writers.get(key);
+  };
+  const onlyWriters = (data) => writersOnly(data, owner, isWriter);
+  // Only a read's answer is checked for write permission: no trust decision uses a write's answer (its author is the
+  // relay itself, or only its number, id or sha is read), and GitHub down on the question after a write that went
+  // through would stop the step, so that its replay wrote a second time.
+  async function guard(data, method = 'GET') {
+    const seen = method === 'GET' ? await onlyWriters(data) : data;
+    const clean = trustBodies(seen, owner);
+    return clean === seen || !(await publicRepo()) ? seen : clean;
+  }
+  const request = async (method, path, body, accept) => guard(await rawRequest(method, path, body, accept, method !== 'GET' ? assertTurn : undefined), method);
   const paginate = async (...args) => guard(await rawPaginate(...args));
   // Follows the Link header so long histories (events, comments) are read in full.
-  async function rawPaginate(path, accept = 'application/vnd.github+json') {
+  // `key`: the list sits in that field of an object that announces its `total_count` (the Actions API's runs and jobs);
+  // fewer items read than announced is a list cut without saying so, thrown rather than taken for the whole list.
+  async function rawPaginate(path, accept = 'application/vnd.github+json', key = null) {
     const out = [];
+    let total = null;
     let url = `${api}${path.replace('{repo}', repo)}`;
     while (url) {
       const res = await send('GET', url, { headers: { authorization: `Bearer ${token}`, accept, 'x-github-api-version': '2022-11-28' } });
       if (!res.ok) throw down(res.status, new Error(`GET ${url} -> ${res.status}`));
-      out.push(...(await res.json()));
+      const data = await res.json();
+      if (key) {
+        if (Number.isFinite(data?.total_count)) total = data.total_count;
+        out.push(...(data?.[key] || []));
+      } else out.push(...data);
       url = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') || '')?.[1];
     }
+    if (key && total !== null && out.length < total) throw new Error(`GET ${path}: ${out.length} of ${total} ${key} read`);
     return out;
   }
+  // The Actions API's statuses of a run not completed yet.
+  const OPEN_RUN_STATUSES = ['queued', 'in_progress', 'requested', 'waiting', 'pending'];
   const enc = encodeURIComponent;
   // All open issues and PRs, newest first (GitHub's order).
   const listOpenIssues = () => paginate('/repos/{repo}/issues?state=open&per_page=100');
@@ -221,6 +259,8 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
   };
   return {
     usage: () => structuredClone(use),
+    // Any GitHub answer (a webhook payload too) with its read-only members downgraded (issue #738), see guard.
+    writersOnly: onlyWriters,
     queueLock,
     assertTurn,
     getState,
@@ -348,6 +388,27 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     runJobs: async (id) => (await request('GET', `/repos/{repo}/actions/runs/${id}/jobs?per_page=50`))?.jobs || [], // one page: a factory run has a handful of jobs
     // The project's factory runs under way (issue #740): a checks pass may wait there for hours for the dev server.
     activeRuns: async (workflow) => (await request('GET', `/repos/{repo}/actions/workflows/${workflow}/runs?status=in_progress&per_page=100`))?.workflow_runs || [], // one page: only a handful of factory runs are under way at once
+    // Issue #754: the runs of a workflow not completed (queued, waiting for a runner, running), each once.
+    openRuns: async (workflow) => {
+      const runs = new Map();
+      for (const status of OPEN_RUN_STATUSES) {
+        for (const r of await paginate(`/repos/{repo}/actions/workflows/${workflow}/runs?status=${status}&per_page=100`, undefined, 'workflow_runs')) runs.set(r.id, r);
+      }
+      return [...runs.values()];
+    },
+    // The runs of a workflow ended since `since` (ISO time), newest first.
+    runsSince: (workflow, since) => paginate(`/repos/{repo}/actions/workflows/${workflow}/runs?status=completed&created=${enc(`>=${since}`)}&per_page=100`, undefined, 'workflow_runs'),
+    // Every job of every run made on one commit (all workflows; each run's latest attempt), flattened.
+    commitJobs: async (sha) => {
+      const jobs = [];
+      for (const r of await paginate(`/repos/{repo}/actions/runs?head_sha=${enc(sha)}&per_page=100`, undefined, 'workflow_runs')) {
+        jobs.push(...(await paginate(`/repos/{repo}/actions/runs/${r.id}/jobs?per_page=100`, undefined, 'jobs')));
+      }
+      return jobs;
+    },
+    // A job's annotations (its runner's error). Refused without the « checks » right (a private project): the caller
+    // goes on without them.
+    jobAnnotations: (id) => request('GET', `/repos/{repo}/check-runs/${id}/annotations?per_page=50`), // one page: the runner's error is among the first annotations
     // One job of a run with its steps; an Actions check run's id is its job's id.
     getJob: (id) => request('GET', `/repos/{repo}/actions/jobs/${id}`),
     rerunFailed: (id) => request('POST', `/repos/{repo}/actions/runs/${id}/rerun-failed-jobs`, {}),

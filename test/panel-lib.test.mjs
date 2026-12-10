@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenFromHash, phoneLink, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, issuesUrl, chatServerUrl, chatServerAddress, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
+import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenCreateUrl, sessionKeys, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, issuesUrl, chatServerUrl, chatServerAddress, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
 
 test('columnFor picks the most urgent state', () => {
   assert.equal(columnFor(['factory:feature', 'factory:grilling']), 'grilling');
@@ -35,12 +35,23 @@ test('base64 round-trips accents', () => {
   assert.equal(fromBase64(toBase64('Règles é ✅')), 'Règles é ✅');
 });
 
-test('a phone link carries the token in the fragment and is read back once', () => {
-  const link = phoneLink('https://phoibe.github.io/factory/#old', 'github_pat_ABC_123');
-  assert.equal(link, 'https://phoibe.github.io/factory/#jeton=github_pat_ABC_123');
-  assert.equal(tokenFromHash(new URL(link).hash), 'github_pat_ABC_123');
-  assert.equal(tokenFromHash('#autre'), null);
-  assert.equal(tokenFromHash(''), null);
+test('the token creation link: one year on a computer, 90 days and its own dated name on a phone', () => {
+  const today = new Date('2026-12-09T10:00:00Z');
+  const computer = new URL(tokenCreateUrl(false, today));
+  const phone = new URL(tokenCreateUrl(true, today));
+  for (const u of [computer, phone]) assert.equal(u.origin + u.pathname, 'https://github.com/settings/personal-access-tokens/new');
+  assert.equal(computer.searchParams.get('name'), 'factory panneau');
+  assert.equal(computer.searchParams.get('expires_in'), '365');
+  assert.equal(phone.searchParams.get('expires_in'), '90');
+  assert.match(phone.searchParams.get('name'), /téléphone/);
+  assert.ok(phone.searchParams.get('name').endsWith('2026-12-09'), phone.searchParams.get('name'));
+  const rights = (u) => Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'name' && k !== 'expires_in'));
+  assert.deepEqual(rights(phone), rights(computer));
+  assert.deepEqual(rights(computer), { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write' });
+});
+
+test('logging out keeps the phone mark', () => {
+  assert.deepEqual(sessionKeys(['factory.token', 'factory.phone', 'factory.advanced', 'factory.project']), ['factory.token', 'factory.project']);
 });
 
 test('previewFrom finds the latest preview link of a PR', () => {

@@ -1,1 +1,11 @@
-logonly
+#!/usr/bin/env bash
+# Stand-in for systemctl: logs. « start <unit> » of a oneshot service written in $DEV_SERVER_SYSTEMD runs its
+# ExecStart the way systemd would: with a clean environment (none of the terminal's variables, GH_TOKEN included),
+# and returns its result.
+echo "$(basename "$0") $*" >> "$FAKE/log"
+if [ "${1:-}" = start ] && [ -f "$DEV_SERVER_SYSTEMD/${2:-}" ]; then
+  cmd=$(sed -n 's/^ExecStart=//p' "$DEV_SERVER_SYSTEMD/$2" | head -1)
+  cmd=${cmd#\"}; cmd=${cmd%\"}
+  exec env -i PATH="$PATH" HOME="$HOME" FAKE="$FAKE" ${FAKE_VARIABLE_FAILS:+FAKE_VARIABLE_FAILS="$FAKE_VARIABLE_FAILS"} "$cmd"
+fi
+exit 0

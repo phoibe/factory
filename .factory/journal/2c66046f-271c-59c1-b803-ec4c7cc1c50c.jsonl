@@ -145,3 +145,5 @@
 {"t":"2026-12-10T09:43:01.871Z","kind":"test","cmd":"git diff origin/main...HEAD --stat | grep -i \"dev-server\\|server/dev\\|outils\\|tools\" ; timeout 100 node --test test/dev-server.test.mjs 2>&1 | grep -B2 -A12 \"^not ok\" | head -40","ok":false,"id":"toolu_014K1GzGkKSH47z3muHikK7H"}
 {"t":"2026-12-10T09:44:43.648Z","kind":"test","cmd":"git worktree add -q /tmp/claude-0/s/mainwt origin/main 2>&1|tail -1; cd /tmp/claude-0/s/mainwt && ln -s /home/user/factory/node_modules node_modules 2>/dev/null; timeout 300 node --test test/dev-serve","ok":true,"id":"toolu_01768zim9ctur2G4EipEbkjR"}
 {"t":"2026-12-10T09:45:18.432Z","kind":"test","cmd":"uptime; timeout 300 node --test test/dev-server.test.mjs 2>&1 | grep -E \"^# (pass|fail)\"","ok":true,"id":"toolu_011jfjcQ7F9wviaAcwT7pXzH"}
+{"t":"2026-12-10T09:48:04.090Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"review-fix","label":"Fusion de main et casses de portée","id":"toolu_01X71WJs5RQytMBjwFw45YXc"}
+{"t":"2026-12-10T09:48:07.068Z","kind":"skill","name":"test-driven-development","id":"toolu_01PY13oXJdcF45iGazBERTC3"}

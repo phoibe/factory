@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withPanel, issue } from './fixture.mjs';
+import { writeFrozen } from '../panel/frozen.mjs';
 
 export const WIDTHS = [320, 360, 375, 390];
 // A project name of ordinary length (the owner's own, cut by 8 px in bug #692), beside the fixture's project « o/r ».
@@ -29,6 +30,11 @@ const USAGE = { 'o/r': { [new Date(RUN_AT).toISOString().slice(0, 7)]: { v: 1, r
 const ISSUES = [
   issue(1, 'Afficher la météo de la semaine sur la page d\'accueil', ['factory:feature', 'factory:queued']),
   issue(2, 'Le bouton Envoyer reste grisé après une erreur', ['factory:bug', 'factory:blocked']),
+  // Issue #754: a checks stage started again, « Relancée automatiquement à … (essai 2 sur 3) » on its card.
+  issue(3, 'Exporter la liste des courses en PDF', ['factory:feature', 'factory:checks'], {
+    body: writeFrozen('Corrige #9', { kind: 'checks', sha: 'f'.repeat(40), tries: 2, at: Date.now() - 5 * MIN, started: true }),
+    pull_request: { url: 'https://api.github.com/repos/o/r/pulls/3' }, html_url: 'https://github.com/o/r/pull/3', head: { sha: 'f'.repeat(40) },
+  }),
 ];
 
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });
@@ -51,10 +57,22 @@ async function general(page, url) {
 // `login`: shown without a token; `project`: the project opened (« o/r » otherwise); `chatKey`: the chat key's state
 // (e2e/fixture.mjs) the screen needs.
 export const SCREENS = [
-  { name: 'Connexion', files: ['screen-login.mjs'], login: true, open: async (page, url) => { await page.goto(url); await page.locator('#login').waitFor(); } },
+  { name: 'Connexion', files: ['screen-login.mjs'], login: true, open: async (page, url) => {
+    await page.goto(url);
+    await page.evaluate(() => localStorage.removeItem('factory.phone'));
+    await page.reload();
+    await page.locator('#login').waitFor();
+  } },
+  // Issue #736: the phone's login screen, with its sentence about its own 90-day token.
+  { name: 'Connexion sur un téléphone', files: ['screen-login.mjs'], login: true, open: async (page, url) => {
+    await page.goto(`${url}#telephone`);
+    await page.reload();
+    await page.locator('#login-phone').waitFor();
+  } },
   { name: 'Suivi', files: ['screen-board.mjs', 'screen-header.mjs', 'screen-gauges.mjs'], open: async (page, url) => {
     await home(page, url);
     await page.locator('.ticket', { hasText: 'Le bouton Envoyer' }).waitFor();
+    await page.locator('.ticket[data-number="3"] .eta', { hasText: 'Relancée automatiquement' }).waitFor();
   } },
   { name: 'Suivi d\'un projet au nom ordinaire', files: ['screen-header.mjs'], project: NAMED, open: async (page, url) => {
     await home(page, url);
@@ -66,6 +84,12 @@ export const SCREENS = [
     await page.locator('#projects-dialog .project-item', { hasText: NAMED.slice(2) }).waitFor();
   } },
   { name: 'Menu Plus', files: ['screen-header.mjs'], open: plus },
+  // The button is hidden under 600 px: the window is opened as a wider screen would, then checked at the phone's width.
+  { name: 'Fenêtre « Sur mon téléphone »', files: ['screen-header.mjs'], open: async (page, url) => {
+    await home(page, url);
+    await page.evaluate(() => document.getElementById('phone-open').click());
+    await page.locator('#phone[open] #phone-qr svg').waitFor();
+  } },
   { name: 'Agent', files: ['screen-chat.mjs'], open: async (page, url) => {
     await home(page, url);
     await tab(page, 'Agent').click();

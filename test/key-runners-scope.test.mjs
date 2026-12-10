@@ -69,7 +69,7 @@ test('a status.json written before #734 (field « light ») is taken over withou
   const k = await repoKey('101');
   const old = { checkedAt: new Date(NOW - 15 * 60_000).toISOString(), key: 'ok', general: 'dev-server', labels: ['self-hosted'], projects: { [k]: { machine: 'dev-server', reason: 'online', online: 2, light: true, since: '2026-12-01T00:00:00.000Z' } } };
   const args = { hash: k, isPrivate: true, general: 'dev-server', project: 'default', now: NOW };
-  assert.deepEqual(machineLine({ status: old, ...args }), { text: 'Serveur de dev : en ligne.', tone: 'ok' });
+  assert.deepEqual(machineLine({ status: old, ...args }), { text: 'Serveur de dev : en ligne, place libre inconnue.', tone: 'ok' });
   const sent = [];
   const s = store({ 'status.json': old });
   const res = await check(github({ runners: [CODE, KEYS], vars: { FACTORY_RUNS_ON: '["self-hosted"]', FACTORY_RUNS_ON_LIGHT: '["factory-leger"]' } }), s, sent);
@@ -77,7 +77,7 @@ test('a status.json written before #734 (field « light ») is taken over withou
   assert.deepEqual(sent, []);
   const entry = s.data['status.json'].projects[k];
   assert.deepEqual(entry, { machine: 'dev-server', reason: 'online', online: 1, keys: true, since: '2026-12-01T00:00:00.000Z' });
-  assert.deepEqual(machineLine({ status: s.data['status.json'], ...args }), { text: 'Serveur de dev : en ligne.', tone: 'ok' });
+  assert.deepEqual(machineLine({ status: s.data['status.json'], ...args }), { text: 'Serveur de dev : en ligne, place libre inconnue.', tone: 'ok' });
 });
 
 test('a project « à sécuriser » is not also announced as forgotten above « Avancé »', async () => {

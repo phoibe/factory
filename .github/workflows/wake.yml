@@ -1,0 +1,29 @@
+# The regular wake-up (scripts/wake.mjs, issue #754): GitHub's own 5-minute schedule of a project's factory.yml
+# skips ticks, sometimes for an hour. A scheduler outside GitHub dispatches this workflow every 5 minutes; it sends
+# each factory project's guard a tick when GitHub's own scheduled tick did not just run. Without the
+# FACTORY_RUNNERS_TOKEN secret, only the factory itself is woken.
+name: Réveil régulier
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: factory-wake
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    runs-on: ubuntu-24.04
+    # Never past the next wake-up, 5 minutes later.
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: node scripts/wake.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_RUNNERS_TOKEN: ${{ secrets.FACTORY_RUNNERS_TOKEN }}

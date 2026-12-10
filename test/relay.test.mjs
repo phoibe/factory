@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createRelay, writeOutputs, eventFromPayload, linkedIssue, DELIVERY_MARKER } from '../scripts/relay.mjs';
 import { L, AGENT_MARKER, CHECKS_FAILED_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PROD_BUG_MARKER, VISUAL_OK_MARKER, UPDATE_BRANCH_MARKER } from '../scripts/lib/labels.mjs';
 import { RateLimited } from '../scripts/lib/ratelimit.mjs';
+import { FROZEN_BLOCKED_MARKER, FROZEN_CAUSES } from '../scripts/lib/frozen.mjs';
 import { LostTurnError } from '../scripts/lib/lock.mjs';
 import { answerForPr, forwardedAnswer } from '../scripts/lib/answer.mjs';
 
@@ -1942,6 +1943,22 @@ test('a tick stopped by the rate limit is not re-run: the next tick does the sam
   assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 2]]);
 });
 
+// Scope check of #754 (B2): the regular wake-up and the guard dispatch ticks (`workflow_dispatch`, payload {"tick":true});
+// factory.yml names those runs « Factory tick ». Stopped by the limit, they are not re-run either, unlike an agent's.
+test('a dispatched tick stopped by the rate limit is not re-run, a dispatched agent run still is', async () => {
+  const { RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
+  const gh = fakeGh({ issues: [], prs: [] });
+  const recent = new Date().toISOString();
+  const run = (id, title) => ({ id, event: 'workflow_dispatch', display_title: title, run_attempt: 1, created_at: recent, updated_at: recent });
+  Object.assign(gh, {
+    failedRuns: async () => [run(1, 'Factory tick'), run(2, 'Factory'), run(3, 'Factory tick')],
+    runJobs: async () => [{ steps: [{ name: RATE_LIMIT_STEP, conclusion: 'failure' }] }],
+    rerunFailed: async (id) => gh.calls.push(['rerun', id]),
+  });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 2]]);
+});
+
 // ---- passing outages (issue #213) ----
 const { readOutage, writeOutage, OUTAGE_TOLD, SERVER_TOLD } = await import('../scripts/lib/outage.mjs');
 const outagePr = (marker, labels = [L.checks]) => ({ number: 10, body: writeOutage('Closes #1', marker), head: { sha: 'abc' }, labels, state: 'open' });
@@ -3842,9 +3859,17 @@ test('a rate limit when a failed-checks fix cannot start is re-thrown: no blocke
 
 // ---- Issue #396: a preview or live-site check that never reported is started again by the tick ----
 const watchOf = (body) => { const m = /<!-- factory-watch (\{.*?\}) -->/s.exec(String(body || '')); return m ? JSON.parse(m[1]) : null; };
-const watchedPr = (watch, labels = [L.checks]) => {
-  const pr = { number: 10, state: 'open', body: `Closes #1\n\n<!-- factory-watch ${JSON.stringify(watch)} -->`, head: { sha: 'abc' }, labels };
-  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [pr] });
+// The Actions API as the guard reads it (issue #754): nothing running for the card unless `runs` says so.
+const actions = (gh, runs = []) => {
+  gh.commitJobs = async () => [];
+  gh.openRuns = async () => runs.map(({ id }) => ({ id, status: 'queued' }));
+  gh.runJobs = async (id) => runs.find((r) => r.id === id)?.jobs || [];
+  gh.runsSince = async () => [];
+  return gh;
+};
+const watchedPr = (watch, labels = [L.checks], { runs = [] } = {}) => {
+  const pr = { number: 10, state: 'open', body: `Closes #1\n\n<!-- factory-watch ${JSON.stringify(watch)} -->`, head: { sha: 'abc' }, labels, updated_at: new Date(Number(watch.at) || 0).toISOString() };
+  const gh = actions(fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [pr] }), runs);
   gh.updateIssue = async (n, fields) => { gh.calls.push(['update', n, fields]); if (n === 10) Object.assign(pr, fields); };
   return { gh, pr, relay: () => createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet, sleep: async () => {} }) };
 };
@@ -3863,17 +3888,23 @@ test('#396: starting the preview check notes it on the PR, and its report clears
   assert.equal(pr.body, 'Closes #1');
 });
 
-test('#396: a preview check that never reported is started again by the tick', async () => {
-  const { gh, pr, relay } = watchedPr({ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 0 });
+// Issue #754: the frozen rule, 10 minutes and not 90.
+test('a preview check with no report starts again after 10 minutes, not 90', async () => {
+  const { gh, pr, relay } = watchedPr({ kind: 'preview', sha: 'abc', at: NOW - 11 * 60_000, tries: 0 });
   await relay().handle(tick);
   assert.deepEqual(previewChecks(gh), [{ pr: 10, sha: 'abc' }]);
-  assert.deepEqual(watchOf(pr.body), { kind: 'preview', sha: 'abc', at: NOW, tries: 1 });
+  const note = watchOf(pr.body);
+  assert.deepEqual([note.kind, note.sha, note.at, note.tries, note.started], ['preview', 'abc', NOW, 1, true]);
+  // Noted before the dispatch: a failed dispatch is made again next pass without a try more.
+  const updates = gh.calls.filter((c) => c[0] === 'update' && c[1] === 10).map((c) => watchOf(c[2].body));
+  assert.equal(updates[0].started, false);
+  assert.ok(gh.calls.findIndex((c) => c[0] === 'update') < gh.calls.findIndex((c) => c[0] === 'dispatch'));
   assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance));
 });
 
 test('#396: a preview check still in its time, on older code, or while an agent works is left alone', async () => {
   for (const [watch, labels] of [
-    [{ kind: 'preview', sha: 'abc', at: NOW - 20 * 60_000, tries: 0 }, [L.checks]],
+    [{ kind: 'preview', sha: 'abc', at: NOW - 9 * 60_000, tries: 0 }, [L.checks]],
     [{ kind: 'preview', sha: 'old', at: NOW - 100 * 60_000, tries: 0 }, [L.checks]],
     [{ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 0 }, [L.checks, L.running]],
     [{ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 0 }, [L.acceptance]],
@@ -3886,13 +3917,50 @@ test('#396: a preview check still in its time, on older code, or while an agent 
   }
 });
 
-test('#396: after the last try, the factory gives up on the check and the owner gets the recette all the same', async () => {
-  const { gh, pr, relay } = watchedPr({ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 2 });
+test('a preview check whose preview-open job is queued for a runner is not started again', async () => {
+  const runs = [{ id: 7, jobs: [{ id: 70, name: 'preview-open', status: 'queued', steps: [] }] }];
+  const { gh, pr, relay } = watchedPr({ kind: 'preview', sha: 'abc', at: NOW - 60 * 60_000, tries: 0 }, [L.checks], { runs });
   await relay().handle(tick);
   assert.deepEqual(previewChecks(gh), []);
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.acceptance));
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 10 && c[2].includes('https://preview.example')));
-  assert.equal(watchOf(pr.body), null);
+  assert.equal(watchOf(pr.body).tries, 0);
+});
+
+test('a preview check that never reported is blocked after 3 tries, with its cause, not given to the recette', async () => {
+  const { gh, pr, relay } = watchedPr({ kind: 'preview', sha: 'abc', at: NOW - 11 * 60_000, tries: 3, started: true });
+  await relay().handle(tick);
+  assert.deepEqual(previewChecks(gh), []);
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance), 'no recette without its check');
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 1 && c[2] === L.blocked), 'the card is blocked');
+  assert.ok(!pr.labels.includes(L.checks), 'the PR leaves its checks step');
+  const told = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 1 && c[2].includes(FROZEN_BLOCKED_MARKER));
+  assert.equal(told.length, 1);
+  assert.match(told[0][2], /« Vérification de l'aperçu » de la PR #10/);
+  assert.ok(told[0][2].includes(FROZEN_CAUSES['not-started']));
+  const note = watchOf(pr.body);
+  assert.deepEqual([note.blocked, note.told, note.labels], [true, true, [L.checks]]);
+  // Blocked: the next ticks start nothing and say nothing more.
+  const before = gh.calls.length;
+  await relay().handle(tick);
+  assert.deepEqual(previewChecks(gh), []);
+  assert.ok(!gh.calls.slice(before).some((c) => ['comment', 'add', 'dispatch'].includes(c[0])), JSON.stringify(gh.calls.slice(before)));
+});
+
+test('réessaie on a card whose preview check is blocked restarts the check only, with 3 tries', async () => {
+  const blocked = { kind: 'preview', sha: 'abc', at: NOW - 60 * 60_000, tries: 3, blocked: true, told: true, cause: 'server', blockedAt: NOW - 50 * 60_000, labels: [L.checks] };
+  const { gh, pr } = watchedPr(blocked, []);
+  await gh.addLabels(1, [L.blocked]);
+  gh.calls.length = 0;
+  const sent = [];
+  const r = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), now: () => NOW, log: quiet, sleep: async () => {} });
+  const { action } = await r.handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 1, labels: [L.feature, L.building, L.blocked], text: 'réessaie', fromOwner: true });
+  assert.equal(action.type, 'frozen-retry');
+  assert.equal(sent.length, 0, 'no agent for « réessaie »');
+  assert.deepEqual(previewChecks(gh), [{ pr: 10, sha: 'abc' }]);
+  assert.ok(pr.labels.includes(L.checks), 'the PR is back at its step');
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 1 && c[2] === L.blocked));
+  const note = watchOf(pr.body);
+  assert.deepEqual([note.tries, note.blocked, note.started], [0, undefined, true]);
+  assert.ok(!gh.calls.some((c) => c[0] === 'dispatch' && /checksFor/.test(c[3]?.payload || '')), 'no checks pass');
 });
 
 test('#396: a « Mise en production » notes its live check on the request', async () => {
@@ -3916,26 +3984,69 @@ const watchedRelease = (watch) => {
 };
 const releaseCheck = { pr: 11, sha: 'a2', release: { from: 'm0', prs: [11], issue: 50 } };
 
-test('#396: a release whose live-site check never reported is checked again by the tick', async () => {
-  const { gh, issue, relay } = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW - 3 * 60 * 60_000, tries: 0 });
+test('a live-site check with no report is checked again after 10 minutes, with prodCheck only: no deployment asked', async () => {
+  const { gh, issue, relay } = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW - 11 * 60_000, tries: 0 });
+  actions(gh);
+  gh.rerunFailed = async (id) => gh.calls.push(['rerun', id]);
   await relay().handle(tick);
   assert.deepEqual(prodChecksOf(gh), [releaseCheck]);
-  assert.equal(watchOf(issue.body).tries, 1);
-  assert.equal(watchOf(issue.body).at, NOW);
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'dispatch').map((c) => Object.keys(JSON.parse(c[3]?.payload || '{}'))), [['prodCheck']], 'only the check: nothing redeployed');
+  assert.ok(!gh.calls.some((c) => ['rerun', 'merge', 'updateRef', 'createRef'].includes(c[0])));
+  const note = watchOf(issue.body);
+  assert.deepEqual([note.tries, note.at, note.sha, note.started], [1, NOW, 'a2', true]);
   assert.ok(!gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
 });
 
-test('#396: a release check still in its time is left alone; after the last try the release ends as live but unchecked', async () => {
-  const waiting = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW - 30 * 60_000, tries: 0 });
+test('#396: a release check still in its time is left alone', async () => {
+  const waiting = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW - 9 * 60_000, tries: 0 });
+  actions(waiting.gh);
   await waiting.relay().handle(tick);
   assert.deepEqual(prodChecksOf(waiting.gh), []);
-  const { gh, relay } = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW - 3 * 60 * 60_000, tries: 2 });
+});
+
+test('a live-site check that never reported is blocked after 3 tries on the release card', async () => {
+  const { gh, issue, relay } = watchedRelease({ kind: 'production', check: releaseCheck, sha: 'a2', at: NOW - 11 * 60_000, tries: 3, started: true });
+  actions(gh);
   await relay().handle(tick);
   assert.deepEqual(prodChecksOf(gh), []);
-  const msg = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).at(-1);
-  assert.doesNotMatch(msg, /En production ✅/);
-  assert.match(msg, /pas pu vérifier le site moi-même/);
-  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+  assert.ok(!gh.calls.some((c) => c[0] === 'close' && c[1] === 50), 'the release does not end by itself');
+  assert.ok(issue.labels.includes(L.blocked));
+  const told = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50 && c[2].includes(FROZEN_BLOCKED_MARKER));
+  assert.equal(told.length, 1);
+  assert.match(told[0][2], /L'étape « Vérification du site en ligne » a été relancée 3 fois/);
+  assert.doesNotMatch(told[0][2], /de la PR/);
+  assert.equal(watchOf(issue.body).blocked, true);
+});
+
+test('réessaie on a release whose live-site check is blocked checks the site again, never redeploys', async () => {
+  const blocked = { kind: 'production', check: releaseCheck, sha: 'a2', at: NOW - 60 * 60_000, tries: 3, blocked: true, told: true, cause: 'server', blockedAt: NOW - 50 * 60_000 };
+  const { gh, issue, relay } = watchedRelease(blocked);
+  actions(gh);
+  issue.labels.push(L.blocked);
+  const { action } = await relay().handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 50, labels: [L.production, L.blocked], text: 'réessaie', fromOwner: true });
+  assert.equal(action.type, 'frozen-retry');
+  assert.deepEqual(prodChecksOf(gh), [releaseCheck]);
+  assert.equal(gh.calls.filter((c) => c[0] === 'dispatch').length, 1, 'nothing else dispatched');
+  assert.ok(!gh.calls.some((c) => ['merge', 'updateRef', 'createRef'].includes(c[0])));
+  assert.ok(!issue.labels.includes(L.blocked));
+  const note = watchOf(issue.body);
+  assert.deepEqual([note.tries, note.blocked, note.started, note.check], [0, undefined, true, releaseCheck]);
+});
+
+// Scope check of #754 (B1): before #754 a release request never carried factory:blocked and a message on it was left
+// alone. Its blocked live-site check must not turn any other answer into an agent on a request with no code.
+test('an answer other than « réessaie » on a release whose live-site check is blocked starts no agent and no check', async () => {
+  for (const text of ["c'est réglé, vas-y", 'ok', 'le serveur est rallumé']) {
+    const blocked = { kind: 'production', check: releaseCheck, sha: 'a2', at: NOW - 60 * 60_000, tries: 3, blocked: true, told: true, cause: 'server', blockedAt: NOW - 50 * 60_000 };
+    const { gh, issue, relay } = watchedRelease(blocked);
+    actions(gh);
+    issue.labels.push(L.blocked);
+    const { action } = await relay().handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 50, labels: [L.production, L.blocked], text, fromOwner: true });
+    assert.equal(action.type, 'ignore', text);
+    assert.deepEqual(gh.calls.filter((c) => c[0] === 'dispatch'), [], `${text}: nothing dispatched`);
+    assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && c[2] === L.running), `${text}: no agent lock`);
+    assert.ok(issue.labels.includes(L.blocked), `${text}: still blocked, waiting for « réessaie »`);
+  }
 });
 
 test('#396: a release whose publication is re-run: its note follows the new attempt', async () => {
@@ -3975,8 +4086,8 @@ test('#396: a late live-check report for a release already ended moves nothing',
 });
 
 test('#396: one lost check that fails every time does not stop the others', async () => {
-  const { gh, relay } = watchedPr({ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 2 });
-  gh.deployments = async () => { throw new Error('boom'); };
+  // The preview's block fails on every read of its comments.
+  const { gh, relay } = watchedPr({ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 3 });
   gh.listComments = async () => { throw new Error('boom'); };
   const issue = { number: 50, labels: [L.production], body: `x\n\n<!-- factory-watch ${JSON.stringify({ kind: 'production', check: releaseCheck, at: NOW - 3 * 60 * 60_000, tries: 0 })} -->` };
   gh.listIssues = async ({ labels }) => (labels === L.production ? [issue] : []);

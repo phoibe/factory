@@ -167,18 +167,92 @@ export function apiUrl(path) {
   return full;
 }
 
-// Token carried by a phone link (#jeton=…). The fragment never reaches a server.
-const HASH = /^#jeton=([A-Za-z0-9_]+)(?:&lecture=([A-Za-z0-9_]+))?$/;
-export function tokenFromHash(hash) {
-  return HASH.exec(hash || '')?.[1] || null;
-}
-// The chat's read-only token (issue #395), carried by the same link.
-export function readTokenFromHash(hash) {
-  return HASH.exec(hash || '')?.[2] || null;
+// Issue #738: what trust depends on in an answer (every author's association and every `untrusted` mark), as one
+// string. An unchanged answer (304) checked again with other rights differs here, so the screen draws it again.
+export function trustMarks(data) {
+  const out = [];
+  const walk = (v) => {
+    if (Array.isArray(v)) { for (const x of v) walk(x); return; }
+    if (!v || typeof v !== 'object') return;
+    if ('author_association' in v) out.push(v.author_association);
+    if (v.untrusted) out.push('!');
+    for (const k in v) if (v[k] && typeof v[k] === 'object') walk(v[k]);
+  };
+  walk(data);
+  return out.join(',');
 }
 
-// Link that signs a phone in with the same tokens.
-export const phoneLink = (pageUrl, token, read) => `${pageUrl.split('#')[0]}#jeton=${token}${read ? `&lecture=${read}` : ''}`;
+// Issue #738: who can write in an organisation's project, asked to GitHub (`ask(repo, login)` → true/false) and kept
+// five minutes per project and person, so that rights taken away show within minutes. A personal project asks
+// nothing. A failure never trusts and is not kept: the next read asks again. The entry is set before any wait, so two
+// reads at the same time share one question.
+export const WRITERS_TTL_MS = 5 * 60_000;
+export function writerMemo({ ask, now = Date.now, ttlMs = WRITERS_TTL_MS }) {
+  const known = new Map();
+  return {
+    isWriter(repo, login, personal) {
+      if (personal === true) return Promise.resolve(true);
+      const key = `${repo} ${String(login).toLowerCase()}`;
+      const hit = known.get(key);
+      if (hit && now() - hit.at <= ttlMs) return hit.ok;
+      const entry = { at: now(), ok: null };
+      entry.ok = Promise.resolve().then(() => ask(repo, login)).then((yes) => yes === true, () => {
+        if (known.get(key) === entry) known.delete(key);
+        return false;
+      });
+      known.set(key, entry);
+      return entry.ok;
+    },
+    clear() { known.clear(); },
+  };
+}
+
+// Phone link (issue #736, ADR 0055): the dashboard address with a non-secret « this is a phone » mark, never a token,
+// and never the page's query either (it could hold one).
+export const phoneLink = (pageUrl) => {
+  const u = new URL(pageUrl);
+  return `${u.origin}${u.pathname}#telephone`;
+};
+// What the address fragment says: 'phone' for the phone mark, 'old' for a link of the time links carried a token
+// (whatever its shape, case or encoding: it is wiped and refused all the same), null otherwise. No token comes out of it.
+export const OLD_LINK = 'Ce lien n\'est plus accepté : connectez-vous avec un jeton.';
+const TOKENISH = /jeton|lecture|token|github_pat/i;
+const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+const tokenish = (s) => TOKENISH.test(s) || TOKENISH.test(decoded(s));
+export function linkKind(hash) {
+  const h = String(hash ?? '');
+  if (h === '#telephone') return 'phone';
+  // « #ancien-lien »: what panel/wipe-link.js leaves of an old link, before any module loads.
+  return h === '#ancien-lien' || tokenish(h) ? 'old' : null;
+}
+// The address cleaned (issue #736): every fragment goes (the panel uses none but the phone mark, read once), and so does
+// any token in the query (jeton, lecture, token, a github_pat_ value), other settings (?largeur) stay. `wipe`: the
+// address bar must be rewritten. A token in the query makes it an old link too.
+const QUERY_TOKEN = /^(jeton|lecture|token)$/i;
+export function cleanLink(hash, search) {
+  const h = String(hash ?? '');
+  const q = String(search ?? '');
+  const params = new URLSearchParams(q);
+  let old = false;
+  for (const [k, v] of [...params]) {
+    if (!QUERY_TOKEN.test(k) && !/github_pat/i.test(k + v)) continue;
+    params.delete(k);
+    old = true;
+  }
+  const left = params.toString();
+  const kept = old ? (left ? `?${left}` : '') : q;
+  return { kind: old ? 'old' : linkKind(h), search: kept, wipe: h !== '' || kept !== q };
+}
+// The day as GitHub's token page shows it, so a renewed phone token never takes a name already used.
+export const day = (today) => today.toISOString().slice(0, 10);
+// GitHub's prefilled form for the panel's token: one year on a computer; on a phone 90 days, under a dated name.
+const PANEL_RIGHTS = { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write' };
+export function tokenCreateUrl(phone, today = new Date()) {
+  const params = new URLSearchParams(phone
+    ? { name: `factory panneau téléphone ${day(today)}`, expires_in: '90', ...PANEL_RIGHTS }
+    : { name: 'factory panneau', expires_in: '365', ...PANEL_RIGHTS });
+  return `https://github.com/settings/personal-access-tokens/new?${params}`;
+}
 
 // Preview link of a PR, from its comments (oldest first): the Vercel bot's latest "[Preview](…)"
 // or "[Visit Preview](…)" link, else the factory's « … tester la nouvelle version ici : https://… » message.
@@ -337,8 +411,9 @@ export const stableRequest = (list) => ({ title: 'Déclarer stable', body: `${RE
 export const siteLink = (...candidates) => candidates.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))?.trim() || '';
 
 // The panel's stored keys that belong to the session (tokens, project names, drafts): all of them go at logout, so a
-// shared browser keeps no private project name. Only the display preference (« Avancé » opened) stays.
-const KEPT_KEYS = new Set(['factory.advanced']);
+// shared browser keeps no private project name. Only the display preference (« Avancé » opened) and the phone mark
+// (`factory.phone`, issue #736: this device is a phone, its next login offers a 90-day token) stay.
+const KEPT_KEYS = new Set(['factory.advanced', 'factory.phone']);
 export const sessionKeys = (keys) => keys.filter((k) => k.startsWith('factory.') && !KEPT_KEYS.has(k));
 
 // « Déclarer stable »: what main holds that stable does not, without the factory's own automatic commits

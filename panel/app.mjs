@@ -15,7 +15,7 @@ import { setChatTemplate } from './screen-chat-key.mjs';
 import { resetChat } from './screen-chat.mjs';
 import { drawSub, drawGap, refreshGap, drawRelease, refreshRelease, loadDelivery, refreshStable, refreshRuns } from './screen-header.mjs';
 import { renderRules, loadMachine, updateTrigger, refreshRunnerAlert } from './screen-rules.mjs';
-import { askAboutLink } from './screen-login.mjs';
+import { tellOldLink } from './screen-login.mjs';
 
 provide('openProject', openProject);
 provide('start', start);
@@ -174,7 +174,8 @@ async function start() {
 
 setupTabs(document.querySelector('.tabs'));
 watchNumbers($('app'));
-askAboutLink().then(start).catch((err) => toast(errorText(err)));
+tellOldLink();
+start().catch((err) => toast(errorText(err)));
 
 // Width diagnostic: only when the address asks for it (?largeur), listing what is wider than the screen,
 // so the owner can send a screenshot from his phone.

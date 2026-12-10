@@ -43,6 +43,8 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           FACTORY_CHAT_KEY: ${{ secrets.FACTORY_CHAT_KEY }}
           OWNER: ${{ github.repository_owner }}
+          # Issue #754: the regular wake-up's own key, kept in its own Modal secret, never in the chat server's.
+          FACTORY_WAKE_TOKEN: ${{ secrets.FACTORY_WAKE_TOKEN }}
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ] || [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             echo "::notice::Chat server not deployed: MODAL_TOKEN_ID, MODAL_TOKEN_SECRET or CLAUDE_CODE_OAUTH_TOKEN is missing."
@@ -56,6 +58,16 @@ jobs:
           pip install -q modal==1.6.3
           modal secret create factory-chat "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN" "OWNER=$OWNER" --force > /dev/null
           cd server/chat
+          # Issue #754: the regular wake-up is its own Modal app (wake.py). It goes first, so that a chat server without
+          # key or whose deploy fails never skips it; its output stays hidden like the chat server's.
+          if [ -n "${FACTORY_WAKE_TOKEN:-}" ]; then
+            { modal secret create factory-wake "FACTORY_WAKE_TOKEN=$FACTORY_WAKE_TOKEN" "FACTORY_REPO=$GITHUB_REPOSITORY" --force \
+              && modal deploy wake.py; } > /dev/null 2>&1 \
+              || echo "::warning::La mise en ligne du réveil régulier a échoué."
+          else
+            modal app stop --yes factory-wake > /dev/null 2>&1 || true
+            echo "::notice::Regular wake-up not deployed: FACTORY_WAKE_TOKEN is missing."
+          fi
           # Modal and Python may print the address (or the label « chat-<key> ») on stdout or stderr, cut or changed so
           # that GitHub would not mask it: their output never reaches the log, a fixed sentence says what failed.
           # A failed deploy stops the server, so an old address never stays up.

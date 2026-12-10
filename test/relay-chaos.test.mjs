@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld } from './sim/world.mjs';
 import { L } from '../scripts/lib/labels.mjs';
+import { readFrozen } from '../scripts/lib/frozen.mjs';
 
 const base = {
   runner: 'claude-cloud', maxParallel: 2, autoPick: false,
@@ -16,8 +17,8 @@ const base = {
   review: { maxLoops: 3 },
 };
 // Between two owner steps, one tick passes. After the last one, the « following passage »: a few ticks (a decision
-// re-run, a lost report made again), then the time after which a preview check that never reported starts again
-// (lib/watch.mjs WATCH_LOST_MS), then a few ticks more.
+// re-run, a lost report made again), then a wait long past the 10 minutes after which a preview check that never
+// reported starts again (lib/frozen.mjs FROZEN_MS), then a few ticks more.
 const STEP_MINUTES = 5;
 async function followingPassage(w) {
   await w.wait(10);
@@ -61,12 +62,33 @@ const PASSAGES = [
   { name: 'the hunt card opened by the counter', world: () => ({ config: base, hunt: { count: 49 } }), run: async (w, step) => {
     await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
   } },
+  // Issue #754, final review: its first passes lost, the checks are started again once by the guard, then report green
+  // and merge. A report stopped half-way keeps the frozen count (never 3 fresh tries); the merged card ends with none.
+  { name: 'a lost pass relaunched once by the guard, then merged', world: () => ({ config: base, ntfy: true, lost: (pr, attempt) => (attempt <= 2 ? 'no-run' : null) }), run: async (w, step) => {
+    await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
+    await w.wait(30);
+  } },
+  // Issue #754: a checks stage GitHub loses for good (`lost`, test/sim/world.mjs) is relaunched by the guard three
+  // times, then the card is blocked with its cause and one phone alert. One bug card, no other card starts by itself.
+  ...[
+    ['a failed report, relaunched three times then blocked', 'report-failed'],
+    ['a checks label with no run, relaunched three times then blocked', 'no-run'],
+    ['a vanished run, relaunched three times then blocked', 'vanished'],
+  ].map(([name, how]) => ({
+    name, world: () => ({ config: base, ntfy: true, lost: () => how }), frozen: true, run: async (w, step) => {
+      await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
+      await w.wait(60);
+    },
+  })),
 ];
 
-// The end state the owner sees: every card's labels, open or closed, merged or not.
+// The end state the owner sees: every card's labels, open or closed, merged or not; a PR's automatic relaunches
+// (its frozen note, issue #754) and the phone alerts sent.
+const triesOf = (i) => { const note = readFrozen(i.body || ''); return `tries=${note?.tries ?? 0} blocked=${note?.blocked === true}`; };
 function endState(w) {
   const out = {};
-  for (const i of w.items.values()) out[`${i.pr ? 'PR' : 'issue'} #${i.number}`] = `${i.open ? 'open' : i.merged_at ? 'merged' : 'closed'} [${[...i.labels].sort().join(', ')}]`;
+  for (const i of w.items.values()) out[`${i.pr ? 'PR' : 'issue'} #${i.number}`] = `${i.open ? 'open' : i.merged_at ? 'merged' : 'closed'} [${[...i.labels].sort().join(', ')}]${i.pr ? ` ${triesOf(i)}` : ''}`;
+  out.alerts = `alerts: ${w.alerts.length}`;
   return out;
 }
 const botMessages = (w) => [...w.items.values()].reduce((s, i) => s + i.comments.filter((c) => c.user.login === 'github-actions[bot]').length, 0);
@@ -88,6 +110,13 @@ for (const passage of PASSAGES) {
     assert.equal(clean.error, null, `the passage itself fails without any failure: ${clean.error?.stack}`);
     assert.deepEqual(clean.codeErrors, [], 'a relay job fails without any failure');
     assert.ok(clean.calls > 0);
+    if (passage.frozen) {
+      // Without any failure the card ends blocked after 3 relaunches, with one phone alert: each play must end so.
+      const prs = [...clean.w.items.values()].filter((i) => i.pr);
+      assert.equal(prs.length, 1, JSON.stringify(clean.state));
+      assert.match(clean.state[`PR #${prs[0].number}`], /tries=3 blocked=true$/, JSON.stringify(clean.state));
+      assert.equal(clean.state.alerts, 'alerts: 1');
+    }
     const lost = [];
     for (let k = 1; k <= clean.calls; k++) {
       const r = await play(passage, k);

@@ -358,6 +358,10 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (deploy && statusOf) return json(deploy.statuses?.[statusOf] || []);
       const cmp = deploy && /^\/repos\/o\/r\/compare\/[^.]+\.\.\.(.+)$/.exec(path)?.[1];
       if (cmp) return cmp === (deploy.branch || 'main') ? json(deploy.compare || { commits: [] }) : json({ message: 'Not Found' }, 404);
+      // An open PR on the board (issue #754: its head sha, `head: { sha }` on the item) answers from `issues`.
+      const openPull = /^\/repos\/o\/r\/pulls\/(\d+)$/.exec(path)?.[1];
+      const boardPull = openPull && issues.find((i) => i.pull_request && String(i.number) === openPull);
+      if (boardPull) return json(boardPull);
       const onePull = deploy && /^\/repos\/o\/r\/pulls\/(\d+)$/.exec(path)?.[1];
       if (onePull) {
         const found = (deploy.otherPulls || []).find((p) => String(p.number) === onePull);

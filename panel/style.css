@@ -214,9 +214,8 @@ body:has(#chat:not([hidden])) #toast { bottom: var(--toast-bottom, calc(96px + e
 @media (max-width: 600px) { .tickets { grid-template-columns: 1fr; } .actions .button { flex: 1 1 auto; text-align: center; } }
 
 /* ---- Phone sign-in ---- */
-dialog#phone, dialog#link-token { max-width: 380px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 24px; box-shadow: var(--shadow); }
-dialog#phone::backdrop, dialog#link-token::backdrop { background: rgb(0 0 0 / .45); }
-#link-token .dialog-actions { flex-wrap: wrap; }
+dialog#phone { max-width: 380px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 24px; box-shadow: var(--shadow); }
+dialog#phone::backdrop { background: rgb(0 0 0 / .45); }
 #phone-qr { width: 240px; max-width: 100%; margin: 16px auto; padding: 8px; background: #fff; border-radius: 10px; }
 #phone-qr svg { display: block; width: 100%; height: auto; }
 .small { font-size: .8125rem; }
@@ -526,6 +525,9 @@ button.go:focus-visible { outline-color: var(--text); }
 /* Blue is for what waits for an answer: links are ink and underlined, focus rings are ink. */
 a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 a.button { text-decoration: none; }
+/* Issue #766: a link drawn as a button keeps its text in the middle of its 44 px, like a real button; the arrow stays in the same line of text. */
+a.button { display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+a.button span { display: contents; }
 .brand, .ticket .main { text-decoration: none; }
 .ticket .session, #site { color: var(--text); }
 button:focus-visible, .button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline-color: var(--text); }
@@ -846,6 +848,7 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 /* Issue #504: a private project the dev server does not see. The orange of the « ⚠️ » callouts (DESIGN.md). */
 .runner-alert { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--warn-soft); color: var(--text); }
 .runner-alert-text { margin: 0 0 4px; font-weight: 600; }
+.runner-alert-text:last-child { margin-bottom: 0; } /* the free space banner: one sentence (issue #745) */
 .runner-alert-help { margin: 0 0 12px; }
 /* Issue #734: the install command wraps inside the box, never widens the page (360 px). */
 .runner-alert-command { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--warn-line); border-radius: 6px; background: var(--surface); font: .8125rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }

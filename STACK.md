@@ -16,6 +16,7 @@
 - **Python 3.12** — langage du petit serveur de discussion
 - **FastAPI 0.115** — framework qui reçoit vos messages et renvoie la réponse au fil de l'eau
 - **Hébergement : Modal** — fait tourner ce serveur seulement quand vous discutez ; il s'endort après 10 minutes sans message
+- **Réveil régulier (Modal)** — toutes les 5 minutes, une petite tâche à part réveille la factory, qui passe le gardien sur vos projets ; elle a sa propre clé, qui ne sert qu'à lancer les tâches de la factory
 - **Alertes téléphone : ntfy** — vous prévient quand une demande attend votre réponse
 
 ## Données
@@ -40,7 +41,7 @@
 ## Services nécessaires
 - **GitHub** — garde le code, les demandes et les données, fait tourner le moteur et publie le panneau. Gratuit, compte nécessaire. Le dépôt factory est public : GitHub Actions y est illimité, et GitHub Pages accepte un site de 1 Go et environ 100 Go de trafic par mois.
 - **Claude (abonnement)** — fait travailler l'agent et répond dans la discussion. Payant, compte nécessaire. Le nombre de lancements de l'agent par jour dépend de votre abonnement. Il donne aussi les pourcentages des deux jauges du haut : une toute petite question lui est posée depuis une machine GitHub, au plus une fois toutes les 10 minutes et seulement quand un tableau de bord est ouvert.
-- **Modal** — héberge le serveur de discussion en direct. Gratuit, compte nécessaire. Gratuit jusqu'à 30 $ d'usage par mois.
+- **Modal** — héberge le serveur de discussion en direct et le réveil régulier (quelques secondes de machine toutes les 5 minutes). Gratuit, compte nécessaire. Gratuit jusqu'à 30 $ d'usage par mois.
 - **ntfy** — envoie les alertes sur votre téléphone. Gratuit, sans compte. Le service public limite le nombre de messages par jour (limite à vérifier), très au-dessus de l'usage de la factory.
 
 ## Mise en production

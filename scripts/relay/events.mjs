@@ -6,11 +6,13 @@ import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
 import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
 import { CATCH_UP, FABRICATION_MARKER, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
+import { readFrozen, writeFrozen } from '../lib/frozen.mjs';
 import { readOutage, writeOutage, outageStep, isRetry, OUTAGE_TOLD, SERVER_TOLD } from '../lib/outage.mjs';
 import { toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
 import { readChecked, writeChecked } from '../lib/checked.mjs';
+import { TICK_PAYLOAD } from '../lib/tick.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
 import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, MACHINE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace } from './shared.mjs';
@@ -100,6 +102,10 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
 export const strangerMessage = (ev) => (['issue_comment', 'pull_request_review'].includes(ev?.event) && !ev.fromOwner && !ev.fromApp)
   || (ev?.event === 'issues' && ev.outsiderOwn === true);
 
+// Issue #754: every event of the project wakes its guard at most this often (wakeGuard), GitHub's own 5-minute
+// schedule skipping ticks for an hour at times.
+export const GUARD_EVERY_MS = 5 * 60_000;
+
 export function eventsPart(ctx) {
   const { gh, repo, config, now, log, sleep, outputs } = ctx;
   const liveLabels = (...a) => ctx.liveLabels(...a);
@@ -121,6 +127,10 @@ export function eventsPart(ctx) {
   const heal = (...a) => ctx.heal(...a);
   const syncIfBehind = (...a) => ctx.syncIfBehind(...a);
   const outageBlockedPr = (...a) => ctx.outageBlockedPr(...a);
+  const clearFrozen = (...a) => ctx.clearFrozen(...a);
+  const frozenBlocked = (...a) => ctx.frozenBlocked(...a);
+  const watchRetry = (...a) => ctx.watchRetry(...a);
+  const launchRetry = (...a) => ctx.launchRetry(...a);
   const repairLabels = (...a) => ctx.repairLabels(...a);
   const releaseStaleLocks = (...a) => ctx.releaseStaleLocks(...a);
   const closeMerged = (...a) => ctx.closeMerged(...a);
@@ -300,7 +310,24 @@ export function eventsPart(ctx) {
     // a day behind (2026-11-06), its agents still announcing 50 min to 2 h for 20-minute builds.
     if (!own) await syncIfBehind().catch((e) => log(`sync check: ${e.message}`));
     await notifyWaiting();
+    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'tick'].includes(ev.kind)) await wakeGuard();
     return result;
+  }
+
+  // Issue #754: GitHub's 5-minute schedule skips ticks, sometimes for an hour; every event of the project (a stranger's
+  // returned before, in handleOne) wakes the guard when its last pass is 5 minutes old or more. The guard runs in its
+  // own run (a `{"tick":true}` dispatch, like scripts/wake.mjs sends), after the event itself: the owner's answer is
+  // never slowed. The time is noted before the dispatch, so two events in the same minute dispatch one tick. Never throws.
+  async function wakeGuard() {
+    if (!gh.getState || !gh.setState) return;
+    try {
+      const last = await gh.getState('guard');
+      if (now() - (Number(last?.at) || 0) < GUARD_EVERY_MS) return;
+      await gh.setState('guard', { at: now() });
+      const ref = (await gh.getRepo())?.default_branch || 'main';
+      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: TICK_PAYLOAD });
+      log('guard woken');
+    } catch (e) { log(`guard not woken (${String(e.message || e).slice(0, 80)}): the next event or tick will`); }
   }
 
   // Issue #735: the rights level of the agent job, from the stage alone (and the card's phase for a continuation stage).
@@ -443,6 +470,14 @@ export function eventsPart(ctx) {
     if (resuming && isRetry(said)) {
       const blockedPr = await outageBlockedPr(ev);
       if (blockedPr) action = { type: 'outage-retry', pr: blockedPr, reason: 'panne passée : on relance les contrôles' };
+      // A stage the guard gave up on after 3 relaunches (issue #754): started again, with 3 tries again.
+      const frozen = blockedPr ? null : await frozenBlocked(ev);
+      if (frozen) action = { type: 'frozen-retry', ...frozen, reason: "étape figée : on la relance avec 3 essais" };
+    }
+    // A « Mise en production » request is blocked only by its live-site check (issue #754): only « réessaie » acts on
+    // it. Any other answer is left alone, as before that block existed: there is no code for an agent to resume.
+    if (ev.kind === 'issue' && action.type === 'fire' && action.stage === 'resume' && (ev.labels || []).includes(L.production)) {
+      action = { type: 'ignore', reason: 'issue hors factory' };
     }
     // A finished card (merged, closed) never starts over: a message written during its last run, or afterwards,
     // would otherwise send a closed issue back to grilling.
@@ -544,6 +579,23 @@ export function eventsPart(ctx) {
         outputs.pr = String(action.pr);
         break;
       }
+      case 'frozen-retry': {
+        if (action.kind === 'preview' || action.kind === 'production') { await watchRetry(action, n); break; }
+        if (action.kind === 'launch') { await launchRetry(action, n); break; }
+        const pr = await gh.getPr(action.pr);
+        if (!pr) { log(`frozen retry: PR #${action.pr} no longer exists`); break; }
+        // The card's blocked label goes last: until then, a decision stopped by GitHub and re-run by the tick still sees
+        // a blocked card and makes this same retry (never an agent for the message). Each write before it is harmless
+        // to make twice. Past it, the writes are tried again in place; a note left blocked on a card no longer blocked
+        // is cleared by the guard (frozen.mjs), which then starts the stage with 3 fresh tries.
+        await gh.addLabels(action.pr, [L.checks]);
+        for (const k of new Set([action.pr, n, action.issue].filter(Boolean))) await gh.removeLabel(k, L.blocked);
+        await inPlace({ sleep, log }, `frozen note of #${action.pr}`, () => gh.updateIssue(action.pr, { body: writeFrozen(pr.body, null) })); // 3 tries again
+        await inPlace({ sleep, log }, `#${n} frozen retry told`, () => gh.comment(n, say("C'est noté : je relance l'étape, avec de nouveau 3 essais.")));
+        outputs.checks = 'true';
+        outputs.pr = String(action.pr);
+        break;
+      }
       case 'dequeue': {
         if (ev.kind === 'tick') await heal(ownerLogin).catch((e) => log(`guard: ${e.message}`));
         // A PR merged by hand (not by the factory): its issue kept factory:building and held a place until the next
@@ -634,6 +686,8 @@ export function eventsPart(ctx) {
   async function report(args) {
     const call = { answers: false };
     await reportStep(args, call);
+    // The frozen checks' count kept through the report goes only now: a report stopped half-way keeps it (issue #754).
+    if (call.reported) await ctx.dropReported(args.pr);
     // The preview check this report answers is forgotten only once the card has moved (issue #732): a run stopped
     // half-way leaves the note, and the tick starts the check again (retryLostChecks), instead of a card left with no step.
     if (!call.answers) return;
@@ -662,6 +716,8 @@ export function eventsPart(ctx) {
     // A preview report for a PR no longer waiting for it (closed, or past its checks with no check noted) comes late:
     // the slow first run of a check the tick started again, or a duplicate. It must not move the card twice (#396).
     if (preview && (pr.state === 'closed' || (!readWatch(pr.body) && !live.includes(L.checks)))) return log('stale preview report: the PR no longer waits for it');
+    // Its check blocked after 3 tries (issue #754): the owner's « réessaie » starts it again.
+    if (preview && readWatch(pr.body)?.blocked) return log('stale preview report: its check is blocked, waiting for « réessaie »');
     // A report answers the preview check the PR waited for, or starts its cycle again: the note is cleared (issue #396).
     // The preview's own report clears it once done (see report).
     if (preview && readWatch(pr.body)) call.answers = true;
@@ -681,7 +737,10 @@ export function eventsPart(ctx) {
       const waitedMs = started && queued && started > queued ? (started - queued) * 1000 : 0;
       return onOutage(pr, nowMs, transient, { fromTick, waitedMs });
     }
-    // Any other result ends the outage: a later one starts a new schedule.
+    // Any other result ends the outage: a later one starts a new schedule. And the stage gave a result: not frozen
+    // any more (issue #754), the card's « Relancée automatiquement » line goes.
+    pr = await clearFrozen(pr);
+    call.reported = Boolean(readFrozen(pr.body)?.reported);
     if (readOutage(pr.body)) {
       pr = { ...pr, body: writeOutage(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });
@@ -812,6 +871,7 @@ export function eventsPart(ctx) {
   // Issue #740: waiting for the machine is never outage time. A give-up's note is not an outage (a later outage starts
   // its own schedule), and the time a retried pass waited for the machine (`waitedMs`) moves the outage's start forward.
   async function onOutage(pr, nowMs, cause, { fromTick = false, waitedMs = 0 } = {}) {
+    pr = await clearFrozen(pr, { outage: true }); // a passing outage's result: the stage is not frozen (issue #754)
     const noted = readOutage(pr.body);
     const known = noted?.machine ? null : noted && waitedMs && noted.sha === pr.head.sha ? { ...noted, since: noted.since + waitedMs } : noted;
     // GitHub refused the workflow a right it needs (issue #726): retrying will not help, the owner must fix the
@@ -903,7 +963,7 @@ export function eventsPart(ctx) {
     try {
       await sleep(Number(ms));
       const ref = (await gh.getRepo())?.default_branch || 'main';
-      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ tick: true }) });
+      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: TICK_PAYLOAD });
       log('relaunch of the waiting launches asked for');
     } catch (e) { log(`relaunch not asked for (${String(e.message || e).slice(0, 80)}): the tick will`); }
   }
@@ -924,5 +984,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, refilling, refill };
+  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, wakeGuard, refilling, refill };
 }

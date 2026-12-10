@@ -2,9 +2,10 @@ import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFr
 import { answerForPr } from './answer.mjs';
 import { stageMinutes, estimate, humanMinutes, parseEstimate, buildingMinutes, kindParts } from './eta.mjs';
 import { noteClick, noteReturn, pendingNow, untakenAnswer, heldCards, holdLine, goLabel, sentLine } from './pending.mjs';
-import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsParts, waitsEta, stillWaited, relaunchWaits, planLimitWaits, yesToAllRound, agentQuiet, lastSign, handedBackAt } from './live.mjs';
+import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsParts, waitsEta, stillWaited, relaunchWaits, planLimitWaits, retriedLine, yesToAllRound, agentQuiet, lastSign, handedBackAt } from './live.mjs';
 import { waitedFor } from './waits.mjs';
 import { readRelaunch, relaunchLine, planLimitLine } from './relaunch.mjs';
+import { retriedState } from './frozen.mjs';
 import { trustNotes } from './trust.mjs';
 import { errorText } from './errors.mjs';
 import { projectDot, blockedNumbers } from './projects.mjs';
@@ -23,12 +24,12 @@ provide('stopLive', stopLive);
 // answer is a 304 that GitHub does not count against the hourly limit.
 // Issue #740: the machine turns of this project's checks passes (by PR), of its branch suites, and who holds the machine.
 function noTurns() { return { byPr: new Map(), branches: [], holder: null }; }
-const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
+const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), heads: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 
 // Each project's board, kept while this tab stays open (issue #327; never in localStorage: a reload starts over).
 const boards = new Map();
-const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'handed', 'plans', 'releases', 'waits', 'answered', 'read', 'unreadable', 'answering', 'turns', 'turnsAt', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
-const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
+const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'handed', 'plans', 'releases', 'heads', 'waits', 'answered', 'read', 'unreadable', 'answering', 'turns', 'turnsAt', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
+const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), handed: new Map(), plans: new Map(), releases: new Map(), heads: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
 // The open requests the project list already read in the background for its dot (all pages, or nothing).
 function knownIssues(repo) {
   const issues = [];
@@ -159,7 +160,15 @@ async function refresh() {
       const res = c.comments ? await cachedGet(`/repos/${repo}/issues/${c.number}/comments?per_page=100&page=${page}`).catch(quiet) : { data: [] };
       // The agent's estimate may sit on the page before the last one on a long thread.
       const before = res && page > 1 ? await cachedGet(`/repos/${repo}/issues/${c.number}/comments?per_page=100&page=${page - 1}`).catch(quiet) : { data: [] };
+      // Issue #754: a PR whose stage was started again shows it only for its current commit: its head is read then
+      // (a new commit or a new note moves the card, so it is read again). Unreadable: no line rather than a stale one.
+      const pull = c.pull_request && retriedState(c.body) ? await cachedGet(`/repos/${repo}/pulls/${c.number}`).catch(quiet) : null;
       if (!same()) return;
+      const head = pull?.data?.head?.sha ?? null;
+      if ((live.heads.get(c.number) ?? null) !== head) {
+        if (head == null) live.heads.delete(c.number); else live.heads.set(c.number, head);
+        previewsChanged = true;
+      }
       // A questions card shows its answer buttons only once its messages were read, or could not be (see `unread`):
       // draw it then. Its messages are read again at the next refresh.
       const wasUnread = unread(c, 'yours');
@@ -240,8 +249,9 @@ async function refresh() {
         previewsChanged = true;
       });
     };
-    // Issue #740: the machine turns, only for a project the last dev server check puts on the dev server. Any failure
-    // (rate limit, key without the Actions right) leaves them empty, silently: the cards say what they said before.
+    // Issue #740: the machine turns, only for a project the last dev server check puts on the dev server (or off it only
+    // because it is almost full, #745). Any failure (rate limit, key without the Actions right) leaves them empty,
+    // silently: the cards say what they said before.
     const turns = readTurns(repo, same).catch(() => noTurns()).then((t) => {
       if (!same()) return;
       const sig = (x) => JSON.stringify([[...x.byPr], x.branches, x.holder]);
@@ -287,11 +297,14 @@ async function turnsOf(full) {
   return turns.filter(Boolean);
 }
 const HOLDER_EVERY_MS = 30_000;
+// The project's passes may be queued on the dev server: it is meant for the server, or it was sent to GitHub's machines
+// only because the server is almost full (issue #745: the passes already queued there go to their end, turn included).
+const onServerQueue = (entry) => entry?.machine === 'dev-server' || entry?.reason === 'full';
 // { byPr, branches, holder }: who holds the machine is looked for only while something of this project waits, at most
 // every 30 s: this project's own pass or suite first, else the owner's other projects on the dev server.
 async function readTurns(repo, same) {
   const { status, hash, repo: checked } = call('machineStatus');
-  if (checked !== repo || !hash || status?.projects?.[hash]?.machine !== 'dev-server') return noTurns();
+  if (checked !== repo || !hash || !onServerQueue(status?.projects?.[hash])) return noTurns();
   const own = await turnsOf(repo);
   const name = app.current.repo.name;
   const byPr = new Map(own.filter((t) => t.kind === 'pr').map((t) => [t.pr, t]));
@@ -304,7 +317,7 @@ async function readTurns(repo, same) {
   let holder = null;
   for (const p of app.projects) {
     if (p.repo.full_name === repo || !same()) continue;
-    if (status.projects?.[await repoKey(String(p.repo.id))]?.machine !== 'dev-server') continue;
+    if (!onServerQueue(status.projects?.[await repoKey(String(p.repo.id))])) continue;
     const held = (await turnsOf(p.repo.full_name)).find((t) => t.state === 'holding');
     if (held) { holder = { ...held, project: p.repo.name }; break; }
   }
@@ -474,6 +487,16 @@ function releaseDoneCard(d, now) {
 const waitsLine = (waits) => waitsParts(waits, requestTitles()).map((p) => (typeof p === 'string' ? p
   : el('a', { class: 'wait-link', href: `https://github.com/${live.repo}/issues/${p.number}`, target: '_blank', rel: 'noopener' }, p.text)));
 
+// Issue #745: under the status of a card at the checks, when the dev server is almost full and this project's checks
+// run on GitHub's machines (the settings screen answers, from the dev server check it read for the open project).
+// A pass that is on the server (waiting for its turn or holding it) is not on GitHub's machines: no mention.
+function diskLine(c, lane) {
+  if (lane !== 'working' || c.column !== 'checks' || live.repo !== app.current?.repo.full_name) return null;
+  if (live.turns.byPr.has(prOf(c))) return null;
+  const note = call('diskCardNote');
+  return note ? el('p', { class: 'muted small' }, note) : null;
+}
+
 function card(c, lane, minutes, now, moved) {
   const plan = live.plans.get(c.number);
   const typical = plan && minutes.bySize ? { ...minutes, building: minutes.bySize[plan.size] } : minutes;
@@ -490,6 +513,8 @@ function card(c, lane, minutes, now, moved) {
   const turn = c.column === 'checks' ? live.turns.byPr.get(prOf(c)) ?? null : null;
   const waitsMachine = !running && turn?.state === 'waiting';
   const e = estimate(c, live.events, typical, now, plan, { handedBackAt: live.handed.get(c.number), pausedAt, turnAt: turn?.since });
+  // Issue #754: « Relancée automatiquement à 21h43 (essai 2 sur 3) » in place of the time line (never « Plus long que prévu »).
+  const retried = retriedLine(c, { lane, running, head: live.heads.get(c.number) ?? null });
   // Red means « waiting for you to unblock it »: not while an agent is working on it after your answer.
   const blocked = c.column === 'blocked' && !running && !c.waits?.length && !relaunch && (!planLimit || lane === 'yours');
   // Once you have answered it, the card on hold tells « En attente de GitHub » like any other.
@@ -532,6 +557,7 @@ function card(c, lane, minutes, now, moved) {
     el('h3', {}, waiting ? c.title : el('a', { class: 'main', href: live.targets.get(c.number) || c.html_url, target: '_blank', rel: 'noopener', 'data-key': String(c.number) }, c.title)),
     asks && c.column === 'blocked' ? el('span', { class: 'blocked-tag' }, 'Bloqué') : null,
     testIt && preview && !asks ? null : status,
+    diskLine(c, lane),
     c.column === 'release' ? changeList(releaseChanges(c)) : null,
     // On a card that waits for an answer the buttons sit together on one row (within reach, without taking over the card).
     // A questions card whose messages are being read keeps the row empty, at the buttons' height (no jump when they come).
@@ -539,7 +565,8 @@ function card(c, lane, minutes, now, moved) {
       : asks ? el('div', { class: 'card-actions' }, answerButtons(c, previewLink, waiting)) : previewLink,
     c.column === 'release' ? null : stepTrack(c),
     // No agent works on a card whose launch waits: no estimate of its work until it starts.
-    c.column === 'release' || relaunch || planLimit ? null : el('p', { class: 'eta', 'data-time': '' }, c.waits?.length ? waitsEta(c) : timeLine(e)),
+    retried ? el('p', { class: 'eta', 'data-time': '' }, retried)
+      : c.column === 'release' || relaunch || planLimit ? null : el('p', { class: 'eta', 'data-time': '' }, c.waits?.length ? waitsEta(c) : timeLine(e)),
     c.labels.includes('factory:auto-picked') ? el('p', { class: 'eta' }, 'Piochée automatiquement') : null,
     // Only on a card that waits for you (as the « À vous » list always showed it): while an agent catches the step up,
     // there is nothing for you to see.

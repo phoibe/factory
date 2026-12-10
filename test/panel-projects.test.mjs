@@ -109,7 +109,7 @@ const repo = (name, pushed = '2026-11-01T10:00:00Z', extra = {}) => ({ id: 1, na
 
 test('seuls les champs utiles d\'un dépôt sont gardés en mémoire', () => {
   const slim = slimRepo(repo('a'));
-  assert.deepEqual(Object.keys(slim).sort(), ['archived', 'default_branch', 'full_name', 'homepage', 'html_url', 'id', 'is_template', 'name', 'private', 'pushed_at']);
+  assert.deepEqual(Object.keys(slim).sort(), ['archived', 'default_branch', 'full_name', 'homepage', 'html_url', 'id', 'is_template', 'name', 'owner', 'private', 'pushed_at']);
 });
 
 test('un dépôt sans nouvel envoi depuis la dernière lecture n\'est pas relu', () => {

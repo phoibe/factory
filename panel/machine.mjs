@@ -51,7 +51,9 @@ export function machineLine({ status, hash, isPrivate, general, project, created
   if (entry?.toSecure === true) return { text: SECURE_TEXT, tone: 'warn', secure: true };
   if (entry?.error) return { text: "Serveur de dev : la bascule n'a pas pu se faire, nouvel essai au prochain contrôle (15 minutes au plus).", tone: 'warn' };
   const reason = entry?.reason;
-  if (reason === 'online') return { text: 'Serveur de dev : en ligne.', tone: 'ok' };
+  const space = freeText(diskOf(status, now).free);
+  if (reason === 'online') return { text: `Serveur de dev : en ligne, ${space}.`, tone: 'ok' };
+  if (reason === 'full') return { text: `Serveur de dev presque plein : ${space}, GitHub en secours.`, tone: 'warn' };
   if (reason === 'offline') return { text: 'Serveur de dev : hors ligne, GitHub en secours.', tone: 'warn' };
   return { text: 'Serveur de dev : réglage pris en compte au prochain contrôle, dans 15 minutes au plus.', tone: 'muted' };
 }
@@ -72,6 +74,34 @@ export const RUNNER_KEYS_HELP = 'Cliquez sur factory runners, cochez le projet, 
 const NOT_SEEN = "n'est pas vu par le serveur de dev : ses tâches consomment vos minutes GitHub.";
 // The status file is rewritten at least hourly: an older one means the check itself stopped, whose own alerts speak.
 const FRESH_MS = 2 * 60 * 60_000;
+
+// ---- The dev server's free space (issue #745) ------------------------------------------------------------------------
+// The check writes `disk` = { free, low, full } in its status file (free: an integer percentage, or null when unknown;
+// low: under 15 %; full: « presque plein », under 5 % until back above 10 %). An old status says nothing about it.
+export function diskOf(status, now = Date.now()) {
+  const at = Date.parse(status?.checkedAt);
+  const d = Number.isFinite(at) && now - at < FRESH_MS ? status.disk : null;
+  if (!d) return { free: null, low: false, full: false };
+  return { free: Number.isFinite(d.free) ? d.free : null, low: d.low === true, full: d.full === true };
+}
+
+const freeText = (free) => (free == null ? 'place libre inconnue' : `${free} % de place libre`);
+
+// The banner above whichever project is open (the server is shared), or null.
+export function diskBanner(status, now = Date.now()) {
+  const { free, low, full } = diskOf(status, now);
+  if (full) return `Serveur de dev presque plein : ${freeText(free)}. Les tâches passent sur les machines GitHub.`;
+  if (low && free != null) return `Serveur de dev : ${freeText(free)}.`;
+  return null;
+}
+
+// The line on a card at the checks of a project the check sent to GitHub's machines because the server is almost full.
+export const CARD_FULL = 'serveur de dev presque plein : contrôles sur les machines GitHub';
+export function diskCardNote(status, hash, now = Date.now()) {
+  const at = Date.parse(status?.checkedAt);
+  if (!Number.isFinite(at) || now - at >= FRESH_MS) return null;
+  return status.projects?.[hash]?.reason === 'full' ? CARD_FULL : null;
+}
 
 // Like the check's decideMachine: an unknown value (a typo) follows the general setting.
 const wantedMachine = (project, general) => (project === 'github' || project === 'dev-server' ? project : general);
