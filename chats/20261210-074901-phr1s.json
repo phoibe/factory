@@ -3,7 +3,7 @@
  "title": "Rappelle-moi le principe des nuits de suite de branches.",
  "state": "open",
  "created": "2026-12-10T07:49:33Z",
- "updated": "2026-12-10T07:50:36Z",
+ "updated": "2026-12-10T08:32:10Z",
  "messages": [
   {
    "who": "me",
@@ -26,6 +26,17 @@
    "who": "agent",
    "text": "Une suite de branche passe quand une modification (PR) est fusionnée dans la branche principale, par exemple `main` ou `preprod`. C'est le projet qui la lance lui-même, une fois la modification intégrée. Elle ne passe donc pas pour chaque demande en cours. Les contrôles des modifications, eux, passent sur chaque modification.\n\nAvant, c'était le même principe de déclenchement. Ce qui a changé, c'est l'ordre de passage sur la machine. Avant, une suite de branche pouvait prendre la machine devant une modification qui attendait ses contrôles. Maintenant, le jour, elle attend que plus aucune modification ne soit en file. La nuit, de 22 h à 7 h, elle passe à son tour, dans l'ordre d'arrivée.\n\nLes modifications passent donc d'abord. Pendant la journée, la suite de `main` peut patienter longtemps et ne se lancer qu'à la nuit. Le tableau du projet l'indique alors par une ligne grise : « La suite de main attend la machine depuis 2 h 10 : les PR passent d'abord ».\n\n⚠️ Un projet doit avoir branché ses suites de branche sur ce système d'attente pour que la règle s'applique. Sinon, sa suite de `main` peut encore passer devant une modification qui attend. Elle ne s'intercalera plus jamais au milieu d'un passage en cours.\n\nCertitude : c'est écrit dans la documentation du serveur de dev et dans la décision prise avec vous. Je n'ai pas vérifié le code ni les tests. Je n'ai pas vérifié non plus ce que fait chaque projet de son côté.",
    "at": "2026-12-10T07:50:36Z"
+  },
+  {
+   "who": "me",
+   "text": "Ça veut aussi dire qu'il est impossible de mettre en prod tant qu'une suite de branches n'a pas trouvé un moment pour passer?",
+   "images": [],
+   "at": "2026-12-10T08:32:10Z"
+  },
+  {
+   "who": "agent",
+   "text": "Non, rien dans ce que j'ai lu ne dit que la mise en production attend la suite de branche.\n\nLa règle de l'attente ne concerne que l'ordre de passage sur la machine de contrôle. Elle décide qui prend la machine, des modifications ou de la suite de branche. Je n'ai trouvé aucune condition du type « la mise en production est refusée tant que la suite de `main` n'a pas passé ». Le bouton « Mise en production » fusionne la branche d'essai dans `main`, et l'hébergeur publie ensuite.\n\nUn effet indirect reste possible. Si votre projet lance sa suite sur `main` après cette fusion, elle peut attendre la nuit. Le résultat de ces tests arriverait alors plus tard. La mise en ligne elle-même ne serait pas bloquée.\n\nCertitude : c'est lu dans la documentation du serveur de dev, dans la décision prise avec vous et dans la fiche produit. Je n'ai pas lu le code qui lance la mise en production, ni vérifié les réglages de chaque projet. Si un projet a lui-même demandé que la mise en ligne attende ses tests, je ne le saurais pas.\n\nSi vous avez vu une mise en production bloquée dans ce cas, dites-moi sur quel projet et je regarde.",
+   "at": "2026-12-10T08:32:10Z"
   }
  ]
 }
