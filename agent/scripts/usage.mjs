@@ -19,7 +19,10 @@ export const BRANCH = 'claude/factory-usage';
 export const KEEP_MONTHS = 3;
 
 // The kind of each task, per role: a sub-agent's description says it as [kind:<id>] after its role (agent/AGENT.md).
+// think and execute are the two roles of issue #788; the five before them stay readable as written.
 export const KINDS = {
+  think: ['plan', 'final-review', 'review-round', 'scope-check', 'security', 'audit', 'questions', 'other'],
+  execute: ['questions', 'build', 'fixes', 'design-critique', 'audit', 'research', 'screenshots', 'other'],
   plan: ['questions', 'plan', 'bug', 'framing', 'other'],
   code: ['build', 'task-review', 'design-critique', 'review-fix', 'owner-fix', 'checks-fix', 'other'],
   review: ['final-review', 'review-round', 'short-check', 'scope-check', 'security', 'audit', 'questions', 'other'],
@@ -28,7 +31,7 @@ export const KINDS = {
   pilot: ['questions', 'build', 'fixes', 'audit', 'other'],
 };
 
-const ROLE_TAG = /^\s*\[\s*role\s*:\s*(plan|code|review|audit|simple)\s*(?::\s*(amont)\s*)?\]/i;
+const ROLE_TAG = /^\s*\[\s*role\s*:\s*(think|execute|plan|code|review|audit|simple)\s*(?::\s*(amont)\s*)?\]/i;
 const KIND_TAG = /^\s*\[\s*kind\s*:\s*([\w-]+)\s*\]/i;
 const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 
@@ -39,7 +42,15 @@ export function kindOf({ role, up = false, label = '', stage = '' }) {
   if (said && KINDS[role]?.includes(said)) return said;
   const text = String(label || '').replace(KIND_TAG, '').trim();
   const at = (...stages) => stages.includes(stage);
-  if (role === 'plan') {
+  if (role === 'think') {
+    if (at('grilling', 'spec', 'bugfix', 'framing')) return 'questions';
+    if (at('audit', 'hunt')) return 'audit';
+  } else if (role === 'execute') {
+    if (at('feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume')) return 'fixes';
+    if (at('build', 'bugfix', 'foundation')) return 'build';
+    if (at('screenshots')) return 'screenshots';
+    if (at('audit', 'ui-polish', 'hunt')) return 'audit';
+  } else if (role === 'plan') {
     if (up && at('grilling', 'spec')) return 'questions';
     if (up && at('bugfix')) return 'bug';
     if (up && at('framing')) return 'framing';
@@ -62,7 +73,7 @@ export function kindOf({ role, up = false, label = '', stage = '' }) {
 export function pilotKind(stage) {
   if (['grilling', 'spec'].includes(stage)) return 'questions';
   if (['build', 'bugfix', 'foundation'].includes(stage)) return 'build';
-  if (['feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume', 'skills-fix'].includes(stage)) return 'fixes';
+  if (['feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume'].includes(stage)) return 'fixes';
   if (['audit', 'ui-polish', 'hunt'].includes(stage)) return 'audit';
   return 'other';
 }
@@ -132,7 +143,7 @@ export function usageFromTranscript({ main = [], subagents = [], stage = '' }) {
     if (!s.msgs.some((m) => m.tokens.some((n) => n > 0))) continue;
     const desc = String(s.meta?.description || '');
     const tag = ROLE_TAG.exec(desc);
-    const role = tag ? tag[1].toLowerCase() : 'code';
+    const role = tag ? tag[1].toLowerCase() : 'execute';
     const label = tag ? desc.slice(tag[0].length).trim() : desc.trim();
     add(s.msgs, { type: role, kind: kindOf({ role, up: Boolean(tag?.[2]), label, stage }), effort: effortOf(s.meta?.effort) ?? undefined });
   }

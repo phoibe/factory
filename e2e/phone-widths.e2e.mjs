@@ -19,7 +19,7 @@ const ago = (ms) => new Date(Date.now() - ms).toISOString();
 const later = (ms) => new Date(Date.now() + ms).toISOString();
 const GAUGES = { v: 1, at: ago(2 * MIN), error: null, all: { used: 0.43, reset: later(50 * HOUR), at: ago(2 * MIN) }, fable: { used: 0.12, reset: later(100 * HOUR), at: ago(2 * MIN) } };
 // Every role on the longest engine and effort names.
-const ROLES = ['plan', 'code', 'review', 'audit', 'simple'];
+const ROLES = ['think', 'execute'];
 const SETTINGS = { machine: 'dev-server', models: Object.fromEntries(ROLES.map((r) => [r, 'opus'])), efforts: Object.fromEntries(ROLES.map((r) => [r, 'xhigh'])) };
 // Issue #783: « o/r » on the dev server, whose suite of main took it without its turn (the warning of « Paramètres »).
 const STATUS = { key: 'ok', checkedAt: ago(MIN), projects: { [await repoKey(1)]: { machine: 'dev-server', reason: 'online' } } };

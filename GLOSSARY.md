@@ -117,15 +117,11 @@ _À éviter_ : fragment, changelog.d (le nom du dossier, pas de la chose), note 
 ## Demandes
 
 **Taille d'une demande** :
-Le classement d'une demande en petite, moyenne ou grande, fait par l'agent dès sa première lecture et affiché sur sa carte (« petite demande #12 ») ; le propriétaire peut le corriger en l'écrivant dans la demande. Il choisit le parcours : une petite demande claire passe sans questions et se construit sans plan, une moyenne suit un plan exécuté d'une traite, une grande un plan exécuté tâche par tâche ; la relecture finale, les tests, les contrôles et les captures restent les mêmes.
+Le classement d'une demande en petite ou grosse, fait par l'agent dès sa première lecture et affiché sur sa carte (« petite demande #12 ») ; le propriétaire peut le corriger en l'écrivant dans la demande. Une grosse demande a un plan écrit avant le code, une petite n'en a pas ; la relecture finale, les tests, les contrôles et les captures restent les mêmes. Une demande classée « moyenne » avant ce changement compte comme grosse.
 _À éviter_ : complexité, story points
 
-**Voie rapide** :
-Le parcours court d'une petite demande ou d'un bug simple : un seul agent écrit le test, le code et fait l'essai d'une traite à partir de ce qui a déjà été trouvé, puis une relecture finale complète est suivie, s'il y a eu des corrections, d'un seul contrôle court. Un sujet sensible ou un changement qui touche aux ordres de bourse ne la prend jamais ; une demande qui s'avère plus grosse en cours de route la quitte et reprend le parcours habituel.
-_À éviter_ : mode rapide, fast track, parcours express, revues allégées (la case des réglages généraux, qui est autre chose)
-
 **Bug simple** :
-Un bug dont l'analyse donne une cause claire, à corriger dans 3 fichiers de code au plus. Il prend la voie rapide ; si la cause s'avère différente de celle annoncée, ou la correction plus large, il ne l'est plus.
+Un bug dont l'analyse donne une cause claire, à corriger dans 3 fichiers de code au plus ; si la cause s'avère différente de celle annoncée, ou la correction plus large, il ne l'est plus.
 _À éviter_ : petit bug, bug facile
 
 **Tâche parallélisable** :
@@ -171,12 +167,8 @@ Ce que le relecteur signale sans preuve, hors des trois cas qui se constatent à
 _À éviter_ : suggestion, avertissement, problème mineur
 
 **Tour de relecture** :
-Une relecture du code qui a trouvé au moins un problème bloquant, confirmé puis corrigé, après quoi un relecteur neuf repart. Il y en a 3 au plus (sur la voie rapide, un contrôle court les remplace) ; s'il reste alors un problème bloquant, la demande est remontée au propriétaire.
+Une relecture du code qui a trouvé au moins un problème bloquant, confirmé puis corrigé, après quoi un relecteur neuf repart. Il y en a 3 au plus ; s'il reste alors un problème bloquant, la demande est remontée au propriétaire.
 _À éviter_ : aller-retour, itération, boucle
-
-**Contrôle court** :
-Sur la voie rapide, la relecture qui suit les corrections de la relecture finale : elle ne relit que ces corrections, une seule fois. Si elle trouve encore un problème bloquant, la demande quitte la voie rapide et reprend ses tours de relecture habituels.
-_À éviter_ : tour de relecture (qui relit tout le changement), mini-revue, relecture légère
 
 ## Contrôles automatiques
 
@@ -245,12 +237,8 @@ _À éviter_ : portée partielle, pas vérifié en vrai (la ligne de l'essai en 
 ## Erreurs répétées
 
 **Chasse aux erreurs répétées** :
-La recherche, dans les notes de fin de demande et l'historique récent d'un projet, des erreurs que les agents refont, avec pour chacune une protection au lieu d'une simple note ; elle entretient aussi les Pièges connus. Elle se lance seule toutes les 50 demandes livrées, comme une demande à part sur le tableau, et fait aussi partie de chaque review générale.
+La recherche, dans l'historique récent d'un projet, des erreurs que les agents refont, avec pour chacune une protection au lieu d'une simple note ; elle entretient aussi les Pièges connus. Elle se lance seule toutes les 50 demandes livrées, comme une demande à part sur le tableau, et fait aussi partie de chaque review générale.
 _À éviter_ : rétrospective, post-mortem, bilan, retro
-
-**Note de fin de demande** :
-Les quelques lignes gardées avec une demande livrée (feature ou bug) qui disent ce qui a coincé : les allers-retours avec le relecteur et ce qu'il a fait corriger, les contrôles restés rouges, les remarques du propriétaire sur les captures ou en recette. Elle ne pose aucune règle à elle seule : c'est la chasse aux erreurs répétées qui compare les notes.
-_À éviter_ : bilan, rétrospective, compte rendu
 
 **Passe de sécurité** :
 La relecture de tout un projet sous le seul angle de la sécurité, qui accompagne chaque chasse aux erreurs répétées, review générale comprise. Elle rattrape ce qui a pu passer par une demande jugée non sensible ; ce n'est pas la revue de sécurité, faite sur la seule modification d'une demande sensible.
@@ -407,20 +395,12 @@ La page à part du tableau de bord, ouverte par le bouton du même nom dans la b
 _À éviter_ : paramètres globaux, configuration générale
 
 **Rôle de modèle** :
-L'un des cinq types de travail auxquels la factory attribue un modèle : les plans et l'organisation (dont toute la phase amont d'une demande : son analyse, les questions, les alertes et la fiche, ainsi que le cadrage d'un projet et l'analyse d'un bug), l'écriture du code, la revue, les relectures d'une review générale (son code partie par partie et l'historique du projet), et les tâches simples de lecture et d'écriture.
-_À éviter_ : niveau, palier, léger / intermédiaire / puissant
+L'un des deux types de travail auxquels la factory attribue un moteur et un niveau d'effort : « Réfléchir » (le plan d'une grosse demande, la relecture finale, la revue de sécurité, les relectures d'une review générale et de la chasse) et « Exécuter » (le code et les petites tâches : aides au code, captures, recherches, corrections du design). Les cinq rôles d'avant sont repris : « Réfléchir » prend le réglage des plans, sinon celui de la revue ; « Exécuter » celui de l'écriture du code, sinon celui des tâches simples.
+_À éviter_ : niveau, palier, léger / intermédiaire / puissant, mode, préréglage
 
 **Famille de modèles** :
 Le nom d'une lignée de modèles (Fable, Opus, Sonnet, Haiku) que le propriétaire choisit pour un rôle, et qu'il appelle aussi « moteur » ; c'est toujours sa version la plus récente qui sert.
 _À éviter_ : version, modèle précis
-
-**Mode** :
-L'une des trois grilles toutes faites de moteur et d'effort pour les cinq rôles de modèle, du moins coûteux au plus poussé : Économe, Compromis et Poussé ; en choisir une change d'un coup les réglages des cinq rôles. Le mode affiché se déduit des réglages : « Personnalisé » quand ils ne correspondent exactement à aucune des trois grilles.
-_À éviter_ : profil, préréglage, preset, mode économe (l'ancien nom des revues allégées)
-
-**Se passer de Fable** :
-Le bouton des réglages généraux qui remplace, une fois, chaque rôle réglé sur Fable par Opus avec le niveau d'effort juste au-dessus, sans dépasser « très élevé ». Ce n'est pas un interrupteur : on revient à Fable en choisissant un mode ou en retouchant un rôle à la main.
-_À éviter_ : mode sans Fable, interrupteur Fable, bascule
 
 ## Consommation
 
@@ -433,7 +413,7 @@ La consommation exprimée en dollars : ce que le même travail aurait coûté sa
 _À éviter_ : coût réel, prix, montant facturé
 
 **Type de tâche** :
-Sur la page « Consommation », ce à quoi une consommation est rattachée : l'un des rôles de modèle, ou l'agent qui pilote. C'est le mot du propriétaire pour les lignes du bloc « Modèles » des réglages généraux.
+Sur la page « Consommation », ce à quoi une consommation est rattachée : l'un des deux rôles de modèle, « Réfléchir » ou « Exécuter » ; l'agent qui pilote compte dans « Exécuter », et les mesures d'avant les deux rôles y sont rangées d'après leur ancien rôle. C'est le mot du propriétaire pour les lignes du bloc « Modèles » des réglages généraux.
 _À éviter_ : étape, catégorie, poste
 
 **Tâche mesurée** :
@@ -479,10 +459,6 @@ _À éviter_ : calibrage, conversion, réglage du forfait
 **Usage hors factory** :
 Tout ce que le propriétaire fait avec Claude en dehors des lancements de la factory : ses discussions sur claude.ai, ses propres sessions, ses tâches planifiées et, tant qu'elle n'est pas mesurée, la discussion de l'onglet « Agent ».
 _À éviter_ : usage personnel, usage externe, autres usages
-
-**Revues allégées** :
-La case unique des réglages généraux qui fait travailler la factory en consommant moins, au prix de relectures plus légères : la relecture finale d'une petite demande à l'effort moyen au plus, et les relectures 2 et 3 limitées aux corrections. Éteinte, rien ne change. Les modes n'y touchent pas.
-_À éviter_ : mode économe (son ancien nom, qui se confondrait avec le mode Économe), mode éco, mode léger, économie de tokens
 
 **Limite du forfait atteinte** :
 Le refus de Claude de faire travailler un moteur, ou tous les moteurs, parce que le forfait du propriétaire est plein pour le moment ; Claude annonce en général l'heure où la limite se termine. Un service saturé ou une coupure n'en est pas une : ce sont des échecs passagers, réessayés seuls.

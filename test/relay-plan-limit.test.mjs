@@ -132,7 +132,7 @@ test('an agent stopped by the plan limit: its card leaves « en cours » and is 
   const posted = comments(gh, 7);
   assert.equal(posted.length, 1);
   assert.ok(posted[0][2].startsWith(AGENT_MARKER));
-  assert.ok(posted[0][2].includes('**Fable**, utilisé pour Plans et organisation et pour la Revue'));
+  assert.ok(posted[0][2].includes('**Fable**, utilisé pour « Réfléchir »'));
   assert.ok(posted[0][2].includes('Message automatique de la software factory'));
   assert.equal(sent.length, 0, 'nothing is launched');
 });

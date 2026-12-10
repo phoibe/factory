@@ -22,7 +22,7 @@ test('the fixture session gives the pilot and each sub-agent with tokens, per ho
   assert.deepEqual(tasks, [
     { type: 'pilot', kind: 'build', model: 'claude-opus-5-5', effort: 'medium' },
     { type: 'review', kind: 'review-round', model: 'claude-fable-5', effort: 'high' },
-    { type: 'code', kind: 'build', model: 'claude-opus-5-5', effort: 'low' },
+    { type: 'execute', kind: 'build', model: 'claude-opus-5-5', effort: 'low' },
   ]);
   assert.deepEqual(use, [
     ['2026-11-28T10', 0, 'claude-opus-5-5', 10, 0, 100, 1000, 5],
@@ -104,20 +104,36 @@ test('role and kind come from the description, derived from the stage without a 
   assert.equal(kindOf({ role: 'review', label: '[kind:build] x', stage: 'build' }), 'other', 'a kind of another role is ignored');
   assert.equal(kindOf({ role: 'code', label: '[kind:other] x', stage: 'build' }), 'other');
   const plain = usageFromTranscript({ main: [], subagents: [{ lines: [line('a', '2026-11-28T10:00:00Z', usage(1, 0, 0, 0))], meta: { description: 'Recherche' } }], stage: 'build' });
-  assert.deepEqual(plain.tasks[1], { type: 'code', kind: 'build', model: 'claude-opus-5-5', effort: null });
+  assert.deepEqual(plain.tasks[1], { type: 'execute', kind: 'build', model: 'claude-opus-5-5', effort: null });
+});
+
+// Issue #788: two roles, « Réfléchir » (think) and « Exécuter » (execute); the five old ids are still read as written.
+const tagged = (description, stage = 'build') => usageFromTranscript({ main: [], subagents: [{ lines: [line('a', '2026-11-28T10:00:00Z', usage(1, 0, 0, 0))], meta: { description } }], stage }).tasks[1];
+
+test('[role:think] [kind:final-review] is recorded as think/final-review', () => {
+  assert.deepEqual([tagged('[role:think] [kind:final-review] Relecture finale').type, tagged('[role:think] [kind:final-review] x').kind], ['think', 'final-review']);
+  assert.deepEqual([tagged('[role:execute] [kind:research] Recherche').type, tagged('[role:execute] [kind:research] x').kind], ['execute', 'research']);
+  assert.equal(tagged('[role:execute] [kind:final-review] x').kind, 'build', 'a kind of the other role is ignored');
+  assert.equal(tagged('[role:review] [kind:final-review] x').type, 'review', 'an old id is kept as written');
+});
+
+test('the two roles: their kinds, and the stage gives one without a kind tag', () => {
+  assert.deepEqual(KINDS.think, ['plan', 'final-review', 'review-round', 'scope-check', 'security', 'audit', 'questions', 'other']);
+  assert.deepEqual(KINDS.execute, ['questions', 'build', 'fixes', 'design-critique', 'audit', 'research', 'screenshots', 'other']);
+  assert.equal(kindOf({ role: 'think', label: 'x', stage: 'grilling' }), 'questions');
+  assert.equal(kindOf({ role: 'think', label: 'x', stage: 'audit' }), 'audit');
+  assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'fix-checks' }), 'fixes');
+  assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'bugfix' }), 'build');
+  assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'screenshots' }), 'screenshots');
+  assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'question' }), 'other');
 });
 
 test('the pilot kind follows the stage', () => {
-  assert.deepEqual(['grilling', 'spec', 'build', 'bugfix', 'foundation', 'feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume', 'skills-fix', 'audit', 'ui-polish', 'hunt', 'question', 'docs'].map(pilotKind),
-    ['questions', 'questions', 'build', 'build', 'build', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'audit', 'audit', 'audit', 'other', 'other']);
-  assert.deepEqual(KINDS, {
-    plan: ['questions', 'plan', 'bug', 'framing', 'other'],
-    code: ['build', 'task-review', 'design-critique', 'review-fix', 'owner-fix', 'checks-fix', 'other'],
-    review: ['final-review', 'review-round', 'short-check', 'scope-check', 'security', 'audit', 'questions', 'other'],
-    audit: ['parts', 'history', 'other'],
-    simple: ['research', 'screenshots', 'other'],
-    pilot: ['questions', 'build', 'fixes', 'audit', 'other'],
-  });
+  assert.deepEqual(['grilling', 'spec', 'build', 'bugfix', 'foundation', 'feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume', 'audit', 'ui-polish', 'hunt', 'question', 'docs'].map(pilotKind),
+    ['questions', 'questions', 'build', 'build', 'build', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'audit', 'audit', 'audit', 'other', 'other']);
+  assert.equal(pilotKind('skills-fix'), 'other', 'the skills step is gone (#788)');
+  assert.deepEqual(KINDS.pilot, ['questions', 'build', 'fixes', 'audit', 'other']);
+  assert.deepEqual(KINDS.review, ['final-review', 'review-round', 'short-check', 'scope-check', 'security', 'audit', 'questions', 'other'], 'old ids keep their kinds');
 });
 
 test('the size is the last estimate of a feature, nothing for a bug', () => {

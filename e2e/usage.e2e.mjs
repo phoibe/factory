@@ -25,15 +25,16 @@ function months(runs) {
 }
 const OPUS = 'claude-opus-5-5', FABLE = 'claude-fable-5-2';
 const k100 = { output: 100_000 };
-// Two hours ago, a medium request: the pilot (1 M tokens read from the cache: 0,20 $), three Fable reviews
-// (4 $ each) and five Opus builds (2 $ each).
+// Two hours ago, a request sized « medium » before issue #788 (a large one now): the pilot (1 M tokens read from the
+// cache: 0,20 $), three Fable reviews (4 $ each) and five Opus builds (2 $ each). The pilot and the builds, recorded
+// under the old types, land under « Exécuter »; the reviews under « Réfléchir ».
 const recent = run(2, 'medium', [
   ['pilot', 'build', OPUS, 'medium', { cacheRead: 1_000_000 }],
-  ['review', 'final-review', FABLE, 'high', k100], ['review', 'review-round', FABLE, 'high', k100], ['review', 'scope-check', FABLE, 'high', k100],
+  ['think', 'final-review', FABLE, 'high', k100], ['review', 'review-round', FABLE, 'high', k100], ['think', 'scope-check', FABLE, 'high', k100],
   ...Array.from({ length: 5 }, () => ['code', 'build', OPUS, 'medium', k100]),
 ]);
-// Ten days ago, a large request: one more Opus build (50 000 tokens: 1 $).
-const older = run(240, 'large', [['pilot', 'build', OPUS, 'medium', {}], ['code', 'build', OPUS, 'medium', { output: 50_000 }]]);
+// Ten days ago, a small request: one more Opus build (50 000 tokens: 1 $).
+const older = run(240, 'small', [['pilot', 'build', OPUS, 'medium', {}], ['execute', 'build', OPUS, 'medium', { output: 50_000 }]]);
 const USAGE = { 'o/r': months([recent, older]) };
 
 const openGeneral = async (page, url) => {
@@ -65,14 +66,14 @@ const quotaWith = (readings, calibration = null) => ({ machine: 'dev-server', qu
 test('le lien Voir la consommation ouvre la page et Retour aux réglages généraux y ramène', async () => {
   await withPanel({ usage: USAGE }, async ({ page, url }) => {
     await openGeneral(page, url);
-    await page.getByRole('combobox', { name: 'Revue', exact: true }).selectOption('haiku');
+    await page.getByRole('combobox', { name: 'Réfléchir', exact: true }).selectOption('haiku');
     await page.getByRole('button', { name: 'Voir la consommation' }).click();
     await page.getByRole('heading', { name: 'Consommation', level: 1 }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Réglages généraux', level: 1 }).isVisible(), false);
     await page.getByRole('button', { name: '← Retour aux réglages généraux' }).click();
     await page.getByRole('heading', { name: 'Réglages généraux', level: 1 }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Consommation' }).isVisible(), false);
-    assert.equal(await page.getByRole('combobox', { name: 'Revue', exact: true }).inputValue(), 'haiku', 'the unsaved choice is still there');
+    assert.equal(await page.getByRole('combobox', { name: 'Réfléchir', exact: true }).inputValue(), 'haiku', 'the unsaved choice is still there');
     await page.getByText('Modifications non enregistrées').waitFor();
   });
 });
@@ -84,10 +85,9 @@ test('la page montre type de tâche, moteur et effort, tâches, total en dollars
     await page.locator('#usage[aria-busy="true"]').getByText('Chargement…', { exact: true }).waitFor();
     await page.locator('#usage:not([aria-busy])').waitFor();
     assert.deepEqual(await headers(page), ['Type de tâche', 'Moteur · effort', 'Tâches', 'Total', 'En moyenne']);
-    assert.deepEqual(await cells(page, 'Écriture du code'), ['Écriture du code', 'Opus · moyen', '5', '10 $\n500 000 tokens', '2 $']);
-    assert.deepEqual(await cells(page, 'Agent qui pilote'), ['Agent qui pilote', 'Opus · moyen', '1', '0,20 $\n1 M de tokens', 'trop peu de mesures']);
+    assert.deepEqual(await cells(page, 'Exécuter'), ['Exécuter', 'Opus · moyen', '6', '10 $\n1,5 M de tokens', '1,70 $']);
     const types = await page.locator('#usage tbody tr:not([hidden]) th').evaluateAll((n) => n.map((x) => x.innerText.trim()));
-    assert.deepEqual(types, ['Écriture du code', 'Revue', 'Agent qui pilote', 'Total'], 'the order of the settings, the pilot last');
+    assert.deepEqual(types, ['Réfléchir', 'Exécuter', 'Total'], 'the order of the settings');
     assert.deepEqual(await cells(page, 'Total'), ['Total', '', '9', '22 $\n1,8 M de tokens', '']);
     await page.getByText('Équivalent au tarif public de Claude du 3 nov. 2026. Ce n\'est pas une facture.', { exact: true }).waitFor();
   });
@@ -96,19 +96,19 @@ test('la page montre type de tâche, moteur et effort, tâches, total en dollars
 test('une ligne de moins de 5 tâches affiche trop peu de mesures', async () => {
   await withPanel({ usage: USAGE }, async ({ page, url }) => {
     await openUsage(page, url);
-    assert.deepEqual(await cells(page, 'Revue'), ['Revue', 'Fable · élevé', '3', '12 $\n300 000 tokens', 'trop peu de mesures']);
+    assert.deepEqual(await cells(page, 'Réfléchir'), ['Réfléchir', 'Fable · élevé', '3', '12 $\n300 000 tokens', 'trop peu de mesures']);
   });
 });
 
-test('un toucher sur une ligne Revue la déplie : relecture finale, relectures 2 et 3, vérification de portée', async () => {
+test('un toucher sur une ligne Réfléchir la déplie : relecture finale, relectures après correction, vérification de portée', async () => {
   await withPanel({ usage: USAGE }, async ({ page, url }) => {
     await openUsage(page, url);
-    const button = page.locator('#usage tbody').getByRole('button', { name: 'Revue' });
+    const button = page.locator('#usage tbody').getByRole('button', { name: 'Réfléchir' });
     assert.equal(await button.getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('#usage').getByText('relecture finale', { exact: true }).isVisible(), false);
     await button.click();
     assert.equal(await button.getAttribute('aria-expanded'), 'true');
-    for (const kind of ['relecture finale', 'relectures 2 et 3', 'vérification de portée']) {
+    for (const kind of ['relecture finale', 'relectures après correction', 'vérification de portée']) {
       // The row already says « trop peu de mesures »: its parts show a dash instead of repeating it.
       assert.deepEqual(await cells(page, kind), [kind, '', '1', '4 $\n100 000 tokens', '—']);
     }
@@ -117,18 +117,22 @@ test('un toucher sur une ligne Revue la déplie : relecture finale, relectures 2
   });
 });
 
-test('les listes Période et Taille changent les chiffres et sans remise à zéro la période propose 7 derniers jours et 30 derniers jours', async () => {
+test('les listes Période et Taille changent les chiffres, une demande moyenne d avant compte dans Grosses, et sans remise à zéro la période propose 7 derniers jours et 30 derniers jours', async () => {
   await withPanel({ usage: USAGE }, async ({ page, url }) => {
     await openUsage(page, url);
     const period = page.getByRole('combobox', { name: 'Période' });
     assert.deepEqual(await period.locator('option').allTextContents(), ['7 derniers jours', '30 derniers jours']);
     const size = page.getByRole('combobox', { name: 'Taille' });
-    assert.deepEqual(await size.locator('option').allTextContents(), ['Toutes les demandes', 'Petites', 'Moyennes', 'Grandes']);
+    assert.deepEqual(await size.locator('option').allTextContents(), ['Toutes les demandes', 'Petites', 'Grosses']);
+    assert.equal(await page.locator('.usage-filters select').count(), 2, 'no « Revues allégées » list');
     await period.selectOption({ label: '30 derniers jours' });
-    assert.deepEqual((await cells(page, 'Écriture du code')).slice(2, 4), ['6', '11 $\n550 000 tokens']);
-    await size.selectOption({ label: 'Grandes' });
-    assert.deepEqual((await cells(page, 'Écriture du code')).slice(2, 4), ['1', '1 $\n50 000 tokens']);
-    assert.equal(await page.locator('#usage tbody tr', { hasText: 'Revue' }).count(), 0);
+    assert.deepEqual((await cells(page, 'Exécuter')).slice(2, 4), ['7', '11 $\n1,6 M de tokens']);
+    await size.selectOption({ label: 'Petites' });
+    assert.deepEqual((await cells(page, 'Exécuter')).slice(2, 4), ['1', '1 $\n50 000 tokens']);
+    assert.equal(await page.locator('#usage tbody tr', { hasText: 'Réfléchir' }).count(), 0);
+    await size.selectOption({ label: 'Grosses' });
+    assert.deepEqual((await cells(page, 'Exécuter')).slice(2, 4), ['6', '10 $\n1,5 M de tokens']);
+    assert.deepEqual((await cells(page, 'Réfléchir')).slice(2, 3), ['3']);
   });
 });
 
@@ -216,10 +220,10 @@ test('sans étalonnage seuls les dollars s\'affichent et après étalonnage 1 % 
     // 22,20 $ for 10 points of the « tous moteurs » gauge, 12 $ of Fable for 10 points of the Fable one.
     await page.getByText(/^Étalonnage du .+ · 1\s%\sde la semaine tous moteurs ≈\s2,22\s\$ · 1\s%\sde la semaine Fable ≈\s1,20\s\$ \(provisoire\)$/).waitFor();
     assert.deepEqual(await headers(page), ['Type de tâche', 'Moteur · effort', 'Tâches', 'Total', 'En moyenne', 'Semaine Fable', 'Semaine tous moteurs']);
-    assert.deepEqual((await cells(page, 'Revue')).slice(5), ['≈ 10 %', '≈ 5,4 %']);
-    assert.deepEqual((await cells(page, 'Écriture du code')).slice(5), ['0 %', '≈ 4,5 %']);
+    assert.deepEqual((await cells(page, 'Réfléchir')).slice(5), ['≈ 10 %', '≈ 5,4 %']);
+    assert.deepEqual((await cells(page, 'Exécuter')).slice(5), ['0 %', '≈ 4,6 %']);
     assert.deepEqual((await cells(page, 'Total')).slice(5), ['≈ 10 %', '≈ 10 %']);
-    await page.locator('#usage tbody').getByRole('button', { name: 'Revue' }).click();
+    await page.locator('#usage tbody').getByRole('button', { name: 'Réfléchir' }).click();
     const fit = await page.locator('.usage-table-wrap').evaluate((w) => [w.scrollWidth, w.clientWidth]);
     assert.ok(fit[0] <= fit[1], `the 7 columns fit on a computer: ${fit}`);
     const c = decode(settingsPuts(writes)[0]).quota.calibration;
@@ -256,7 +260,7 @@ test('un projet illisible n\'empêche pas les autres et la page dit lequel manqu
     await page.getByText('Les chiffres de s n\'ont pas pu être lus.', { exact: true }).waitFor();
     await page.getByText('Les chiffres de t n\'ont pas pu être lus.', { exact: true }).waitFor();
     assert.equal(await page.getByText('Les chiffres de r n\'ont pas pu être lus.').count(), 0);
-    assert.deepEqual((await cells(page, 'Écriture du code')).slice(2, 3), ['5']);
+    assert.deepEqual((await cells(page, 'Exécuter')).slice(2, 3), ['6']);
   });
 });
 
@@ -278,13 +282,14 @@ test('un moteur sans tarif affiche tarif inconnu', async () => {
   const unpriced = run(1, 'small', [['plan', 'plan', 'claude-opus-5-6', 'high', { output: 2_000_000 }]]);
   await withPanel({ usage: { 'o/r': months([recent, unpriced]) } }, async ({ page, url }) => {
     await openUsage(page, url);
-    assert.deepEqual((await cells(page, 'Plans et organisation')).slice(1, 4), ['Opus 5.6 · élevé', '1', 'tarif inconnu\n2 M de tokens']);
+    // Under « Réfléchir », after the priced Fable row: an unpriced row sorts last in its type.
+    assert.deepEqual((await cells(page, 'Opus 5.6')).slice(1, 4), ['Opus 5.6 · élevé', '1', 'tarif inconnu\n2 M de tokens']);
     assert.equal((await cells(page, 'Total'))[3].split('\n')[0], 'tarif inconnu');
     // In the Total column too, the phrase is small and grey like « trop peu de mesures » (DESIGN.md).
     const look = await page.evaluate(() => {
       const st = (n) => (n ? { size: getComputedStyle(n).fontSize, color: getComputedStyle(n).color, font: getComputedStyle(n).fontFamily } : null);
       const rows = [...document.querySelectorAll('#usage tbody tr')];
-      const plan = rows.find((r) => r.textContent.includes('Plans et organisation'));
+      const plan = rows.find((r) => r.textContent.includes('Opus 5.6'));
       const total = rows.find((r) => r.classList.contains('usage-total'));
       const phrase = (row) => [...row.querySelectorAll('td.fig .usage-word')].find((w) => w.textContent === 'tarif inconnu');
       const average = [...document.querySelectorAll('#usage td.fig .usage-word')].find((w) => w.textContent === 'trop peu de mesures');
@@ -324,13 +329,13 @@ test('les chiffres du tableau sont en police à chasse fixe, les mots dans la po
   await withPanel({ usage: USAGE }, async ({ page, url }) => {
     await openUsage(page, url);
     const fonts = await page.evaluate(() => {
-      const row = [...document.querySelectorAll('#usage tbody tr')].find((r) => r.textContent.includes('Revue'));
+      const row = [...document.querySelectorAll('#usage tbody tr')].find((r) => r.textContent.includes('Réfléchir'));
       const font = (n) => getComputedStyle(n).fontFamily;
       const total = row.querySelectorAll('td.fig')[1];
       return { digits: font(total.querySelector('.num')), unit: font(total), tokens: font(total.querySelector('small')),
         words: (() => { const w = [...row.querySelectorAll('td.fig .usage-word')].find((c) => c.textContent === 'trop peu de mesures'); return w ? font(w) : null; })() };
     });
-    assert.ok(fonts.words, 'the Revue row has a « trop peu de mesures » cell');
+    assert.ok(fonts.words, 'the Réfléchir row has a « trop peu de mesures » cell');
     assert.match(fonts.digits, /^"?Geist Mono/);
     for (const f of [fonts.unit, fonts.tokens, fonts.words]) assert.match(f, /^"?Geist"?,/);
   });
@@ -419,7 +424,7 @@ test('sur téléphone les premiers chiffres se voient, la première colonne rest
     await page.getByRole('button', { name: 'Voir la consommation' }).click();
     await page.locator('#usage table').waitFor();
     const before = await page.evaluate(() => {
-      const row = [...document.querySelectorAll('#usage tbody tr')].find((r) => r.textContent.includes('Écriture du code'));
+      const row = [...document.querySelectorAll('#usage tbody tr')].find((r) => r.textContent.includes('Exécuter'));
       const total = row.querySelectorAll('td.fig')[1].getBoundingClientRect();
       return { total: Math.round(total.right), width: innerWidth, engine: row.querySelector('th').innerText, more: document.querySelector('.usage-table-wrap').classList.contains('more') };
     });
@@ -511,5 +516,25 @@ test('les deux boutons Annuler disent ce qu ils annulent', async () => {
     await plan.getByRole('button', { name: 'Noter le relevé' }).click();
     await plan.getByRole('button', { name: 'Annuler la modification de la remise à zéro', exact: true }).waitFor();
     await plan.getByRole('button', { name: 'Annuler le relevé', exact: true }).waitFor();
+  });
+});
+
+// Design critique of #630: on a phone the lists of « Consommation » (Période, Taille since #788) stand one under the
+// other, same width.
+test('sur téléphone les deux listes de la page Consommation sont l une sous l autre, de même largeur', async () => {
+  await withPanel({ usage: USAGE, viewport: { width: 390, height: 844 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Suivi' }).waitFor();
+    await page.getByText('Plus', { exact: true }).click();
+    await page.getByRole('button', { name: 'Réglages généraux' }).click();
+    await page.getByRole('button', { name: 'Voir la consommation' }).click();
+    await page.locator('#usage:not([aria-busy]) .usage-filters select').first().waitFor();
+    const boxes = await page.locator('.usage-filters select').evaluateAll((s) => s.map((x) => {
+      const b = x.getBoundingClientRect(); return { left: Math.round(b.left), width: Math.round(b.width), top: Math.round(b.top), bottom: Math.round(b.bottom) };
+    }));
+    assert.equal(boxes.length, 2);
+    assert.ok(boxes[1].top >= boxes[0].bottom, `not one under the other: ${JSON.stringify(boxes)}`);
+    assert.equal(boxes[1].left, boxes[0].left, `not lined up: ${JSON.stringify(boxes)}`);
+    assert.equal(boxes[1].width, boxes[0].width, `not the same width: ${JSON.stringify(boxes)}`);
   });
 });

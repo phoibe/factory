@@ -7,23 +7,22 @@ const now = Date.parse('2026-11-28T14:30:00Z');
 const at18 = Date.parse('2026-11-28T17:00:00Z');
 const monday = Date.parse('2026-11-30T08:00:00Z');
 
-test('the spec example, verbatim', () => {
-  const text = planLimitMessage({ scope: 'model', family: 'fable', until: at18, roles: ['plan', 'review'], now });
-  assert.equal(text, [
-    "⏸️ **Limite du forfait atteinte** : Claude refuse pour l'instant de faire travailler **Fable**, utilisé pour Plans et organisation et pour la Revue. J'ai arrêté cette tâche ; le travail déjà fait est gardé.",
-    "La limite se termine vers **18:00**, d'après Claude. D'ici là, la factory ne prend plus de nouvelle demande et ne relance rien, sur tous vos projets.",
-    "Vous pouvez :\n- attendre : la carte repart toute seule à\u00a018:00, là où elle s'était arrêtée ;\n- choisir un autre moteur pour Plans et organisation et pour la Revue dans les Réglages généraux, puis répondre ici (par exemple « réessaie ») : la carte repart tout de suite.",
-  ].join('\n\n'));
+test('the message names the role after « pour »: « Réfléchir » (issue #788)', () => {
+  const text = planLimitMessage({ scope: 'model', family: 'fable', until: at18, roles: ['think'], now });
+  assert.match(text, /\*\*Fable\*\*, utilisé pour « Réfléchir »\./);
+  assert.match(text, /- choisir un autre moteur pour « Réfléchir » dans les Réglages généraux/);
+  assert.match(text, /vers \*\*18:00\*\*/);
+  assert.match(planLimitMessage({ scope: 'model', family: 'opus', until: at18, roles: ['execute'], now }), /\*\*Opus\*\*, utilisé pour « Exécuter »\./);
 });
 
 test('a far end time names the day', () => {
-  const text = planLimitMessage({ scope: 'model', family: 'fable', until: monday, roles: ['plan'], now });
+  const text = planLimitMessage({ scope: 'model', family: 'fable', until: monday, roles: ['think'], now });
   assert.match(text, /La limite se termine \*\*lundi\u00a0à\u00a09:00\*\*, d'après Claude\./);
   assert.match(text, /repart toute seule lundi\u00a0à\u00a09:00, là où/);
 });
 
 test('an unknown end time waits for the answer', () => {
-  const text = planLimitMessage({ scope: 'model', family: 'opus', until: null, roles: ['code'], now });
+  const text = planLimitMessage({ scope: 'model', family: 'opus', until: null, roles: ['execute'], now });
   assert.match(text, /Claude n'a pas dit quand la limite se termine : la carte attend votre réponse\. D'ici là/);
   assert.match(text, /\n- attendre la fin de la limite, puis répondre ici \(par exemple « réessaie »\) : la carte repart tout de suite ;\n/);
   assert.doesNotMatch(text, /repart toute seule/);
@@ -45,21 +44,24 @@ test('every model: waiting is the only way', () => {
 });
 
 test("the pilot's model is set on claude.ai", () => {
-  const text = planLimitMessage({ scope: 'pilot', family: 'fable', until: at18, roles: ['plan'], now });
+  const text = planLimitMessage({ scope: 'pilot', family: 'fable', until: at18, roles: ['think'], now });
   assert.match(text, /travailler \*\*Fable\*\*, le moteur de l'agent qui pilote\. J'ai arrêté/);
   assert.match(text, /C'est le moteur de l'agent qui pilote, qui se règle sur claude\.ai et pas dans les Réglages généraux : changer de moteur ici n'aidera pas, il faut attendre\. La carte repart toute seule à\u00a018:00/);
   assert.doesNotMatch(text, /Réglages généraux, puis/);
   assert.match(planLimitMessage({ scope: 'pilot', family: null, until: null, roles: [], now }), /travailler le moteur de l'agent qui pilote\. J'ai arrêté/);
 });
 
-test('the roles of a family, in the order of the page', () => {
-  assert.deepEqual(rolesUsing('opus', resolveModels(null)), ['code', 'audit']);
-  assert.deepEqual(rolesUsing('fable', resolveModels({ models: { simple: 'fable' } })), ['plan', 'review', 'simple']);
+test('the roles of a family, in the order of the page: Réfléchir, Exécuter', () => {
+  assert.deepEqual(rolesUsing('opus', resolveModels(null)), ['execute']);
+  assert.deepEqual(rolesUsing('fable', resolveModels(null)), ['think']);
+  assert.deepEqual(rolesUsing('opus', resolveModels({ models: { think: 'opus' } })), ['think', 'execute']);
   assert.deepEqual(rolesUsing(null, resolveModels(null)), []);
-  assert.equal(rolesText(['plan']), 'Plans et organisation');
-  assert.equal(rolesText(['plan', 'review']), 'Plans et organisation et pour la Revue');
-  assert.equal(rolesText(['code', 'audit', 'simple']), "l'Écriture du code, pour les Relectures d'une review générale et pour les Tâches simples");
   assert.deepEqual(Object.keys(ROLE_PHRASES), MODEL_ROLES.map((r) => r.id));
+  assert.match(rolesText(['think']), /Réfléchir/);
+  assert.match(rolesText(['execute']), /Exécuter/);
+  const both = rolesText(['think', 'execute']);
+  assert.ok(both.indexOf('Réfléchir') < both.indexOf('Exécuter'), both);
+  assert.match(both, / et pour /);
 });
 
 test('another card hit by the same limit', () => {

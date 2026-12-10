@@ -13,74 +13,51 @@ export const MODEL_FAMILIES = [
 ];
 // catalog:end
 
-// The five roles, in the order of the page. `effort` is the default effort of the role, the owner can set another one
-// (issue #630); escalation goes simple → code → review; audit → review.
+// The two roles, in the order of the page (issue #788). `effort` is the default effort of the role, the owner can set
+// another one (issue #630).
 export const MODEL_ROLES = [
-  { id: 'plan', name: 'Plans et organisation', help: 'Prépare les questions et la fiche de chaque demande, écrit les plans et organise le développement.', effort: 'high', default: 'fable' },
-  { id: 'code', name: 'Écriture du code', help: 'Écrit le code, fait les petites relectures de chaque tâche et la critique du design.', effort: 'medium', default: 'opus' },
-  { id: 'review', name: 'Revue', help: 'Relecture finale du code avant chaque PR, vérification de portée, revue de sécurité, synthèse d’une review générale.', effort: 'high', default: 'fable' },
-  { id: 'audit', name: 'Relectures d’une review générale', help: 'Relit le code de chaque partie de l’appli et l’historique du projet pendant une review générale. La synthèse reste faite par « Revue ».', effort: 'high', default: 'opus' },
-  { id: 'simple', name: 'Tâches simples', help: 'Recherches, lectures et petites écritures mécaniques, captures.', effort: 'low', default: 'sonnet' },
+  { id: 'think', name: 'Réfléchir', help: 'Plan d’une grosse demande, relecture finale, revue de sécurité, relectures d’une review générale et de la chasse.', effort: 'high', default: 'fable' },
+  { id: 'execute', name: 'Exécuter', help: 'Code et petites tâches : aides au code, captures, recherches, corrections du design.', effort: 'medium', default: 'opus' },
 ];
+
+// The five roles before issue #788 whose saved value each new role takes over, in order, when it has none of its own.
+export const LEGACY_ROLES = { think: ['plan', 'review'], execute: ['code', 'simple'] };
 
 // The four levels (issues #630, #643); max, the costliest, is never offered (docs/adr/0035).
 export const EFFORT_LEVELS = [{ id: 'low', name: 'Faible' }, { id: 'medium', name: 'Moyen' }, { id: 'high', name: 'Élevé' }, { id: 'xhigh', name: 'Très élevé' }];
 
 export const familyLabel = (family) => `${family.name} (${family.version} aujourd’hui)`;
 
+// The saved value of one role in `raw[field]` that `valid` accepts: its own, else the first legacy role's, else null.
+function saved(raw, field, roleId, valid) {
+  const map = raw && typeof raw === 'object' && raw[field] && typeof raw[field] === 'object' ? raw[field] : null;
+  if (!map) return null;
+  return [roleId, ...(LEGACY_ROLES[roleId] || [])].map((id) => map[id]).find(valid) ?? null;
+}
+
 // The family of one role from the parsed settings.json (anything): the saved one when it is still offered, else the default.
 export function roleModel(raw, roleId, families = MODEL_FAMILIES) {
   const role = MODEL_ROLES.find((r) => r.id === roleId);
-  const saved = raw && typeof raw === 'object' && raw.models && typeof raw.models === 'object' ? raw.models[roleId] : null;
-  return families.some((f) => f.id === saved) ? saved : role.default;
+  return saved(raw, 'models', roleId, (v) => families.some((f) => f.id === v)) ?? role.default;
 }
 
 // The effort of one role from the parsed settings.json (anything): the saved one when it is one of the four levels,
 // else the role default.
 export function roleEffort(raw, roleId) {
   const role = MODEL_ROLES.find((r) => r.id === roleId);
-  const saved = raw && typeof raw === 'object' && raw.efforts && typeof raw.efforts === 'object' ? raw.efforts[roleId] : null;
-  return EFFORT_LEVELS.some((l) => l.id === saved) ? saved : role.effort;
+  return saved(raw, 'efforts', roleId, (v) => EFFORT_LEVELS.some((l) => l.id === v)) ?? role.effort;
 }
 
-// Economy mode (issue #630): global, on unless the owner saved it off.
-export const economyOn = (raw) => !(raw && typeof raw === 'object' && raw.economy === false);
-
-// { plan: { model, effort }, code, review, audit, simple }: what each run receives in its payload (`models`).
+// { think: { model, effort }, execute: { model, effort } }: what each run receives in its payload (`models`).
 export function resolveModels(raw, families = MODEL_FAMILIES) {
   return Object.fromEntries(MODEL_ROLES.map((r) => [r.id, { model: roleModel(raw, r.id, families), effort: roleEffort(raw, r.id) }]));
 }
 
-// The three modes (issue #643, docs/adr/0033): each fills the engine and effort of the five roles. A mode is never
-// saved: the panel reads it back from the lists with modeOf.
-const cell = (model, effort) => ({ model, effort });
-export const MODES = [
-  { id: 'econome', name: 'Économe', grid: { plan: cell('opus', 'high'), code: cell('sonnet', 'high'), review: cell('opus', 'medium'), audit: cell('sonnet', 'high'), simple: cell('haiku', 'low') } },
-  { id: 'compromis', name: 'Compromis', grid: { plan: cell('fable', 'medium'), code: cell('opus', 'medium'), review: cell('fable', 'medium'), audit: cell('opus', 'medium'), simple: cell('sonnet', 'low') } },
-  { id: 'pousse', name: 'Poussé', grid: { plan: cell('fable', 'high'), code: cell('opus', 'high'), review: cell('fable', 'high'), audit: cell('opus', 'high'), simple: cell('sonnet', 'low') } },
-];
-
-// The id of the mode whose grid matches all five roles ({ <role>: id } each), else null (« Personnalisé »).
-export function modeOf(models, efforts) {
-  const mode = MODES.find((m) => MODEL_ROLES.every((r) => models?.[r.id] === m.grid[r.id].model && efforts?.[r.id] === m.grid[r.id].effort));
-  return mode ? mode.id : null;
-}
-
-export const hasFable = (models) => Object.values(models || {}).includes('fable');
-
-// « Se passer de Fable » (docs/adr/0034): every Fable role goes to Opus one effort step higher, xhigh stays xhigh
-// (never max); the others are copied. New objects.
-const STEP_UP = { low: 'medium', medium: 'high', high: 'xhigh', xhigh: 'xhigh' };
-export function withoutFable(models, efforts) {
-  const m = { ...models };
-  const e = { ...efforts };
-  for (const [role, model] of Object.entries(models)) {
-    if (model !== 'fable') continue;
-    m[role] = 'opus';
-    // An effort that is not one of the four levels: one step up from the role default, 'medium' for an unknown role.
-    e[role] = STEP_UP[efforts[role]] || STEP_UP[MODEL_ROLES.find((r) => r.id === role)?.effort] || 'medium';
-  }
-  return { models: m, efforts: e };
+// The `models` of a run's payload: the two roles, plus the five names before issue #788 for the projects whose agent
+// instructions are not synced yet (plan, review and audit read « Réfléchir », code and simple « Exécuter »).
+export function payloadModels(raw, families = MODEL_FAMILIES) {
+  const { think, execute } = resolveModels(raw, families);
+  return { think, execute, plan: think, review: think, audit: think, code: execute, simple: execute };
 }
 
 // The monthly catalog update (scripts/models.mjs). Pure: text in, text out.
