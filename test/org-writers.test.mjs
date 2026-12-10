@@ -171,3 +171,22 @@ test('the permission question is counted under one route, whatever the login', a
   assert.ok(routes.includes('GET /repos/{repo}/collaborators/:login/permission'), routes.join(', '));
   assert.ok(!routes.some((r) => /collaborators\/(reader|writer)/.test(r)));
 });
+
+// A write's answer is never used to decide trust: GitHub down on the question after a write that went through must
+// not stop the step, or the replay would write a second time.
+test('a write already done never fails on the permission question, which is only asked for reads', async () => {
+  const calls = [];
+  const issue = { number: 9, title: 'Bug', body: 'x', user: { login: 'reader', type: 'User' }, author_association: 'MEMBER', state: 'closed' };
+  const fetchImpl = async (url, init = {}) => {
+    const path = url.replace('https://api.github.com', '').split('?')[0];
+    calls.push(`${init.method || 'GET'} ${path}`);
+    if (path === '/repos/acme/app') return answer(200, { owner: { login: 'acme', type: 'Organization' }, private: false });
+    if (path.includes('/collaborators/')) return answer(503, { message: 'down' });
+    if (path === '/repos/acme/app/issues/9') return answer(200, structuredClone(issue));
+    return answer(404, { message: 'Not Found' });
+  };
+  const gh = github({ token: 't', repo: 'acme/app', sleep: async () => {}, fetchImpl });
+  await gh.closeIssue(9);
+  assert.equal(calls.filter((c) => c.includes('/collaborators/')).length, 0);
+  await assert.rejects(gh.getIssue(9), isGitHubDown);
+});
