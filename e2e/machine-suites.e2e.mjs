@@ -23,7 +23,14 @@ const LINE = (name) => `Les tests « ${name} » de main de ce projet prennent le
 const ASK = 'Demander la correction';
 const WAITING = 'La demande va s\'ouvrir dans ce projet d\'ici une minute.';
 
+const card = (n, extra) => issue(n, ALIGN_TITLE, ['factory:feature', 'factory:queued'], { body: `${ALIGN_MARKER}\n<!-- factory-decided -->\nLes suites attendent leur tour.`, ...extra });
 const box = (page) => page.locator('#suites-alert');
+// The board reads the open requests again (it keeps doing so while « Paramètres » is shown): a later point every
+// decision taken before it has gone through.
+async function nextBoardRead(page, reads) {
+  const from = reads.length;
+  await until(page, () => reads.slice(from).includes('/repos/o/r/issues'));
+}
 // Every request the panel sent, with its query (the fixture's `reads` keeps the path only).
 const recorder = (page) => {
   const urls = [];
@@ -47,7 +54,8 @@ async function until(page, ok, timeout = 30_000) {
 
 test('une suite de main qui prend le serveur sans son tour est signalée dans « Ce projet », avec le bouton', async () => {
   const actions = { 'o/r': suites(21, 'Tests', 'tests.yml') };
-  await withPanel({ actions, factoryFiles: { 'settings.json': SETTINGS, 'status.json': status({ [R]: onServer }) } }, async ({ page, url, writes }) => {
+  const issues = [];
+  await withPanel({ actions, issues, factoryFiles: { 'settings.json': SETTINGS, 'status.json': status({ [R]: onServer }) } }, async ({ page, url, writes }) => {
     await openRules(page, url);
     await box(page).waitFor({ timeout: 30_000 });
     assert.equal(await box(page).getAttribute('role'), 'status');
@@ -67,12 +75,45 @@ test('une suite de main qui prend le serveur sans son tour est signalée dans «
     const asks = writes.filter((w) => w.method === 'POST' && w.path === '/repos/o/r/actions/workflows/factory.yml/dispatches');
     assert.equal(asks.length, 1);
     assert.deepEqual(asks[0].body, { ref: 'main', inputs: { payload: '{"alignSuites":true}' } });
+    // The relay opens the card: its link replaces the sentence, « Paramètres » still on screen.
+    issues.push(card(30));
+    await box(page).getByRole('link', { name: 'Correction demandée : #30', exact: true }).waitFor({ timeout: 30_000 });
+    assert.equal(await box(page).getByText(WAITING).count(), 0);
+    assert.equal(await page.getByRole('tab', { name: 'Paramètres' }).getAttribute('aria-selected'), 'true');
+  });
+});
+
+test('sans carte ouverte dix minutes après la demande, le bouton revient', async () => {
+  const actions = { 'o/r': suites(21, 'Tests', 'tests.yml') };
+  await withPanel({ actions, factoryFiles: { 'settings.json': SETTINGS, 'status.json': status({ [R]: onServer }) } }, async ({ page, url }) => {
+    await page.clock.install();
+    await openRules(page, url);
+    await box(page).getByRole('button', { name: ASK, exact: true }).click();
+    await box(page).getByText(WAITING, { exact: true }).waitFor({ timeout: 30_000 });
+    await page.clock.fastForward('09:00');
+    await page.clock.runFor(31_000); // the board's next reads
+    assert.equal(await box(page).getByText(WAITING).count(), 1, 'still waiting before ten minutes');
+    await page.clock.fastForward('01:30');
+    await page.clock.runFor(31_000);
+    await box(page).getByRole('button', { name: ASK, exact: true }).waitFor({ timeout: 30_000 });
+  });
+});
+
+test('l\'avertissement disparaît quand la suite, à son lancement suivant, a attendu son tour', async () => {
+  const actions = { 'o/r': suites(21, 'Tests', 'tests.yml') };
+  await withPanel({ actions, factoryFiles: { 'settings.json': SETTINGS, 'status.json': status({ [R]: onServer }) } }, async ({ page, url }) => {
+    await page.clock.install();
+    await openRules(page, url);
+    await box(page).waitFor({ timeout: 30_000 });
+    actions['o/r'] = { runs: [suiteRun(22, 'Tests', 'tests.yml'), suiteRun(21, 'Tests', 'tests.yml')], jobs: { 22: [serverJob(true)], 21: [serverJob(false)] } };
+    await page.clock.fastForward('05:30');
+    await page.clock.runFor(31_000);
+    await box(page).waitFor({ state: 'detached', timeout: 30_000 });
   });
 });
 
 test('une correction déjà demandée remplace le bouton par son lien ; celle d\'un inconnu non', async () => {
   const actions = { 'o/r': suites(21, 'Tests', 'tests.yml') };
-  const card = (n, extra) => issue(n, ALIGN_TITLE, ['factory:feature', 'factory:queued'], { body: `${ALIGN_MARKER}\n${'<!-- factory-decided -->'}\nLes suites attendent leur tour.`, ...extra });
   const factoryFiles = { 'settings.json': SETTINGS, 'status.json': status({ [R]: onServer }) };
   await withPanel({ actions, factoryFiles, issues: [card(30)] }, async ({ page, url }) => {
     await openRules(page, url);
@@ -97,23 +138,22 @@ test('aucun avertissement pour un projet public, case décochée, sur les machin
     ['machines GitHub', { config: { machine: 'github' } }],
   ];
   for (const [what, options] of cases) {
-    await withPanel({ actions: flagged, factoryFiles, ...options }, async ({ page, url }) => {
+    await withPanel({ actions: flagged, factoryFiles, ...options }, async ({ page, url, reads }) => {
       const urls = recorder(page);
       const statusRead = page.waitForResponse((r) => r.url().includes('/repos/phoibe/factory/contents/status.json'), { timeout: 30_000 });
       await openRules(page, url);
       await statusRead;
-      // The settings drawn after the status was read (the warning is decided right then).
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await nextBoardRead(page, reads);
       assert.equal(await box(page).count(), 0, what);
       assert.deepEqual(suiteReads(urls, 'o/r'), [], what);
     });
   }
   // A suite that waited its turn: read, nothing to say.
-  await withPanel({ actions: { 'o/r': suites(21, 'Tests', 'tests.yml', true) }, factoryFiles }, async ({ page, url }) => {
+  await withPanel({ actions: { 'o/r': suites(21, 'Tests', 'tests.yml', true) }, factoryFiles }, async ({ page, url, reads }) => {
     const jobs = page.waitForResponse((r) => r.url().includes('/repos/o/r/actions/runs/21/jobs'), { timeout: 30_000 });
     await openRules(page, url);
     await jobs;
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await nextBoardRead(page, reads);
     assert.equal(await box(page).count(), 0);
   });
 });

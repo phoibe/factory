@@ -3,15 +3,17 @@
 import { unqueuedSuites, suiteWarning, alignCard, ALIGN_PAYLOAD } from './machine-suites.mjs';
 import { effectiveMachine } from './settings.mjs';
 import { errorText } from './errors.mjs';
-import { $, app, el, toast, onReset, call } from './common.mjs';
+import { $, app, el, toast, onReset, onView, shown, provide, call } from './common.mjs';
 import { api } from './github.mjs';
 
 // A project's runs are read again at most every 5 minutes.
 const FRESH_MS = 5 * 60_000;
-// full name → { at, suites } (suites: null while unread or after a failed read), and the projects whose correction was
-// asked from this tab (the sentence shows until the card is seen on the board).
+// An ask with no card after this long (the relay could not open it): the button comes back.
+const ASK_MS = 10 * 60_000;
+// full name → { at, suites } (suites: null while unread or after a failed read), and full name → when the correction
+// was asked from this tab (the sentence shows until the card is seen on the board, or for ASK_MS at most).
 const seen = new Map();
-const asked = new Set();
+const asked = new Map();
 // Bumped by a sign-out: a read that ends after it writes nothing.
 let round = 0;
 
@@ -44,7 +46,7 @@ export function suitesBox(project) {
 let redraw = false;
 function draw(project) {
   if (app.current !== project) return;
-  if ($('rules').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { redraw = true; return; }
+  if ($('rules').contains(document.activeElement) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) { redraw = true; return; }
   redraw = false;
   call('renderRules');
 }
@@ -77,7 +79,7 @@ export async function refreshSuites(project) {
 async function askCorrection(project) {
   const repo = project.repo;
   const session = app.token;
-  asked.add(repo.full_name);
+  asked.set(repo.full_name, Date.now());
   draw(project);
   try {
     await api(`/repos/${repo.full_name}/actions/workflows/factory.yml/dispatches`, {
@@ -91,6 +93,23 @@ async function askCorrection(project) {
     if (e.status !== 401) toast(errorText(e));
   }
 }
+
+// The board read the open requests again (it keeps polling while « Paramètres » is shown), or « Paramètres » was opened:
+// an asked correction ends when its card shows (its link replaces the sentence) or after ASK_MS (the button comes back),
+// and the runs are read again when they are older than FRESH_MS (a suite that waited its turn since is no longer named).
+function follow() {
+  const project = app.current;
+  if (!project) return;
+  const full = project.repo.full_name;
+  const at = asked.get(full);
+  if (at != null && (alignCard(call('openIssues') || [], full.split('/')[0]) || Date.now() - at >= ASK_MS)) {
+    asked.delete(full);
+    draw(project);
+  }
+  if (shown().tab === 'rules') refreshSuites(project).catch(() => {});
+}
+provide('openIssuesRead', follow);
+onView((e) => { if (e.what === 'tab' && e.tab === 'rules') follow(); });
 
 onReset(() => {
   seen.clear(); asked.clear(); redraw = false;
