@@ -7,7 +7,8 @@ import { repoKey } from '../panel/machine.mjs';
 
 const [H1, H2] = [await repoKey(1), await repoKey(2)];
 const SECURE = "À sécuriser : relancez la commande d'installation sur le serveur";
-const ONLINE = 'Serveur de dev : en ligne.';
+// Without a reading of the free space (#745) the line ends with « place libre inconnue ».
+const ONLINE = 'Serveur de dev : en ligne, place libre inconnue.';
 const PUBLIC = 'Projet public : ses tâches tournent toujours sur les machines GitHub, gratuites pour lui.';
 const status = (projects) => ({ 'status.json': { key: 'ok', projects } });
 const toSecure = { machine: 'dev-server', reason: 'online', toSecure: true };

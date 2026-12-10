@@ -249,8 +249,9 @@ async function refresh() {
         previewsChanged = true;
       });
     };
-    // Issue #740: the machine turns, only for a project the last dev server check puts on the dev server. Any failure
-    // (rate limit, key without the Actions right) leaves them empty, silently: the cards say what they said before.
+    // Issue #740: the machine turns, only for a project the last dev server check puts on the dev server (or off it only
+    // because it is almost full, #745). Any failure (rate limit, key without the Actions right) leaves them empty,
+    // silently: the cards say what they said before.
     const turns = readTurns(repo, same).catch(() => noTurns()).then((t) => {
       if (!same()) return;
       const sig = (x) => JSON.stringify([[...x.byPr], x.branches, x.holder]);
@@ -296,11 +297,14 @@ async function turnsOf(full) {
   return turns.filter(Boolean);
 }
 const HOLDER_EVERY_MS = 30_000;
+// The project's passes may be queued on the dev server: it is meant for the server, or it was sent to GitHub's machines
+// only because the server is almost full (issue #745: the passes already queued there go to their end, turn included).
+const onServerQueue = (entry) => entry?.machine === 'dev-server' || entry?.reason === 'full';
 // { byPr, branches, holder }: who holds the machine is looked for only while something of this project waits, at most
 // every 30 s: this project's own pass or suite first, else the owner's other projects on the dev server.
 async function readTurns(repo, same) {
   const { status, hash, repo: checked } = call('machineStatus');
-  if (checked !== repo || !hash || status?.projects?.[hash]?.machine !== 'dev-server') return noTurns();
+  if (checked !== repo || !hash || !onServerQueue(status?.projects?.[hash])) return noTurns();
   const own = await turnsOf(repo);
   const name = app.current.repo.name;
   const byPr = new Map(own.filter((t) => t.kind === 'pr').map((t) => [t.pr, t]));
@@ -313,7 +317,7 @@ async function readTurns(repo, same) {
   let holder = null;
   for (const p of app.projects) {
     if (p.repo.full_name === repo || !same()) continue;
-    if (status.projects?.[await repoKey(String(p.repo.id))]?.machine !== 'dev-server') continue;
+    if (!onServerQueue(status.projects?.[await repoKey(String(p.repo.id))])) continue;
     const held = (await turnsOf(p.repo.full_name)).find((t) => t.state === 'holding');
     if (held) { holder = { ...held, project: p.repo.name }; break; }
   }
@@ -483,6 +487,16 @@ function releaseDoneCard(d, now) {
 const waitsLine = (waits) => waitsParts(waits, requestTitles()).map((p) => (typeof p === 'string' ? p
   : el('a', { class: 'wait-link', href: `https://github.com/${live.repo}/issues/${p.number}`, target: '_blank', rel: 'noopener' }, p.text)));
 
+// Issue #745: under the status of a card at the checks, when the dev server is almost full and this project's checks
+// run on GitHub's machines (the settings screen answers, from the dev server check it read for the open project).
+// A pass that is on the server (waiting for its turn or holding it) is not on GitHub's machines: no mention.
+function diskLine(c, lane) {
+  if (lane !== 'working' || c.column !== 'checks' || live.repo !== app.current?.repo.full_name) return null;
+  if (live.turns.byPr.has(prOf(c))) return null;
+  const note = call('diskCardNote');
+  return note ? el('p', { class: 'muted small' }, note) : null;
+}
+
 function card(c, lane, minutes, now, moved) {
   const plan = live.plans.get(c.number);
   const typical = plan && minutes.bySize ? { ...minutes, building: minutes.bySize[plan.size] } : minutes;
@@ -543,6 +557,7 @@ function card(c, lane, minutes, now, moved) {
     el('h3', {}, waiting ? c.title : el('a', { class: 'main', href: live.targets.get(c.number) || c.html_url, target: '_blank', rel: 'noopener', 'data-key': String(c.number) }, c.title)),
     asks && c.column === 'blocked' ? el('span', { class: 'blocked-tag' }, 'Bloqué') : null,
     testIt && preview && !asks ? null : status,
+    diskLine(c, lane),
     c.column === 'release' ? changeList(releaseChanges(c)) : null,
     // On a card that waits for an answer the buttons sit together on one row (within reach, without taking over the card).
     // A questions card whose messages are being read keeps the row empty, at the buttons' height (no jump when they come).

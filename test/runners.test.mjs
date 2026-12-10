@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, diskStep, diskAlerts, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
@@ -154,4 +154,87 @@ test('a project is known by a hash, never by its name', async () => {
   assert.match(k, /^[0-9a-f]{16}$/);
   assert.equal(k, await repoKey('pierre/secret'));
   assert.notEqual(k, await repoKey('pierre/other'));
+});
+
+// The free space of the dev server (#745): the reading the server leaves in FACTORY_DEV_DISK, then the decision.
+const NOW_DISK = Date.parse('2026-11-06T12:00:00Z');
+const reading = (free, ageMs = 0) => JSON.stringify({ free, at: (NOW_DISK - ageMs) / 1000 });
+
+test('the free-space thresholds are those of the spec', () => {
+  assert.deepEqual([DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK], ['FACTORY_DEV_DISK', 30 * 60_000, 15, 5, 10]);
+});
+
+test('a fresh reading gives the free space, anything else is unknown', () => {
+  assert.equal(readDisk(reading(12), NOW_DISK), 12);
+  assert.equal(readDisk(reading(0), NOW_DISK), 0);
+  assert.equal(readDisk(reading(100, 29 * 60_000), NOW_DISK), 100);
+  assert.equal(readDisk(reading(12, 31 * 60_000), NOW_DISK), null, 'older than 30 minutes');
+  assert.equal(readDisk(reading(12, -10 * 60_000), NOW_DISK), null, 'from the future');
+  const bad = ['', undefined, '12', 'null', '[]', '{', JSON.stringify({ free: '12', at: NOW_DISK / 1000 }), reading(140), reading(-1), reading(12.5), JSON.stringify({ free: 12 }), JSON.stringify({ free: 12, at: 'now' })];
+  for (const raw of bad) assert.equal(readDisk(raw, NOW_DISK), null, String(raw));
+});
+
+test('low under 15 %, full under 5 % until back above 10 %', () => {
+  const seq = [[22, false, false], [12, true, false], [4, true, true], [7, true, true], [10, true, true], [11, true, false], [15, false, false]];
+  let prev;
+  for (const [free, low, full] of seq) {
+    const next = diskStep(prev, free);
+    assert.deepEqual(next, { free, low, full }, `at ${free} %`);
+    prev = next;
+  }
+});
+
+test('an unknown reading keeps the last decision, in either direction', () => {
+  assert.deepEqual(diskStep({ free: 4, low: true, full: true }, null), { free: null, low: true, full: true });
+  assert.deepEqual(diskStep(undefined, null), { free: null, low: false, full: false });
+  assert.deepEqual(diskStep({ free: 22, low: false, full: false }, null), { free: null, low: false, full: false });
+});
+
+test('one space alert per crossing, with the owner\'s wording', () => {
+  const d = (free, prev) => diskStep(prev, free);
+  const step = (a, b) => { const p = d(a); return diskAlerts(p, d(b, p)); };
+  const fullAlert = 'Serveur de dev presque plein (4 % de place libre) : les tâches passent sur les machines GitHub.';
+  assert.deepEqual(step(22, 12), ['Serveur de dev : il reste 12 % de place libre.']);
+  assert.deepEqual(step(22, 4), [fullAlert]);
+  assert.deepEqual(step(12, 4), [fullAlert]);
+  const full = d(4);
+  assert.deepEqual(diskAlerts(full, d(7, full)), []);
+  assert.deepEqual(step(7, 12), []);
+  assert.deepEqual(step(12, 13), []);
+  assert.deepEqual(step(12, 22), ['Serveur de dev : la place est revenue (22 % de place libre).']);
+  assert.deepEqual(diskAlerts(full, d(22, full)), ['Serveur de dev : la place est revenue (22 % de place libre).']);
+  assert.deepEqual(diskAlerts(full, d(null, full)), []);
+  assert.deepEqual(diskAlerts(d(22), d(null, d(22))), []);
+  const lowUnknown = d(null, d(12));
+  assert.deepEqual(diskAlerts(lowUnknown, d(12, lowUnknown)), []);
+  assert.deepEqual(diskAlerts(undefined, d(22)), []);
+});
+
+test('a full server sends a private project to GitHub, but offline wins', () => {
+  const base = { isPrivate: true, project: 'default', general: 'dev-server', key: 'ok', online: 2, full: true };
+  assert.deepEqual(decideMachine(base), { machine: 'github', reason: 'full' });
+  assert.deepEqual(decideMachine({ ...base, online: 0 }), { machine: 'github', reason: 'offline' });
+  assert.deepEqual(decideMachine({ ...base, isPrivate: false }), { machine: 'github', reason: 'public' });
+  assert.deepEqual(decideMachine({ ...base, project: 'github' }), { machine: 'github', reason: 'setting' });
+  assert.deepEqual(decideMachine({ ...base, key: 'missing' }), { machine: 'github', reason: 'no-key' });
+  assert.deepEqual(decideMachine({ ...base, full: false }), { machine: 'dev-server', reason: 'online' });
+});
+
+test('from full to offline the « hors ligne » alert is sent; between online and full, none', () => {
+  const p = (reason) => ({ name: 'mon-projet', reason });
+  const down = alertsFor({ key: 'ok', projects: { a: p('full') } }, { key: 'ok', projects: { a: p('offline') } });
+  assert.equal(down.length, 1);
+  assert.match(down[0], /hors ligne/);
+  assert.deepEqual(alertsFor({ key: 'ok', projects: { a: p('online') } }, { key: 'ok', projects: { a: p('full') } }), []);
+  assert.deepEqual(alertsFor({ key: 'ok', projects: { a: p('full') } }, { key: 'ok', projects: { a: p('online') } }), []);
+});
+
+test('an outage carried through almost full ends with « de nouveau en ligne », and is not announced twice', () => {
+  const p = (reason, outage) => ({ name: 'mon-projet', reason, ...(outage ? { outage } : {}) });
+  const st = (x) => ({ key: 'ok', projects: { a: x } });
+  assert.deepEqual(alertsFor(st(p('offline', true)), st(p('full', true))), []);
+  const up = alertsFor(st(p('full', true)), st(p('online')));
+  assert.equal(up.length, 1);
+  assert.match(up[0], /de nouveau en ligne/);
+  assert.deepEqual(alertsFor(st(p('full', true)), st(p('offline', true))), []);
 });
