@@ -297,7 +297,7 @@ _À éviter_ : petite demande (qui parle de la taille, pas de l'apparence), corr
 ## Projets publics
 
 **Inconnu** :
-Sur un projet public, toute personne qui n'est ni le propriétaire, ni quelqu'un à qui il a donné le droit d'écrire dans le projet, ni un robot de la factory, ni un robot branché. Il peut ouvrir une demande, proposer une modification ou écrire un message, mais rien de ce qu'il écrit ne dirige la factory.
+Sur un projet public, toute personne qui n'est ni le propriétaire, ni quelqu'un à qui il a donné le droit d'écrire dans le projet, ni un robot de la factory, ni un robot branché. Il peut ouvrir une demande, proposer une modification ou écrire un message, mais rien de ce qu'il écrit ne dirige la factory. Un membre de l'organisation à qui appartient le projet, ou une personne invitée sur le projet, qui n'a que le droit de lire en est un aussi.
 _À éviter_ : tiers, contributeur extérieur, étranger
 
 **Message laissé de côté** :
