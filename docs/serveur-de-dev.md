@@ -483,4 +483,6 @@ jobs:
     `"nonTestWorkflows": ["deploy.yml"]`) : il n'attend pas et n'est jamais signalé.
   - Une suite qui prend le serveur sans son étape `Machine turn` est signalée dans « Paramètres » et le relais ouvre
     une fois dans le projet la demande d'alignement (repère `<!-- factory-machine-suites -->`), qui demande ces mêmes
-    étapes.
+    étapes. Elle n'est ouverte et démarrée qu'une fois le projet à jour de cette version de la factory
+    (`.factory/synced.json`) : une copie plus ancienne ne connaît pas `--kind deploy`. Le bouton du panneau, s'il est
+    pressé avant, est gardé et fait une fois le projet à jour.

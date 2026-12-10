@@ -5,7 +5,6 @@ import { PREPROD_BRANCH } from '../lib/config-core.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
 import { isLostTurn } from '../lib/lock.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
-import { syncFingerprint } from '../lib/fingerprint.mjs';
 import { WAIT_LABELS, waitingCards, alertText, sendAlert, NOTIFIED_MARKER, notifiedKeys, notifiedComment } from '../lib/notify.mjs';
 import { readOutage, writeOutage, syncStep, OUTAGE_GIVE_UP_MS } from '../lib/outage.mjs';
 import { waitedFor } from '../lib/waits.mjs';
@@ -13,11 +12,7 @@ import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { PREVIEW_STEPS } from './frozen.mjs';
 import { frozenCause, FROZEN_BLOCKED_MARKER } from '../lib/frozen.mjs';
 import { isTickRun } from '../lib/tick.mjs';
-import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
-
-// The factory's files never change while it runs: their fingerprint is read from disk once per process.
-let factoryFingerprint = null;
-const ownFingerprint = () => (factoryFingerprint ||= syncFingerprint(ROOT));
+import { ownFingerprint, projectFingerprint, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
 
 // A decision whose job stopped while getting ready (GitHub down: the factory's code or Node not downloaded) never
 // read its event: re-run like a rate limit (issue #490). A failure of the relay step itself is the code's: not re-run.
@@ -363,9 +358,7 @@ export function watchPart(ctx) {
     if (!gh.getContent) return;
     let mine;
     try { mine = ownFingerprint(); } catch { return; }
-    const file = await gh.getContent('.factory/synced.json').catch(() => null);
-    let theirs = null;
-    try { theirs = file?.content ? JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')).fingerprint : null; } catch { /* resync */ }
+    const theirs = await projectFingerprint(gh); // unreadable: resync
     // A held sync is not a failed one: it returns before the retry state, so it counts no try and raises no alert.
     if (theirs !== mine && await versionWaiting()) { log('sync held: the latest version is still the tip of main (issue #615)'); return; }
     // A sync that cannot be pushed used to be started again every 5 minutes forever: the retries are spaced out and

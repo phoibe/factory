@@ -3,6 +3,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, PROD_BUG_MARKER } from '../lib/labels.mjs';
 import { isGitHubDown } from '../lib/ratelimit.mjs';
+import { syncFingerprint } from '../lib/fingerprint.mjs';
 
 export const SKILLS_FIX_MARKER = '<!-- factory-skills-fix -->';
 export const STEP_NAMES = { 'requesting-code-review': 'la revue de code', impeccable: 'la passe design', screenshots: 'les captures avant/après' };
@@ -25,6 +26,14 @@ export async function inPlace({ sleep, log }, what, write) {
 }
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// The factory's files never change while it runs: their fingerprint is read from disk once per process.
+let factoryFingerprint = null;
+export const ownFingerprint = () => (factoryFingerprint ||= syncFingerprint(ROOT));
+// The fingerprint the project's last sync wrote (.factory/synced.json); null when unreadable or missing.
+export async function projectFingerprint(gh) {
+  const file = await gh.getContent('.factory/synced.json').catch(() => null);
+  try { return file?.content ? JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')).fingerprint ?? null : null; } catch { return null; }
+}
 // The checks job's own timeout-minutes in relay.yml: each of its two passes (the checks, then the one re-run of the red
 // ones) has the project's « checksMinutes » (30 by default) as its step limit, and the job is a backstop over both,
 // never past the 360 minutes GitHub allows a job on its own machines (above, the job would be killed there anyway).

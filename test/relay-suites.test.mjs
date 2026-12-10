@@ -6,6 +6,8 @@ import { createRelay, eventFromPayload } from '../scripts/relay.mjs';
 import { L, AGENT_MARKER } from '../scripts/lib/labels.mjs';
 import { ALIGN_MARKER, DECIDED_MARKER, ALIGN_PAYLOAD, ALIGN_TITLE } from '../scripts/lib/machine-suites.mjs';
 import { alignBody } from '../scripts/relay/suites.mjs';
+import { syncFingerprint } from '../scripts/lib/fingerprint.mjs';
+import { ROOT } from '../scripts/relay/shared.mjs';
 
 const REPO = 'acme/secret-app';
 const OTHER = 'acme/other-app';
@@ -14,11 +16,13 @@ const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: tru
 const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
 const runOn = { id: 41, name: SUITE, event: 'push', path: '.github/workflows/tests.yml', head_branch: 'main', display_title: `Merge ${OTHER}`, repository: { full_name: REPO }, head_repository: { full_name: OTHER } };
 const launched = (sent) => JSON.parse(JSON.parse(sent.init.body).text.split('\n\n').slice(1).join('\n\n')).issue;
+// The fingerprint the project's last sync wrote: this factory version's when it is up to date.
+const FINGERPRINT = syncFingerprint(ROOT);
 const noTurnJobs = [{ name: 'test', labels: ['self-hosted', 'linux'], runner_name: 'dev-1', steps: [{ name: 'Run tests', conclusion: 'success' }] }];
 
 // A project on the dev server: one suite of main that took the machine without its turn. `issues` carry their author.
-function world({ isPrivate = true, runs = [runOn], jobs = noTurnJobs, issues = [], state = null, cfg = {}, loseCreate = false, clock = { at: Date.parse('2026-12-10T10:00:00Z') } } = {}) {
-  const w = { issues: [...issues], states: { 'machine-suites': state }, calls: [], logs: [], sent: [], comments: {}, fail: null, count: 0 };
+function world({ isPrivate = true, runs = [runOn], jobs = noTurnJobs, issues = [], state = null, cfg = {}, loseCreate = false, synced = true, clock = { at: Date.parse('2026-12-10T10:00:00Z') } } = {}) {
+  const w = { issues: [...issues], states: { 'machine-suites': state }, calls: [], logs: [], sent: [], comments: {}, fail: null, count: 0, synced };
   // Every call of the fake is counted; `w.fail = k` makes the k-th one throw once (relay-chaos style).
   const counted = (name, fn) => async (...args) => {
     w.count += 1;
@@ -57,6 +61,11 @@ function world({ isPrivate = true, runs = [runOn], jobs = noTurnJobs, issues = [
       w.issues.push({ number, title, body, labels: [...labels], user: { login: 'github-actions[bot]' }, author_association: 'NONE' });
       if (loseCreate) { loseCreate = false; throw new Error('POST /issues -> 502'); }
       return { number };
+    },
+    getContent: async (path) => {
+      if (path !== '.factory/synced.json') return { content: '' }; // the project's other files: there
+      const fingerprint = w.synced ? FINGERPRINT : 'an-older-one';
+      return { content: Buffer.from(JSON.stringify({ fingerprint })).toString('base64') };
     },
     recentRuns: async () => runs,
     runJobs: async () => jobs,
@@ -234,4 +243,55 @@ test('le nom, le fichier et la branche d\'une suite n\'apportent ni repère, ni 
   assert.equal(body.split('\n').filter((l) => l.startsWith('#')).length, 1, 'no section of their own');
   assert.equal(body.split('\n').length, clean.split('\n').length, 'no line of their own');
   assert.match(body, /Tests/, 'the name still shows');
+});
+
+// The project's own copy of .factory (machine-turn.mjs, grilling.md) comes with its sync: an older copy refuses
+// `--kind deploy` and does not start a card the factory decided alone. The card waits for the sync.
+test('la demande n\'est ouverte et démarrée qu\'une fois le projet à jour de la factory', async () => {
+  const w = world({ synced: false });
+  await w.tick();
+  assert.equal(w.created().length, 0, 'not opened before the sync');
+  assert.equal(w.sent.length, 0);
+  assert.equal(w.states['machine-suites'], null, 'nothing remembered: looked at again next pass');
+  assert.ok(!w.calls.some((c) => c[0] === 'recentRuns'), 'no runs read either');
+  w.synced = true;
+  await w.tick();
+  assert.equal(w.created().length, 1);
+  assert.deepEqual(w.states['machine-suites'], { card: 100, started: true });
+  assert.equal(w.sent.filter((x) => launched(x) === 100).length, 1);
+});
+
+test('une demande ouverte mais pas démarrée attend aussi le projet à jour', async () => {
+  const card = { number: 100, title: ALIGN_TITLE, body: alignBody([{ name: SUITE, file: 'tests.yml', branch: 'main' }]), labels: [L.feature, L.kept], user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
+  const w = world({ synced: false, state: { card: 100 }, issues: [card] });
+  await w.tick();
+  assert.equal(w.sent.length, 0, 'not started before the sync');
+  assert.deepEqual(w.states['machine-suites'], { card: 100 });
+  w.synced = true;
+  await w.tick();
+  assert.equal(w.sent.filter((x) => launched(x) === 100).length, 1);
+  assert.deepEqual(w.states['machine-suites'], { card: 100, started: true });
+});
+
+test('le bouton du panneau avant la mise à jour du projet : la demande s\'ouvre une fois le projet à jour', async () => {
+  const closed = { number: 5, title: ALIGN_TITLE, body: alignBody([{ name: SUITE, file: 'tests.yml', branch: 'main' }]), labels: [L.feature, L.kept], open: false, user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
+  const w = world({ synced: false, state: { card: 5, started: true }, issues: [closed] });
+  await w.ask();
+  assert.equal(w.created().length, 0, 'not opened before the sync');
+  await w.tick();
+  assert.equal(w.created().length, 0);
+  w.synced = true;
+  await w.tick();
+  assert.equal(w.created().length, 1, 'the ask was kept');
+  const n = w.issues.find((i) => i.open !== false && i.body?.includes(ALIGN_MARKER)).number;
+  assert.deepEqual(w.states['machine-suites'], { card: n, started: true });
+  await w.tick();
+  assert.equal(w.created().length, 1, 'once');
+  // Asked, nothing to align once synced: the closed card stays remembered, never opened by the tick.
+  const none = world({ synced: false, runs: [], state: { card: 5, started: true }, issues: [{ ...closed }] });
+  await none.ask();
+  none.synced = true;
+  await none.tick();
+  assert.equal(none.created().length, 0);
+  assert.equal(none.states['machine-suites']?.card, 5);
 });
