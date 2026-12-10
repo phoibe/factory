@@ -40,3 +40,33 @@ for (const width of [320, 360, 375, 390, 1280]) {
     });
   });
 }
+
+// Review of #766: in « Créer le jeton de lecture sur GitHub (tous les dépôts) ↗ » the arrow is a span inside the
+// nowrap span. It stays on the line of « dépôts) », right after it with its space, and the text stays centred.
+for (const width of [320, 390]) {
+  test(`à ${width} px, la flèche du lien du jeton de lecture reste collée à « dépôts) », espace compris, et le texte reste centré`, async () => {
+    await withPanel({ chatServer: { answer: 'Bonjour.' }, readToken: false, viewport: { width, height: 900 } }, async ({ page, url }) => {
+      await page.goto(url);
+      await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+      await page.locator('#chat-setup:not([hidden]) #read-token-link').waitFor();
+      const r = await page.evaluate(() => {
+        const a = document.getElementById('read-token-link');
+        const arrow = document.createRange(); arrow.selectNodeContents(a.querySelector('[aria-hidden]'));
+        const word = document.createRange(); word.selectNodeContents(a.querySelector('.nowrap').firstChild);
+        const q = arrow.getBoundingClientRect(), z = word.getBoundingClientRect();
+        const box = a.getBoundingClientRect(), all = document.createRange(); all.selectNodeContents(a);
+        const text = all.getBoundingClientRect();
+        return {
+          arrowText: arrow.toString(), arrowWidth: q.width, glyphWidth: (() => { const g = document.createRange(), n = a.querySelector('[aria-hidden]').firstChild; g.setStart(n, n.length - 1); g.setEnd(n, n.length); return g.getBoundingClientRect().width; })(),
+          sameLine: Math.abs(q.top - z.top) < 2, gapAfterWord: q.left - z.right,
+          centreGap: (text.top + text.height / 2) - (box.top + a.clientTop + a.clientHeight / 2),
+        };
+      });
+      assert.equal(r.arrowText, ' ↗', `${width}px: the arrow keeps its space ${JSON.stringify(r)}`);
+      assert.ok(r.sameLine, `${width}px: the arrow is on the line of « dépôts) » ${JSON.stringify(r)}`);
+      assert.ok(Math.abs(r.gapAfterWord) <= 1, `${width}px: the arrow comes right after « dépôts) » ${JSON.stringify(r)}`);
+      assert.ok(r.arrowWidth - r.glyphWidth >= 2, `${width}px: the space before the arrow is drawn ${JSON.stringify(r)}`);
+      assert.ok(Math.abs(r.centreGap) <= 1, `${width}px: text centred in the button ${JSON.stringify(r)}`);
+    });
+  });
+}
