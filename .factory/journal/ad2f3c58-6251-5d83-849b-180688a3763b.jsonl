@@ -77,3 +77,5 @@
 {"t":"2026-12-10T14:09:38.939Z","kind":"test","cmd":"sed -i \"/assert.doesNotMatch(guide, \\/phoibe\\\\\\\\\\/(?!factory)\\/);/d\" test/dev-server.test.mjs && grep -n \"phoibe\\\\\\\\/(?!\" test/dev-server.test.mjs; node --test --test-name-pattern=\"cleanup|flock|Frenc","ok":false,"id":"toolu_0162YLMha5ZpiuJmV8Er2FyP"}
 {"t":"2026-12-10T14:10:29.417Z","kind":"test","cmd":"sed -n 115,130p scripts/dev-server.sh; node --test --test-name-pattern=\"cleanup|flock|French guide explains|reporter\" test/dev-server.test.mjs test/server-cleanup.test.mjs 2>&1 | grep -E \"^\\s*not ok|^","ok":false,"id":"toolu_019H42iDHYZiTTXCuiTREG8E"}
 {"t":"2026-12-10T14:13:05.013Z","kind":"test","cmd":"npm test 2>&1 | tail -15","ok":true,"id":"toolu_01EyDbZNHqaampQ7EonNzyZG"}
+{"t":"2026-12-10T14:15:16.056Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 5","id":"toolu_015cYUu4xHx5tx8Qtg7s5dhL"}
+{"t":"2026-12-10T14:15:26.536Z","kind":"agent","model":"opus","effort":"high","role":"review","task":"scope-check","label":"Vérification de portée","id":"toolu_01Js8u6EKjFe6ErRP4SAvhrs"}
