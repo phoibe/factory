@@ -196,4 +196,7 @@ test('sans suite à corriger, le relais ne relit les lancements qu\'une fois par
   w.clock.at += 31 * 60_000;
   await w.tick();
   assert.equal(reads(), 3, 'an hour later: read again');
+  w.clock.at += 60_000;
+  await w.tick();
+  assert.equal(reads(), 3, 'checked again a minute ago: not read again');
 });

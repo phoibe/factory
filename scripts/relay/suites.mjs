@@ -71,7 +71,7 @@ export function suitesPart(ctx) {
     const nonTest = Array.isArray(config.nonTestWorkflows) ? config.nonTestWorkflows : [];
     const suites = await unqueuedSuites(await gh.recentRuns(), (id) => gh.runJobs(id), { defaultBranch: project.default_branch, nonTest });
     if (!suites.length) {
-      if (!asked && (!state || state.card !== null)) await gh.setState(STATE, { card: null, checked: new Date(ctx.now()).toISOString() });
+      if (!asked) await gh.setState(STATE, { card: null, checked: new Date(ctx.now()).toISOString() });
       log('machine suites: every suite takes its turn');
       return;
     }
