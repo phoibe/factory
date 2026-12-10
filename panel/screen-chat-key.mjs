@@ -118,6 +118,32 @@ async function accountLogin(session) {
   return r.data.login;
 }
 
+// The same account's new token becomes this page's. Not a sign-out: conversations, drafts and the read token stay as
+// they are; the key is read again with it.
+function takeToken(value) {
+  app.token = value;
+  clearTimeout(retryTimer);
+  clearTimeout(pollTimer);
+  key = null; state = null; reading = null; retryTimer = null; pollTimer = null;
+  drawCard();
+  readChatKey(); // with the new token: its end draws the tab again
+  call('chatKeyChanged');
+}
+
+// Another tab of the panel stored a new token (its card): this one takes it too when it is the same account's, so that
+// its old token, once deleted on GitHub, never sends it to the login page. Another account's is never taken.
+addEventListener('storage', async (e) => {
+  if (e.key !== TOKEN_KEY || !e.newValue || !app.token || e.newValue === app.token) return;
+  const session = app.token, value = e.newValue;
+  const owner = await accountLogin(session);
+  if (app.token !== session || !owner) return;
+  // The stored token goes only to https://api.github.com (githubCall builds its address with apiUrl).
+  const user = await githubCall(value, 'GET', '/user');
+  if (app.token !== session || store.get(TOKEN_KEY) !== value) return;
+  if (user.status !== 200 || String(user.data?.login || '').toLowerCase() !== owner.toLowerCase()) return;
+  takeToken(value);
+});
+
 $('chat-key-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const field = $('chat-key-token');
@@ -140,18 +166,12 @@ $('chat-key-form').addEventListener('submit', async (e) => {
     const problem = await checkNewToken({ call: (method, path, body) => githubCall(value, method, path, body) }, owner, FACTORY_REPO);
     if (app.token !== session) return;
     if (problem) return fail(problem);
-    // Kept where the login keeps it. Not a sign-out: conversations, drafts and the read token stay as they are.
-    app.token = value;
+    // Kept where the login keeps it.
     store.set(TOKEN_KEY, value);
     field.value = '';
     saved = true;
-    clearTimeout(retryTimer);
-    clearTimeout(pollTimer);
-    key = null; state = null; reading = null; retryTimer = null; pollTimer = null;
-    drawCard();
+    takeToken(value);
     if (matchMedia('(pointer: fine)').matches) $('chat-input').focus({ preventScroll: true });
-    readChatKey(); // with the new token: its end draws the tab again
-    call('chatKeyChanged');
   } catch {
     if (app.token === session) fail(KEY_GITHUB_DOWN);
   } finally {

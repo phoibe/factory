@@ -283,3 +283,86 @@ test('l\'écran de connexion propose le bouton de création du jeton avec le nou
     assert.equal(href.searchParams.get('workflows'), 'write');
   });
 });
+
+test('un jeton que GitHub refuse est refusé avec le message prévu, après « Vérification… »', async () => {
+  const slowReads = [];
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false }, slowReads }, async ({ page, url }) => {
+    await page.goto(url);
+    await agent(page);
+    await card(page).waitFor();
+    slowReads.push([/\/user$/, 1500]);
+    await paste(page, 'github_pat_inconnu');
+    await page.locator('#chat-key-save', { hasText: 'Vérification…' }).waitFor();
+    assert.equal(await page.locator('#chat-key-save').isDisabled(), true);
+    await page.locator('#chat-key-error', { hasText: 'refuse' }).waitFor();
+    assert.equal((await page.locator('#chat-key-error').textContent()).trim(), 'GitHub refuse ce jeton : copiez-le de nouveau depuis GitHub.');
+    assert.equal((await page.locator('#chat-key-save').textContent()).trim(), 'Enregistrer');
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.token')), 'test');
+  });
+});
+
+test('GitHub indisponible pendant le contrôle du jeton collé : le message prévu, rien n\'est gardé', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false } }, async ({ page, url, chatKey }) => {
+    await page.goto(url);
+    await agent(page);
+    await card(page).waitFor();
+    chatKey.down = true;
+    await paste(page, 'github_pat_neuf');
+    await page.locator('#chat-key-error', { hasText: 'répond' }).waitFor();
+    assert.equal((await page.locator('#chat-key-error').textContent()).trim(), 'GitHub ne répond pas, réessayez dans un instant.');
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.token')), 'test');
+  });
+});
+
+// Two tabs of the panel share the browser's storage: the new token saved in one must never be erased by the other,
+// which still holds the old one, once the owner deletes the old token on GitHub (as the saved line invites).
+const trigger = async (page) => { // a few GitHub reads at once: back to Suivi, then Agent
+  await page.getByRole('tab', { name: 'Suivi', exact: true }).click();
+  await agent(page);
+};
+
+test('un autre onglet ouvert reprend le nouveau jeton, et l\'ancien supprimé sur GitHub n\'efface rien', async () => {
+  const revoked = [];
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false }, revoked }, async ({ page, url, context }) => {
+    await page.goto(url);
+    const other = await context.newPage();
+    await other.goto(url);
+    await agent(other);
+    await card(other).waitFor();
+    await agent(page);
+    await card(page).waitFor();
+    const readToken = await page.evaluate(() => localStorage.getItem('factory.chatToken'));
+    await paste(page, 'github_pat_neuf');
+    await page.locator('#chat-key-saved').waitFor();
+    // The other tab takes the new token: its card goes too.
+    await card(other).waitFor({ state: 'hidden', timeout: 30_000 });
+    revoked.push('test');
+    await trigger(other);
+    await trigger(page);
+    await other.locator('#chat-new').waitFor();
+    assert.equal(await other.locator('#login').isHidden(), true, 'l\'autre onglet reste connecté');
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.token')), 'github_pat_neuf');
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.chatToken')), readToken);
+  });
+});
+
+test('un onglet dont le jeton expire n\'efface pas le jeton d\'un autre compte gardé depuis', async () => {
+  const revoked = [];
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, revoked }, async ({ page, url, context }) => {
+    await page.goto(url);
+    await agent(page);
+    await page.locator('#chat-new').waitFor();
+    const other = await context.newPage();
+    await other.goto(url);
+    await other.locator('#project-view').waitFor();
+    // Another account signs in elsewhere: this tab never takes its token.
+    await other.evaluate(() => localStorage.setItem('factory.token', 'github_pat_autre'));
+    const readToken = await page.evaluate(() => localStorage.getItem('factory.chatToken'));
+    revoked.push('test');
+    await other.close();
+    // Its next read of GitHub (the chat is read again every 30 s at most) gets the 401.
+    await page.locator('#login').waitFor({ timeout: 60_000 });
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.token')), 'github_pat_autre');
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.chatToken')), readToken);
+  });
+});

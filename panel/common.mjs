@@ -117,8 +117,12 @@ export const FACTORY_REPO = 'phoibe/factory';
 // The session itself is forgotten first, then each screen's own reset runs, in the order the screens declared them.
 const resets = [];
 export function onReset(fn) { resets.push(fn); }
+// A refused token (not `forget`) erases the stored tokens only when they are still its own: another tab of the panel
+// may have stored a new one since (issue #737's card), which this tab's old token must never wipe.
 export function resetSession({ forget = false } = {}) {
-  store.del(TOKEN_KEY); store.del(PROJECTS_KEY); store.del(READ_TOKEN_KEY);
+  const stored = store.get(TOKEN_KEY);
+  if (forget || !stored || stored === app.token) { store.del(TOKEN_KEY); store.del(READ_TOKEN_KEY); }
+  store.del(PROJECTS_KEY);
   if (forget) for (const k of sessionKeys(store.keys())) store.del(k);
   app.token = null; app.readToken = null; app.projects = []; app.current = null;
   for (const reset of resets) reset();

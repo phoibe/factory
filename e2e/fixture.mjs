@@ -74,7 +74,8 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // the way. `chatCalls[i].url`: the address each message was sent to (recorded even where it is refused).
 // « github_pat_autre » (account `x`) is also a full token of the panel: it signs in, and the key is not its to read.
 // « github_pat_sansdroit » (account `o`) too: the owner's token made without the key's right (refused by the card).
-export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {} }, journey) {
+// `revoked` (read at each request): the tokens deleted on GitHub, answered 401 everywhere (a journey may add one).
+export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {}, revoked = [] }, journey) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     try {
@@ -133,12 +134,12 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       }).listen(0);
       await new Promise((r) => chatHttp.once('listening', r));
       const CHAT = `http://localhost:${chatHttp.address().port}`;
-      await page.route('**/chat-server.json', chatFile(CHAT));
+      await context.route('**/chat-server.json', chatFile(CHAT)); // every page of the journey (a second tab, issue #737)
     } else if (chatServer) {
       const CHAT = 'http://localhost:7777';
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' };
-      await page.route('**/chat-server.json', chatFile(CHAT));
-      await page.route(`${CHAT}/**`, async (route) => {
+      await context.route('**/chat-server.json', chatFile(CHAT)); // every page of the journey (a second tab, issue #737)
+      await context.route(`${CHAT}/**`, async (route) => {
         const req = route.request();
         const known = underKey(new URL(req.url()).pathname);
         if (req.method() === 'OPTIONS' || !req.url().endsWith('/chat')) return known ? route.fulfill({ status: 204, headers: cors }) : route.abort('connectionrefused');
@@ -172,6 +173,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (lag && req.method() === 'GET') await new Promise((r) => setTimeout(r, lag));
       if (req.method() === 'GET') reads.push(path);
       const auth = req.headers().authorization;
+      if (revoked.includes(String(auth).replace(/^Bearer /, ''))) return json({ message: 'Bad credentials' }, 401);
       if (path === '/user') {
         const login = { 'Bearer test': 'o', 'Bearer github_pat_lecture': 'o', 'Bearer github_pat_ecriture': 'o', 'Bearer github_pat_actions': 'o', 'Bearer github_pat_scopes': 'o', 'Bearer github_pat_autre': 'x', 'Bearer github_pat_neuf': 'o', 'Bearer github_pat_sansdroit': 'o' }[auth];
         const scope = scopes[String(auth).replace(/^Bearer /, '')];
