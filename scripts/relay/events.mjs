@@ -871,7 +871,7 @@ export function eventsPart(ctx) {
   // Issue #740: waiting for the machine is never outage time. A give-up's note is not an outage (a later outage starts
   // its own schedule), and the time a retried pass waited for the machine (`waitedMs`) moves the outage's start forward.
   async function onOutage(pr, nowMs, cause, { fromTick = false, waitedMs = 0 } = {}) {
-    pr = await clearFrozen(pr); // a result, even a passing outage's: the stage is not frozen (issue #754)
+    pr = await clearFrozen(pr, { outage: true }); // a passing outage's result: the stage is not frozen (issue #754)
     const noted = readOutage(pr.body);
     const known = noted?.machine ? null : noted && waitedMs && noted.sha === pr.head.sha ? { ...noted, since: noted.since + waitedMs } : noted;
     // GitHub refused the workflow a right it needs (issue #726): retrying will not help, the owner must fix the

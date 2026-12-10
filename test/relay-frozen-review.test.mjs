@@ -160,3 +160,22 @@ test('a late report on a card blocked by frozen checks takes the block off', asy
   assert.ok(w.labels(pr).includes(L.acceptance), `the late green report moved the card: [${w.labels(pr)}]`);
   assert.ok(![n, pr].some((k) => w.labels(k).includes(L.blocked)), `[${w.labels(n)}] [${w.labels(pr)}]`);
 });
+
+// Round 2: a late report that is a passing outage is not a result: the frozen block stays (retryOutages skips a card
+// with no factory:checks, so taking the block off left it with nothing for good).
+for (const transient of [true, 'machine']) {
+  test(`a late outage report (${transient}) on a card blocked by frozen checks keeps the block`, async () => {
+    let gh0 = null;
+    const w = createWorld({ config: base, ntfy: true, spy: (gh) => { gh0 = gh; return gh; }, lost: () => 'no-run' });
+    const n = await w.owner.openIssue({ title: 'X', labels: [L.bug] });
+    const pr = w.prOf(n);
+    for (let m = 0; m < 120 && !w.labels(n).includes(L.blocked); m += 5) await w.wait(5);
+    assert.ok(w.labels(n).includes(L.blocked), 'blocked after 3 relaunches');
+    const { createRelay } = await import('../scripts/relay.mjs');
+    const relay = createRelay({ gh: gh0, repo: 'phoibe/app', config: base, env: {}, fetchImpl: async () => ({ ok: true }), now: () => w.now, log: () => {}, sleep: async () => {} });
+    await relay.report({ result: 'failure', transient, pr, sha: w.get(pr).sha, started: Math.floor(w.now / 1000), now: w.now });
+    await w.settle();
+    assert.ok(w.labels(n).includes(L.blocked), `[${w.labels(n)}] [${w.labels(pr)}]`);
+    assert.equal(readFrozen(w.get(pr).body)?.blocked, true, 'the block note stays for « réessaie »');
+  });
+}

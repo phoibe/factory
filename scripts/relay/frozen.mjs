@@ -139,9 +139,12 @@ export function frozenPart(ctx) {
   // (final review of #754: relaunched every 10 minutes, without end). The note is only marked `reported` (no line, no
   // cause: it rings nothing). Checks blocked by the guard that report after all: their block is over (labels first,
   // the note last, so a failed call leaves what the next replay finds again).
-  async function clearFrozen(pr) {
+  // `outage`: the report is a passing outage, not a result: a frozen block stays as it is (its « réessaie » restarts
+  // the checks; without factory:checks retryOutages would never take the card, final review round 2).
+  async function clearFrozen(pr, { outage = false } = {}) {
     const st = readFrozen(pr?.body);
     if (!st || (st.kind && st.kind !== 'checks' && !(st.kind === 'launch' && !st.blocked))) return pr;
+    if (st.blocked && (outage || st.sha !== pr.head?.sha)) return pr;
     let next = null;
     if ((st.kind || 'checks') === 'checks' && st.blocked) {
       const issue = prIssue(pr);
