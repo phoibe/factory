@@ -23,7 +23,7 @@
 // Only `node:` modules: this file is copied alone into the projects.
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  appendFileSync, chmodSync, closeSync, fchmodSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync,
+  appendFileSync, chmodSync, closeSync, fchmodSync, fstatSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync,
   statSync, unlinkSync, writeSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -69,21 +69,22 @@ export function isNight(date, night) {
   return from < to ? h >= from && h < to : h >= from || h < to;
 }
 
-// The place in line: the inherited rank, else the arrival. Two runs of the same suite with the same place: the newer
-// first (the older one is on its way out, or tests after it).
+// The place in line: the inherited rank, else the arrival; then the arrival, then the id.
 const place = (t) => (Number.isFinite(t.rank) ? t.rank : t.at);
-const byArrival = (a, b) => (place(a) - place(b))
-  || (a.key && a.key === b.key ? b.at - a.at : a.at - b.at)
-  || String(a.id).localeCompare(String(b.id));
+const byArrival = (a, b) => (place(a) - place(b)) || (a.at - b.at) || String(a.id).localeCompare(String(b.id));
 
 const prRank = (t) => t.kind === 'pr' || t.kind === 'deploy';
 
 // Whose turn it is: by day, the PRs and the suites before going live first (by place), a branch suite only when none
-// of them waits; by night, by place. A superseded ticket never counts.
+// of them waits; by night, by place. A superseded ticket never counts. Of the runs of the same suite at the first
+// place, the newest goes first (the older ones are on their way out, or test after it).
 export function nextInLine(tickets, night) {
   const line = [...(tickets || [])].filter((t) => !t.superseded).sort(byArrival);
   const first = night ? line[0] : (line.find(prRank) || line[0]);
-  return first ? first.id : null;
+  if (!first) return null;
+  if (!first.key) return first.id;
+  const same = line.filter((t) => t.key === first.key && place(t) === place(first));
+  return same.reduce((a, b) => (b.at > a.at ? b : a)).id;
 }
 
 // A suite's key: repository, workflow file and branch (all in GITHUB_WORKFLOW_REF), and job.
@@ -172,7 +173,8 @@ function alive(file) {
   try { fd = openSync(file, 'r'); } catch { return false; }
   try {
     if (!tryLock(fd)) return true;
-    try { unlinkSync(file); } catch { /* another account's file, or already gone */ }
+    // Only the very file found dead: a ticket rewritten in place since then (same path, new file) stays.
+    try { if (fstatSync(fd).ino === statSync(file).ino) unlinkSync(file); } catch { /* another account's file, or already gone */ }
     return false;
   } finally { closeSync(fd); }
 }
@@ -337,6 +339,8 @@ async function reserve(opts) {
 
   // Rewrites this ticket (marked superseded or not): a new locked file moved in place, then the old one let go.
   const mark = (superseded) => {
+    // A rewrite that broke half-way may have left its hidden file: it would block every later one.
+    try { unlinkSync(join(p.queue, `.${id}.json`)); } catch { /* none */ }
     const data = { ...ticket.data, superseded };
     if (!superseded) delete data.superseded;
     const next = lockedFile(p.queue, id, data);
@@ -394,6 +398,12 @@ async function reserve(opts) {
       // Back in line (tried again at each poll if the ticket could not be rewritten).
       try { mark(false); } catch { await sleep(poll); continue; }
       line = tickets(p);
+    }
+    if (!line.some((t) => t.id === id)) {
+      // This ticket's file was removed (a clean-up that raced a rewrite): put it back, with the same place.
+      try { mark(false); } catch { /* tried again at the next poll */ }
+      await sleep(poll);
+      continue;
     }
     const mixed = line.some((t) => t.kind === 'branch') && line.some(prRank);
     const isNow = mixed ? isNight(new Date(), await night()) : true;

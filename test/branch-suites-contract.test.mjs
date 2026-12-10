@@ -155,6 +155,9 @@ async function machine(night = NIGHT()) {
 }
 
 const reserved = (r) => /^reserved=true$/m.test(r.output);
+// The variables a step leaves in GITHUB_ENV, as the later steps of the job see them.
+const parseEnv = (text) => Object.fromEntries(text.split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+const within = (promise, ms, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what}: not in time`)), ms))]);
 
 test('une suite et une PR arrivent en même temps le jour : la PR d\'abord', NEEDS_FLOCK, async () => {
   const m = await machine(DAY());
@@ -195,19 +198,28 @@ test('la nuit : ordre d\'arrivée', NEEDS_FLOCK, async () => {
 
 test('une suite qui échoue rend la machine', NEEDS_FLOCK, async () => {
   const m = await machine();
+  // (a) The job's process ends in failure: the machine goes to the suite that waits.
   const a = m.suite('branch', 10);
   const r = await a.done;
   assert.ok(reserved(r));
-  assert.equal(m.free(), false);
+  const waiting = m.suite('deploy', 11);
+  await until(() => m.status().queue.length === 1);
   a.job.end(1);
-  await until(() => m.free());
-  await until(() => m.status().holder === null);
-  // The release step (if: always()) after a red step frees it too.
-  const b = m.suite('deploy', 11);
-  const rb = await b.done;
-  assert.ok(reserved(rb));
-  assert.equal(m.free(), false);
-  await m.release(rb);
+  const w = await waiting.done;
+  assert.ok(reserved(w));
+  assert.equal(m.holderLabel(), 'suite 11');
+  // (b) A test step fails inside the job; the release step (if: always()) runs after it and gives the machine on.
+  const next = m.suite('branch', 12);
+  await until(() => m.status().queue.length === 1);
+  const jobEnv = { ...m.env, ...parseEnv(w.env) };
+  const step = spawnSync('sh', ['-c', '[ "$FACTORY_MACHINE_RESERVED" = 1 ] && exit 1; exit 9'], { env: jobEnv });
+  assert.equal(step.status, 1, 'a red test step, run with the machine reserved');
+  assert.equal(m.free(), false, 'a red step alone keeps the machine until the job ends or releases');
+  await m.release(w);
+  const n = await next.done;
+  assert.ok(reserved(n));
+  assert.equal(m.holderLabel(), 'suite 12');
+  await m.release(n);
   await until(() => m.free());
 });
 
@@ -284,11 +296,13 @@ test('une attente de plus de 6 heures ne fait jamais échouer une suite', NEEDS_
   await m.release(s);
 });
 
-// A ticket file kept locked by a process of its own, as a live waiter's would be.
+// A ticket file kept locked by a process of its own, as a live waiter's would be: written and locked under a hidden
+// name, then moved in place (never seen unlocked, or a waiter would clean it up as dead).
 function forgedTicket(m, data) {
   const file = join(`${m.lock}.d`, 'queue', `${data.id}.json`);
-  writeFileSync(file, JSON.stringify(data));
-  const keeper = spawn('flock', ['-n', file, 'sleep', '600'], { stdio: 'ignore' });
+  const tmp = join(`${m.lock}.d`, 'queue', `.${data.id}.json`);
+  writeFileSync(tmp, JSON.stringify(data));
+  const keeper = spawn('flock', ['-n', tmp, 'sh', '-c', 'mv "$0" "$1" && exec sleep 600', tmp, file], { stdio: 'ignore' });
   children.add(keeper);
   return keeper;
 }
@@ -344,6 +358,29 @@ test('sans droit d\'annuler, l\'ancienne suite reprend sa place', NEEDS_FLOCK, a
     assert.equal(m.gh.cancels().length, 1, `${how}: asked once`);
     await m.release(o);
   }
+});
+
+test('un reste de fichier en cours d\'écriture ne bloque jamais une suite', NEEDS_FLOCK, async () => {
+  const m = await machine();
+  m.gh.cancel = 'ignore';
+  const grace = { FACTORY_MACHINE_CANCEL_GRACE_MS: '3000' };
+  const first = await m.reserve('pr', 'holder').done;
+  const older = m.suite('branch', 10, grace);
+  await until(() => m.status().queue.length === 1);
+  m.gh.addRun(11);
+  const newer = m.suite('branch', 11, grace);
+  const marked = await until(() => m.status().queue.find((t) => t.superseded));
+  // A rewrite of the ticket that broke half-way left its hidden file behind (never over a rewrite under way).
+  await until(() => { try { writeFileSync(join(`${m.lock}.d`, 'queue', `.${marked.id}.json`), '{', { flag: 'wx' }); return true; } catch { return false; } });
+  await until(() => /^superseded=false$/m.test(older.output()));
+  await m.release(first);
+  const nw = await newer.done;
+  assert.ok(reserved(nw));
+  await m.release(nw);
+  const o = await within(older.done, 15_000, 'the older suite');
+  assert.equal(o.code, 0);
+  assert.ok(reserved(o), 'tests later');
+  await m.release(o);
 });
 
 test('case décochée, projet public : rien n\'attend', NEEDS_FLOCK, async () => {

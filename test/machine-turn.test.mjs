@@ -2,7 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,6 +142,14 @@ test('the inherited rank wins over the arrival; a superseded ticket never counts
   assert.equal(nextInLine([{ id: 'b1', kind: 'branch', at: 1, superseded: true }], true), null);
   // Two runs of the same suite with the same rank: the newer one tests first (the older one is on its way out).
   assert.equal(nextInLine([{ id: 'old', kind: 'branch', key: 'k', at: 1 }, { id: 'new', kind: 'branch', key: 'k', at: 5, rank: 1 }], true), 'new');
+  // Same place, mixed keys: one answer whatever the order of the list.
+  const tie = [
+    { id: 'a', kind: 'branch', key: 'k', at: 1 },
+    { id: 'b', kind: 'branch', key: 'k', at: 5, rank: 1 },
+    { id: 'c', kind: 'branch', at: 1 },
+  ];
+  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  for (const o of orders) assert.equal(nextInLine(o.map((i) => tie[i]), true), 'b', o.join(''));
   assert.equal(inheritedRank([], 'k', 9), 9);
   assert.equal(inheritedRank([{ key: 'k', at: 4 }, { key: 'k', at: 6, rank: 2 }, { key: 'x', at: 1 }], 'k', 9), 2);
   assert.equal(inheritedRank([{ key: 'k', at: 12 }], 'k', 9), 9);
@@ -250,6 +258,21 @@ test('three waiters are served in arrival order', NEEDS_FLOCK, async () => {
   }
   assert.deepEqual(order, ['A', 'B', 'C']);
   await m.release(last);
+});
+
+// A ticket is rewritten in place when a suite steps aside; another process's clean-up may then remove the new file.
+test('a waiter whose ticket file disappears puts it back and keeps its turn', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const first = await m.reserve('first').done;
+  const waiting = m.reserve('waiting');
+  const [t] = await until(() => { const q = m.status().queue; return q.length === 1 && q; });
+  rmSync(join(`${m.lock}.d`, 'queue', `${t.id}.json`));
+  await until(() => m.status().queue.some((q) => q.id === t.id));
+  await m.release(first);
+  const r = await waiting.done;
+  assert.equal(r.code, 0);
+  assert.match(r.output, /^reserved=true$/m);
+  await m.release(r);
 });
 
 test('a waiter that dies leaves the queue', NEEDS_FLOCK, async () => {
