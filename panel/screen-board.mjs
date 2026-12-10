@@ -18,6 +18,8 @@ import { etags, api, cachedGet, mapLimit } from './github.mjs';
 provide('renderBoard', renderBoard);
 provide('board', boardInfo);
 provide('stopLive', stopLive);
+// Issue #783: the open requests of the project on screen (« Paramètres » looks for the suites' correction card), or null.
+provide('openIssues', () => (app.current && live.repo === app.current.repo.full_name ? live.issues : null));
 
 // ---- Live board -------------------------------------------------------------------------------
 // The board polls GitHub every 8 s while the owner is active (30 s after 2 minutes of calm). Requests carry the last ETag, so an unchanged
