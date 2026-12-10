@@ -277,12 +277,100 @@ test('an error on one file does not stop the pass', () => {
   const { runner, conf } = server();
   for (const n of ['a', 'b', 'c']) put(join(runner, '_work/_temp', n));
   const stuck = join(runner, '_work/_temp/b');
-  const fs = { ...realFs, rmSync: (p, o) => { if (p === stuck) throw Object.assign(new Error('denied'), { code: 'EACCES' }); return realFs.rmSync(p, o); } };
+  const fs = { ...realFs, unlinkSync: (p) => { if (p === stuck) throw Object.assign(new Error('denied'), { code: 'EACCES' }); return realFs.unlinkSync(p); } };
   const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
   const out = removeAll(list, { fs, uid, isBusy: () => false });
   assert.deepEqual(out.errors, [{ path: stuck, code: 'EACCES' }]);
   assert.deepEqual(out.removed.map((r) => r.path).sort(), [join(runner, '_work/_temp/a'), join(runner, '_work/_temp/c')]);
   assert.ok(out.removed.every((r) => r.id === 'temp' && r.bytes > 0));
+});
+
+test('approval is a whole number, never a string', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/_temp/old'));
+  const { candidates } = scan(conf);
+  for (const approved of ['1', 1.5, null, undefined, NaN]) {
+    const out = plan({ ...plain, candidates, approved });
+    assert.deepEqual(out.remove, [], String(approved));
+    assert.ok(out.skipped.some((s) => s.reason === 'not-approved'));
+  }
+});
+
+test('a temp entry that is itself a link is never listed', () => {
+  const { base, runner, conf } = server();
+  const target = put(join(base, 'owner/precious'));
+  mkdirSync(join(runner, '_work/_temp'), { recursive: true });
+  symlinkSync(dirname(target), join(runner, '_work/_temp/dir-link'));
+  symlinkSync(target, join(runner, '_work/_temp/file-link'));
+  put(join(runner, '_work/_temp/real'));
+  assert.deepEqual(scan(conf).candidates.map((c) => c.path), [join(runner, '_work/_temp/real')]);
+});
+
+// A real fs where one path reports another device (a disk mounted there).
+function otherDevAt(path) {
+  return { ...realFs, lstatSync: (p, o) => {
+    const st = realFs.lstatSync(p, o);
+    return p === path ? Object.create(st, { dev: { value: st.dev + 1 } }) : st;
+  } };
+}
+
+test('removal never enters another disk and keeps it with its parents', () => {
+  const { runner, conf } = server();
+  const unitDir = join(runner, '_work/_tool/node/1.0.0');
+  put(join(unitDir, 'bin/node'));
+  put(join(unitDir, 'lib/a'));
+  const mounted = join(unitDir, 'lib/mnt');
+  const inside = put(join(mounted, 'data'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  assert.equal(list.length, 1);
+  const out = removeAll(list, { fs: otherDevAt(mounted), uid, isBusy: () => false });
+  assert.ok(existsSync(inside));
+  assert.ok(!existsSync(join(unitDir, 'bin')) && !existsSync(join(unitDir, 'lib/a')));
+  assert.ok(out.errors.some((e) => e.path === mounted && e.code === 'EXDEV'));
+  const done = out.removed.find((r) => r.path === unitDir);
+  assert.ok(!done || (done.partial === true && done.bytes < list[0].bytes));
+});
+
+test('a unit holding a mount point is left whole', () => {
+  const { runner, conf } = server();
+  const unitDir = join(runner, '_work/_tool/node/1.0.0');
+  put(join(unitDir, 'bin/node'));
+  put(join(unitDir, 'lib/x'));
+  put(join(runner, '_work/_temp/old'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, mountPoints: ['/', join(unitDir, 'lib')] });
+  assert.ok(existsSync(join(unitDir, 'bin/node')) && existsSync(join(unitDir, 'lib/x')));
+  assert.deepEqual(out.errors, [{ path: unitDir, code: 'EBUSY' }]);
+  assert.deepEqual(out.removed.map((r) => r.path), [join(runner, '_work/_temp/old')]);
+});
+
+test('the room won is what was really removed', () => {
+  const { runner, conf } = server();
+  const unitDir = join(runner, '_work/_tool/node/1.0.0');
+  put(join(unitDir, 'bin/node'), { size: 9000 });
+  const file = put(join(unitDir, 'lib/x'), { size: 5000 });
+  linkSync(file, join(runner, 'kept-link'));
+  const expected = du(unitDir) - realFs.statSync(file).blocks * 512;
+  const out = removeAll(plan({ ...plain, candidates: scan(conf).candidates }).remove, { fs: realFs, uid, isBusy: () => false });
+  assert.deepEqual(out.removed.map((r) => [r.path, r.bytes]), [[unitDir, expected]]);
+  assert.ok(existsSync(join(runner, 'kept-link')));
+});
+
+test('a busy account keeps its browsers and bases at removal time', () => {
+  const { runner, home, conf } = server();
+  put(join(home, '.cache/grype/db/1/x'));
+  put(join(home, '.cache/grype/db/2/x'));
+  put(join(home, '.cache/ms-playwright/chromium-1/x'));
+  put(join(home, '.cache/ms-playwright/chromium-2/x'));
+  put(join(runner, '_work/_temp/old'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  assert.equal(list.length, 3);
+  let asked = 0;
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, isAccountBusy: () => { asked += 1; return true; } });
+  assert.equal(asked, 1);
+  assert.deepEqual(out.removed.map((r) => r.id), ['temp']);
+  assert.ok(existsSync(join(home, '.cache/grype/db/1/x')) && existsSync(join(home, '.cache/ms-playwright/chromium-1/x')));
+  assert.ok(out.skipped.some((s) => s.reason === 'busy' && s.root === join(home, '.cache/grype/db')));
 });
 
 test('sizes count each file once', () => {

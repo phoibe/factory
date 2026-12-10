@@ -195,7 +195,7 @@ export function plan({ candidates, now, approved, busy = new Set(), accountBusy 
   for (const c of candidates) if (c.group !== undefined) highest.set(c.group, Math.max(highest.get(c.group) ?? -Infinity, c.rank));
   const since = new Map(LOCATIONS.map((l) => [l.id, l.since]));
   for (const c of candidates) {
-    if (!since.has(c.id) || !(approved >= since.get(c.id))) { skip(c.root, 'not-approved'); continue; }
+    if (!since.has(c.id) || !Number.isInteger(approved) || approved < since.get(c.id)) { skip(c.root, 'not-approved'); continue; }
     if (c.runner ? busy.has(c.root) : accountBusy) { skip(c.root, 'busy'); continue; }
     if (AGE_BASED.has(c.id) && noatime.some((m) => under(c.path, m))) { skip(c.root, 'noatime'); continue; }
     const go = {
@@ -222,31 +222,77 @@ function recheck(fs, c, uid) {
   return null;
 }
 
+const codeOf = (err) => (typeof err?.code === 'string' ? err.code : 'EUNKNOWN');
+
+// Removes one unit bottom-up, by hand rather than with rmSync: each entry is read with lstat and never followed (a
+// link is unlinked as itself), and an entry on another device than the unit (a disk mounted inside) is noted EXDEV
+// and left in place with its parents. Returns the bytes really freed (a file's blocks count only when its last link
+// goes) and whether the whole unit is gone.
+function removeTree(fs, path, dev, errors) {
+  let freed = 0;
+  const rm = (p) => {
+    try {
+      const st = fs.lstatSync(p);
+      if (st.dev !== dev) { errors.push({ path: p, code: 'EXDEV' }); return false; }
+      if (st.isDirectory()) {
+        let whole = true;
+        for (const name of fs.readdirSync(p)) if (!rm(join(p, name))) whole = false;
+        if (!whole) return false;
+        fs.rmdirSync(p);
+        freed += st.blocks * 512;
+        return true;
+      }
+      fs.unlinkSync(p);
+      if (st.nlink <= 1) freed += st.blocks * 512;
+      return true;
+    } catch (err) {
+      errors.push({ path: p, code: codeOf(err) });
+      return false;
+    }
+  };
+  const whole = rm(path);
+  return { freed, whole };
+}
+
 // Removes the planned units, each checked again right before. A runner that took a job since the plan keeps all its
-// units (isBusy is asked once, before its first one). An error is noted and the pass goes on, never retried.
-export function removeAll(items, { fs = nodeFs, uid = process.getuid(), isBusy = () => true } = {}) {
+// units (isBusy is asked once, before its first one); likewise the account's browsers and bases (isAccountBusy,
+// asked once). A unit holding a mount point (mountPoints: the machine's mount paths) is left whole (EBUSY). An error
+// is noted and the pass goes on, never retried. A unit only partly removed is reported with `partial: true`; bytes
+// are always the room really freed.
+export function removeAll(items, { fs = nodeFs, uid = process.getuid(), isBusy = () => true, isAccountBusy = () => false, mountPoints = [] } = {}) {
   const removed = [];
   const errors = [];
   const skipped = [];
-  const busy = new Map();
+  const answers = new Map();
+  const ask = (key, fn, arg) => {
+    if (!answers.has(key)) {
+      let b = true;
+      try { b = Boolean(fn(arg)); } catch { b = true; }
+      answers.set(key, b);
+    }
+    return answers.get(key);
+  };
+  const noted = new Set();
   for (const c of items) {
-    if (c.runner) {
-      if (!busy.has(c.root)) {
-        let b = true;
-        try { b = Boolean(isBusy(c.root)); } catch { b = true; }
-        busy.set(c.root, b);
-        if (b) skipped.push({ root: c.root, reason: 'busy' });
-      }
-      if (busy.get(c.root)) continue;
+    const busy = c.runner ? ask(`runner:${c.root}`, isBusy, c.root) : ask('account', isAccountBusy);
+    if (busy) {
+      if (!noted.has(c.root)) { noted.add(c.root); skipped.push({ root: c.root, reason: 'busy' }); }
+      continue;
     }
     try {
       const why = recheck(fs, c, uid);
       if (why) { errors.push({ path: c.path, code: why }); continue; }
-      fs.rmSync(c.path, { recursive: true, force: true });
-      removed.push({ id: c.id, path: c.path, bytes: c.bytes });
     } catch (err) {
-      errors.push({ path: c.path, code: typeof err?.code === 'string' ? err.code : 'EUNKNOWN' });
+      errors.push({ path: c.path, code: codeOf(err) });
+      continue;
     }
+    if (mountPoints.some((m) => typeof m === 'string' && (m === c.path || m.startsWith(`${c.path}/`)))) {
+      errors.push({ path: c.path, code: 'EBUSY' });
+      continue;
+    }
+    const { freed, whole } = removeTree(fs, c.path, c.dev, errors);
+    if (whole) removed.push({ id: c.id, path: c.path, bytes: freed });
+    else if (freed > 0) removed.push({ id: c.id, path: c.path, bytes: freed, partial: true });
   }
   return { removed, errors, skipped };
 }

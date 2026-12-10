@@ -48,7 +48,7 @@
 
 - The cleanup never runs as root nor as the owner: systemd units have `User=$RUNNER_USER` / `User=$KEY_USER`, `NoNewPrivileges=yes`, `Nice=19`, `IOSchedulingClass=idle`; no `sudo`, no `runuser`, no `+` prefix in them. Errors are noted and skipped, never retried with more rights.
 - Nothing is ever removed without an approved list version (`approved >= since` of the location); the first approval only after the dry run was shown and « oui » answered (`ask_yes`: « oui », any case, spaces ignored; anything else or no answer is a no). Without « oui » on a server never approved: timers disabled, `approved` 0.
-- Removal: `fs.rmSync(path, { recursive: true, force: true })` only after re-checking, right before: `lstat` is not a symlink, owner uid = process uid, same `dev` as scanned, `realpathSync(dirname(path)) === dirname(path)`, and for runner ids the runner is still not busy.
+- Removal: only after re-checking, right before: `lstat` is not a symlink, owner uid = process uid, same `dev` as scanned, `realpathSync(dirname(path)) === dirname(path)`, no mount point of the machine (`conf.mounts` parsed by the caller, passed as `mountPoints`) at or under the unit (else the whole unit is left, code `EBUSY`), and the runner (runner ids) or the account (`browsers`, `grype`) is still not busy. Then the unit is removed by the module's own bottom-up walk, never `rmSync` recursive: each entry read with `lstat` and never followed (a link is unlinked as itself), `unlinkSync` for a non-directory, `rmdirSync` for a directory once emptied; an entry on another device than the unit is noted `EXDEV` and left in place with its parents, siblings go on. Bytes reported are those really freed (a file counts when its last link goes); a unit only partly removed is reported with `partial: true`. `approved` counts only as a whole number (`Number.isInteger`).
 - Root's part (dev-server.sh) follows the « Pièges connus » #748 rule: in a folder an account can modify, root only creates in a root-owned parent, `chown -h` without `-R`, never `mv`/copy, never writes inside; the settings and the module live in `$LIB_DIR` (root 755) and the approval in `$LIB_DIR/cleanup-approved` (root 644): no job can approve, widen or edit the list.
 - The runner registration stays root's alone (#734): `test/dev-server.test.mjs` « every runner is registered by root alone » unchanged and green.
 - Numbers only leave the server (`FACTORY_DEV_DISK`, `status.json` on the public `factory-runners` branch): never a path, project name or tool name (« Pièges connus »: no project name in a public file).
@@ -79,7 +79,7 @@
   - `measure(path, { fs = node:fs } = {}) -> { bytes: number, lastUse: number /* ms */, lastChange: number /* ms */, dev: number, uid: number }`
   - `inventory(conf, { fs, uid }) -> Candidate[]`, `Candidate = { id, path, root /* runner dir or cache dir */, runner: boolean, bytes, lastUse, lastChange, dev, group?: string, rank?: number, name /* short name for display */ }`. Only paths owned by `uid`; a symlink at any level (runner dir, `_work`, `_temp`, `_tool`, `.cache`, …) is not entered. Returns also `{ skipped: [{ root, reason: 'conf' }] }` when `installedRepos` is empty or lacks the runner's own repo (use: `inventory()` returns `{ candidates, skipped }`).
   - `plan({ candidates, now, approved, busy: Set<string> /* runner dirs */, accountBusy: boolean, noatime: string[] /* mount points */ }) -> { remove: Candidate[], skipped: { root, reason }[] }`
-  - `removeAll(list, { fs, uid, isBusy: (runnerDir) => boolean }) -> { removed: { id, path, bytes }[], errors: { path, code }[] }`
+  - `removeAll(list, { fs, uid, isBusy: (runnerDir) => boolean, isAccountBusy: () => boolean, mountPoints: string[] }) -> { removed: { id, path, bytes, partial? }[], errors: { path, code }[], skipped: { root, reason: 'busy' }[] }`
   - `ownerDuplicates(home, { fs }) -> { bytes, count }`
 
 - [ ] **Step 1: Write the failing tests** (`test/server-cleanup.test.mjs`, each on a fresh `mkdtempSync` tree, times set with `utimesSync`, `NOW = Date.parse('2026-12-10T03:00:00Z')`, `DAY = 86_400_000`):
@@ -96,7 +96,7 @@
   - `links are never followed` — `_work/_tool/node/16.0.0` is a symlink to a dir outside holding old files; `.cache/ms-playwright` itself a symlink → no candidate, outside files untouched (`lstat` before/after equal).
   - `a candidate swapped for a link before removal is not followed` (Review Focus) — plan on a real dir, then replace it by a symlink to an outside dir; `removeAll` → outside files still there, `errors` has that path, the next item is still removed.
   - `a runner that takes a job after the plan keeps its files` (Review Focus) — `isBusy` returns true → nothing of that runner removed, other runner's items removed.
-  - `an error on one file does not stop the pass` — an item made unremovable (fake `fs` whose `rmSync` throws `EACCES` for one path) → `errors` has `{ path, code: 'EACCES' }`, others removed.
+  - `an error on one file does not stop the pass` — an item made unremovable (fake `fs` whose `unlinkSync` throws `EACCES` for one path) → `errors` has `{ path, code: 'EACCES' }`, others removed.
   - `sizes count each file once` — two hard links to one 8 KB file inside a unit → `bytes` counts it once (compare with `statSync().blocks * 512`).
   - `the owner's duplicates are measured, never removed` — home with `chromium-1100`, `chromium-1200`, `grype/db/4`, `grype/db/5`; `ownerDuplicates(home, { fs: readOnlyFs })` (an `fs` whose `rmSync`, `unlinkSync`, `rmdirSync`, `writeFileSync`, `renameSync` throw) → `count === 2`, `bytes` = the two lower versions' size, every mtime under home unchanged.
 
@@ -104,7 +104,7 @@
 
 Run: `node --test test/server-cleanup.test.mjs` — Expected: FAIL (module not found).
 
-- [ ] **Step 3: Implement the exports above in `scripts/server-cleanup.mjs`** (imports `node:fs`, `node:path` only; every function takes `fs` for tests). `inventory` reads `conf.runners[].dir`, `conf.home`; `plan` applies the table of the shared contract; `removeAll` applies the re-checks of the Global Constraints and calls `isBusy(root)` once per runner before its first item.
+- [ ] **Step 3: Implement the exports above in `scripts/server-cleanup.mjs`** (imports `node:fs`, `node:path` only; every function takes `fs` for tests). `inventory` reads `conf.runners[].dir`, `conf.home`; `plan` applies the table of the shared contract; `removeAll` applies the re-checks of the Global Constraints and calls `isBusy(root)` once per runner before its first item (`isAccountBusy()` once before the first `browsers`/`grype` item). Task 2's `tick` passes `mountPoints` (from `conf.mounts`) and `isAccountBusy`.
 
 - [ ] **Step 4: Run them to see them pass** — `node --test test/server-cleanup.test.mjs`: PASS.
 
