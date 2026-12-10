@@ -1,0 +1,9 @@
+{"t":"2026-12-09T23:59:49.234Z","kind":"run","stage":"build","issue":755,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"},"economy":true}
+{"t":"2026-12-10T00:00:36.903Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Trouvailles de sécurité à trier","id":"toolu_01GVUZdepXQvoWTjswj7fJa6"}
+{"t":"2026-12-10T00:00:37.823Z","kind":"skill","name":"test-driven-development","id":"toolu_014jPtbfoP19giSsfadxdTmy"}
+{"t":"2026-12-10T00:01:08.838Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nstart=… security finding left « non corrigée ici » is kept\")\nend=… finding already fixed in review step 3\")\nnew=…'test('a security finding left « non corrigée ici » waits in ","ok":false,"id":"toolu_01FfMrdbdCLA4DGzJzZzmCsx"}
+{"t":"2026-12-10T00:01:21.210Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=… **Trop gros pour être corrigé ici.**'):s.index('6. **Résumé « Sécurité »**')]\nnew=…'5. **Trop gros pour être corrigé ici.** Une trouvaille qui demande un vrai chantier ","ok":true,"id":"toolu_01G5VGt1U6PKjSQAuR8AXixn"}
+{"t":"2026-12-10T00:02:37.766Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-10T00:02:39.521Z","kind":"skill","name":"requesting-code-review","id":"toolu_015Fu4YyLyUEthRAuTJuAuZn"}
+{"t":"2026-12-10T00:03:09.545Z","kind":"test","cmd":"cat > docs/adr/0057-une-faille-trop-grosse-pour-la-chasse-attend-dans-idees-a-trier.md <<'EOF'\n# Une faille trop grosse pour la chasse attend dans « Idées à trier »\n\nDepuis la passe de sécurité (#712)","ok":true,"id":"toolu_01GjA7gcGzm2VTZK1Rm7i5Ne"}
+{"t":"2026-12-10T00:03:39.661Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\no=…'   - fermée sans avoir été livrée (fermée `not_planned`, ou fermée sans `factory:kept`) : le propriétaire l'a jetée.\n     Elle n'est jamais rouverte ni ouverte à nouveau,","ok":true,"id":"toolu_015XZPmQ6rP1kg3AzNJa3xzD"}
