@@ -74,6 +74,8 @@ export function suitesPart(ctx) {
   // open. An ask made before the project's sync is remembered (`asked: true` in the state) and done once it is synced.
   async function ensureSuitesCard({ asked = false } = {}) {
     if (!gh.getState || !gh.setState || !gh.createIssue || !gh.recentRuns || !gh.runJobs) return;
+    // Excluded by its settings alone: not a single GitHub call.
+    if (config.reserveMachine === false || config.machine === 'github') return;
     const state = asked ? null : await gh.getState(STATE);
     const pending = state?.asked === true;
     if (!pending) {
@@ -85,34 +87,36 @@ export function suitesPart(ctx) {
       }
       if (state?.card === null && ctx.now() - (Date.parse(state.checked) || 0) < RECHECK_MS) return;
     }
-    if (config.reserveMachine === false || config.machine === 'github') return;
+    // An ask kept for later, done now: what was remembered before it comes back (a closed card stays known, never
+    // opened by the tick).
+    const { asked: _ask, ...before } = pending ? state : {};
+    const checked = { card: null, checked: new Date(ctx.now()).toISOString() };
+    // Nothing to align: the tick remembers its check, so the next one waits an hour; the panel's ask leaves it.
+    const nothing = async () => {
+      if (asked) return;
+      await gh.setState(STATE, pending && Number.isInteger(before.card) ? before : checked);
+    };
     const project = await gh.getRepo();
-    if (project?.private !== true) return;
+    if (project?.private !== true) return nothing();
     if (await framingUnderWay(gh, repo)) return;
     if (!(await suitesSynced())) {
       if (asked) {
         // Kept for later, over what is remembered (a closed card stays known).
-        const before = (await gh.getState(STATE)) || {};
-        if (before.asked !== true) await gh.setState(STATE, { ...before, asked: true });
+        const known = (await gh.getState(STATE)) || {};
+        if (known.asked !== true) await gh.setState(STATE, { ...known, asked: true });
       }
       return;
     }
-    // The ask done now: what was remembered before it comes back (a closed card is never opened by the tick).
-    const { asked: _ask, ...before } = pending ? state : {};
-    const settle = (value) => (pending ? gh.setState(STATE, value) : undefined);
-    asked ||= pending;
     const nonTest = Array.isArray(config.nonTestWorkflows) ? config.nonTestWorkflows : [];
     const suites = await unqueuedSuites(await gh.recentRuns(), (id) => gh.runJobs(id), { defaultBranch: project.default_branch, nonTest });
     if (!suites.length) {
-      const checked = { card: null, checked: new Date(ctx.now()).toISOString() };
-      if (!asked) await gh.setState(STATE, checked);
-      else await settle(Number.isInteger(before.card) ? before : checked);
+      await nothing();
       log('machine suites: every suite takes its turn');
       return;
     }
-    const open = asked ? alignCard(await alignCards(), ownerOf(repo)) : null;
+    const open = asked || pending ? alignCard(await alignCards(), ownerOf(repo)) : null;
     if (open) {
-      await settle(before.card === open.number ? before : { card: open.number });
+      if (pending) await gh.setState(STATE, before.card === open.number ? before : { card: open.number });
       log('machine suites: the card is already open');
       return;
     }

@@ -295,3 +295,17 @@ test('le bouton du panneau avant la mise à jour du projet : la demande s\'ouvre
   assert.equal(none.created().length, 0);
   assert.equal(none.states['machine-suites']?.card, 5);
 });
+
+test('un projet que ses réglages excluent ne coûte aucune lecture, un projet public est relu une fois par heure', async () => {
+  const own = (w) => w.calls.filter((c) => c[1] === 'machine-suites');
+  for (const cfg of [{ reserveMachine: false }, { machine: 'github' }]) {
+    const w = world({ cfg });
+    await w.tick();
+    assert.deepEqual(own(w), [], `${JSON.stringify(cfg)}: not even its state read`);
+  }
+  const pub = world({ isPrivate: false });
+  await pub.tick();
+  assert.equal(pub.states['machine-suites']?.card, null);
+  assert.ok(pub.states['machine-suites']?.checked, 'the check is remembered: the hourly spacing applies');
+  assert.equal(pub.created().length, 0);
+});
