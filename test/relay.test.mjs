@@ -1943,6 +1943,22 @@ test('a tick stopped by the rate limit is not re-run: the next tick does the sam
   assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 2]]);
 });
 
+// Scope check of #754 (B2): the regular wake-up and the guard dispatch ticks (`workflow_dispatch`, payload {"tick":true});
+// factory.yml names those runs « Factory tick ». Stopped by the limit, they are not re-run either, unlike an agent's.
+test('a dispatched tick stopped by the rate limit is not re-run, a dispatched agent run still is', async () => {
+  const { RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
+  const gh = fakeGh({ issues: [], prs: [] });
+  const recent = new Date().toISOString();
+  const run = (id, title) => ({ id, event: 'workflow_dispatch', display_title: title, run_attempt: 1, created_at: recent, updated_at: recent });
+  Object.assign(gh, {
+    failedRuns: async () => [run(1, 'Factory tick'), run(2, 'Factory'), run(3, 'Factory tick')],
+    runJobs: async () => [{ steps: [{ name: RATE_LIMIT_STEP, conclusion: 'failure' }] }],
+    rerunFailed: async (id) => gh.calls.push(['rerun', id]),
+  });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 2]]);
+});
+
 // ---- passing outages (issue #213) ----
 const { readOutage, writeOutage, OUTAGE_TOLD, SERVER_TOLD } = await import('../scripts/lib/outage.mjs');
 const outagePr = (marker, labels = [L.checks]) => ({ number: 10, body: writeOutage('Closes #1', marker), head: { sha: 'abc' }, labels, state: 'open' });
@@ -4015,6 +4031,22 @@ test('réessaie on a release whose live-site check is blocked checks the site ag
   assert.ok(!issue.labels.includes(L.blocked));
   const note = watchOf(issue.body);
   assert.deepEqual([note.tries, note.blocked, note.started, note.check], [0, undefined, true, releaseCheck]);
+});
+
+// Scope check of #754 (B1): before #754 a release request never carried factory:blocked and a message on it was left
+// alone. Its blocked live-site check must not turn any other answer into an agent on a request with no code.
+test('an answer other than « réessaie » on a release whose live-site check is blocked starts no agent and no check', async () => {
+  for (const text of ["c'est réglé, vas-y", 'ok', 'le serveur est rallumé']) {
+    const blocked = { kind: 'production', check: releaseCheck, sha: 'a2', at: NOW - 60 * 60_000, tries: 3, blocked: true, told: true, cause: 'server', blockedAt: NOW - 50 * 60_000 };
+    const { gh, issue, relay } = watchedRelease(blocked);
+    actions(gh);
+    issue.labels.push(L.blocked);
+    const { action } = await relay().handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 50, labels: [L.production, L.blocked], text, fromOwner: true });
+    assert.equal(action.type, 'ignore', text);
+    assert.deepEqual(gh.calls.filter((c) => c[0] === 'dispatch'), [], `${text}: nothing dispatched`);
+    assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && c[2] === L.running), `${text}: no agent lock`);
+    assert.ok(issue.labels.includes(L.blocked), `${text}: still blocked, waiting for « réessaie »`);
+  }
 });
 
 test('#396: a release whose publication is re-run: its note follows the new attempt', async () => {

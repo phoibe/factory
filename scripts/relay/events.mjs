@@ -12,6 +12,7 @@ import { toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
 import { readChecked, writeChecked } from '../lib/checked.mjs';
+import { TICK_PAYLOAD } from '../lib/tick.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
 import { SKILLS_FIX_MARKER, STEP_NAMES, SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, OUTAGE_LOST_MS, MACHINE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace } from './shared.mjs';
@@ -324,7 +325,7 @@ export function eventsPart(ctx) {
       if (now() - (Number(last?.at) || 0) < GUARD_EVERY_MS) return;
       await gh.setState('guard', { at: now() });
       const ref = (await gh.getRepo())?.default_branch || 'main';
-      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ tick: true }) });
+      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: TICK_PAYLOAD });
       log('guard woken');
     } catch (e) { log(`guard not woken (${String(e.message || e).slice(0, 80)}): the next event or tick will`); }
   }
@@ -472,6 +473,11 @@ export function eventsPart(ctx) {
       // A stage the guard gave up on after 3 relaunches (issue #754): started again, with 3 tries again.
       const frozen = blockedPr ? null : await frozenBlocked(ev);
       if (frozen) action = { type: 'frozen-retry', ...frozen, reason: "étape figée : on la relance avec 3 essais" };
+    }
+    // A « Mise en production » request is blocked only by its live-site check (issue #754): only « réessaie » acts on
+    // it. Any other answer is left alone, as before that block existed: there is no code for an agent to resume.
+    if (ev.kind === 'issue' && action.type === 'fire' && action.stage === 'resume' && (ev.labels || []).includes(L.production)) {
+      action = { type: 'ignore', reason: 'issue hors factory' };
     }
     // A finished card (merged, closed) never starts over: a message written during its last run, or afterwards,
     // would otherwise send a closed issue back to grilling.
@@ -954,7 +960,7 @@ export function eventsPart(ctx) {
     try {
       await sleep(Number(ms));
       const ref = (await gh.getRepo())?.default_branch || 'main';
-      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ tick: true }) });
+      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: TICK_PAYLOAD });
       log('relaunch of the waiting launches asked for');
     } catch (e) { log(`relaunch not asked for (${String(e.message || e).slice(0, 80)}): the tick will`); }
   }

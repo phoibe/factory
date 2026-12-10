@@ -74,6 +74,18 @@ for (const [name, how] of [['a checks label with no run is started again after 1
   });
 }
 
+// Scope check of #754 (B3): a blocked agent launch whose block is over (the owner answered something other than
+// « réessaie », or put the label back by hand) leaves its note on the PR; the PR back on its checks, same commit, must
+// still have its frozen checks started again: the launch note is another stage's, it silences nothing.
+test('a told launch block left on the PR no longer blocked does not silence its frozen checks', async () => {
+  const { w, n, pr, seen } = await lostOnce('no-run');
+  const sha = w.get(pr).sha;
+  w.get(pr).body = writeFrozen(w.get(pr).body, { kind: 'launch', sha, tries: 3, blocked: true, told: true, cause: 'no-result', stage: 'fix-checks', at: w.now - 60 * MIN, blockedAt: w.now - 50 * MIN });
+  assert.ok(!w.labels(pr).includes(L.blocked) && !w.labels(n).includes(L.blocked), 'nothing is blocked any more');
+  await w.wait(15);
+  assert.deepEqual(seen.dispatched, [pr], `the frozen checks are started again\n${w.log.slice(-20).join('\n')}`);
+});
+
 test('a vanished run on the dev server is noted with its cause', async () => {
   const { w, pr, seen } = await lostOnce('vanished');
   await w.wait(15);

@@ -147,9 +147,11 @@ export function frozenPart(ctx) {
     const sha = pr.head?.sha;
     // A block whose writes did not all go through (a GitHub call failed): finished from what GitHub shows.
     let noted = readFrozen(pr.body);
-    // Another stage's note (an agent launch): its block is its own; otherwise it counts nothing for the checks.
+    // Another stage's note (an agent launch): its block is its own while it is being written; otherwise it counts
+    // nothing for the checks. Once told, the blocked label holds the checks (below): with it gone (an answer other than
+    // « réessaie », the label put back by hand) the block is over and the checks follow their own rule again.
     if (noted?.kind && noted.kind !== 'checks') {
-      if (noted.blocked && noted.sha === sha) return;
+      if (noted.blocked && noted.sha === sha && !noted.told) return;
       noted = null;
     }
     if (noted?.blocked && noted.sha === sha && !noted.told) return finishBlock(pr, issue, noted, pass);
@@ -383,7 +385,8 @@ export function frozenPart(ctx) {
       const fixing = labels.includes(L.fixing) && labels.includes(L.running);
       let part = null;
       // A blocked agent launch is looked at again only once its PR is fixed again (« réessaie »), or to finish its block.
-      if (note?.kind === 'launch' && note.blocked) part = unfinished || fixing ? frozenLaunch : null;
+      // Its PR back on its checks (the block over without « réessaie »): the checks follow their own rule.
+      if (note?.kind === 'launch' && note.blocked) part = unfinished || fixing ? frozenLaunch : labels.includes(L.checks) ? frozenChecks : null;
       else if (labels.includes(L.checks) || (unfinished && (note.kind || 'checks') === 'checks')) part = frozenChecks;
       else if (fixing) part = frozenLaunch;
       if (!part) continue;

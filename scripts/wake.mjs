@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
 import { repoKey } from './lib/runners.mjs';
 import { keyClient } from './runners.mjs';
+import { TICK_PAYLOAD } from './lib/tick.mjs';
 
 const RECENT_MS = 4 * 60_000; // a scheduled tick younger than this already did the guard's work
-const TICK = '{"tick":true}';
 
 // The factory is public: its logs are too. A project is named by its hash only, and an error by its HTTP status only
 // (GitHub's error texts carry the repository's path), exactly like scripts/runners.mjs.
@@ -23,7 +23,7 @@ async function wakeOne(request, fullName, branch, now) {
   if (!runs) return 'absent';
   const last = Date.parse(runs.workflow_runs?.[0]?.created_at || '');
   if (!Number.isNaN(last) && now() - last < RECENT_MS) return 'skipped';
-  await request('POST', `${base}/dispatches`, { ref: branch, inputs: { payload: TICK } });
+  await request('POST', `${base}/dispatches`, { ref: branch, inputs: { payload: TICK_PAYLOAD } });
   return 'woken';
 }
 

@@ -12,6 +12,7 @@ import { waitedFor } from '../lib/waits.mjs';
 import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { PREVIEW_STEPS } from './frozen.mjs';
 import { frozenCause, FROZEN_BLOCKED_MARKER } from '../lib/frozen.mjs';
+import { isTickRun } from '../lib/tick.mjs';
 import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue } from './shared.mjs';
 
 // The factory's files never change while it runs: their fingerprint is read from disk once per process.
@@ -212,7 +213,7 @@ export function watchPart(ctx) {
     // its jobs are no longer read at every tick.
     const moved = now() - 2 * 60 * 60_000;
     for (const run of await gh.failedRuns(PROJECT_WORKFLOW)) {
-      if (run.event === 'schedule') continue; // a stopped tick: the next one does the same work
+      if (isTickRun(run)) continue; // a stopped tick (scheduled or dispatched): the next one does the same work
       if (Date.parse(run.created_at) < since || (run.run_attempt || 1) >= MAX_RATE_LIMIT_ATTEMPTS) continue;
       if (run.updated_at && Date.parse(run.updated_at) < moved) continue;
       const jobs = await gh.runJobs(run.id);
