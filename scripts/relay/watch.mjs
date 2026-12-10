@@ -178,6 +178,9 @@ export function watchPart(ctx) {
   // The guard, run on every tick: repairs the states no event will ever move, so a place is never held for nothing.
   // It only speaks to the owner when it cannot repair (a card that stops twice without finishing).
   async function heal(ownerLogin) {
+    // Issue #754: the guard's last pass, read by every event of the project (events.mjs wakeGuard) to wake it again
+    // after 5 minutes. A failed write only means one more wake-up: never fatal.
+    await gh.setState?.('guard', { at: now() })?.catch((e) => { if (isLostTurn(e)) throw e; log(`guard: last pass not noted (${String(e.message || e).slice(0, 80)})`); });
     await retryRateLimited().catch((e) => log(`rate-limited runs: ${e.message}`));
     await retryLaunches().catch((e) => { if (isRateLimited(e)) throw e; log(`relaunches: ${e.message}`); });
     await dropStaleRelaunchLabels().catch((e) => { if (isRateLimited(e)) throw e; log(`stale relaunch labels: ${e.message}`); });
@@ -390,18 +393,20 @@ export function watchPart(ctx) {
 
   // The checks ran but their report step died (GitHub 503, runner lost): nothing else will ever move the PR, which
   // stays in « contrôles » with green checks. The report is made again from the checks' own result.
+  // Both throw when GitHub does not answer (issue #754, chaos): taken for « no answer », a checks job that failed on
+  // the dev server would be reported as red checks and send an agent to fix code that is not at fault.
   async function neverGotMachine(jobId) {
     if (!jobId || !gh.getJob) return false;
-    const job = await gh.getJob(jobId).catch(() => null);
+    const job = await gh.getJob(jobId);
     const turn = (job?.steps || []).find((st) => String(st.name || '').startsWith(TURN_STEP));
     return Boolean(turn?.conclusion) && !['success', 'skipped'].includes(turn.conclusion);
   }
   // Why a checks job failed, from its steps (an Actions job: a check run has none) and its annotations: frozenCause.
   async function serverCause(jobId) {
     if (!jobId || !gh.getJob) return null;
-    const job = await gh.getJob(jobId).catch(() => null);
+    const job = await gh.getJob(jobId);
     if (!job) return null;
-    const annotations = (await gh.jobAnnotations?.(jobId).catch(() => null)) || [];
+    const annotations = (gh.jobAnnotations ? await gh.jobAnnotations(jobId) : null) || [];
     return frozenCause({ jobs: [job], annotations });
   }
   async function reportLost() {
@@ -424,14 +429,27 @@ export function watchPart(ctx) {
       const followed = readOutage(pr.body);
       // Issue #740: a checks job whose « Machine turn » step failed never got the dev server: no pass ran (it gave up
       // waiting), so it is a wait, never a red. An Actions check run's id is its job's id.
-      if (checks.conclusion === 'failure' && await neverGotMachine(checks.id)) {
+      // Why the failed checks failed: unread (GitHub did not answer), the report waits for the next pass.
+      let machine = false;
+      let cause = null;
+      if (checks.conclusion === 'failure') {
+        try {
+          machine = await neverGotMachine(checks.id);
+          if (!machine) cause = await serverCause(checks.id);
+        } catch (e) {
+          if (isRateLimited(e) || isLostTurn(e)) throw e;
+          log(`guard: checks job of #${item.number} unread (${String(e.message || e).slice(0, 80)}): its lost report waits for the next pass`);
+          continue;
+        }
+      }
+      if (machine) {
         await report({ result: 'failure', pr: item.number, sha: pr.head.sha, transient: 'machine', fromTick: true });
         continue;
       }
       // Issue #754 (the 09/12 case): checks that failed on the dev server's full disk or on a lost dev server ran no
       // test: never red, no agent sent to fix the code. Left to the frozen stage's rule (frozen.mjs), which starts them
       // again and blocks the card with its cause.
-      if (checks.conclusion === 'failure' && ['disk', 'server'].includes(await serverCause(checks.id))) {
+      if (['disk', 'server'].includes(cause)) {
         log(`guard: checks of #${item.number} failed on the dev server, not on the code: left to the frozen stage's rule`);
         continue;
       }
