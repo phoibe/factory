@@ -220,14 +220,26 @@ règles sont les mêmes.
    la review générale). Crée cette partie si elle n'existe pas encore : c'est alors la première règle posée. La règle
    dit quoi faire, jamais comment exploiter la faille.
 5. **Trop gros pour être corrigé ici.** Une trouvaille qui demande un vrai chantier devient une demande à part,
-   ouverte comme à l'étape 4 « Hors périmètre » (« Ouvrir une issue » dans AGENT.md), mais avec le label `factory:kept` :
-   c'est une faille, pas une idée à trier, et elle s'ouvre même si elle ressemble à une idée refusée. Elle est citée
-   dans le résumé avec son lien, sous les mots « non corrigée ici » : elle n'est jamais passée sous silence. Pas encore
-   de ligne dans la liste (aucune protection à citer) : le texte de l'issue dit que sa correction doit ajouter sa règle
-   aux « Pièges connus », avec sa protection prouvée (points 2 à 4 ci-dessus).
+   ouverte comme à l'étape 4 « Hors périmètre » (« Ouvrir une issue » dans AGENT.md), comme une idée à toi, donc
+   sans `factory:kept` : elle ne se lance pas toute seule, elle attend dans « Idées à trier », où le propriétaire la
+   garde ou la jette d'un clic (décision 0057). Son titre commence toujours par « Sécurité : ». Elle s'ouvre même si
+   elle ressemble à une idée refusée. Avant de l'ouvrir, cherche celles déjà ouvertes par une passe de sécurité
+   (`gh api --paginate "R/issues?state=all&per_page=100" --jq '.[] | select(.pull_request == null and (.title | startswith("Sécurité : ")) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "#\(.number) \(.state) \(.state_reason // "") \([.labels[].name] | join(",")) \(.title)"'`,
+   puis le fil de celles qui ressemblent à ta trouvaille, avec `node .factory/scripts/thread.mjs <numéro>`) :
+   - encore ouverte (qu'elle attende dans « Idées à trier » ou qu'il l'ait déjà gardée) : elle n'est pas ouverte une
+     deuxième fois, le résumé renvoie à celle qui attend ;
+   - fermée `not_planned` sans le label `factory:obsolete` (c'est ainsi que le tableau ferme une idée jetée) : le
+     propriétaire l'a jetée. Elle n'est jamais rouverte ni ouverte à nouveau, même si la faille est toujours là ; le
+     résumé la cite seulement. Une fermée autrement (livrée, en double) ne compte pas comme jetée.
+   Ni alerte ni rappel pour une trouvaille pas encore triée. Une trouvaille nouvelle ou déjà ouverte est citée dans le
+   résumé avec son lien, sous les mots « non corrigée ici » : elle n'est jamais passée sous silence. Pas encore de
+   ligne dans la liste (aucune protection à citer) : le texte de l'issue dit que sa correction doit ajouter sa règle
+   aux « Pièges connus », avec sa protection prouvée (points 2 à 4 ci-dessus), une fois qu'il l'a gardée.
 6. **Résumé « Sécurité »** (dans la PR, étape 6, ou étape « PR » de `.factory/stages/hunt.md`), en français simple,
    après « Erreurs répétées ». Pour chaque trouvaille : la faille en une phrase simple, la correction, la protection
-   posée. Puis les trouvailles « non corrigée ici », avec le lien de leur demande. Rien trouvé : une seule phrase
+   posée. Puis les trouvailles « non corrigée ici », avec le lien de leur demande (pour une trouvaille déjà ouverte, le
+   lien de celle qui attend), et en une ligne chacune celles retrouvées par cette passe que le propriétaire a jetées,
+   « non corrigée, écartée par vous », avec le lien de la demande fermée. Rien trouvé : une seule phrase
    (« Aucune faille trouvée par la passe de sécurité. »). Pour une trouvaille pas encore corrigée, dis ce qui est exposé
    en une phrase simple, jamais où ni comment : jamais le détail qui permettrait de l'exploiter, ni dans le résumé de la
    PR, ni dans l'issue ouverte pour elle, ni dans un message de commit.
