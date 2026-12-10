@@ -227,3 +227,6 @@
 {"t":"2026-12-10T00:51:48.613Z","kind":"test","cmd":"cd /home/user/factory/.claude/worktrees/agent-ad25a5ef411297070; S=… W=… sed \"s#'\\./#'$W/test/#g; s#'\\.\\./#'$W/#g\" test/release-no-loop.test.mjs | sed \"s#const after = sent.slice(1).filter#console.log","ok":true,"id":"toolu_015boum6dUsbaC2fHNUrqyFf"}
 {"t":"2026-12-10T00:54:07.656Z","kind":"test","cmd":"git log --oneline -1 && timeout 900 npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" | head -20","ok":true,"id":"toolu_01FQwiFtV28DJD7gu75ZAAVn"}
 {"t":"2026-12-10T00:54:19.805Z","kind":"agent","model":"fable","effort":"medium","role":"review","task":"scope-check","label":"Vérification de portée","id":"toolu_01EvaR71qfwLen6aSXxnPpUn"}
+{"t":"2026-12-10T00:54:36.953Z","kind":"upstream","doc":"spec","status":"unproved","by":[{"model":"fable","role":"plan"}]}
+{"t":"2026-12-10T00:54:44.713Z","kind":"agent","model":"fable","effort":"medium","role":"plan","up":true,"task":"questions","label":"Spec 754 v2","id":"toolu_01DGVnCoHR3aggVG6qu5dtH7"}
+{"t":"2026-12-10T00:54:47.055Z","kind":"skill","name":"requesting-code-review","id":"toolu_01Ui4tMB7TMcFjufqhQA9ZvR"}
