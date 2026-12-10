@@ -4,7 +4,7 @@
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { ALIGN_MARKER, DECIDED_MARKER, ALIGN_TITLE, unqueuedSuites, suiteWarning, alignCard } from '../lib/machine-suites.mjs';
-import { trustedCard } from '../lib/trust.mjs';
+import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { framingUnderWay } from './delivery.mjs';
 import { errorCode, names, linkedIssue, branchIssue } from './shared.mjs';
 
@@ -98,7 +98,7 @@ export function suitesPart(ctx) {
   }
 
   // A card opened but whose start was lost (a GitHub call failing once during it), told from what GitHub shows, like
-  // the hunt's stranded card: open, no factory label but feature and kept, no message and no PR naming it. Started
+  // the hunt's stranded card: open, no factory label but feature and kept, no message from a trusted author and no PR naming it. Started
   // again then; anything else means it moved (or a failed launch said why on it): only remembered as started.
   async function startIfBare(n) {
     const issue = await gh.getIssue(n);
@@ -107,7 +107,9 @@ export function suitesPart(ctx) {
     if (bare && (await planPause()).active) return; // started once the plan limit pause is over
     const pulls = bare ? [...((await gh.listPulls()) || []), ...((await gh.listClosedPulls()) || [])] : [];
     const linked = pulls.filter((p) => !fromFork(p)).some((p) => linkedIssue(p.body) === n || branchIssue(p) === n);
-    if (!bare || linked || ((await gh.listComments(n)) || []).length) return gh.setState(STATE, { card: n, started: true });
+    // Only a trusted author's message (the factory's, the owner's, a writer's) means it moved: anyone can comment.
+    const spoken = ((await gh.listComments(n)) || []).some((c) => trustedAuthor(c, ownerOf(repo)));
+    if (!bare || linked || spoken) return gh.setState(STATE, { card: n, started: true });
     log(`machine suites: card #${n} never started, started now`);
     await start(n, labels);
   }

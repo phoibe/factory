@@ -200,3 +200,20 @@ test('sans suite à corriger, le relais ne relit les lancements qu\'une fois par
   await w.tick();
   assert.equal(reads(), 3, 'checked again a minute ago: not read again');
 });
+
+test('le message d\'un inconnu sur une demande jamais démarrée ne la fait pas passer pour démarrée', async () => {
+  const card = { number: 100, title: ALIGN_TITLE, body: alignBody([{ name: SUITE, file: 'tests.yml', branch: 'main' }]), labels: [L.feature, L.kept], user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
+  for (const author of [{ user: { login: 'mallory' }, author_association: 'NONE' }, { user: { login: 'reader' }, author_association: 'READ_ONLY' }]) {
+    const w = world({ state: { card: 100 }, issues: [{ ...card }] });
+    w.comments[100] = [{ body: 'hello', ...author }];
+    await w.tick();
+    assert.equal(w.sent.filter((x) => launched(x) === 100).length, 1, `${author.user.login}: the card is started`);
+    assert.deepEqual(w.states['machine-suites'], { card: 100, started: true });
+  }
+  // A message of the factory (or the owner) means it moved: only remembered as started.
+  const moved = world({ state: { card: 100 }, issues: [{ ...card }] });
+  moved.comments[100] = [{ body: 'Session', user: { login: 'acme' }, author_association: 'OWNER' }];
+  await moved.tick();
+  assert.equal(moved.sent.length, 0);
+  assert.deepEqual(moved.states['machine-suites'], { card: 100, started: true });
+});
