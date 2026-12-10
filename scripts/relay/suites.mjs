@@ -15,8 +15,13 @@ const ownerOf = (repo) => String(repo || '').split('/')[0];
 
 // The card's description: the owner's part in French (which suites, what changes in this project), then the agent's.
 // It never names the project: only « ce projet », the suites' own names and their workflow files.
+// The suite's name, file and branch come from the project (a workflow's `name:`): in the factory's own card they
+// carry no hidden note, no mention, no code span nor line of their own.
+const plainField = (value) => String(value ?? '').replace(/\s+/g, ' ').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/`/g, "'").replace(/@/g, '').trim();
+
 export function alignBody(suites) {
-  const list = Array.isArray(suites) ? suites : [];
+  const list = (Array.isArray(suites) ? suites : []).map((s) => ({ ...s, name: plainField(s?.name), file: plainField(s?.file), branch: plainField(s?.branch) }));
   return [AGENT_MARKER, ALIGN_MARKER, DECIDED_MARKER,
     'Le serveur de dev fait passer les tests un par un. Dans ce projet, des suites de tests lancées sur la branche principale ou à heure fixe prennent le serveur sans attendre leur tour, et retardent les modifications en cours :', '',
     ...list.map((s) => `- ${suiteWarning(s)}`), '',
