@@ -138,3 +138,21 @@ test('se déconnecter oublie l\'adresse secrète', async () => {
     assert.equal(await page.locator('#chat-key-card').isHidden(), true);
   });
 });
+
+test('se déconnecter pendant la première lecture de l\'adresse n\'envoie pas le message de la session fermée', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, slowReads: [[/environments\/github-pages\/variables\/FACTORY_CHAT_KEY/, 4000]] }, async ({ page, url, chatCalls }) => {
+    const posted = [];
+    page.on('request', (req) => { if (req.method() === 'POST' && new URL(req.url()).pathname === '/repos/o/r/issues') posted.push(req.postDataJSON()); });
+    await page.goto(url);
+    const keyRead = page.waitForResponse((res) => res.url().includes('/environments/github-pages/variables/FACTORY_CHAT_KEY'), { timeout: 60_000 });
+    await agent(page);
+    await send(page, 'Message de la session fermée');
+    await page.getByRole('button', { name: 'Se déconnecter' }).click();
+    await page.locator('#login').waitFor();
+    await keyRead;
+    // Whatever the send would do next happens right after the read: a POST of the issue, never awaited for long.
+    await page.waitForRequest((req) => req.method() === 'POST' && new URL(req.url()).pathname === '/repos/o/r/issues', { timeout: 3000 }).catch(() => null);
+    assert.deepEqual(posted, [], 'aucune conversation lente créée après la déconnexion');
+    assert.equal(chatCalls.length, 0);
+  });
+});

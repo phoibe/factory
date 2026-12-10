@@ -93,7 +93,7 @@ provide('chatServer', () => liveChat());
 // The key was read (or the deploy of a new one is online): the card, the composer and the conversation drawn again.
 provide('chatKeyChanged', () => {
   if (!app.current || !chat.repo) return;
-  if (shown().tab !== 'chat') return void drawReadTokenCard();
+  if (chatAway()) return void drawReadTokenCard();
   openChat();
   // The read-token card appears only now: the cursor goes in its field, as when it shows at once.
   if (needsReadToken() && !$('chat-setup').contains(document.activeElement)) focusChat();
@@ -1131,9 +1131,10 @@ async function sendChat(text, withImages = true, again = null) {
   // way. Once read, the send starts at once (« Renvoyer » counts on its redraw before it moves the keyboard).
   const known = call('chatKey');
   if (known.reading || (known.configured && !known.state)) {
-    const repo = chat.repo;
+    const session = app.token, repo = chat.repo;
     await call('readChatKey');
-    if (chat.repo !== repo || chat.sending || chat.live) return; // the owner left the project (or sent twice) meanwhile
+    // Signed out (or another account), the project left, or sent twice meanwhile: this message is not sent.
+    if (app.token !== session || !app.current || chat.repo !== repo || chat.sending || chat.live) return;
   }
   if (liveAddress()) return sendToServer(text, files, withImages, again);
   if (liveChat()) return sendFallback(text, files, withImages, again);
