@@ -1,0 +1,2 @@
+{"t":"2026-12-10T07:11:24.369Z","kind":"run","stage":"update-branch","issue":745,"pr":760,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"},"economy":true}
+{"t":"2026-12-10T07:13:40.711Z","kind":"test","cmd":"git diff --cached docs/specs/README.md | head -30; git commit -q --no-edit && git log -1 --format=%P && npm test 2>&1 | tail -15","ok":true,"id":"toolu_01YBU71R4NPQXkfwmg57eiZ1"}
