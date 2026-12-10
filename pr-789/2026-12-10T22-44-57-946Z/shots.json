@@ -1,0 +1,23 @@
+{
+  "files": [
+    "consommation--desktop--sombre.png",
+    "consommation--desktop.png",
+    "consommation--mobile--sombre.png",
+    "consommation--mobile.png",
+    "reglages-generaux--desktop--sombre.png",
+    "reglages-generaux--desktop.png",
+    "reglages-generaux--mobile--sombre.png",
+    "reglages-generaux--mobile.png"
+  ],
+  "unchanged": [],
+  "framed": [
+    "consommation--desktop--sombre.png",
+    "consommation--desktop.png",
+    "consommation--mobile--sombre.png",
+    "consommation--mobile.png",
+    "reglages-generaux--desktop--sombre.png",
+    "reglages-generaux--desktop.png",
+    "reglages-generaux--mobile--sombre.png",
+    "reglages-generaux--mobile.png"
+  ]
+}
