@@ -122,6 +122,13 @@ test('a failed disk step is a full disk', () => {
   assert.equal(frozenCause({ jobs: [job] }), 'disk');
 });
 
+// « ECONNREFUSED » holds « REFUS »: a network failure is not a right GitHub refused.
+test('a refused connection is not a denied right', () => {
+  const job = selfHosted({ conclusion: 'failure', steps: [{ name: 'Set up job', conclusion: 'success' }] });
+  assert.notEqual(frozenCause({ jobs: [job], annotations: [{ message: 'connect ECONNREFUSED 140.82.112.6:443' }] }), 'denied');
+  assert.equal(frozenCause({ jobs: [job], annotations: [{ message: 'Accès refusé par GitHub' }] }), 'denied');
+});
+
 test('an annotation about free space is a full disk', () => {
   assert.equal(frozenCause({ jobs: [{ name: 'checks', labels: ['ubuntu-latest'], conclusion: 'failure', steps: [] }], annotations: [{ message: 'ENOSPC: write failed' }] }), 'disk');
 });

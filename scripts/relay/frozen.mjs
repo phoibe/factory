@@ -5,11 +5,17 @@
 import { L } from '../lib/labels.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
 import { isLostTurn } from '../lib/lock.mjs';
-import { trustedCard } from '../lib/trust.mjs';
+import { trustedCard, trustedAuthor } from '../lib/trust.mjs';
+import { sendAlert } from '../lib/notify.mjs';
 import { readOutage } from '../lib/outage.mjs';
 import { readWatch } from '../lib/watch.mjs';
-import { readFrozen, writeFrozen, frozenStep, frozenCause, FROZEN_MAX_TRIES, FROZEN_MS } from '../lib/frozen.mjs';
-import { PROJECT_WORKFLOW, turnStepName, prIssue, names, inPlace } from './shared.mjs';
+import { readFrozen, writeFrozen, frozenStep, frozenCause, blockedText, outageAlertText, FROZEN_MAX_TRIES, FROZEN_MS, FROZEN_BLOCKED_MARKER } from '../lib/frozen.mjs';
+import { PROJECT_WORKFLOW, turnStepName, prIssue, names, inPlace, say, linkedIssue, branchIssue } from './shared.mjs';
+
+// The stage each kind of frozen note stands for, as the card's block message names it.
+const STAGE_NAMES = { checks: 'Contrôles automatiques' };
+// The factory's state (lib/github.mjs getState) that remembers the outages already rung on the owner's phone.
+export const ALERTS_STATE = 'frozen-alerts';
 
 // The jobs of each machine stage, by name: « checks », or « <caller> / checks » from a reusable workflow.
 export const FAMILIES = {
@@ -25,7 +31,7 @@ const open = (j) => j?.status !== 'completed';
 export const CAUSE_WINDOW_MS = 2 * 60 * 60_000;
 
 export function frozenPart(ctx) {
-  const { gh, repo, env, now, log, sleep } = ctx;
+  const { gh, repo, env, now, log, sleep, fetchImpl } = ctx;
   const fromFork = (...a) => ctx.fromFork(...a);
   const liveLabels = (...a) => ctx.liveLabels(...a);
 
@@ -120,17 +126,20 @@ export function frozenPart(ctx) {
   // The checks stage of one PR (label factory:checks): started again when frozen.
   async function frozenChecks(item, pass) {
     const n = item.number;
-    const labels = await liveLabels(n);
-    if (!labels.includes(L.checks)) return;
     const pr = await gh.getPr(n);
     if (!pr || pr.state !== 'open' || fromFork(pr)) return;
     const issue = prIssue(pr);
+    const sha = pr.head?.sha;
+    // A block whose writes did not all go through (a GitHub call failed): finished from what GitHub shows.
+    const noted = readFrozen(pr.body);
+    if (noted?.blocked && noted.sha === sha && !noted.told) return finishBlock(pr, issue, noted, pass);
+    const labels = await liveLabels(n);
+    if (!labels.includes(L.checks)) return;
     const held = [L.running, L.relaunch, L.blocked];
     if (held.some((l) => labels.includes(l))) return;
     if (issue && (await liveLabels(issue)).some((l) => held.includes(l))) return;
     // A PR in conflict gets no checks at all: unstickConflicts owns it.
     if (pr.mergeable_state === 'dirty') return;
-    const sha = pr.head?.sha;
     // A recognised passing outage has its own schedule (retryOutages), and its block its own « réessaie ».
     const outage = readOutage(pr.body);
     if (outage?.sha === sha && (outage.next || outage.blocked)) return;
@@ -139,19 +148,19 @@ export function frozenPart(ctx) {
     if (watch?.kind === 'preview' && watch.sha === sha) return;
     const running = await stageRunning('checks', { pr: n, sha }, pass);
     const lastEventAt = Date.parse(pr.updated_at || '') || 0;
-    const noted = readFrozen(pr.body);
     const { action, state } = frozenStep(noted, { sha, now: now(), running, lastEventAt });
     if (action === 'wait' || action === 'blocked') return;
-    if (action === 'block') return log(`guard: checks of #${n} frozen after ${state.tries} tries: not blocked yet`);
+    // The passes of this stage since a little before its last move (or its last relaunch).
+    const since = Math.min(lastEventAt, noted?.sha === sha && Number(noted.at) ? Number(noted.at) : Infinity) - FROZEN_MS;
+    if (action === 'block') return blockFrozen({ pr, issue }, { ...state, kind: 'checks' }, await causeOf('checks', { pr: n, sha, since }), pass);
     let body = pr.body;
     let note = { ...state, kind: 'checks' };
     if (action === 'retry') {
-      // The passes of this stage since a little before its last move (or its last relaunch).
-      const since = Math.min(lastEventAt, noted?.sha === sha && Number(noted.at) ? Number(noted.at) : Infinity) - FROZEN_MS;
       note = { ...note, cause: await causeOf('checks', { pr: n, sha, since }) };
       body = writeFrozen(body, note);
       // Written before the dispatch (started: false): a failed dispatch is made again next pass without a try more.
       await gh.updateIssue(n, { body });
+      pass.notes?.set(n, note);
     }
     if (action !== 'confirm') {
       const ref = (await gh.getRepo())?.default_branch || 'main';
@@ -160,6 +169,7 @@ export function frozenPart(ctx) {
     const started = writeFrozen(body, { ...note, started: true });
     // Past the dispatch, the write is tried again in place: a replay would dispatch twice.
     await inPlace({ sleep, log }, `frozen note of #${n}`, () => gh.updateIssue(n, { body: started }));
+    pass.notes?.set(n, { ...note, started: true });
     if (action === 'retry') log(`guard: checks of #${n} frozen, started again (try ${note.tries} of ${FROZEN_MAX_TRIES})`);
     else if (action === 'redo') log(`guard: checks of #${n}: its relaunch was not dispatched, made again`);
   }
@@ -169,16 +179,113 @@ export function frozenPart(ctx) {
   async function frozenStages(ownerLogin) {
     const owner = ownerLogin || String(repo || '').split('/')[0];
     const pass = {};
-    const prs = ((await gh.listPulls?.().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`guard: open PRs not read (${e.message})`); return null; })) || [])
-      .filter((p) => !fromFork(p) && trustedCard(p, owner));
+    const listed = await gh.listPulls?.().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`guard: open PRs not read (${e.message})`); return null; });
+    // Unread, the outages are left as they are: an empty list would end them and ring them again next pass.
+    if (!listed) return;
+    const prs = listed.filter((p) => !fromFork(p) && trustedCard(p, owner));
+    pass.notes = new Map(prs.map((p) => [p.number, readFrozen(p.body)]).filter(([, note]) => note));
     for (const p of prs) {
-      if (!names(p.labels).includes(L.checks)) continue;
+      // A card whose block was not finished may have lost factory:checks already: it is looked at too.
+      const note = pass.notes.get(p.number);
+      if (!names(p.labels).includes(L.checks) && !(note?.blocked && !note.told)) continue;
       try { await frozenChecks(p, pass); } catch (e) {
         if (isRateLimited(e) || isLostTurn(e)) throw e;
         log(`guard: frozen checks of #${p.number}: ${e.message}`);
       }
     }
+    await alertOutages(prs, pass);
   }
 
-  return { frozenStages, stageRunning, clearFrozen, openRunJobs, dispatchedJobs, causeOf, frozenChecks };
+  // The guard gives up on a frozen stage: the note says so first (blocked, with its cause), then the card is blocked
+  // like a long outage blocks it, and the owner is told why on the card. Each write after the note is found again from
+  // GitHub by the next pass if one fails (finishBlock), never made twice.
+  async function blockFrozen({ pr, issue }, state, cause, pass = {}) {
+    const { started, ...rest } = state;
+    const note = { ...rest, blocked: true, cause, blockedAt: now() };
+    const body = writeFrozen(pr.body, note);
+    await gh.updateIssue(pr.number, { body });
+    pass.notes?.set(pr.number, note);
+    log(`guard: checks of #${pr.number} frozen after ${note.tries} tries: blocked (${cause})`);
+    return finishBlock({ ...pr, body }, issue, note, pass);
+  }
+  async function finishBlock(pr, issue, note, pass = {}) {
+    const n = pr.number;
+    const target = issue || n;
+    await gh.removeLabel(n, L.checks);
+    await gh.removeLabel(n, L.fixing);
+    // The message goes before the blocked label: a card blocked without it would ring the owner's phone as a card of
+    // its own (notifyWaiting skips a card whose latest factory message is this one). Posted once per block: one already
+    // there (a write after it failed) is not posted again.
+    if (!(await blockTold(target, note.blockedAt))) {
+      await gh.comment(target, `${FROZEN_BLOCKED_MARKER}\n${say(blockedText(STAGE_NAMES[note.kind] || STAGE_NAMES.checks, n, note.cause))}`);
+    }
+    await gh.addLabels(target, [L.blocked]);
+    const told = { ...note, told: true };
+    // Past the message, tried again in place; if it still fails, the next pass finds the message and posts nothing.
+    await inPlace({ sleep, log }, `frozen note of #${n}`, () => gh.updateIssue(n, { body: writeFrozen(pr.body, told) }));
+    pass.notes?.set(n, told);
+  }
+  async function blockTold(n, since) {
+    const at = Number(since) || 0;
+    const owner = String(repo || '').split('/')[0];
+    const comments = (gh.listCommentsSince ? await gh.listCommentsSince(n, new Date(at).toISOString()) : await gh.listComments(n)) || [];
+    return comments.some((c) => trustedAuthor(c, owner) && (c.body || '').includes(FROZEN_BLOCKED_MARKER) && Date.parse(c.created_at || 0) >= at);
+  }
+
+  // One phone alert per outage (issue #754): the cards blocked by a frozen stage are grouped by cause, and a cause not
+  // rung yet rings once, counting its blocked cards and the ones being started again for the same cause. Once no card
+  // is blocked for a cause any more, the outage is over: the next one rings again. The message names the project: it
+  // goes to the owner's phone only, never on a card nor in a file.
+  async function alertOutages(prs, pass) {
+    const topic = (env?.NTFY_TOPIC || '').trim();
+    if (!topic || !gh.getState || !gh.setState) return;
+    try {
+      const open = new Map(prs.map((p) => [p.number, p]));
+      const current = [...(pass.notes || new Map())].filter(([n, note]) => note && open.get(n)?.head?.sha === note.sha);
+      const blocked = new Map();
+      for (const [n, note] of current) if (note.blocked && note.cause) blocked.set(note.cause, [...(blocked.get(note.cause) || []), n]);
+      const saved = (await gh.getState(ALERTS_STATE)) || {};
+      const state = { ...saved };
+      for (const cause of Object.keys(state)) if (!blocked.has(cause)) delete state[cause];
+      const rung = [...blocked].filter(([cause]) => !state[cause]);
+      for (const [cause] of rung) state[cause] = { since: now() };
+      if (JSON.stringify(state) === JSON.stringify(saved)) return;
+      // A phone alert is not a GitHub write: the turn is asked explicitly, and the alert is noted before it goes (a run
+      // stopped in between must not ring twice).
+      if (rung.length) gh.assertTurn?.();
+      const save = () => gh.setState(ALERTS_STATE, Object.keys(state).length ? state : null);
+      await save();
+      const project = String(repo || '').split('/')[1] || repo;
+      let missed = false;
+      for (const [cause, cards] of rung) {
+        const retried = current.filter(([, note]) => !note.blocked && Number(note.tries) >= 1 && note.cause === cause).length;
+        const first = open.get(cards[0]);
+        const click = `https://github.com/${repo}/issues/${prIssue(first) || first.number}`;
+        if (await sendAlert({ topic, message: outageAlertText(project, cause, cards.length + retried), click, fetchImpl })) {
+          log(`guard: outage alert sent (${cause}, ${cards.length + retried} cards)`);
+          continue;
+        }
+        log(`guard: outage alert not sent (${cause}): tried again next pass`);
+        delete state[cause];
+        missed = true;
+      }
+      if (missed) await save();
+    } catch (e) {
+      if (isRateLimited(e) || isLostTurn(e)) throw e;
+      log(`guard: outage alerts: ${e.message}`);
+    }
+  }
+
+  // The card's open PR whose frozen stage is blocked, for the owner's « réessaie » (issue #754), or null. Never a PR
+  // from a fork nor one of an author the factory does not trust: anyone can write that note in a description.
+  async function frozenBlocked(ev) {
+    const owner = String(repo || '').split('/')[0];
+    const prs = ev.kind === 'pr'
+      ? [await gh.getPr(ev.number)]
+      : ((await gh.listPulls?.()) || []).filter((p) => linkedIssue(p.body) === ev.number || branchIssue(p) === ev.number);
+    const pr = prs.find((p) => p && p.state !== 'closed' && !fromFork(p) && trustedCard(p, owner) && readFrozen(p.body)?.blocked);
+    return pr ? { pr: pr.number, issue: prIssue(pr), kind: readFrozen(pr.body).kind || 'checks' } : null;
+  }
+
+  return { frozenStages, stageRunning, clearFrozen, openRunJobs, dispatchedJobs, causeOf, frozenChecks, blockFrozen, finishBlock, blockTold, alertOutages, frozenBlocked };
 }

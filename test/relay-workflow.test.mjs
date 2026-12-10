@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TURN_STEP } from '../panel/turn.mjs';
+import { DISK_STEP } from '../scripts/lib/frozen.mjs';
 
 const yml = readFileSync(new URL('../.github/workflows/relay.yml', import.meta.url), 'utf8');
 // The text of one top-level job (two-space indented key) up to the next one.
@@ -392,4 +393,15 @@ test('a mix that fails on the network or a rate limit is not « denied »', () =
       assert.doesNotMatch(w.outputs, /conflict=/, err);
     } finally { rmSync(w.dir, { recursive: true, force: true }); }
   }
+});
+
+// Issue #754: on the dev server, a checks job first makes sure its disk has room. A full disk then fails this step,
+// which the relay reads as « le disque du serveur de dev est plein » (lib/frozen.mjs), never as red checks.
+test('the checks job first checks the dev server has 1 GB free, on the dev server only', () => {
+  const steps = job('checks').split('\n    steps:\n')[1].split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  const first = steps.split('\n      - ')[0].replace(/^\s*- /, '');
+  assert.equal(/name: '?([^'\n]+?)'?\n/.exec(first)?.[1], DISK_STEP, first);
+  assert.match(first, /if: runner\.environment == 'self-hosted'\n/);
+  assert.match(first, /df -Pk \. \| awk 'NR==2 \{ exit \(\$4 < 1048576\) \}'/);
+  assert.doesNotMatch(first, /uses:|secrets\.|github\.token/);
 });
