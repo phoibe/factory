@@ -5,7 +5,7 @@ import { trustRead, writersOnly, canWrite } from './trust.mjs';
 import { rateLimitDelay, MAX_PAUSE_MS } from './ratelimit.mjs';
 import { httpError, emptyOn404 } from './errors.mjs';
 import { CHAT_BRANCH } from './chat.mjs';
-import { apiUrl, writerMemo } from './lib.mjs';
+import { apiUrl, writerMemo, trustMarks } from './lib.mjs';
 
 export const API = 'https://api.github.com';
 
@@ -78,8 +78,14 @@ export async function cachedGet(path, cache = etags) {
     if (wait > MAX_PAUSE_MS || pauses >= 1) throw Object.assign(new Error('rate limited'), { rateLimited: true, waitMs: wait });
     await new Promise((ok) => setTimeout(ok, wait));
   }
-  // Issue #738: an unchanged answer is checked again (rights may have been taken away since), from the raw copy kept.
-  if (res.status === 304 && hit) { hit.data = await guardRead(path, hit.raw); return { data: hit.data, changed: false }; }
+  // Issue #738: an unchanged answer is checked again (rights may have been taken away since), from the raw copy kept;
+  // when that check changes who is trusted, the answer counts as changed, so the screen draws it again.
+  if (res.status === 304 && hit) {
+    const before = hit.data;
+    const data = await guardRead(path, hit.raw);
+    hit.data = data;
+    return { data, changed: trustMarks(data) !== trustMarks(before) };
+  }
   if (res.status === 401) sessionExpired();
   if (!res.ok) throw httpError(res.status, (await res.json().catch(() => ({}))).message);
   const raw = await res.json();

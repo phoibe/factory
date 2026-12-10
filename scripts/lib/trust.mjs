@@ -66,13 +66,19 @@ function downgrade(data, owner, readOnly) {
 }
 
 // Issue #738: every author of `data` (walked like trustBodies) who is a member or collaborator is asked once
-// (`isWriter(login)`, all at once); one who cannot write comes back as a copy with READ_ONLY as association. Never
-// mutates: the same reference comes back when nothing changed. A rejection of `isWriter` is passed on (nobody is
-// trusted by default).
+// (`isWriter(login)`, at most WRITER_QUESTIONS at a time: GitHub refuses bursts); one who cannot write comes back as a
+// copy with READ_ONLY as association. Never mutates: the same reference comes back when nothing changed. A rejection of
+// `isWriter` is passed on (nobody is trusted by default) and no further question is asked.
+export const WRITER_QUESTIONS = 4;
 export async function writersOnly(data, owner, isWriter) {
   const logins = [...candidates(data, owner, new Set())];
   if (!logins.length) return data;
-  const answers = await Promise.all(logins.map((l) => isWriter(l)));
+  const answers = new Array(logins.length);
+  let next = 0;
+  const worker = async () => {
+    try { while (next < logins.length) { const i = next++; answers[i] = await isWriter(logins[i]); } } catch (e) { next = logins.length; throw e; }
+  };
+  await Promise.all(Array.from({ length: Math.min(WRITER_QUESTIONS, logins.length) }, worker));
   const readOnly = new Set(logins.filter((_, i) => answers[i] !== true));
   return readOnly.size ? downgrade(data, owner, readOnly) : data;
 }

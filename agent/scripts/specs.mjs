@@ -40,23 +40,32 @@ export const canWrite = (answer) => WRITE_ROLES.includes(answer?.permission) || 
 
 // The question « can this person write in the project? », asked of GitHub through `getJson(path)`. Lazy: nothing is read
 // before the first question. A personal project (owner of type User) asks nothing: everyone it lists can write. A failed
-// repository read counts as an organisation; a failed permission read (404: not a collaborator) never trusts. Answers are
-// kept for this check only (one script process = one pass).
+// read is tried once more right away; if it fails again, the repository counts as an organisation's (its permission
+// question is asked) and the person as one who cannot write, for this question only: never trusted by default, never
+// kept, so a passing failure does not demote the owner for the whole check. A real answer is kept for this check (one
+// script process = one pass): the repository's owner, GitHub's permission, or a 404 (not a collaborator).
+const statusOf = (e) => Number(/HTTP (\d{3})/.exec(`${e?.message ?? ''} ${e?.stderr ?? ''}`)?.[1]) || null;
+function readTwice(getJson, path) {
+  try { return { value: getJson(path) }; } catch { /* asked again below */ }
+  try { return { value: getJson(path) }; } catch (e) { return { failed: true, gone: statusOf(e) === 404 }; }
+}
+
 export function writerCheck(getJson, repo, { project } = {}) {
-  let personal = null;
+  let personal = project === undefined ? null : project?.owner?.type === 'User';
   const answers = new Map();
   return (login) => {
-    if (personal === null) {
-      let info = project;
-      if (info === undefined) { try { info = getJson(`repos/${repo}`); } catch { info = null; } }
-      personal = info?.owner?.type === 'User';
+    let mine = personal;
+    if (mine === null) {
+      const read = readTwice(getJson, `repos/${repo}`);
+      mine = !read.failed && read.value?.owner?.type === 'User';
+      if (!read.failed || read.gone) personal = mine;
     }
-    if (personal) return true;
+    if (mine) return true;
     const key = String(login).toLowerCase();
     if (!answers.has(key)) {
-      let ok = false;
-      try { ok = canWrite(getJson(`repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`)); } catch { ok = false; }
-      answers.set(key, ok);
+      const read = readTwice(getJson, `repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`);
+      if (read.failed && !read.gone) return false;
+      answers.set(key, !read.failed && canWrite(read.value));
     }
     return answers.get(key);
   };
