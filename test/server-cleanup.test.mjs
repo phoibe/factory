@@ -1,0 +1,405 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as realFs from 'node:fs';
+import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import {
+  LIST_VERSION, LOCATIONS, TEMP_QUIET_MS, TOOL_IDLE_DAYS, CACHE_IDLE_DAYS,
+  measure, inventory, plan, removeAll, ownerDuplicates,
+} from '../scripts/server-cleanup.mjs';
+
+const NOW = Date.parse('2026-12-10T03:00:00Z');
+const DAY = 86_400_000;
+const OLD = NOW - 365 * DAY;
+const uid = process.getuid();
+
+const fresh = () => mkdtempSync(join(tmpdir(), 'server-cleanup-'));
+const sec = (ms) => ms / 1000;
+
+// Writes a file (parents made) with the given access and change times.
+function put(path, { atime = OLD, mtime = OLD, size = 100 } = {}) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, 'x'.repeat(size));
+  utimesSync(path, sec(atime), sec(mtime));
+  return path;
+}
+
+// Sets a folder's own times (after its content was written).
+const touchDir = (path, ms) => utimesSync(path, sec(ms), sec(ms));
+
+// Disk use of a tree, each inode once, never following links.
+function du(path, seen = new Set()) {
+  const st = lstatSync(path);
+  const key = `${st.dev}:${st.ino}`;
+  let total = seen.has(key) ? 0 : st.blocks * 512;
+  seen.add(key);
+  if (st.isDirectory()) for (const name of readdirSync(path)) total += du(join(path, name), seen);
+  return total;
+}
+
+// A runner dir under a fresh tree, plus a home.
+function server() {
+  const base = fresh();
+  const home = join(base, 'home');
+  const runner = join(base, 'runners', 'r1');
+  mkdirSync(join(runner, '_work'), { recursive: true });
+  mkdirSync(join(home, '.cache'), { recursive: true });
+  return { base, home, runner, conf: { home, runners: [{ dir: runner, repo: 'prive' }], installedRepos: ['prive', 'autre'] } };
+}
+
+const plain = { busy: new Set(), accountBusy: false, noatime: [], approved: 1, now: NOW };
+const scan = (conf) => inventory(conf, { fs: realFs, uid });
+const removePaths = (conf, extra = {}) => plan({ ...plain, ...extra, candidates: scan(conf).candidates }).remove.map((c) => c.path).sort();
+
+test('the closed list is version 1 with five places', () => {
+  assert.deepEqual(LOCATIONS.map((l) => `${l.id}@${l.since}`), ['temp@1', 'tools@1', 'gone@1', 'browsers@1', 'grype@1']);
+  assert.equal(Math.max(...LOCATIONS.map((l) => l.since)), LIST_VERSION);
+  assert.equal(LIST_VERSION, 1);
+  for (const l of LOCATIONS) assert.ok(typeof l.label === 'string' && l.label.length > 0);
+  assert.equal(TEMP_QUIET_MS, 3_600_000);
+  assert.equal(TOOL_IDLE_DAYS, 7);
+  assert.equal(CACHE_IDLE_DAYS, 30);
+});
+
+test('a tool unused for 8 days goes, one used 2 days ago stays', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/_tool/node/18.0.0/x64/bin/node'), { atime: NOW - 8 * DAY });
+  put(join(runner, '_work/_tool/node/22.0.0/x64/bin/node'), { atime: NOW - 2 * DAY, mtime: NOW - 60 * DAY });
+  assert.deepEqual(removePaths(conf), [join(runner, '_work/_tool/node/18.0.0')]);
+});
+
+test('a browser unused for 31 days goes, one used last week and the newest stay', () => {
+  const { home, conf } = server();
+  const pw = join(home, '.cache/ms-playwright');
+  put(join(pw, 'chromium-1100/chrome'), { atime: NOW - 31 * DAY });
+  put(join(pw, 'chromium-1150/chrome'), { atime: NOW - 7 * DAY });
+  put(join(pw, 'chromium-1200/chrome'), { atime: NOW - 90 * DAY });
+  const db = join(home, '.cache/grype/db');
+  put(join(db, '4/vulnerability.db'), { atime: NOW - 40 * DAY });
+  put(join(db, '5/vulnerability.db'), { atime: NOW - 40 * DAY });
+  assert.deepEqual(removePaths(conf), [join(pw, 'chromium-1100'), join(db, '4')].sort());
+});
+
+test('last use is the newest file read, never the download date', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/_tool/go/1.20.0/x64/bin/go'), { atime: NOW - 1 * DAY, mtime: NOW - 60 * DAY });
+  put(join(runner, '_work/_tool/go/1.20.0/x64.complete'), { atime: NOW - 60 * DAY, mtime: NOW - 60 * DAY });
+  const c = scan(conf).candidates.find((x) => x.id === 'tools');
+  assert.equal(c.lastUse, NOW - 1 * DAY);
+  assert.deepEqual(removePaths(conf), []);
+});
+
+test('temp files go only once quiet for an hour', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/_temp/a'), { mtime: NOW - 2 * 3_600_000 });
+  put(join(runner, '_work/_temp/b'), { mtime: NOW - 10 * 60_000 });
+  put(join(runner, '_work/_temp/c/inner'), { mtime: NOW - 5 * 60_000 });
+  touchDir(join(runner, '_work/_temp/c'), NOW - 3 * 3_600_000);
+  assert.deepEqual(removePaths(conf), [join(runner, '_work/_temp/a')]);
+});
+
+test('the work folder of an installed project is never a candidate', () => {
+  const { runner, conf } = server();
+  for (const d of ['prive', 'Autre', 'ancien', '_temp/t', '_tool/node/1.0.0', '_actions/x']) put(join(runner, '_work', d, 'f'));
+  for (const d of ['_diag', 'bin', 'externals']) put(join(runner, d, 'f'));
+  const { candidates } = scan(conf);
+  const gone = candidates.filter((c) => c.id === 'gone').map((c) => c.path);
+  assert.deepEqual(gone, [join(runner, '_work/ancien')]);
+  // Only the units of the closed list: never _temp, _tool, _actions, _diag, bin, externals nor an installed project.
+  assert.deepEqual(candidates.map((c) => c.path).sort(), ['_temp/t', '_tool/node/1.0.0', 'ancien'].map((d) => join(runner, '_work', d)).sort());
+  assert.ok(candidates.every((c) => c.runner && c.root === runner));
+});
+
+test('an empty or incomplete installed list skips the gone place', () => {
+  for (const installedRepos of [[], ['autre']]) {
+    const { runner, conf } = server();
+    put(join(runner, '_work/ancien/f'));
+    put(join(runner, '_work/prive/f'));
+    const { candidates, skipped } = inventory({ ...conf, installedRepos }, { fs: realFs, uid });
+    assert.equal(candidates.filter((c) => c.id === 'gone').length, 0);
+    assert.ok(skipped.some((s) => s.root === runner && s.reason === 'conf'));
+  }
+});
+
+test('a busy runner keeps everything, a busy account keeps its browsers and bases', () => {
+  const base = fresh();
+  const home = join(base, 'home');
+  const a = join(base, 'a');
+  const b = join(base, 'b');
+  for (const r of [a, b]) {
+    put(join(r, '_work/_temp/old'));
+    put(join(r, '_work/_tool/node/1.0.0/bin/node'));
+    put(join(r, '_work/ancien/f'));
+  }
+  put(join(home, '.cache/ms-playwright/chromium-1/x'));
+  put(join(home, '.cache/ms-playwright/chromium-2/x'));
+  put(join(home, '.cache/grype/db/1/x'));
+  put(join(home, '.cache/grype/db/2/x'));
+  const conf = { home, runners: [{ dir: a, repo: 'prive' }, { dir: b, repo: 'prive' }], installedRepos: ['prive'] };
+  const { candidates } = scan(conf);
+
+  const one = plan({ ...plain, candidates, busy: new Set([a]) });
+  assert.ok(!one.remove.some((c) => c.root === a));
+  assert.ok(one.remove.some((c) => c.root === b));
+  assert.ok(one.skipped.some((s) => s.root === a && s.reason === 'busy'));
+  assert.ok(one.remove.some((c) => c.id === 'browsers') && one.remove.some((c) => c.id === 'grype'));
+
+  const all = plan({ ...plain, candidates, busy: new Set([a, b]), accountBusy: true });
+  assert.ok(!all.remove.some((c) => c.id === 'browsers' || c.id === 'grype'));
+  assert.equal(all.remove.length, 0);
+});
+
+test('a place newer than the approved version is never removed', () => {
+  const { runner, home, conf } = server();
+  put(join(runner, '_work/_temp/old'));
+  put(join(runner, '_work/ancien/f'));
+  put(join(home, '.cache/grype/db/1/x'));
+  put(join(home, '.cache/grype/db/2/x'));
+  const { candidates } = scan(conf);
+  assert.ok(candidates.length >= 3);
+  const out = plan({ ...plain, candidates, approved: 0 });
+  assert.deepEqual(out.remove, []);
+  for (const c of candidates) assert.ok(out.skipped.some((s) => s.root === c.root && s.reason === 'not-approved'), c.path);
+});
+
+test('places on a noatime disk are not judged by age', () => {
+  const { runner, home, conf } = server();
+  put(join(runner, '_work/_tool/node/1.0.0/bin/node'));
+  put(join(runner, '_work/_temp/old'));
+  put(join(home, '.cache/grype/db/1/x'));
+  put(join(home, '.cache/grype/db/2/x'));
+  const out = plan({ ...plain, candidates: scan(conf).candidates, noatime: [dirname(runner), home] });
+  assert.deepEqual(out.remove.map((c) => c.id), ['temp']);
+  assert.ok(out.skipped.some((s) => s.root === runner && s.reason === 'noatime'));
+});
+
+test('nothing outside the closed list is ever listed', () => {
+  const { runner, home, conf } = server();
+  put(join(home, '.cache/other/x'));
+  put(join(home, 'pulsar/cache/x'));
+  put(join(runner, '_diag/x.log'));
+  const { candidates } = scan(conf);
+  for (const c of candidates) {
+    for (const p of [join(home, '.cache/other'), join(home, 'pulsar'), join(runner, '_diag')]) assert.ok(!c.path.startsWith(p), c.path);
+  }
+  assert.deepEqual(candidates, []);
+});
+
+test('files of another account are never listed', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/_temp/old'));
+  assert.deepEqual(inventory(conf, { fs: realFs, uid: uid + 1 }).candidates, []);
+});
+
+test('links are never followed', () => {
+  const { base, runner, home, conf } = server();
+  const outside = join(base, 'owner');
+  const files = [put(join(outside, 'tool/bin/node')), put(join(outside, 'pw/chromium-1/x')), put(join(outside, 'pw/chromium-2/x'))];
+  mkdirSync(join(runner, '_work/_tool/node'), { recursive: true });
+  symlinkSync(join(outside, 'tool'), join(runner, '_work/_tool/node/16.0.0'));
+  symlinkSync(join(outside, 'pw'), join(home, '.cache/ms-playwright'));
+  symlinkSync(outside, join(runner, '_work/_temp'));
+  const before = files.map((f) => lstatSync(f));
+  const { candidates } = scan(conf);
+  assert.deepEqual(candidates, []);
+  const out = removeAll(plan({ ...plain, candidates }).remove, { fs: realFs, uid, isBusy: () => false });
+  assert.deepEqual(out.removed, []);
+  files.forEach((f, i) => assert.deepEqual(lstatSync(f), before[i]));
+});
+
+test('a link at the runner or work folder is not entered', () => {
+  const base = fresh();
+  const outside = join(base, 'owner');
+  put(join(outside, '_work/_temp/old'));
+  put(join(outside, 'w/_temp/old'));
+  const linked = join(base, 'linked');
+  symlinkSync(outside, linked);
+  const real = join(base, 'real');
+  mkdirSync(real);
+  symlinkSync(join(outside, 'w'), join(real, '_work'));
+  const conf = { home: join(base, 'nohome'), runners: [{ dir: linked, repo: 'prive' }, { dir: real, repo: 'prive' }], installedRepos: ['prive'] };
+  assert.deepEqual(scan(conf).candidates, []);
+});
+
+test('a candidate swapped for a link before removal is not followed', () => {
+  const { base, runner, conf } = server();
+  const outside = join(base, 'owner');
+  const precious = put(join(outside, 'precious'));
+  put(join(runner, '_work/_temp/a/f'));
+  put(join(runner, '_work/_temp/b/f'));
+  touchDir(join(runner, '_work/_temp/a'), OLD);
+  touchDir(join(runner, '_work/_temp/b'), OLD);
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove.sort((x, y) => x.path.localeCompare(y.path));
+  assert.equal(list.length, 2);
+  const swapped = list[0].path;
+  renameSync(swapped, join(base, 'moved'));
+  symlinkSync(outside, swapped);
+  const before = lstatSync(precious);
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false });
+  assert.deepEqual(lstatSync(precious), before);
+  assert.ok(out.errors.some((e) => e.path === swapped));
+  assert.deepEqual(out.removed.map((r) => r.path), [list[1].path]);
+  assert.ok(!existsSync(list[1].path));
+});
+
+test('a candidate whose parent became a link is not removed', () => {
+  const { base, runner, conf } = server();
+  put(join(runner, '_work/_tool/node/1.0.0/bin/node'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  assert.equal(list.length, 1);
+  const copy = join(base, 'copy');
+  put(join(copy, '1.0.0/bin/node'));
+  renameSync(join(runner, '_work/_tool/node'), join(base, 'moved'));
+  symlinkSync(copy, join(runner, '_work/_tool/node'));
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false });
+  assert.deepEqual(out.removed, []);
+  assert.equal(out.errors.length, 1);
+  assert.ok(existsSync(join(copy, '1.0.0/bin/node')));
+});
+
+test('a runner that takes a job after the plan keeps its files', () => {
+  const base = fresh();
+  const a = join(base, 'a');
+  const b = join(base, 'b');
+  for (const r of [a, b]) { put(join(r, '_work/_temp/x')); put(join(r, '_work/_temp/y')); }
+  const conf = { home: join(base, 'home'), runners: [{ dir: a, repo: 'prive' }, { dir: b, repo: 'prive' }], installedRepos: ['prive'] };
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  assert.equal(list.length, 4);
+  const asked = [];
+  const out = removeAll(list, { fs: realFs, uid, isBusy: (r) => { asked.push(r); return r === a; } });
+  assert.deepEqual(asked.sort(), [a, b]);
+  assert.ok(existsSync(join(a, '_work/_temp/x')) && existsSync(join(a, '_work/_temp/y')));
+  assert.deepEqual(out.removed.map((r) => r.path).sort(), [join(b, '_work/_temp/x'), join(b, '_work/_temp/y')]);
+});
+
+test('an error on one file does not stop the pass', () => {
+  const { runner, conf } = server();
+  for (const n of ['a', 'b', 'c']) put(join(runner, '_work/_temp', n));
+  const stuck = join(runner, '_work/_temp/b');
+  const fs = { ...realFs, unlinkSync: (p) => { if (p === stuck) throw Object.assign(new Error('denied'), { code: 'EACCES' }); return realFs.unlinkSync(p); } };
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  const out = removeAll(list, { fs, uid, isBusy: () => false });
+  assert.deepEqual(out.errors, [{ path: stuck, code: 'EACCES' }]);
+  assert.deepEqual(out.removed.map((r) => r.path).sort(), [join(runner, '_work/_temp/a'), join(runner, '_work/_temp/c')]);
+  assert.ok(out.removed.every((r) => r.id === 'temp' && r.bytes > 0));
+});
+
+test('approval is a whole number, never a string', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/_temp/old'));
+  const { candidates } = scan(conf);
+  for (const approved of ['1', 1.5, null, undefined, NaN]) {
+    const out = plan({ ...plain, candidates, approved });
+    assert.deepEqual(out.remove, [], String(approved));
+    assert.ok(out.skipped.some((s) => s.reason === 'not-approved'));
+  }
+});
+
+test('a temp entry that is itself a link is never listed', () => {
+  const { base, runner, conf } = server();
+  const target = put(join(base, 'owner/precious'));
+  mkdirSync(join(runner, '_work/_temp'), { recursive: true });
+  symlinkSync(dirname(target), join(runner, '_work/_temp/dir-link'));
+  symlinkSync(target, join(runner, '_work/_temp/file-link'));
+  put(join(runner, '_work/_temp/real'));
+  assert.deepEqual(scan(conf).candidates.map((c) => c.path), [join(runner, '_work/_temp/real')]);
+});
+
+// A real fs where one path reports another device (a disk mounted there).
+function otherDevAt(path) {
+  return { ...realFs, lstatSync: (p, o) => {
+    const st = realFs.lstatSync(p, o);
+    return p === path ? Object.create(st, { dev: { value: st.dev + 1 } }) : st;
+  } };
+}
+
+test('removal never enters another disk and keeps it with its parents', () => {
+  const { runner, conf } = server();
+  const unitDir = join(runner, '_work/_tool/node/1.0.0');
+  put(join(unitDir, 'bin/node'));
+  put(join(unitDir, 'lib/a'));
+  const mounted = join(unitDir, 'lib/mnt');
+  const inside = put(join(mounted, 'data'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  assert.equal(list.length, 1);
+  const out = removeAll(list, { fs: otherDevAt(mounted), uid, isBusy: () => false });
+  assert.ok(existsSync(inside));
+  assert.ok(!existsSync(join(unitDir, 'bin')) && !existsSync(join(unitDir, 'lib/a')));
+  assert.ok(out.errors.some((e) => e.path === mounted && e.code === 'EXDEV'));
+  const done = out.removed.find((r) => r.path === unitDir);
+  assert.ok(!done || (done.partial === true && done.bytes < list[0].bytes));
+});
+
+test('a unit holding a mount point is left whole', () => {
+  const { runner, conf } = server();
+  const unitDir = join(runner, '_work/_tool/node/1.0.0');
+  put(join(unitDir, 'bin/node'));
+  put(join(unitDir, 'lib/x'));
+  put(join(runner, '_work/_temp/old'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, mountPoints: ['/', join(unitDir, 'lib')] });
+  assert.ok(existsSync(join(unitDir, 'bin/node')) && existsSync(join(unitDir, 'lib/x')));
+  assert.deepEqual(out.errors, [{ path: unitDir, code: 'EBUSY' }]);
+  assert.deepEqual(out.removed.map((r) => r.path), [join(runner, '_work/_temp/old')]);
+});
+
+test('the room won is what was really removed', () => {
+  const { runner, conf } = server();
+  const unitDir = join(runner, '_work/_tool/node/1.0.0');
+  put(join(unitDir, 'bin/node'), { size: 9000 });
+  const file = put(join(unitDir, 'lib/x'), { size: 5000 });
+  linkSync(file, join(runner, 'kept-link'));
+  const expected = du(unitDir) - realFs.statSync(file).blocks * 512;
+  const out = removeAll(plan({ ...plain, candidates: scan(conf).candidates }).remove, { fs: realFs, uid, isBusy: () => false });
+  assert.deepEqual(out.removed.map((r) => [r.path, r.bytes]), [[unitDir, expected]]);
+  assert.ok(existsSync(join(runner, 'kept-link')));
+});
+
+test('a busy account keeps its browsers and bases at removal time', () => {
+  const { runner, home, conf } = server();
+  put(join(home, '.cache/grype/db/1/x'));
+  put(join(home, '.cache/grype/db/2/x'));
+  put(join(home, '.cache/ms-playwright/chromium-1/x'));
+  put(join(home, '.cache/ms-playwright/chromium-2/x'));
+  put(join(runner, '_work/_temp/old'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  assert.equal(list.length, 3);
+  let asked = 0;
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, isAccountBusy: () => { asked += 1; return true; } });
+  assert.equal(asked, 1);
+  assert.deepEqual(out.removed.map((r) => r.id), ['temp']);
+  assert.ok(existsSync(join(home, '.cache/grype/db/1/x')) && existsSync(join(home, '.cache/ms-playwright/chromium-1/x')));
+  assert.ok(out.skipped.some((s) => s.reason === 'busy' && s.root === join(home, '.cache/grype/db')));
+});
+
+test('sizes count each file once', () => {
+  const { runner } = server();
+  const unit = join(runner, '_work/_tool/node/1.0.0');
+  const file = put(join(unit, 'bin/node'), { size: 8192 });
+  linkSync(file, join(unit, 'node-again'));
+  const once = du(unit);
+  const m = measure(unit, { fs: realFs });
+  assert.equal(m.bytes, once);
+  assert.ok(m.bytes < once + realFs.statSync(file).blocks * 512);
+  assert.ok(realFs.statSync(file).blocks * 512 >= 8192);
+  assert.equal(m.uid, uid);
+  assert.equal(m.dev, lstatSync(unit).dev);
+});
+
+test('the owner\'s duplicates are measured, never removed', () => {
+  const home = join(fresh(), 'owner');
+  const paths = [
+    put(join(home, '.cache/ms-playwright/chromium-1100/chrome'), { size: 5000 }),
+    put(join(home, '.cache/ms-playwright/chromium-1200/chrome')),
+    put(join(home, '.cache/grype/db/4/vulnerability.db'), { size: 9000 }),
+    put(join(home, '.cache/grype/db/5/vulnerability.db')),
+  ];
+  const deny = () => { throw new Error('read only'); };
+  const readOnlyFs = { ...realFs, rmSync: deny, unlinkSync: deny, rmdirSync: deny, writeFileSync: deny, renameSync: deny };
+  const before = paths.map((p) => lstatSync(p).mtimeMs);
+  const out = ownerDuplicates(home, { fs: readOnlyFs });
+  assert.equal(out.count, 2);
+  assert.equal(out.bytes, du(join(home, '.cache/ms-playwright/chromium-1100')) + du(join(home, '.cache/grype/db/4')));
+  assert.deepEqual(paths.map((p) => lstatSync(p).mtimeMs), before);
+});
