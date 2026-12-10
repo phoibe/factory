@@ -13,7 +13,7 @@ import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
 import { isTickRun } from './lib/tick.mjs';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, readCleanup, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -94,6 +94,8 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
   const budget = { polls: 3 * STOP_POLLS };
   // Decided before the projects, and also without the key: the owner hears about a full server either way.
   next.disk = diskStep(prev?.disk, readDisk(disk, now()));
+  // The last cleanup (#749): an unreadable or absent one keeps the previous one.
+  next.disk.cleanup = readCleanup(disk, now()) ?? prev?.disk?.cleanup ?? null;
   if (keyApi) {
     const listed = await keyApi.repos();
     if (!listed.ok && ![401, 403].includes(listed.status)) {

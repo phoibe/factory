@@ -541,7 +541,7 @@ test('without a reading the space is unknown, nothing moves and nothing is said'
   const prev = { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } };
   const sent = [];
   const res = await runDisk({ keyApi: a.keyApi, store: store({ 'status.json': prev }), fetchImpl: alertsOf(sent) });
-  assert.deepEqual(res.status.disk, { free: null, low: false, full: false });
+  assert.deepEqual(res.status.disk, { free: null, low: false, full: false, cleanup: null });
   assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['dev-server', 'online']);
   assert.deepEqual(sent, []);
   assert.deepEqual(a.calls, []);
@@ -578,7 +578,26 @@ test('almost full: new jobs go to GitHub, nothing running or queued on the serve
   assert.equal(res.status.projects[key].rerun, undefined);
   assert.equal(sent.length, 1);
   assert.match(sent[0].message, FULL_ALERT);
-  assert.deepEqual(res.status.disk, { free: 4, low: true, full: true });
+  assert.deepEqual(res.status.disk, { free: 4, low: true, full: true, cleanup: null });
+});
+
+// The last cleanup (#749): carried from FACTORY_DEV_DISK into status.json, kept when a reading has none.
+const CLEANED = { at: Math.floor(NOW / 1000) - 7200, freed: 1288490188 };
+const diskCleaned = (free) => JSON.stringify({ free, at: NOW / 1000, cleanup: CLEANED });
+
+test('the check keeps the last cleanup in the status, and the previous one when the reading has none', async () => {
+  const first = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: diskCleaned(40), fetchImpl: alertsOf([]) });
+  assert.deepEqual(first.status.disk.cleanup, { at: CLEANED.at * 1000, freed: CLEANED.freed });
+  const next = await runDisk({ keyApi: null, store: store({ 'status.json': first.status }), disk: disk(13), fetchImpl: alertsOf([]) });
+  assert.deepEqual(next.status.disk.cleanup, { at: CLEANED.at * 1000, freed: CLEANED.freed });
+  const unknown = await runDisk({ keyApi: null, store: store({ 'status.json': next.status }), fetchImpl: alertsOf([]) });
+  assert.deepEqual(unknown.status.disk.cleanup, { at: CLEANED.at * 1000, freed: CLEANED.freed });
+});
+
+test('the status carries numbers only for the cleanup', async () => {
+  const res = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: diskCleaned(40), fetchImpl: alertsOf([]) });
+  assert.deepEqual(Object.keys(res.status.disk.cleanup).sort(), ['at', 'freed']);
+  assert.ok(Object.values(res.status.disk.cleanup).every(Number.isInteger));
 });
 
 test('almost full stays until the space is back above 10 %, then the server takes the jobs again', async () => {

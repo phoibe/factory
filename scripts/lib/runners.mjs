@@ -70,6 +70,21 @@ export function readDisk(raw, now) {
   return free;
 }
 
+// The last cleanup of the dev server (#749), which the same reading carries as `"cleanup":{"at":<epoch s>,"freed":
+// <bytes>}`: `{ at: <ms>, freed }`, else null. Its age does not matter (a cleanup runs once a night at most), only a
+// date ahead of the clock is refused; numbers only, so nothing else of the server reaches the public status.
+export function readCleanup(raw, now) {
+  if (typeof raw !== 'string') return null;
+  let v;
+  try { v = JSON.parse(raw); } catch { return null; }
+  const c = v && typeof v === 'object' ? v.cleanup : null;
+  if (!c || typeof c !== 'object') return null;
+  const { at, freed } = c;
+  if (!Number.isInteger(at) || at * 1000 - now > DISK_AHEAD_MS) return null;
+  if (!Number.isInteger(freed) || freed < 0) return null;
+  return { at: at * 1000, freed };
+}
+
 // status.json.disk after a reading. Unknown keeps the last decision, so nothing switches on a lost reading.
 export function diskStep(prev, free) {
   const low = Boolean(prev?.low);
