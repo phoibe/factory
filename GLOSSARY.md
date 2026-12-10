@@ -213,8 +213,12 @@ L'état d'une modification dont le passage de contrôles n'a pas encore commenc�
 _À éviter_ : file d'attente (qui désigne les demandes en attente d'une place), attente dépassée, timeout
 
 **Suite de branche** :
-Les tests qu'un projet lance lui-même sur une de ses branches (`main`, `preprod`), en dehors de toute modification en cours. Sur le serveur de dev, elle passe après les modifications qui attendent la machine, sauf la nuit.
+Les tests qu'un projet lance lui-même sur une de ses branches (`main`, `preprod`) ou à heure fixe, en dehors de toute modification en cours. Sur le serveur de dev, elle attend son tour : le jour après les modifications qui attendent la machine, la nuit dans l'ordre d'arrivée. Une mise en ligne, un aperçu ou la remise à jour d'un environnement de dev n'en sont pas : ils ne testent rien et n'attendent pas.
 _À éviter_ : suite de main, contrôles de branche
+
+**Suite avant mise en ligne** :
+La suite de branche dont une mise en ligne attend le résultat vert ; le jour, elle prend son tour au même rang qu'une modification, dans l'ordre d'arrivée, pour que la mise en ligne ne soit pas repoussée à la nuit.
+_À éviter_ : suite de déploiement, suite prioritaire
 
 **Nuit** :
 La plage horaire, de 22 h à 7 h heure de Paris sauf réglage contraire, pendant laquelle une suite de branche prend la machine à son tour, dans l'ordre d'arrivée, sans laisser passer les modifications.
