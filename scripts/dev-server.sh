@@ -94,6 +94,13 @@ check_machine() {
   LIB_DIR=${DEV_SERVER_LIB:-/usr/local/lib/factory-dev-server}
   # The one copy of the runner software every runner of the server uses (issue #748): root's, one folder per version.
   SHARED_DIR=${DEV_SERVER_SHARED:-/home/factory-runner-software}
+  # Root's own folder: the lock of this command, and what a switch of a runner to the shared copy left half-way.
+  STATE_DIR=${DEV_SERVER_STATE:-/var/lib/factory-dev-server}
+  # The waits of a switch, in seconds: between two reads of GitHub's list, for a runner busy with a job, for a runner
+  # started again to show online.
+  POLL=${DEV_SERVER_POLL_SECONDS:-10}
+  IDLE_WAIT=${DEV_SERVER_IDLE_WAIT_SECONDS:-1800}
+  ONLINE_WAIT=${DEV_SERVER_ONLINE_WAIT_SECONDS:-180}
 }
 
 # Jobs run project code: never as root nor as the owner (whose home holds his GitHub login), always as a dedicated
@@ -240,8 +247,9 @@ install_software() {
 }
 
 # ---- Runners ------------------------------------------------------------------------------------
-# One « id name label,label status busy » line per runner GitHub knows for this project.
-list_runners() { gh api "repos/$REPO/actions/runners" --paginate --jq '.runners[] | "\(.id) \(.name) \([.labels[].name] | join(",")) \(.status) \(.busy)"'; }
+# One « id name label,label status busy » line per runner GitHub knows for this project (« - » when it has no label:
+# a runner drained for its switch to the shared copy).
+list_runners() { gh api "repos/$REPO/actions/runners" --paginate --jq '.runners[] | "\(.id) \(.name) \([.labels[].name] | join(",") | if . == "" then "-" else . end) \(.status) \(.busy)"'; }
 
 # A field of the runner configured in folder $1 (empty when its configuration never finished).
 runner_field() { root sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p" "$1/.runner" 2>/dev/null | head -1 || true; }
@@ -1074,11 +1082,413 @@ EOF
   done
 }
 
+# ---- Une seule commande à la fois (issue #748) --------------------------------------------------
+# Two runs on one server would switch the same runners, or delete the shared copy the other one is linking to. The lock
+# is a file of root's folder, held (flock) by a root process for as long as this script runs: that process reads a pipe
+# only this script holds, so the lock goes when the script ends, however it ends (Ctrl-C, lost connection, error).
+take_run_lock() {
+  local got
+  root mkdir -p "$STATE_DIR"
+  root chmod 700 "$STATE_DIR"
+  # The coprocess never ends before this script: « held » or « taken » is always there to read.
+  coproc RUN_LOCK {
+    root flock -n "$STATE_DIR/run.lock" bash -c 'echo held; read -r _ || true' 2>/dev/null || true
+    echo taken
+    read -r _ || true
+  }
+  read -r got <&"${RUN_LOCK[0]}" || got=""
+  [ "$got" = held ] || die "La commande est déjà en cours sur ce serveur (lancée dans un autre terminal) : je ne fais rien. Attendez qu'elle soit finie, puis relancez-la si besoin."
+}
+
+# ---- Passage des runners à la copie partagée (issue #748) ---------------------------------------
+# The project's runners installed before the shared copy (or on an older version of it) move to it one at a time: a
+# runner is stopped only once it is idle, and never left half-way (resume_switches finishes or undoes a cut switch).
+
+# The custom labels among GitHub's labels field $1 (the default ones and « - » aside), comma-separated.
+custom_labels() {
+  local l out="" all
+  IFS=, read -ra all <<<"$1"
+  for l in "${all[@]}"; do
+    case "$l" in ''|-|self-hosted|Linux|X64|ARM64|ARM) continue ;; esac
+    out="${out:+$out,}$l"
+  done
+  printf '%s' "$out"
+}
+
+# Gives runner $1 (GitHub id) its custom labels $2 (comma-separated) back. Nothing to give: nothing asked.
+restore_labels() {
+  local l all args=()
+  [ -n "$2" ] || return 0
+  IFS=, read -ra all <<<"$2"
+  for l in "${all[@]}"; do args+=(-f "labels[]=$l"); done
+  gh api -X PUT "repos/$REPO/actions/runners/$1/labels" "${args[@]}" >/dev/null
+}
+
+# « status busy » of runner $1 as GitHub lists it now (all pages), empty when GitHub does not list it.
+runner_now() {
+  local list
+  list=$(list_runners) || die "Je n'arrive pas à lire la liste des runners chez GitHub. Relancez la commande : elle reprendra là où elle en était."
+  printf '%s\n' "$list" | awk -v n="$1" '$2==n { print $4, $5; exit }'
+}
+
+# Sets IDLE=1 once GitHub lists runner $1 idle on two reads in a row (a job taken between them is seen), IDLE=0 when
+# it is still busy after IDLE_WAIT seconds. Reads at least twice, whatever the wait.
+wait_idle() {
+  local start seen=0 now
+  start=$(date +%s)
+  IDLE=0
+  while :; do
+    now=$(runner_now "$1")
+    if [ -n "$now" ] && [ "${now#* }" = false ]; then seen=$((seen + 1)); else seen=0; fi
+    if [ "$seen" -ge 2 ]; then IDLE=1; return 0; fi
+    if [ "$seen" = 0 ] && [ $(($(date +%s) - start)) -ge "$IDLE_WAIT" ]; then return 0; fi
+    sleep "$POLL"
+  done
+}
+
+# Sets ONLINE=1 once GitHub lists runner $1 online ($2 = « offline »: once it no longer lists it online), ONLINE=0
+# when it does not after ONLINE_WAIT seconds (read at least once).
+wait_online() {
+  local start now seen
+  start=$(date +%s)
+  ONLINE=0
+  while :; do
+    now=$(runner_now "$1")
+    seen=offline
+    if [ "${now% *}" = online ]; then seen=online; fi
+    if [ "$seen" = "${2:-online}" ]; then ONLINE=1; return 0; fi
+    [ $(($(date +%s) - start)) -lt "$ONLINE_WAIT" ] || return 0
+    sleep "$POLL"
+  done
+}
+
+# Runner $1 of folder $2 was installed by this command (« factory »: code runner « <prefix><n> » in « <slug>-<n> », key
+# runner in its key folder), or by hand (« hand »).
+runner_kind() {
+  local n
+  n=$(own_number "$1")
+  if [ -n "$n" ] && [ "$2" = "$RUNNER_HOME/$SLUG-$n" ]; then printf factory; return; fi
+  for n in $(seq 1 "$WANTED_KEYS"); do
+    if [ "$1" = "$(key_name "$n")" ] && [ "$2" = "$(key_dir "$n")" ]; then printf factory; return; fi
+  done
+  printf hand
+}
+
+# The service that starts runner $2 of folder $1 (written by hand, by svc.sh, or by start_on_boot), empty when none
+# of them is a file of the services' folder.
+runner_unit() {
+  local unit
+  unit=$(hand_unit "$1")
+  [ -n "$unit" ] || unit=$(svc_unit "$1")
+  [ -n "$unit" ] || unit=$(unit_name "$REPO" "$2")
+  if root test -f "$SYSTEMD_DIR/$unit"; then printf '%s' "$unit"; fi
+}
+
+# The account service $1 runs as (empty: root).
+unit_user() { root sed -n 's/^User=//p' "$SYSTEMD_DIR/$1" 2>/dev/null | head -1 || true; }
+
+# The runners of this project with a folder here that are not on the current shared copy, one tab-separated line each:
+# « switch <id> <name> <dir> <unit> <owner> <factory|hand> », or « skip <name> <reason> » for one that is left exactly
+# as it is (root: the administrator's; nounit: no service known; account: an account with too many rights; disk:
+# another disk than the shared copy). A folder without the runner program is not a runner: no line. The old light
+# runners are not switched: ensure_key_runners removes them.
+switch_candidates() {
+  local id name labels status busy dir owner unit user
+  while read -r id name labels status busy <&4; do
+    [ -n "$id" ] || continue
+    if own_family "$name" && ! key_named "$name"; then continue; fi
+    dir=$(local_dir "$name")
+    [ -n "$dir" ] || continue
+    root test -f "$dir/bin/Runner.Listener" || continue
+    if on_current "$dir"; then continue; fi
+    owner=$(root stat -c %U "$dir" 2>/dev/null || true)
+    if [ -z "$owner" ] || [ "$owner" = root ]; then printf 'skip\t%s\troot\n' "$name"; continue; fi
+    unit=$(runner_unit "$dir" "$name")
+    if [ -z "$unit" ]; then printf 'skip\t%s\tnounit\n' "$name"; continue; fi
+    user=$(unit_user "$unit")
+    if [ -z "$user" ] || [ "$user" = root ]; then printf 'skip\t%s\troot\n' "$name"; continue; fi
+    if [ "$user" != "$owner" ]; then printf 'skip\t%s\taccount\n' "$name"; continue; fi
+    case "$user" in
+      "$RUNNER_USER"|"$KEY_USER") ;;
+      *) if ! isolated "$user"; then printf 'skip\t%s\taccount\n' "$name"; continue; fi ;;
+    esac
+    if ! same_disk "$dir" "$SHARED_DIR"; then printf 'skip\t%s\tdisk\n' "$name"; continue; fi
+    printf 'switch\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$dir" "$unit" "$owner" "$(runner_kind "$name" "$dir")"
+  done 4<<EOF
+$RUNNER_LIST
+EOF
+}
+
+# The number of runners to switch, hand-installed ones included (the space is checked before anything is asked).
+count_switches() {
+  local plan
+  plan=$(switch_candidates)
+  printf '%s\n' "$plan" | awk -F'\t' '$1 == "switch" { n++ } END { printf "%d", n }'
+}
+
+# The room in KB runner folder $1 gives back once on the shared copy: its own bin and externals when they are a private
+# copy (the program is a file of its own), nothing otherwise.
+gain_kb() {
+  local links out
+  links=$(root stat -c %h "$1/bin/Runner.Listener" 2>/dev/null) || links=""
+  if [ "$links" != 1 ]; then printf 0; return; fi
+  out=$(root du -sk "$1/bin" "$1/externals" 2>/dev/null) || out=""
+  printf '%s\n' "$out" | awk '{ s += $1 } END { printf "%d", s }'
+}
+
+# The software items of runner folder $2 for shared copy $1: every top-level entry of the shared copy (its svc.sh and
+# hidden files aside: the folder keeps its own), plus runsvc.sh when the folder has one. One per line.
+software_items() {
+  root find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n' | grep -vxE 'svc\.sh|_.*|\..*' || true
+  if root test -e "$2/runsvc.sh" || root test -L "$2/runsvc.sh"; then echo runsvc.sh; fi
+}
+
+# Root's steps of a switch, run as « root bash -c "$SWITCH_STEPS" _ <step> <dir> <owner> [args] ». The jobs of the
+# runner's account can swap any entry of its folder, the folder itself included, at any time: root enters the folder
+# (cd -P) and checks it is the account's, then names entries of that folder only, never a path through one of them.
+# The old software waits in « .factory-old », root's (mode 700), entered the same way and checked to sit right in the
+# folder; « .added » lists the items the folder did not have, « .done » says every file step is done. Root only renames
+# (mv -T: a link is moved as a link), links in trees it built in its own stage, and deletes (rm -rf never follows a
+# link): it never writes through a link, nor reads a file of the account.
+# shellcheck disable=SC2016
+SWITCH_STEPS='
+set -euo pipefail
+step=$1 dir=$2 owner=$3
+shift 3
+cd -P -- "$dir"
+[ "$(stat -c %U .)" = "$owner" ] || { echo "$dir: not $owner" >&2; exit 1; }
+here=$(stat -c %d:%i .)
+old() {
+  [ -d .factory-old ] && [ ! -L .factory-old ] || return 1
+  cd -P .factory-old
+  [ "$(stat -c %d:%i ..)" = "$here" ] || { echo "$dir/.factory-old: moved" >&2; exit 1; }
+}
+case "$step" in
+  aside)
+    mkdir -m 700 .factory-old
+    old
+    : > .added
+    for e in "$@"; do if [ ! -e "../$e" ] && [ ! -L "../$e" ]; then printf "%s\n" "$e" >> .added; fi; done
+    for e in "$@"; do if [ -e "../$e" ] || [ -L "../$e" ]; then mv -T -- "../$e" "$e"; fi; done ;;
+  link)
+    shared=$1 stage=$2
+    for p in bin externals; do cp -al -- "$shared/$p" "$stage/$p"; mv -T -- "$stage/$p" "$p"; done ;;
+  done) old; : > .done ;;
+  state) if old 2>/dev/null; then if [ -e .done ]; then echo done; else echo moving; fi; else echo none; fi ;;
+  undo)
+    old
+    for e in * .[!.]* ..?*; do
+      [ -e "$e" ] || [ -L "$e" ] || continue
+      case "$e" in .added|.done) continue ;; esac
+      rm -rf -- "../$e"
+      mv -T -- "$e" "../$e"
+    done
+    if [ -f .added ]; then
+      while IFS= read -r e; do case "$e" in ""|.|..|*/*) continue ;; esac; rm -rf -- "../$e"; done < .added
+    fi ;;
+  drop) rm -rf .factory-old ;;
+  *) exit 1 ;;
+esac
+'
+switch_step() { root bash -c "$SWITCH_STEPS" _ "$@"; }
+
+# As account $2 in its folder $1: « .runner » saved once (.runner.factory-old), then made to hold
+# « "disableUpdate": true » (a « false » replaced, or the line added after the first « { »), every other byte kept.
+no_self_update() {
+  # shellcheck disable=SC2016
+  in_dir_as "$2" "$1" bash -c '
+    set -e
+    [ -e .runner.factory-old ] || cp -p .runner .runner.factory-old
+    if grep -q "\"disableUpdate\": *false" .runner; then sed -i "s/\"disableUpdate\": *false/\"disableUpdate\": true/" .runner
+    elif ! grep -q "\"disableUpdate\": *true" .runner; then sed -i "0,/{/s//{\n  \"disableUpdate\": true,/" .runner; fi'
+}
+
+# Runner folder $1 (account $2) as it was before its switch: every item of .factory-old back in place (what stood there
+# goes), the items it did not have removed, its « .runner » back.
+undo_switch() {
+  switch_step undo "$1" "$2"
+  in_dir_as "$2" "$1" bash -c 'if [ -e .runner.factory-old ]; then mv -f .runner.factory-old .runner; fi'
+  switch_step drop "$1" "$2"
+}
+
+# The switch of runner folder $1 (account $2) is over: its old software and its « .runner » backup go.
+finish_switch() {
+  switch_step drop "$1" "$2"
+  in_dir_as "$2" "$1" rm -f .runner.factory-old
+}
+
+# Moves runner $2 (GitHub id $1, folder $3, service $4, account $5) to the shared copy. SWITCH_RESULT: « switched », or
+# « busy » when it is still busy with a job after IDLE_WAIT (its labels back, nothing else changed). A runner that does
+# not come back online is put back as it was and started again, then the command stops naming it.
+switch_one() {
+  local id=$1 name=$2 dir=$3 unit=$4 owner=$5 labels shared stage items e others=()
+  SWITCH_RESULT=""
+  shared=$(shared_copy)
+  RUNNER_LIST=$(list_runners)
+  labels=$(custom_labels "$(github_line "$name" | awk '{ print $3 }')")
+  # Written before anything changes: from here on, a cut run is finished or undone by the next one (resume_switches).
+  printf '%s %s\n%s\n' "$REPO" "$name" "$labels" | root tee "$STATE_DIR/switch-$id" >/dev/null
+  root chmod 600 "$STATE_DIR/switch-$id"
+  # Drained: no new job comes to it; the one it may be running ends before it is stopped.
+  if [ -n "$labels" ]; then gh api -X DELETE "repos/$REPO/actions/runners/$id/labels" >/dev/null; fi
+  wait_idle "$name"
+  if [ "$IDLE" != 1 ]; then
+    restore_labels "$id" "$labels"
+    root rm -f "$STATE_DIR/switch-$id"
+    SWITCH_RESULT=busy
+    return 0
+  fi
+  root systemctl stop "$unit"
+  # GitHub lists it offline before it is started again: an « online » read after the start is the new start's.
+  wait_online "$name" offline
+  items=$(software_items "$shared" "$dir")
+  # shellcheck disable=SC2086
+  set -f; set -- $items; set +f
+  switch_step aside "$dir" "$owner" "$@"
+  stage=$(root_stage)
+  switch_step link "$dir" "$owner" "$shared" "$stage"
+  root rm -rf "$stage"
+  for e in "$@"; do case "$e" in bin|externals) ;; *) others+=("$e") ;; esac; done
+  if [ "${#others[@]}" -gt 0 ]; then
+    # shellcheck disable=SC2016
+    in_dir_as "$owner" "$dir" bash -c 'set -e; s=$1; shift; for e; do if [ "$e" = runsvc.sh ]; then cp --preserve=mode -- "$s/bin/runsvc.sh" runsvc.sh; else cp -R --preserve=mode -- "$s/$e" "$e"; fi; done' _ "$shared" "${others[@]}"
+  fi
+  no_self_update "$dir" "$owner"
+  switch_step done "$dir" "$owner"
+  root systemctl start "$unit" || true
+  wait_online "$name"
+  if [ "$ONLINE" = 1 ]; then
+    finish_switch "$dir" "$owner"
+    restore_labels "$id" "$labels"
+    root rm -f "$STATE_DIR/switch-$id"
+    SWITCH_RESULT=switched
+    return 0
+  fi
+  root systemctl stop "$unit" || true
+  undo_switch "$dir" "$owner"
+  root systemctl start "$unit" || true
+  wait_online "$name"
+  restore_labels "$id" "$labels"
+  root rm -f "$STATE_DIR/switch-$id"
+  if [ "$ONLINE" = 1 ]; then
+    die "Le runner $name n'est pas revenu en ligne avec le logiciel partagé : je l'ai remis comme avant, il est de nouveau en ligne, et je m'arrête là. Les runners déjà passés le restent. Relancez la commande ; si cela recommence, signalez-le."
+  fi
+  die "Le runner $name n'est pas revenu en ligne avec le logiciel partagé : je l'ai remis comme avant et redémarré, mais il n'est toujours pas en ligne. Je m'arrête là, les runners déjà passés le restent. Regardez-le dans les réglages du projet (https://github.com/$REPO/settings/actions/runners) ; si cela dure, signalez-le."
+}
+
+# Finishes or undoes the switch of runner $2 (GitHub id $1) that a run cut off, then gives its custom labels $3 back
+# (« keep »: none saved, labels left as GitHub has them).
+resume_one() {
+  local id=$1 name=$2 labels=$3 dir owner unit state now
+  dir=$(local_dir "$name")
+  if [ -n "$dir" ]; then
+    owner=$(root stat -c %U "$dir" 2>/dev/null || true)
+    unit=$(runner_unit "$dir" "$name")
+    state=$(switch_step state "$dir" "$owner")
+    now=$(runner_now "$name")
+    if [ "$state" = done ] && [ "${now% *}" = online ]; then
+      finish_switch "$dir" "$owner"
+      ok "Runner $name : passage au logiciel partagé interrompu la dernière fois, terminé"
+    elif [ "$state" != none ]; then
+      if [ -n "$unit" ]; then root systemctl stop "$unit" || true; fi
+      undo_switch "$dir" "$owner"
+      if [ -n "$unit" ]; then root systemctl start "$unit" || true; fi
+      warn "Runner $name : passage au logiciel partagé interrompu la dernière fois, remis comme avant"
+    else
+      # Cut before its software was touched, or after its old software was deleted.
+      in_dir_as "$owner" "$dir" rm -f .runner.factory-old
+      if [ "${now% *}" != online ] && [ -n "$unit" ]; then root systemctl start "$unit" || true; fi
+      if on_current "$dir"; then ok "Runner $name : passage au logiciel partagé interrompu la dernière fois, terminé"
+      else warn "Runner $name : passage au logiciel partagé interrompu la dernière fois, remis comme avant"; fi
+    fi
+  fi
+  if [ "$labels" != keep ] && [ -n "$(github_line "$name")" ]; then restore_labels "$id" "$labels"; fi
+}
+
+# Switches a run cut off: first thing after GitHub's list is read, before anything else is changed. The state files of
+# this project, then the « .factory-old » folders of its runners with none (only their first line is read for another
+# project's state files: they are never touched).
+resume_switches() {
+  local f id repo name labels resumed=" " rid rname rest
+  while IFS= read -r f <&4; do
+    [ -n "$f" ] || continue
+    id=${f##*/switch-}
+    case "$id" in ''|*[!0-9]*) continue ;; esac
+    read -r repo name <<EOF
+$(root head -n 1 "$f" 2>/dev/null || true)
+EOF
+    [ "$repo" = "$REPO" ] && [ -n "$name" ] || continue
+    labels=$(root sed -n 2p "$f" 2>/dev/null || true)
+    resume_one "$id" "$name" "$labels"
+    root rm -f "$f"
+    resumed="$resumed$name "
+  done 4<<EOF
+$(root find "$STATE_DIR" -mindepth 1 -maxdepth 1 -type f -name 'switch-*' 2>/dev/null || true)
+EOF
+  while read -r rid rname rest <&4; do
+    [ -n "$rid" ] || continue
+    case "$resumed" in *" $rname "*) continue ;; esac
+    f=$(local_dir "$rname")
+    if [ -n "$f" ] && root test -d "$f/.factory-old"; then resume_one "$rid" "$rname" keep; fi
+  done 4<<EOF
+$RUNNER_LIST
+EOF
+  RUNNER_LIST=$(list_runners)
+}
+
+# Moves the project's factory runners that are not on the current shared copy to it, one at a time (code runners, then
+# key runners), then says how many moved and the room gained, and names those left for the next run.
+switch_runners() {
+  local plan action id name dir unit owner kind pass total=0 gain=0 count=0 switched=0 left="" g
+  plan=$(switch_candidates)
+  [ -n "$plan" ] || return 0
+  say "Logiciel partagé des runners de $REPO"
+  while IFS='	' read -r action id name dir unit owner kind <&4; do
+    case "$action" in
+      skip)
+        case "$name" in
+          root) warn "Runner $id installé par l'administrateur : je n'y touche pas, il garde son propre logiciel" ;;
+          nounit) warn "Runner $id sans démarrage automatique connu : je n'y touche pas, il garde son propre logiciel" ;;
+          account) warn "Runner $id sous un compte qui a trop de droits : je n'y touche pas, il garde son propre logiciel" ;;
+          disk) warn "Runner $id sur un autre disque que le logiciel partagé : il garde son propre logiciel" ;;
+        esac ;;
+      switch)
+        if [ "$kind" = factory ]; then count=$((count + 1)); total=$((total + $(gain_kb "$dir")))
+        else warn "Runner $name installé à la main : je n'y touche pas"; fi ;;
+    esac
+  done 4<<EOF
+$plan
+EOF
+  [ "$count" -gt 0 ] || return 0
+  echo "  $count runners passent à la copie partagée, un à la fois, chacun une fois sa tâche finie (place gagnée : $(in_go "$total"))"
+  for pass in code key; do
+    while IFS='	' read -r action id name dir unit owner kind <&4; do
+      [ "$action" = switch ] && [ "$kind" = factory ] || continue
+      case "$dir" in "$KEY_HOME"/*) [ "$pass" = key ] || continue ;; *) [ "$pass" = code ] || continue ;; esac
+      g=$(gain_kb "$dir")
+      switch_one "$id" "$name" "$dir" "$unit" "$owner"
+      if [ "$SWITCH_RESULT" = switched ]; then
+        switched=$((switched + 1)); gain=$((gain + g)); CHANGED=1
+        ok "Runner $name passé à la copie partagée"
+      else
+        left="$left $name"
+        warn "Runner $name occupé par une tâche depuis trop longtemps : je n'y ai pas touché, ce sera fait à la prochaine relance"
+      fi
+    done 4<<EOF
+$plan
+EOF
+  done
+  if [ "$switched" = 1 ]; then ok "1 runner passé à la copie partagée, $(in_go "$gain") gagnés"
+  else ok "$switched runners passés à la copie partagée, $(in_go "$gain") gagnés"; fi
+  if [ -n "$left" ]; then warn "À faire à la prochaine relance de la commande :$left"; fi
+}
+
 main() {
   check_machine
+  take_run_lock
   need_gh
   local old_light=0 arg
-  local additions key_additions
+  local additions key_additions switches
   REPO=""
   for arg in "$@"; do
     case "$arg" in
@@ -1093,6 +1503,8 @@ main() {
   CHANGED=0
   pick_user
   runner_names
+  # A switch to the shared copy that an earlier run left half-way is finished or undone before anything else.
+  resume_switches
   # What an earlier install left behind goes first, even on a disk too full to add anything: it frees room, which
   # the check below then counts (installs cut by this version, then by earlier ones).
   clean_half_installed
@@ -1106,13 +1518,15 @@ main() {
   # An assignment, not an argument: a failed count stops the script (set -e ignores a failing « $(…) » argument).
   additions=$(count_additions)
   key_additions=$(count_additions key)
-  check_space "$additions" 0 "$key_additions"
+  switches=$(count_switches)
+  check_space "$additions" "$switches" "$key_additions"
   ensure_user
   ensure_key_user
   install_software
-  if [ "$additions" -gt 0 ]; then ensure_shared_copy; fi
+  if [ "$additions" -gt 0 ] || [ "$switches" -gt 0 ]; then ensure_shared_copy; fi
   ensure_runners
   ensure_key_runners
+  switch_runners
   verify_separation
   local here=$((WANTED + KEYS_HERE)) missing=$((WANTED_KEYS - KEYS_HERE))
   if [ "$CHANGED" = 0 ]; then ok "Rien à ajouter : le projet a déjà ses $here runners sur ce serveur"; fi
