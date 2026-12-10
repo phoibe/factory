@@ -1,8 +1,9 @@
 // The factory's invisible notes (`<!-- factory-… -->`) steer it: block a card, resume one, skip a step. On a public
 // project anyone can write a comment that carries them (issue #339), so only the notes of trusted authors count:
-// the owner, the people GitHub lists as the repository's collaborators or its organisation's members, and the
-// factory's own bots (the relay posts as github-actions[bot], the agent as the owner or as claude[bot]). Shared by
-// the relay and the panel (copied next to it by SHARED in scripts/stamp-panel.mjs).
+// the owner, the `OWNER` association, a member or collaborator who can write in the project (issue #738: on an
+// organisation's project, one who can only read or triage is downgraded to READ_ONLY by writersOnly below before trust
+// is looked at), and the factory's own bots (the relay posts as github-actions[bot], the agent as the owner or as
+// claude[bot]). Shared by the relay and the panel (copied next to it by SHARED in scripts/stamp-panel.mjs).
 const BOTS = ['github-actions[bot]', 'claude[bot]'];
 const ROLES = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 // An unterminated one is taken out to the end of the text: GitHub hides it all the same, and a reader that looks only
@@ -22,6 +23,58 @@ export function trustedAuthor(comment, owner) {
 export function trustedCard(issue, owner) {
   if (!issue || issue.untrusted) return false;
   return !('user' in issue) || trustedAuthor(issue, owner);
+}
+
+// Issue #738: the association given to a member or collaborator GitHub says can only read (or triage) the project.
+// No role set contains it, so such an author is an outsider everywhere the factory tells one apart.
+export const READ_ONLY = 'READ_ONLY';
+const WRITE = ['admin', 'maintain', 'write'];
+// GitHub's answer to « what can this person do here? » (collaborators/<login>/permission): only write, maintain or
+// admin count, in `permission` or in `role_name` (a custom role built on write says write in `permission`).
+export function canWrite(answer) {
+  return WRITE.includes(answer?.permission) || WRITE.includes(answer?.role_name);
+}
+
+const isBot = (user) => /\[bot\]$/i.test(String(user?.login || '')) || user?.type === 'Bot';
+// A member or collaborator whose right to write must be asked: never the owner, nor a bot (they stay as today).
+const isCandidate = (v, owner) => v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype
+  && typeof v.user?.login === 'string' && v.user.login && ['MEMBER', 'COLLABORATOR'].includes(v.author_association)
+  && v.user.login.toLowerCase() !== String(owner || '').toLowerCase() && !isBot(v.user);
+
+function candidates(data, owner, out) {
+  if (Array.isArray(data)) { for (const v of data) candidates(v, owner, out); return out; }
+  if (!data || typeof data !== 'object' || Object.getPrototypeOf(data) !== Object.prototype) return out;
+  if (isCandidate(data, owner)) out.add(data.user.login.toLowerCase());
+  for (const v of Object.values(data)) candidates(v, owner, out);
+  return out;
+}
+
+function downgrade(data, owner, readOnly) {
+  if (Array.isArray(data)) {
+    let changed = false;
+    const out = data.map((v) => { const c = downgrade(v, owner, readOnly); if (c !== v) changed = true; return c; });
+    return changed ? out : data;
+  }
+  if (!data || typeof data !== 'object' || Object.getPrototypeOf(data) !== Object.prototype) return data;
+  let out = null;
+  if (isCandidate(data, owner) && readOnly.has(data.user.login.toLowerCase())) out = { ...data, author_association: READ_ONLY };
+  for (const [k, v] of Object.entries(data)) {
+    const c = downgrade(v, owner, readOnly);
+    if (c !== v) (out ||= { ...data })[k] = c;
+  }
+  return out || data;
+}
+
+// Issue #738: every author of `data` (walked like trustBodies) who is a member or collaborator is asked once
+// (`isWriter(login)`, all at once); one who cannot write comes back as a copy with READ_ONLY as association. Never
+// mutates: the same reference comes back when nothing changed. A rejection of `isWriter` is passed on (nobody is
+// trusted by default).
+export async function writersOnly(data, owner, isWriter) {
+  const logins = [...candidates(data, owner, new Set())];
+  if (!logins.length) return data;
+  const answers = await Promise.all(logins.map((l) => isWriter(l)));
+  const readOnly = new Set(logins.filter((_, i) => answers[i] !== true));
+  return readOnly.size ? downgrade(data, owner, readOnly) : data;
 }
 
 // Taken out until none is left: removing one note must not join the text around it into another.
