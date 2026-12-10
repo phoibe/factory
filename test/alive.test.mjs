@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { aliveAt, markAlive, runOf, beatDue, heartbeat, beat, beatAndStamp, SESSION_MARKER, BEAT_MINUTES } from '../agent/scripts/alive.mjs';
+import { aliveAt, markAlive, markPhase, phaseOf, PHASE_OF_TASK, runOf, beatDue, heartbeat, beat, beatAndStamp, SESSION_MARKER, BEAT_MINUTES } from '../agent/scripts/alive.mjs';
 import { SESSION_MARKER as RELAY_MARKER } from '../scripts/lib/labels.mjs';
 
 const MIN = 60_000;
@@ -123,6 +123,91 @@ for (const [what, gh, most] of [
     const launch = (run, iso, stamp) => { beats++; beatAndStamp({ ...run, iso, stamp }, gh); };
     const t0 = Date.parse('2026-11-16T18:00:00Z');
     // 60 tool calls in 10 minutes, one every 10 seconds.
+    for (let i = 0; i < 60; i++) heartbeat({ session, journalFile, now: t0 + i * 10_000, launch });
+    assert.ok(beats <= most, `${beats} beats in 10 minutes`);
+  });
+}
+
+// Issue #770: the agent's phase in its build, derived from the sub-agents it launches (no instruction to follow).
+const line = (o) => JSON.stringify(o);
+const RUN = line({ t: '2026-12-10T10:00:00.000Z', kind: 'run', stage: 'build', issue: 7, pr: null, repo: 'phoibe/app' });
+const agent = (t, task) => line({ t, kind: 'agent', model: null, role: 'code', task, label: 'x' });
+
+test('phaseOf follows the sub-agents of a build', () => {
+  const plan = [RUN, agent('2026-12-10T10:01:00.000Z', 'plan')];
+  assert.deepEqual(phaseOf(plan.join('\n')), { phase: 'plan', at: '2026-12-10T10:01:00.000Z' });
+  const build = [...plan, agent('2026-12-10T10:05:00.000Z', 'build'), agent('2026-12-10T10:09:00.000Z', 'build'), line({ t: '2026-12-10T10:10:00.000Z', kind: 'test', ok: true })];
+  assert.deepEqual(phaseOf(build.join('\n')), { phase: 'ecriture', at: '2026-12-10T10:05:00.000Z' });
+  const review = [...build, agent('2026-12-10T10:20:00.000Z', 'final-review')];
+  assert.deepEqual(phaseOf(review.join('\n')), { phase: 'relecture', at: '2026-12-10T10:20:00.000Z' });
+  const shots = [...review, line({ t: '2026-12-10T10:30:00.000Z', kind: 'shots' })];
+  assert.deepEqual(phaseOf(shots.join('\n')), { phase: 'captures', at: '2026-12-10T10:30:00.000Z' });
+  // A small request has no plan: the fast lane starts at « écriture ».
+  assert.deepEqual(phaseOf([RUN, line({ t: '2026-12-10T10:02:00.000Z', kind: 'lane', lane: 'fast' })].join('\n')), { phase: 'ecriture', at: '2026-12-10T10:02:00.000Z' });
+  assert.equal(PHASE_OF_TASK['review-fix'], 'relecture');
+});
+
+test('phaseOf says nothing outside a build, nor from an earlier run', () => {
+  const grilling = line({ t: '2026-12-10T09:00:00.000Z', kind: 'run', stage: 'grilling', issue: 7, pr: null, repo: 'phoibe/app' });
+  assert.equal(phaseOf([grilling, agent('2026-12-10T09:01:00.000Z', 'plan')].join('\n')), null);
+  assert.equal(phaseOf([RUN, agent('2026-12-10T10:01:00.000Z', 'plan'), grilling].join('\n')), null);
+  assert.equal(phaseOf([RUN, agent('2026-12-10T10:01:00.000Z', 'unknown-kind')].join('\n')), null);
+  assert.equal(phaseOf(''), null);
+  assert.equal(phaseOf('not json\n{'), null);
+});
+
+test('a phase note is written once and replaced in place', () => {
+  const first = markPhase('note', 'plan', '2026-12-10T10:01:00.000Z');
+  assert.match(first, /<!-- factory-phase plan 2026-12-10T10:01:00.000Z -->/);
+  const second = markPhase(first, 'relecture', '2026-12-10T10:20:00.000Z');
+  assert.equal(second.match(/factory-phase/g).length, 1);
+  assert.match(second, /<!-- factory-phase relecture 2026-12-10T10:20:00.000Z -->/);
+  assert.ok(second.startsWith('note'));
+});
+
+test('a new phase launches a beat at once; the same phase waits for the usual ten minutes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'alive-'));
+  const journalFile = join(dir, 'j.jsonl');
+  const session = `phase-${process.pid}-${Math.random().toString(36).slice(2)}`;
+  const launched = [];
+  const launch = (run, iso, stamp) => { launched.push(run); beatAndStamp({ ...run, iso, stamp }, okGh); };
+  const t0 = Date.parse('2026-12-10T10:00:00Z');
+  writeFileSync(journalFile, [RUN, agent('2026-12-10T10:01:00.000Z', 'plan')].join('\n') + '\n');
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 2 * MIN, launch }), true);
+  assert.equal(launched.at(-1).phase, 'plan');
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 3 * MIN, launch }), false, 'same phase, fresh beat');
+  writeFileSync(journalFile, [RUN, agent('2026-12-10T10:01:00.000Z', 'plan'), agent('2026-12-10T10:03:30.000Z', 'build')].join('\n') + '\n');
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 4 * MIN, launch }), true, 'new phase');
+  assert.deepEqual([launched.at(-1).phase, launched.at(-1).phaseAt], ['ecriture', '2026-12-10T10:03:30.000Z']);
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 5 * MIN, launch }), false);
+});
+
+test('the beat writes the sign of life and the phase in the same edit', () => {
+  const calls = [];
+  const gh = (args) => { calls.push(args); return okGh(args); };
+  beat({ repo: 'phoibe/app', issue: 7, iso: '2026-12-10T10:05:00.000Z', phase: 'relecture', phaseAt: '2026-12-10T10:04:00.000Z' }, gh);
+  const body = calls.find((a) => a.includes('PATCH'))[5];
+  assert.equal(aliveAt(body), Date.parse('2026-12-10T10:05:00.000Z'));
+  assert.match(body, /<!-- factory-phase relecture 2026-12-10T10:04:00.000Z -->/);
+  // Without a phase, the edit is as before.
+  calls.length = 0;
+  beat({ repo: 'phoibe/app', issue: 7, iso: '2026-12-10T10:05:00.000Z' }, gh);
+  assert.doesNotMatch(calls.find((a) => a.includes('PATCH'))[5], /factory-phase/);
+});
+
+// A phase that cannot be told (GitHub down, no « Dernier lancement » comment) does not make a beat at every tool call.
+for (const [what, gh, most] of [
+  ['the card has no « Dernier lancement » comment', (a) => (a.includes('PATCH') ? '{}' : '[]'), 1],
+  ['GitHub is down', () => { throw new Error('gh: 502'); }, 5],
+]) {
+  test(`no beat storm for a phase when ${what}`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alive-'));
+    const journalFile = join(dir, 'j.jsonl');
+    writeFileSync(journalFile, [RUN, agent('2026-12-10T10:01:00.000Z', 'build')].join('\n') + '\n');
+    const session = `pstorm-${process.pid}-${Math.random().toString(36).slice(2)}`;
+    let beats = 0;
+    const launch = (run, iso, stamp) => { beats++; beatAndStamp({ ...run, iso, stamp }, gh); };
+    const t0 = Date.parse('2026-12-10T10:02:00Z');
     for (let i = 0; i < 60; i++) heartbeat({ session, journalFile, now: t0 + i * 10_000, launch });
     assert.ok(beats <= most, `${beats} beats in 10 minutes`);
   });
