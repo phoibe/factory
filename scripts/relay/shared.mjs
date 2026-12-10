@@ -135,8 +135,8 @@ export function vercelPreview(comments) {
   if (!/Ready\]\(|\/ready\.svg/i.test(body)) return null;
   return /\[Preview\]\((https:\/\/[^)\s]+)\)/.exec(body)?.[1] || null;
 }
-// Files a documentation PR may carry: the glossary and the decision records, nothing else.
-export const isDocFile = (f) => /^(GLOSSARY(-MAP)?\.md|docs\/adr\/[^/]+\.md)$/.test(f);
+// Files a documentation PR may carry: the glossary and the decision records, nothing else (defined in lib/mix.mjs).
+export { isDocFile } from '../lib/mix.mjs';
 // A change's title without its leading tags (« [WIP] ») and technical prefix (« feat: », « fix(menu) : ») nor a trailing « (#12) » (issue #440).
 export const plainTitle = (title) => String(title || 'Modification').replace(/^\s*(?:\[[^\]]*\]\s*)*/, '').replace(/^(?:(?:feat|fix)\s*(?:\([^)]*\))?\s*!?\s*:|(?:feat|fix|chore|docs|refactor|test|perf|style|build|ci|revert)(?:\([^)]*\))?!?:)\s*/i, '').replace(/\s*\(#\d+\)\s*$/, '').trim() || 'Modification';
 // The first line of a release message: what left, with its version number when it has one (issue #440).
