@@ -1,0 +1,4 @@
+{"t":"2026-12-10T14:57:36.569Z","kind":"run","stage":"grilling","issue":783,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"},"economy":true}
+{"t":"2026-12-10T14:58:03.818Z","kind":"agent","model":"opus","effort":"high","role":"plan","up":true,"task":"questions","label":"Demande 783","id":"toolu_01MBunfH8VeHBrMMVTuJ95aj"}
+{"t":"2026-12-10T14:58:11.837Z","kind":"skill","name":"grilling","id":"toolu_01PV8AgYdmnZJ21ZjayZ7GF1"}
+{"t":"2026-12-10T14:58:12.038Z","kind":"skill","name":"domain-modeling","id":"toolu_01MpVCvM6QZzsVu62LaFRzjn"}
