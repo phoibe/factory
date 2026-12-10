@@ -1664,6 +1664,16 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(after.code, 0, after.out);
   });
 
+  test('one runner to move is announced in the singular', async () => {
+    const first = await run(['phoibe/prive']);
+    assert.equal(first.code, 0, first.out);
+    privateCopy(first.fake, runnerDirs(first.fake, 'phoibe-prive')[0]);
+    const r = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /\b1 runner passe à la copie partagée/, r.out);
+    assert.doesNotMatch(r.out, /\b1 runners\b/, r.out);
+  });
+
   // Issue #748, task 3: runners installed by hand move to the shared copy only after the owner's « oui ».
   const handRunners = '91 pulsar-dev-prive self-hosted,pulsar-dev online\n';
   const handDir = (fake) => join(fake, 'elsewhere', 'gh-runner', 'appli');
@@ -1682,6 +1692,8 @@ describe('dev-server.sh', { concurrency: true }, () => {
   // What must never change for a hand-installed runner: its service and the firewall (and, unless switched, its folder).
   const handState = (fake) => ({ unit: readFileSync(join(fake, 'systemd', handUnit), 'utf8'), firewall: readFileSync(join(fake, 'firewall'), 'utf8') });
   const asked = (out) => /« oui »/.test(out);
+  // No firewall command ever runs (fake iptables, nft, ufw and firewall-cmd on PATH log every call).
+  const noFirewall = (log, what = '') => assert.doesNotMatch(log, /^(iptables|nft|ufw|firewall-cmd)\b/m, `${what}\n${log}`);
 
   test('only « oui » is a yes, whatever its case and the spaces around it; anything else, or no answer, is a no that stops nothing', async () => {
     const r = await sourced(`for a in oui Oui "  OUI " o yes non ""; do if printf '%s\\n' "$a" | ask_yes Q 2>/dev/null; then echo "Y[$a]"; else echo "N[$a]"; fi; done; if ask_yes Q </dev/null 2>/dev/null; then echo Y-eof; else echo N-eof; fi; echo end`);
@@ -1704,6 +1716,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
       assert.match(r.out, /C'est prêt/);
       assert.deepEqual(snapshot(dir), before, JSON.stringify(answers));
       assert.deepEqual(handState(fake), state);
+      noFirewall(r.log, JSON.stringify(answers));
       assert.doesNotMatch(r.log, /^gh api -X (DELETE|PUT) repos\/phoibe\/prive\/actions\/runners\/91\/labels/m);
       assert.doesNotMatch(r.log, /^systemctl (stop|start|disable)\b.*pulsar-dev-prive/m);
       assert.match(lineOf(r.runners, 'pulsar-dev-prive'), / online$/);
@@ -1729,6 +1742,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
       assert.equal(statSync(join(dir, 'externals', 'node24', 'bin', 'node')).ino, statSync(join(fake, 'shared', '2.329.0', 'externals', 'node24', 'bin', 'node')).ino);
       assert.equal(lineOf(r.runners, 'pulsar-dev-prive').split(' ').slice(2, 4).join(' '), `${labels} online`);
       assert.deepEqual(handState(fake), state);
+      noFirewall(r.log);
       assert.equal(readFileSync(join(dir, '.runner'), 'utf8').replace(/\s*"disableUpdate": true,/, ''), dotRunner);
       assert.match(readFileSync(join(dir, '.runner'), 'utf8'), /"disableUpdate": true/);
       assert.equal(readFileSync(join(dir, '_work', 'keep'), 'utf8'), 'job');
@@ -1779,6 +1793,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
       assert.ok(!asked(r.out), `${what}\n${r.out}`);
       assert.deepEqual(snapshot(dir), before, what);
       assert.deepEqual(handState(fake), state, what);
+      noFirewall(r.log, what);
       assert.doesNotMatch(r.log, /^gh api -X (DELETE|PUT) repos\/phoibe\/prive\/actions\/runners\/91\/labels/m, what);
       assert.doesNotMatch(r.log, /^systemctl (stop|start)\b.*pulsar-dev-prive/m, what);
     }
@@ -1820,6 +1835,14 @@ test('the French guide gives the command and says what to expect, without techni
   const owner = guide.split('## Pour la technique')[0];
   assert.doesNotMatch(owner, /timer|df |\bvariable\b/i);
   assert.match(readFileSync('outils/LISEZMOI.txt', 'utf8'), /serveur-de-dev/);
+});
+
+test('the French guide tells there is one shared copy of the runner software, updated by relaunching the command', () => {
+  const guide = readFileSync('docs/serveur-de-dev.md', 'utf8');
+  const [owner, tech = ''] = guide.split('## Pour la technique');
+  for (const words of [/copie partagée/, /« oui »/, /une seule copie/i, /relancez la commande/]) assert.match(owner, words);
+  assert.doesNotMatch(owner, /lien dur|hard link|inode|disableupdate|systemd/i);
+  for (const words of [/factory-runner-software/, /cp -al/, /--disableupdate/, /\.factory-old/, /switch-/, /\.switch\//]) assert.match(tech, words);
 });
 
 test('the French guide tells the machine is reserved for one pass at a time, and how to see who holds it', () => {

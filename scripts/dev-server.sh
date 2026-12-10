@@ -16,6 +16,8 @@
 # La première fois, il installe ce qu'il faut (GitHub CLI, Node.js, logiciels des contrôles avec navigateur).
 # Il peut être relancé autant de fois que voulu : il n'ajoute que ce qui manque, sans doublon.
 # Les runners vont chercher leur travail chez GitHub : rien à ouvrir sur le serveur (il reste derrière Tailscale).
+# Tous les runners se servent d'une seule copie du logiciel des runners, partagée et à l'administrateur, et ne se mettent
+# plus à jour seuls : quand GitHub publie une nouvelle version, relancez cette commande pour chaque projet privé.
 set -euo pipefail
 # A failure inside « $(…) » stops the script too (bash leaves it running by default).
 shopt -s inherit_errexit
@@ -1512,7 +1514,8 @@ EOF
     fi
   fi
   [ "$count" -gt 0 ] || return 0
-  echo "  $count runners passent à la copie partagée, un à la fois, chacun une fois sa tâche finie (place gagnée : $(in_go "$total"))"
+  if [ "$count" = 1 ]; then echo "  1 runner passe à la copie partagée, une fois sa tâche finie (place gagnée : $(in_go "$total"))"
+  else echo "  $count runners passent à la copie partagée, un à la fois, chacun une fois sa tâche finie (place gagnée : $(in_go "$total"))"; fi
   for pass in code key hand; do
     [ "$pass" != hand ] || [ "$hand_ok" = 1 ] || continue
     while IFS='	' read -r action id name dir unit owner kind <&4; do
