@@ -187,9 +187,9 @@ ou pas de réponse, le laisse arrêté et rien n'est enlevé. Si une version plu
 la liste, la commande vous repose la question en marquant le nouveau lieu ; sans « oui », le ménage continue avec la
 liste que vous aviez acceptée.
 
-**Quand il passe.** Une fois par jour, chaque nuit (à partir de 2 h du matin, heure du serveur) ; si le serveur était
-éteint cette nuit-là, le passage se fait plus tard dans la journée, dès qu'il est rallumé. Et une fois de plus dès que
-la place libre passe sous 15 %.
+**Quand il passe.** Une fois chaque nuit, entre 2 h et 6 h du matin (heure du serveur), jamais en pleine journée : après
+votre « oui », le premier passage a donc lieu la nuit suivante. Si le serveur était éteint cette nuit-là, le passage
+attend la nuit suivante. Et une fois de plus, à toute heure, dès que la place libre passe sous 15 %.
 
 **Où le voir.** Le panneau montre le dernier ménage à côté de la place libre (« Paramètres », section « Machine des
 tâches », et le bandeau quand la place manque) : « Dernier ménage le 9 décembre : 1,2 Go libérés. ». Le détail de
@@ -418,8 +418,8 @@ même commande.
   propriété de root, son empreinte sha256 épinglée dans `dev-server.sh` par `CLEANUP_SHA256`) est lancé toutes les
   15 minutes par `factory-dev-cleanup-code.timer` et `factory-dev-cleanup-keys.timer`, sous le compte du code et
   sous celui des clés (jamais root ni le propriétaire, `NoNewPrivileges=yes`, `Nice=19`, `IOSchedulingClass=idle`,
-  écriture limitée par `ReadWritePaths`). À chaque tour, il décide seul : un passage de nuit par jour à partir de
-  2 h, un passage dès que la place libre passe sous 15 % (un seul par baisse). Les réglages de chaque compte sont
+  écriture limitée par `ReadWritePaths`). À chaque tour, il décide seul : un passage par nuit entre 2 h et 6 h
+  (une nuit manquée attend la suivante), un passage dès que la place libre passe sous 15 % (un seul par baisse). Les réglages de chaque compte sont
   `cleanup-code.json` et `cleanup-keys.json` (root, `640`), l'accord du propriétaire `cleanup-approved` (root, `644`,
   le numéro de version de la liste acceptée ; `0` ou absent : rien n'est enlevé). Le dernier usage d'un outil, d'un
   navigateur ou d'une base est la date de dernière lecture de ses fichiers : sur un disque monté `noatime`, ces lieux

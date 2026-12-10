@@ -2084,7 +2084,11 @@ test('the French guide tells the machine is reserved for one pass at a time, and
 test('the French guide explains the cleanup in plain words', () => {
   const guide = readFileSync('docs/serveur-de-dev.md', 'utf8');
   const [owner, tech = ''] = guide.split('## Pour la technique');
-  for (const words of [/ménage automatique/i, /passage à blanc/, /« oui »/, /chaque nuit/, /15 %/, /--sans-menage/, /7 jours/, /30 jours/, /chaque nuit[^.]*plus tard/s]) assert.match(owner, words);
+  for (const words of [/ménage automatique/i, /passage à blanc/, /« oui »/, /chaque nuit/, /15 %/, /--sans-menage/, /7 jours/, /30 jours/]) assert.match(owner, words);
+  // The night pass runs only between 2 h and 6 h; a night missed waits for the next one, never a daytime catch-up.
+  assert.match(owner, /chaque nuit[^.]*2 h[^.]*6 h/s);
+  assert.match(owner, /nuit suivante/);
+  assert.doesNotMatch(owner, /plus tard dans la journée/);
   // The new section names no project of the owner.
   const at = owner.indexOf('## Le ménage automatique');
   assert.ok(at > 0);

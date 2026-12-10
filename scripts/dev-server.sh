@@ -48,7 +48,7 @@ DISK_VAR=FACTORY_DEV_DISK
 # The cleanup of the server (issue #749): one module of the factory, taken from its stable branch and installed by root
 # only when its bytes have this hash (a module that moved on stable waits for the dev-server.sh of the same commit).
 CLEANUP_URL=${DEV_SERVER_CLEANUP_URL:-https://raw.githubusercontent.com/phoibe/factory/stable/scripts/server-cleanup.mjs}
-CLEANUP_SHA256=260879702a3ed665032c89834bc0f3ede4e2fcf7ac8375ec52e51c61596262df
+CLEANUP_SHA256=eecbbeb9a91b7fdeac719afbbf986c1664ed82d39860d4b3358eb9c1a12d4298
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1
@@ -1045,7 +1045,7 @@ install_disk_report() {
 }
 
 # ---- Ménage (issue #749) ------------------------------------------------------------------------
-# The server cleans a closed list of places by itself (each night, and when its free space drops under 15 %), as the
+# The server cleans a closed list of places by itself (each night from 2 to 6, and under 15 % free space), as the
 # code account and as the key account, never as root nor as the owner. Everything that decides and removes is the
 # module server-cleanup.mjs; this command only installs it (root's), writes one settings file per account (root's),
 # the timers, and starts them once the owner saw the dry run and answered « oui ». Nothing here stops the command.
@@ -1308,7 +1308,7 @@ cleanup_dry_run_and_ask() {
   reasons=$(printf '%s' "$all" | jq -rs '[ .[].skipped[]?.reason? | strings ] | unique | join(" ")') || reasons=""
   say "Ménage automatique du serveur"
   echo "  Il enlève seulement des fichiers que les runners laissent derrière eux, sous les comptes des runners (jamais en"
-  echo "  administrateur ni dans votre compte), chaque nuit et quand la place libre passe sous 15 %."
+  echo "  administrateur ni dans votre compte), chaque nuit entre 2 h et 6 h et quand la place libre passe sous 15 %."
   if [ -z "$lines" ]; then
     echo "  Essai à blanc : aujourd'hui, il n'y aurait rien à enlever."
   else
@@ -1338,7 +1338,7 @@ EOF
     fi
     CLEANUP_APPROVED=$CLEANUP_VERSION
     cleanup_timers on
-    ok "Ménage automatique activé : un premier passage peut démarrer tout de suite, mais il n'enlève rien en dehors de la nuit ou d'une place libre sous 15 %"
+    ok "Ménage automatique activé : le premier passage aura lieu la nuit prochaine, entre 2 h et 6 h, ou plus tôt seulement si la place libre passe sous 15 %"
   elif [ "$CLEANUP_APPROVED" = 0 ]; then
     cleanup_timers off
     ok "Le ménage automatique reste arrêté : rien ne sera enlevé"

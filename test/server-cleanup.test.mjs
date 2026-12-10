@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import {
   LIST_VERSION, LOCATIONS, TEMP_QUIET_MS, TOOL_IDLE_DAYS, CACHE_IDLE_DAYS,
   measure, inventory, plan, removeAll, ownerDuplicates,
-  CLEANUP_LOW, freePercent, decideRun, busyRunners, machineHeld, noatimeMounts, mountPaths, main,
+  CLEANUP_LOW, NIGHT_END_HOUR, freePercent, decideRun, busyRunners, machineHeld, noatimeMounts, mountPaths, main,
 } from '../scripts/server-cleanup.mjs';
 
 const NOW = Date.parse('2026-12-10T03:00:00Z');
@@ -576,11 +576,29 @@ describe('tick', () => {
     assert.equal(r.run, 'nightly');
     assert.equal(r.state.lastNightly, TODAY);
     assert.equal(decideRun({ ...base0, hour: 2, state: r.state }).run, null);
-    assert.equal(decideRun({ ...base0, hour: 14, state: y }).run, 'nightly');
-    assert.equal(decideRun({ ...base0, hour: 14, state: {} }).run, 'nightly');
     const both = decideRun({ ...base0, hour: 4, free: 5, state: y });
     assert.equal(both.run, 'low');
     assert.equal(both.state.lastNightly, TODAY);
+  });
+
+  test('the night pass runs only in the night window, a missed night waits for the next one', () => {
+    assert.equal(NIGHT_END_HOUR, 6);
+    const y = { lastNightly: '2026-12-09', lowDone: false };
+    // Right after the owner's yes in the afternoon: nothing goes in daylight.
+    assert.equal(decideRun({ ...base0, hour: 15, state: {} }).run, null);
+    assert.equal(decideRun({ ...base0, hour: 15, state: {} }).state.lastNightly, null);
+    assert.equal(decideRun({ ...base0, hour: 14, state: y }).run, null);
+    assert.equal(decideRun({ ...base0, hour: 3, state: {} }).run, 'nightly');
+    assert.equal(decideRun({ ...base0, hour: 5, state: y }).run, 'nightly');
+    assert.equal(decideRun({ ...base0, hour: NIGHT_END_HOUR, state: y }).run, null);
+    assert.equal(decideRun({ ...base0, hour: 23, state: y }).run, null);
+    const r = decideRun({ ...base0, hour: 3, state: y });
+    assert.equal(r.run, 'nightly');
+    assert.equal(decideRun({ ...base0, hour: 4, state: r.state }).run, null);
+    // The low pass keeps running at any hour, without taking the night pass.
+    const low = decideRun({ ...base0, hour: 15, free: 10, state: y });
+    assert.equal(low.run, 'low');
+    assert.equal(low.state.lastNightly, '2026-12-09');
   });
 
   test('free percentage rounds like df', () => {

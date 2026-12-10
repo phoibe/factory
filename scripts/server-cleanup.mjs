@@ -28,8 +28,10 @@ export const GONE_QUIET_DAYS = 30;
 
 // A pass runs when the free room of the disk falls under this percentage (once per drop).
 export const CLEANUP_LOW = 15;
-// The night pass is due from this local hour on, once a day.
+// The night pass runs once a night, from NIGHT_HOUR up to (not including) NIGHT_END_HOUR, local time. Outside this
+// window no night pass: a missed night waits for the next one, nothing goes in daylight.
 export const NIGHT_HOUR = 2;
+export const NIGHT_END_HOUR = 6;
 const ERRORS_PER_UNIT = 20;
 
 const DAY_MS = 86_400_000;
@@ -372,8 +374,9 @@ export function freePercent({ blocks, bfree, bavail }) {
 }
 
 // Which pass to run now, if any, and the state to keep. Pure. Nothing without an approved list. Under CLEANUP_LOW %
-// free: one `low` pass per drop (lowDone is cleared once the room is back). From NIGHT_HOUR (local) on: one `nightly`
-// pass a day, a missed one runs later the same day. A `low` pass that falls when the night pass is due counts as it.
+// free: one `low` pass per drop (lowDone is cleared once the room is back), at any hour. Between NIGHT_HOUR and
+// NIGHT_END_HOUR (local): one `nightly` pass a night; a missed night waits for the next one, never in daylight. A `low`
+// pass that falls when the night pass is due counts as it.
 export function decideRun({ hour, today, state, free, approved }) {
   const next = {
     lastNightly: typeof state?.lastNightly === 'string' ? state.lastNightly : null,
@@ -383,7 +386,8 @@ export function decideRun({ hour, today, state, free, approved }) {
   const known = typeof free === 'number' && Number.isFinite(free);
   const low = known && free < CLEANUP_LOW;
   if (known && !low) next.lowDone = false;
-  const nightDue = Number.isInteger(hour) && hour >= NIGHT_HOUR && typeof today === 'string' && next.lastNightly !== today;
+  const nightDue = Number.isInteger(hour) && hour >= NIGHT_HOUR && hour < NIGHT_END_HOUR
+    && typeof today === 'string' && next.lastNightly !== today;
   if (low && !next.lowDone) {
     next.lowDone = true;
     if (nightDue) next.lastNightly = today;

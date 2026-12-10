@@ -40,7 +40,7 @@
 - **status.json**: `disk = { free, low, full, cleanup: { at: <ms epoch>, freed: <bytes> } | null }`; an unreadable or absent cleanup keeps the previous one.
 - **CLI** (`node server-cleanup.mjs <cmd> <arg>`; exit 0 = done, 2 = refused, 1 = failure):
   - `dry-run <conf>` → stdout JSON `{ "locations": [{ "id", "label", "since", "count", "bytes", "items": ["<short name>", …] }], "total": <bytes>, "skipped": [...] }`; removes nothing; appends a `dry` trace line.
-  - `tick <conf>` → decides (night / under 15 %), runs a pass or nothing; prints nothing on success.
+  - `tick <conf>` → decides (night / under 15 %), runs a pass or nothing; prints nothing on success. The `nightly` pass runs once a night, only inside the night window: local hour ≥ `NIGHT_HOUR` (2) and < `NIGHT_END_HOUR` (6); outside it no nightly pass, so after the « oui » the first one is the next night, and a night missed (server off) waits for the next night (no daytime catch-up). A pass deferred by a check pass is asked again on the next tick, still only inside the window. The `low` pass (under 15 %) runs at any hour, once per drop.
   - `measure-owner <home>` → stdout `{ "bytes", "count" }`: browsers and grype versions other than the highest of each, in that home, whatever their age; read-only.
   - `version` → stdout `LIST_VERSION` (digits only).
   - `dry-run`/`tick` refuse (exit 2, nothing done) when uid is 0 or the running user ≠ `conf.account`; `measure-owner` refuses uid 0.
@@ -122,7 +122,7 @@ Run: `node --test test/server-cleanup.test.mjs` — Expected: FAIL (module not f
 **Interfaces:**
 - Consumes: Task 1 exports.
 - Produces:
-  - `CLEANUP_LOW = 15`; `freePercent({ blocks, bfree, bavail }) -> number` = `100 - ceil(used * 100 / (used + bavail))`, `used = blocks - bfree` (df's rounding).
+  - `CLEANUP_LOW = 15`; `NIGHT_HOUR = 2`, `NIGHT_END_HOUR = 6` (the night window, local hours, end excluded); `freePercent({ blocks, bfree, bavail }) -> number` = `100 - ceil(used * 100 / (used + bavail))`, `used = blocks - bfree` (df's rounding).
   - `decideRun({ now: number, hour: number /* local */, today: 'YYYY-MM-DD', state: { lastNightly, lowDone }, free: number|null, approved: number }) -> { run: 'nightly'|'low'|null, state }`
   - `busyRunners(procDir, dirs: string[], { fs }) -> Set<string>`; `machineHeld(lockPath, { spawnSync }) -> boolean`; `noatimeMounts(mountsText: string) -> string[]`
   - `main(argv: string[], { uid, user, now, hour, today, fs, spawnSync, stdout, statfs }) -> Promise<number /* exit code */>`; the file ends with a guard that calls `main(process.argv.slice(2), …real values…)` only when run directly.
@@ -130,7 +130,7 @@ Run: `node --test test/server-cleanup.test.mjs` — Expected: FAIL (module not f
 - [ ] **Step 1: Write the failing tests:**
   - `nothing runs without an approved list` — `decideRun({ approved: 0, free: 3, hour: 3, … }).run === null`.
   - `under 15 % one pass per drop, never a loop` — free 12, lowDone false → `low`, state.lowDone true; same again → null; free 16 → lowDone false; free 12 → `low`.
-  - `one night pass a day, from 2 o'clock` — hour 1 → null; hour 2, lastNightly yesterday → `nightly`; lastNightly today → null; hour 14 and not done today → `nightly` (deferred pass).
+  - `one night pass a day, from 2 o'clock` — hour 1 → null; hour 2, lastNightly yesterday → `nightly`; lastNightly today → null; hour 14 or 6 and not done today → null (outside the night window; a missed night waits for the next one); hour 5 not done → `nightly`.
   - `free percentage rounds like df` — `freePercent({ blocks: 1000, bfree: 120, bavail: 100 })` equals `100 - Math.ceil(880 * 100 / 980)`.
   - `a Runner.Worker of a runner's folder makes it busy, another folder's or another program's does not` — fake proc dir with `comm`/`exe` (symlink) entries, exe `<A>/bin/Runner.Worker (deleted)` → `{A}`.
   - `noatime mounts are found` — text with `/dev/sda1 / ext4 rw,relatime 0 0` and `/dev/sdb1 /data ext4 rw,noatime 0 0` → `['/data']`; a tool candidate under `/data` with an old atime is not removed and the skip reason is `noatime` (Review Focus).
