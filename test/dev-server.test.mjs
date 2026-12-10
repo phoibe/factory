@@ -44,11 +44,21 @@ function isolatedRunner(name, repo, { groups = 'gh-runner' } = {}) {
   writeFileSync(join(dir, '.runner'), `{\n  "agentName": "${name}",\n  "gitHubUrl": "https://github.com/${repo}"\n}\n`);
   writeFileSync(join(dir, '.owner'), 'gh-runner\n');
   writeFileSync(join(dir, 'svc.sh'), '#!/usr/bin/env bash\necho "svc.sh $* in $(basename "$PWD")" >> "$FAKE/log"\nexit 0\n', { mode: 0o755 });
+  // Its own private copy of the runner software, as the runner's installer left it (files of the account).
+  mkdirSync(join(dir, 'bin'));
+  mkdirSync(join(dir, 'externals', 'node24', 'bin'), { recursive: true });
+  writeFileSync(join(dir, 'bin', 'Runner.Listener'), 'listener of its own\n');
+  writeFileSync(join(dir, 'bin', 'runsvc.sh'), '#!/usr/bin/env bash\n');
+  writeFileSync(join(dir, 'externals', 'node24', 'bin', 'node'), '#!/usr/bin/env bash\n');
+  writeFileSync(join(dir, 'run.sh'), '#!/usr/bin/env bash\n');
+  writeFileSync(join(dir, 'runsvc.sh'), '#!/usr/bin/env bash\n# node20\n');
+  mkdirSync(join(dir, '_work'));
+  writeFileSync(join(dir, '_work', 'keep'), 'job');
   mkdirSync(join(fake, 'users'));
   writeFileSync(join(fake, 'users', 'gh-runner'), `${groups}\n`);
   mkdirSync(join(fake, 'systemd'), { recursive: true });
   writeFileSync(join(fake, 'systemd', `actions.runner.${repo.replace('/', '-')}.${name}.service`), `[Service]\nExecStart=${dir}/runsvc.sh\nUser=gh-runner\nWorkingDirectory=${dir}\n`);
-  return { fake, env: { DEV_SERVER_SYSTEMD: join(fake, 'systemd'), FAKE_RUNNER_USER: groups.includes('docker') ? 'factory-runner' : 'gh-runner' } };
+  return { fake, env: { DEV_SERVER_SYSTEMD: join(fake, 'systemd'), FAKE_RUNNER_USER: /\b(docker|sudo)\b/.test(groups) ? 'factory-runner' : 'gh-runner' } };
 }
 
 // Three runners made by this command (1, 2 and 3), as left by an install that went wrong once: runner 3 is a copy of
@@ -1652,6 +1662,143 @@ describe('dev-server.sh', { concurrency: true }, () => {
     }
     const after = await run(['phoibe/prive'], { fake });
     assert.equal(after.code, 0, after.out);
+  });
+
+  // Issue #748, task 3: runners installed by hand move to the shared copy only after the owner's « oui ».
+  const handRunners = '91 pulsar-dev-prive self-hosted,pulsar-dev online\n';
+  const handDir = (fake) => join(fake, 'elsewhere', 'gh-runner', 'appli');
+  const handUnit = 'actions.runner.phoibe-prive.pulsar-dev-prive.service';
+  // A hand-installed runner of the project (its own service, its own account) and a firewall nothing may write.
+  function handBeside() {
+    const { fake, env } = isolatedRunner('pulsar-dev-prive', 'phoibe/prive');
+    writeFileSync(join(fake, 'firewall'), '-A OUTPUT -m owner --uid-owner gh-runner -d 10.0.0.0/8 -j REJECT\n');
+    return { fake, env };
+  }
+  // Every entry under dir with its inode, and the content of each file.
+  const snapshot = (dir) => tree(dir).map((line) => {
+    const p = join(dir, line.slice(0, line.lastIndexOf(' ')));
+    return lstatSync(p).isFile() ? `${line} ${readFileSync(p, 'utf8')}` : line;
+  });
+  // What must never change for a hand-installed runner: its service and the firewall (and, unless switched, its folder).
+  const handState = (fake) => ({ unit: readFileSync(join(fake, 'systemd', handUnit), 'utf8'), firewall: readFileSync(join(fake, 'firewall'), 'utf8') });
+  const asked = (out) => /« oui »/.test(out);
+
+  test('only « oui » is a yes, whatever its case and the spaces around it; anything else, or no answer, is a no that stops nothing', async () => {
+    const r = await sourced(`for a in oui Oui "  OUI " o yes non ""; do if printf '%s\\n' "$a" | ask_yes Q 2>/dev/null; then echo "Y[$a]"; else echo "N[$a]"; fi; done; if ask_yes Q </dev/null 2>/dev/null; then echo Y-eof; else echo N-eof; fi; echo end`);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(r.out.trim().split('\n'), ['Y[oui]', 'Y[Oui]', 'Y[  OUI ]', 'N[o]', 'N[yes]', 'N[non]', 'N[]', 'N-eof', 'end']);
+  });
+
+  test('without « oui », a hand-installed runner is shown with the room it would free and left exactly as it is', async () => {
+    const { fake, env } = handBeside();
+    const dir = handDir(fake);
+    const before = snapshot(dir);
+    const state = handState(fake);
+    let first = true;
+    for (const answers of [[], ['non'], [''], ['o']]) {
+      const r = await run(['phoibe/prive'], { fake, env, answers, ...(first ? { runners: handRunners } : {}) });
+      first = false;
+      assert.equal(r.code, 0, `${JSON.stringify(answers)}\n${r.out}`);
+      assert.match(r.out, /pulsar-dev-prive[^\n]*\d+,\d Go/, r.out);
+      assert.ok(asked(r.out), r.out);
+      assert.match(r.out, /C'est prêt/);
+      assert.deepEqual(snapshot(dir), before, JSON.stringify(answers));
+      assert.deepEqual(handState(fake), state);
+      assert.doesNotMatch(r.log, /^gh api -X (DELETE|PUT) repos\/phoibe\/prive\/actions\/runners\/91\/labels/m);
+      assert.doesNotMatch(r.log, /^systemctl (stop|start|disable)\b.*pulsar-dev-prive/m);
+      assert.match(lineOf(r.runners, 'pulsar-dev-prive'), / online$/);
+    }
+  });
+
+  for (const yes of ['oui', ' OUI ']) {
+    test(`with « ${yes} », a hand-installed runner moves to the shared copy after the factory runners, its service and the firewall untouched`, async () => {
+      const { fake, env } = handBeside();
+      const settle = await run(['phoibe/prive'], { fake, env, runners: handRunners });
+      assert.equal(settle.code, 0, settle.out);
+      const factory = runnerDirs(fake, 'phoibe-prive').filter((d) => existsSync(d));
+      assert.ok(factory.length >= 2, settle.out);
+      for (const d of factory) privateCopy(fake, d);
+      const dir = handDir(fake);
+      const dotRunner = readFileSync(join(dir, '.runner'), 'utf8');
+      const labels = lineOf(settle.runners, 'pulsar-dev-prive').split(' ')[2];
+      const state = handState(fake);
+      const r = await run(['phoibe/prive'], { fake, env, answers: [yes] });
+      assert.equal(r.code, 0, r.out);
+      assert.ok(asked(r.out), r.out);
+      assert.ok(onShared(fake, dir), r.out);
+      assert.equal(statSync(join(dir, 'externals', 'node24', 'bin', 'node')).ino, statSync(join(fake, 'shared', '2.329.0', 'externals', 'node24', 'bin', 'node')).ino);
+      assert.equal(lineOf(r.runners, 'pulsar-dev-prive').split(' ').slice(2, 4).join(' '), `${labels} online`);
+      assert.deepEqual(handState(fake), state);
+      assert.equal(readFileSync(join(dir, '.runner'), 'utf8').replace(/\s*"disableUpdate": true,/, ''), dotRunner);
+      assert.match(readFileSync(join(dir, '.runner'), 'utf8'), /"disableUpdate": true/);
+      assert.equal(readFileSync(join(dir, '_work', 'keep'), 'utf8'), 'job');
+      assert.ok(!existsSync(join(dir, '.runner.factory-old')));
+      assert.deepEqual(switchStates(fake), []);
+      for (const d of factory) assert.ok(onShared(fake, d), d);
+      // Its own service is only stopped and started (start_on_boot's « enable --now » of an existing service, which
+      // never writes it, comes before any switch).
+      const lines = logLines(r.log);
+      const named = lines.filter((l) => /^systemctl /.test(l) && l.includes(handUnit));
+      const stop = lines.indexOf(`systemctl stop ${handUnit}`);
+      assert.deepEqual(named.filter((l) => l !== `systemctl enable --now ${handUnit}`), [`systemctl stop ${handUnit}`, `systemctl start ${handUnit}`]);
+      assert.ok(lines.slice(stop).every((l) => !/^systemctl (enable|disable|daemon-reload)/.test(l)), r.log);
+      // The factory runners first: each is back with its labels before the hand-installed one is stopped.
+      const steps = runnerSteps(r.log, r.runners);
+      for (const [name, s] of Object.entries(steps)) {
+        if (name === 'pulsar-dev-prive') continue;
+        assert.ok(s.labels >= 0 && s.labels < stop, `${name}: ${JSON.stringify(s)} / ${stop}\n${r.log}`);
+      }
+      // Nothing left to move: the next run asks nothing, stops nothing.
+      const again = await run(['phoibe/prive'], { fake, env });
+      assert.equal(again.code, 0, again.out);
+      assert.ok(!asked(again.out), again.out);
+      assert.doesNotMatch(again.log, /^systemctl stop /m);
+    });
+  }
+
+  test('a hand-installed runner of the administrator, running as administrator, under an account with too many rights or on another disk is named with its reason and never moved', async () => {
+    const cases = {
+      owner: (fake) => writeFileSync(join(handDir(fake), '.owner'), 'root\n'),
+      unit: (fake) => writeFileSync(join(fake, 'systemd', handUnit), readFileSync(join(fake, 'systemd', handUnit), 'utf8').replace(/^User=.*\n/m, '')),
+      account: null,
+      disk: (fake) => writeFileSync(join(fake, 'other-disk'), join(fake, 'elsewhere')),
+    };
+    const reasons = new Set();
+    for (const [what, change] of Object.entries(cases)) {
+      const { fake, env } = what === 'account' ? isolatedRunner('pulsar-dev-prive', 'phoibe/prive', { groups: 'gh-runner sudo' }) : handBeside();
+      if (!existsSync(join(fake, 'firewall'))) writeFileSync(join(fake, 'firewall'), 'rules\n');
+      change?.(fake);
+      const dir = handDir(fake);
+      const before = snapshot(dir);
+      const state = handState(fake);
+      const r = await run(['phoibe/prive'], { fake, env, runners: handRunners, answers: ['oui'] });
+      assert.equal(r.code, 0, `${what}\n${r.out}`);
+      const line = r.out.split('\n').filter((l) => l.includes('pulsar-dev-prive')).at(-1);
+      assert.ok(line, `${what}\n${r.out}`);
+      reasons.add(line.replace(/^\s*\S+\s*/, ''));
+      assert.ok(!asked(r.out), `${what}\n${r.out}`);
+      assert.deepEqual(snapshot(dir), before, what);
+      assert.deepEqual(handState(fake), state, what);
+      assert.doesNotMatch(r.log, /^gh api -X (DELETE|PUT) repos\/phoibe\/prive\/actions\/runners\/91\/labels/m, what);
+      assert.doesNotMatch(r.log, /^systemctl (stop|start)\b.*pulsar-dev-prive/m, what);
+    }
+    assert.equal(reasons.size, 4, [...reasons].join('\n'));
+  });
+
+  test('another project\'s hand-installed runner is never touched, even with « oui »', async () => {
+    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre');
+    const unit = 'actions.runner.phoibe-autre.pulsar-dev-autre.service';
+    const unitText = readFileSync(join(fake, 'systemd', unit), 'utf8');
+    const dir = handDir(fake);
+    const before = snapshot(dir);
+    // Even a runner of the same name listed for this project is not this folder's (its « .runner » names the other).
+    const r = await run(['phoibe/prive'], { fake, env, runners: '92 pulsar-dev-autre self-hosted online\n', answers: ['oui'] });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(snapshot(dir), before);
+    assert.equal(readFileSync(join(fake, 'systemd', unit), 'utf8'), unitText);
+    for (const l of logLines(r.log)) {
+      if (/pulsar-dev-autre|\/92\//.test(l) || l.includes(dir)) assert.doesNotMatch(l, /\bstop\b|\/labels|\brm\b/, l);
+    }
   });
 });
 

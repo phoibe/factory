@@ -53,6 +53,17 @@ ok()   { printf '  ✅ %s\n' "$*"; }
 warn() { printf '  ⚠️  %s\n' "$*"; }
 die()  { printf '\n❌ %s\n' "$*" >&2; exit 1; }
 ask()  { local a; printf '%s ' "$1" >&2; read -r a || die "Pas de réponse : rien n'a été fait. Relancez la commande dans un terminal."; printf '%s' "$a"; }
+# Asks question $1 and succeeds only when the answer is « oui » (any case, spaces around it ignored). Any other answer,
+# an empty line or no answer at all (end of input) is a no: it fails, and never stops the command.
+ask_yes() {
+  local a=""
+  printf '%s ' "$1" >&2
+  read -r a || [ -n "$a" ] || return 1
+  a=${a,,}
+  a=${a#"${a%%[![:space:]]*}"}
+  a=${a%"${a##*[![:space:]]}"}
+  [ "$a" = oui ]
+}
 
 # Commands that need the administrator: directly as root, otherwise through sudo.
 root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
@@ -1190,9 +1201,9 @@ unit_user() { root sed -n 's/^User=//p' "$SYSTEMD_DIR/$1" 2>/dev/null | head -1 
 
 # The runners of this project with a folder here that are not on the current shared copy, one tab-separated line each:
 # « switch <id> <name> <dir> <unit> <owner> <factory|hand> », or « skip <name> <reason> » for one that is left exactly
-# as it is (root: the administrator's; nounit: no service known; account: an account with too many rights; disk:
-# another disk than the shared copy). A folder without the runner program is not a runner: no line. The old light
-# runners are not switched: ensure_key_runners removes them.
+# as it is (root: the administrator's folder; rootrun: its service runs it as the administrator; nounit: no service
+# known; account: an account with too many rights; disk: another disk than the shared copy). A folder without the
+# runner program is not a runner: no line. The old light runners are not switched: ensure_key_runners removes them.
 switch_candidates() {
   local id name labels status busy dir owner unit user
   while read -r id name labels status busy <&4; do
@@ -1207,7 +1218,7 @@ switch_candidates() {
     unit=$(runner_unit "$dir" "$name")
     if [ -z "$unit" ]; then printf 'skip\t%s\tnounit\n' "$name"; continue; fi
     user=$(unit_user "$unit")
-    if [ -z "$user" ] || [ "$user" = root ]; then printf 'skip\t%s\troot\n' "$name"; continue; fi
+    if [ -z "$user" ] || [ "$user" = root ]; then printf 'skip\t%s\trootrun\n' "$name"; continue; fi
     if [ "$user" != "$owner" ]; then printf 'skip\t%s\taccount\n' "$name"; continue; fi
     case "$user" in
       "$RUNNER_USER"|"$KEY_USER") ;;
@@ -1459,10 +1470,13 @@ EOF
   RUNNER_LIST=$(list_runners)
 }
 
-# Moves the project's factory runners that are not on the current shared copy to it, one at a time (code runners, then
-# key runners), then says how many moved and the room gained, and names those left for the next run.
+# Moves the project's runners that are not on the current shared copy to it, one at a time: code runners, then key
+# runners, then, only when the owner answered « oui » to the question asked before anything is switched, the runners
+# installed by hand (their service is only stopped and started, never written; nothing else of the server changes).
+# Then says how many moved and the room gained, and names those left for the next run.
 switch_runners() {
   local plan action id name dir unit owner kind pass total=0 gain=0 count=0 switched=0 left="" g
+  local hand=0 hand_total=0 hand_ok=0
   plan=$(switch_candidates)
   [ -n "$plan" ] || return 0
   say "Logiciel partagé des runners de $REPO"
@@ -1471,23 +1485,44 @@ switch_runners() {
       skip)
         case "$name" in
           root) warn "Runner $id installé par l'administrateur : je n'y touche pas, il garde son propre logiciel" ;;
+          rootrun) warn "Runner $id démarré avec les droits de l'administrateur : je n'y touche pas, il garde son propre logiciel" ;;
           nounit) warn "Runner $id sans démarrage automatique connu : je n'y touche pas, il garde son propre logiciel" ;;
           account) warn "Runner $id sous un compte qui a trop de droits : je n'y touche pas, il garde son propre logiciel" ;;
           disk) warn "Runner $id sur un autre disque que le logiciel partagé : il garde son propre logiciel" ;;
         esac ;;
       switch)
-        if [ "$kind" = factory ]; then count=$((count + 1)); total=$((total + $(gain_kb "$dir")))
-        else warn "Runner $name installé à la main : je n'y touche pas"; fi ;;
+        g=$(gain_kb "$dir")
+        if [ "$kind" = factory ]; then count=$((count + 1)); total=$((total + g))
+        else
+          hand=$((hand + 1)); hand_total=$((hand_total + g))
+          echo "  • Runner $name, installé à la main : il passerait à la copie partagée (place gagnée : $(in_go "$g"))"
+        fi ;;
     esac
   done 4<<EOF
 $plan
 EOF
+  if [ "$hand" -gt 0 ]; then
+    echo "  Place gagnée en tout pour les runners installés à la main : $(in_go "$hand_total"). Chacun garde son démarrage automatique, et les règles de pare-feu du serveur restent telles qu'elles sont ; il est arrêté une fois sa tâche finie, puis redémarré."
+    if ask_yes "Faire passer ces runners installés à la main à la copie partagée ? Répondez « oui » pour continuer :"; then
+      hand_ok=1
+      count=$((count + hand)); total=$((total + hand_total))
+    else
+      echo
+      warn "Runners installés à la main laissés tels quels : relancez la commande pour les faire passer plus tard"
+    fi
+  fi
   [ "$count" -gt 0 ] || return 0
   echo "  $count runners passent à la copie partagée, un à la fois, chacun une fois sa tâche finie (place gagnée : $(in_go "$total"))"
-  for pass in code key; do
+  for pass in code key hand; do
+    [ "$pass" != hand ] || [ "$hand_ok" = 1 ] || continue
     while IFS='	' read -r action id name dir unit owner kind <&4; do
-      [ "$action" = switch ] && [ "$kind" = factory ] || continue
-      case "$dir" in "$KEY_HOME"/*) [ "$pass" = key ] || continue ;; *) [ "$pass" = code ] || continue ;; esac
+      [ "$action" = switch ] || continue
+      if [ "$pass" = hand ]; then
+        [ "$kind" = hand ] || continue
+      else
+        [ "$kind" = factory ] || continue
+        case "$dir" in "$KEY_HOME"/*) [ "$pass" = key ] || continue ;; *) [ "$pass" = code ] || continue ;; esac
+      fi
       g=$(gain_kb "$dir")
       switch_one "$id" "$name" "$dir" "$unit" "$owner"
       if [ "$SWITCH_RESULT" = switched ]; then
