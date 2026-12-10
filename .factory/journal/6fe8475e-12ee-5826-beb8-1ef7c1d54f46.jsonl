@@ -1,0 +1,17 @@
+{"t":"2026-12-10T07:39:32.092Z","kind":"run","stage":"bugfix","issue":766,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"},"economy":true}
+{"t":"2026-12-10T07:39:55.475Z","kind":"agent","model":"opus","effort":"high","role":"plan","up":true,"task":"bug","label":"Analyse #766","id":"toolu_014zgjmMwnLJjmULQerhN2mT"}
+{"t":"2026-12-10T07:39:56.266Z","kind":"skill","name":"systematic-debugging","id":"toolu_01681caz3fmxnKbp8wDZs7FM"}
+{"t":"2026-12-10T07:41:24.410Z","kind":"upstream","doc":"bug","status":"proved","by":[{"model":"opus","role":"plan"}]}
+{"t":"2026-12-10T07:41:42.311Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Correction #766","id":"toolu_01KM1eoBHTYhSxDtEeTLeQBg"}
+{"t":"2026-12-10T07:41:43.232Z","kind":"skill","name":"systematic-debugging","id":"toolu_01HMeCJGFAQgckSuerjkGVXP"}
+{"t":"2026-12-10T07:41:43.442Z","kind":"skill","name":"test-driven-development","id":"toolu_01J9nrPN4AsUXiUmzVaj5BAG"}
+{"t":"2026-12-10T07:41:57.789Z","kind":"test","cmd":"mkdir -p /tmp/claude-0/-home-user-factory/6fe8475e-12ee-5826-beb8-1ef7c1d54f46/scratchpad; cat > /home/user/factory/e2e/button-centre.e2e.mjs <<'EOF'\n// Issue #766: the text of a link drawn as a butto","ok":false,"id":"toolu_018uMYtnAqPtbTCCGLkJ9mpD"}
+{"t":"2026-12-10T07:41:59.332Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/button-centre.e2e.mjs 2>&1 | grep -A12 \"not ok 1\" | head -30","ok":false,"id":"toolu_011Td3QKHbR47yJt384z7ieM"}
+{"t":"2026-12-10T07:42:05.828Z","kind":"test","cmd":"npm ci 2>&1 | tail -3 && CHROMIUM_PATH=… timeout 300 node --test e2e/button-centre.e2e.mjs 2>&1 | grep -E \"^# (pass|fail)|^not ok|^ok|px :|not centred\" | head -60","ok":false,"id":"toolu_01EWskFzQri5khEdhWKWxxtM"}
+{"t":"2026-12-10T07:42:11.410Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/button-centre.e2e.mjs 2>&1 | grep -A14 \"not ok 1\" | head -30; grep -n \"^  \\\"test\\\"\\|\\\"test\\\":\" package.json","ok":false,"id":"toolu_01Ff5QL7mm9ZGNpQMspDq2rb"}
+{"t":"2026-12-10T07:42:23.357Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… Distance between the middle of the text and the middle of its box, for every visible link-button and real button.\",\n\"// Distance between the middle of the text and the mi","ok":false,"id":"toolu_01XsfxArWJDZS2ER3M7qYEaP"}
+{"t":"2026-12-10T07:42:31.989Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\nassert s.count(old)==1\ns=… old+\"/* Issue #766: a link drawn as a button keeps its text in the middle of its 44 px, like a real button; the arrow stays in the same line ","ok":true,"id":"toolu_014DckGJ3o2utw2ZAEYZFMBa"}
+{"t":"2026-12-10T07:43:43.086Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-10T07:43:44.298Z","kind":"design","scope":"retouche","id":"toolu_01FGX13GEq9CRGyxneZUnAAJ"}
+{"t":"2026-12-10T07:44:49.840Z","kind":"test","cmd":"(npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" | head -20); CHROMIUM_PATH=… timeout 300 node --test e2e/phone-widths.e2e.mjs e2e/yours-cards.e2e.mjs 2>&1 | grep -E \"^not ok|^# (tests|pass|fai","ok":true,"id":"toolu_01BPLSnq7x4CzEpfhmZ2k6Tv"}
+{"t":"2026-12-10T07:45:14.888Z","kind":"skill","name":"requesting-code-review","id":"toolu_01PuMVzrNiGPFR3fjhrekAYk"}
