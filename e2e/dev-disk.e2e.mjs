@@ -1,5 +1,5 @@
 // Journeys of issue #745: the dev server's free space in the panel (settings line, banner, card mention).
-// The panel only reads the check's status.json (`disk` = { free, low, full }, `reason: 'full'` per project).
+// The panel only reads the check's status.json (`disk` = { free, low, full, cleanup }, `reason: 'full'` per project).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withPanel, issue } from './fixture.mjs';
@@ -16,6 +16,9 @@ const FULL = (free) => ({ free, low: true, full: true });
 const BANNER_LOW = (n) => `Serveur de dev : ${n} % de place libre.`;
 const BANNER_FULL = (n) => `Serveur de dev presque plein : ${n} % de place libre. Les tâches passent sur les machines GitHub.`;
 const CARD = 'serveur de dev presque plein : contrôles sur les machines GitHub';
+// The last cleanup (#749): the longest text, a late-September day (Paris) and a size just under 1 Go.
+const CLEANUP = { at: Date.parse('2026-09-30T10:00:00Z'), freed: 1023 * 1024 ** 2 };
+const LAST_CLEANUP = /Dernier ménage/;
 // One card at the checks, one being built.
 const ISSUES = [
   issue(5, 'Exporter la liste en PDF', ['factory:feature', 'factory:checks']),
@@ -112,11 +115,11 @@ test('au-dessus de 15 %, le bandeau disparaît', async () => {
 });
 
 test('le bandeau tient sur téléphone de 320 à 390 px', async () => {
-  // The longest banner: « presque plein » without a figure.
-  await withPanel({ issues: ISSUES, factoryFiles: { 'status.json': status(FULL(null), 'full') } }, async ({ page, url }) => {
+  // The longest banner: « presque plein » without a figure, with the last cleanup.
+  await withPanel({ issues: ISSUES, factoryFiles: { 'status.json': status({ ...FULL(null), cleanup: CLEANUP }, 'full') } }, async ({ page, url }) => {
     await page.setViewportSize({ width: WIDTHS[0], height: 800 });
     await page.goto(url);
-    await banner(page).getByText('Serveur de dev presque plein : place libre inconnue. Les tâches passent sur les machines GitHub.', { exact: true }).waitFor();
+    await banner(page).getByText(LAST_CLEANUP).waitFor();
     const note = cardOf(page, 5).getByText(CARD, { exact: true });
     await note.waitFor();
     for (const width of WIDTHS) {
@@ -127,6 +130,35 @@ test('le bandeau tient sur téléphone de 320 à 390 px', async () => {
         const [scroll, client] = await loc.evaluate((e) => [e.scrollWidth, e.clientWidth]);
         assert.ok(scroll <= client, `the ${name} is not cut at ${width} px (${scroll} > ${client})`);
       }
+    }
+  });
+});
+
+test('la ligne Machine des tâches donne le dernier ménage du serveur de dev', async () => {
+  await withPanel({ factoryFiles: { 'status.json': status({ free: 42, low: false, full: false, cleanup: CLEANUP }) } }, async ({ page, url }) => {
+    await openSettings(page, url);
+    const line = page.locator('.machine-status').filter({ hasText: LAST_CLEANUP });
+    await line.waitFor();
+    const text = await line.textContent();
+    assert.match(text, /42 % de place libre/);
+    assert.match(text, /\b30\b/);
+    assert.match(text, /1023 Mo/);
+  });
+});
+
+test('la ligne Machine des tâches tient sur téléphone de 320 à 390 px', async () => {
+  // The longest line: « presque plein » without a figure, with the last cleanup.
+  await withPanel({ factoryFiles: { 'status.json': status({ ...FULL(null), cleanup: CLEANUP }, 'full') } }, async ({ page, url }) => {
+    await page.setViewportSize({ width: WIDTHS[0], height: 800 });
+    await openSettings(page, url);
+    const line = page.locator('.machine-status').filter({ hasText: LAST_CLEANUP });
+    await line.waitFor();
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      assert.ok(fits, `no sideways scroll at ${width} px`);
+      const [scroll, client] = await line.evaluate((e) => [e.scrollWidth, e.clientWidth]);
+      assert.ok(scroll <= client, `the line is not cut at ${width} px (${scroll} > ${client})`);
     }
   });
 });
