@@ -140,6 +140,10 @@ _À éviter_ : audit, revue complète
 Pendant une review générale, la relecture de tout le code d'une grande partie de l'appli ; il y en a une par grande partie, faites en même temps, avant la synthèse qui réunit leurs constats.
 _À éviter_ : sous-revue, relecture finale (celle d'avant chaque PR)
 
+**Mise à jour de la factory** :
+L'arrivée dans un projet de la nouvelle version de ce que la factory y installe elle-même : les consignes de l'agent, les skills et les réglages de l'agent. Sur un projet « sur accord », elle arrive sur la version principale puis est ramenée dans la préproduction.
+_À éviter_ : synchro, synchronisation, nouvelle version (qui désigne aussi celle du tableau de bord)
+
 **Documents du projet** :
 Le glossaire et le registre des décisions d'un projet. L'agent les tient à jour pendant les questions ; un projet qui n'en a pas encore les reçoit une fois, reconstitués à partir de sa fiche produit, de son design, de ses features livrées et des échanges passés, au prochain passage de l'agent. Ils arrivent toujours dans une petite mise à jour de documents que la factory valide seule.
 _À éviter_ : documentation, docs
@@ -195,6 +199,10 @@ _À éviter_ : résultat de la fusion, merge, branche à jour
 **Passage de contrôles** :
 L'ensemble des contrôles automatiques d'une modification menés d'une traite, de la première étape jusqu'à la relance des rouges comprise.
 _À éviter_ : run, job, tour de contrôles
+
+**Fichiers sans effet sur les contrôles** :
+Les fichiers d'un projet dont le changement sur la branche cible ne relance pas les contrôles d'une modification déjà verte : par défaut ceux qu'installe la mise à jour de la factory, le glossaire et le registre des décisions ; chaque projet peut en ajouter dans ses Règles, ou en retirer le glossaire et les décisions. Les réglages de la factory du projet n'en font jamais partie.
+_À éviter_ : fichiers ignorés, exemptions, liste blanche
 
 **Réservation de la machine** :
 Le fait, pour un passage de contrôles qui tourne sur le serveur de dev, de garder ce serveur pour lui seul du début à la fin ; un seul passage la tient à la fois, tous projets confondus. Sur les machines GitHub, rien n'est réservé.
