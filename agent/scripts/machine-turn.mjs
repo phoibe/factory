@@ -20,7 +20,10 @@
 // branch), the newer takes the older's place in line and the older asks GitHub to cancel itself (`superseded=true`),
 // after checking with the job's token that the newer run is real; refused or never stopped, it waits again and tests
 // later. The token is never printed. Cancelling stops every job of the run: a run one of whose jobs has taken its turn
-// (it tests, or has tested) is never cancelled; its waiting jobs stay (`stays`) and test before the newer run.
+// (it tests, or has tested) is never cancelled; its waiting jobs stay (`stays`) and test before the newer run. Each side
+// writes its mark, then looks at the other's: the job about to cancel marks the run as being cancelled (a locked file,
+// gone with its process) then checks that no job of the run has started; a job that takes the machine marks the run as
+// started then checks that it is not being cancelled, and lets the machine go again if it is.
 // Only `node:` modules: this file is copied alone into the projects.
 import { spawn, spawnSync } from 'node:child_process';
 import {
@@ -147,20 +150,31 @@ function tryLock(fd) {
 
 function paths(lock) {
   const state = `${lock}.d`;
-  return { lock, state, queue: join(state, 'queue'), holder: join(state, 'holder'), started: join(state, 'started') };
+  return {
+    lock, state, queue: join(state, 'queue'), holder: join(state, 'holder'), started: join(state, 'started'), cancelling: join(state, 'cancelling'),
+  };
 }
 
-// A run one of whose jobs has taken its turn leaves a mark (a hash of repository and run id, never a name).
-function runMark(p, env) {
+// A run's marks are named by a hash of repository and run id, never a name.
+function runHash(env) {
   if (!env.GITHUB_RUN_ID || !env.GITHUB_REPOSITORY) return null;
-  return join(p.started, createHash('sha256').update(`${String(env.GITHUB_REPOSITORY).toLowerCase()}|${env.GITHUB_RUN_ID}`).digest('hex').slice(0, 24));
+  return createHash('sha256').update(`${String(env.GITHUB_REPOSITORY).toLowerCase()}|${env.GITHUB_RUN_ID}`).digest('hex').slice(0, 24);
 }
 
+// A run one of whose jobs has taken its turn leaves a mark.
+function runMark(p, env) {
+  const hash = runHash(env);
+  return hash ? join(p.started, hash) : null;
+}
+
+// Marks the run as started; true when this call made the mark (it may take it back).
 function markStarted(p, env) {
   const file = runMark(p, env);
-  if (!file) return;
+  if (!file) return false;
+  let made = false;
   try {
     makeDir(p.started);
+    made = !existsSync(file);
     closeSync(openSync(file, 'a', 0o644));
     readable(file);
     // The marks of runs long over go (another account's cannot be removed: that account does it).
@@ -169,9 +183,25 @@ function markStarted(p, env) {
       try { if (Date.now() - statSync(old).mtimeMs > STARTED_KEEP_MS) unlinkSync(old); } catch { /* gone, or another account's */ }
     }
   } catch { /* no mark: the machine is taken all the same */ }
+  return made;
 }
 
 const runStarted = (p, env) => { const file = runMark(p, env); return Boolean(file && existsSync(file)); };
+
+// A job about to cancel its run says so first: a file it keeps locked, gone (or seen dead) when its process ends.
+function markCancelling(p, env) {
+  const run = runHash(env);
+  if (!run) return null;
+  try { makeDir(p.cancelling); return lockedFile(p.cancelling, `${run}-${process.pid}`, { run }); } catch { return null; }
+}
+
+function dropMark(m) {
+  if (!m) return;
+  try { if (fstatSync(m.fd).ino === statSync(m.file).ino) unlinkSync(m.file); } catch { /* gone */ }
+  try { closeSync(m.fd); } catch { /* closed */ }
+}
+
+const runCancelling = (p, env) => { const run = runHash(env); return Boolean(run && liveEntries(p.cancelling).some((m) => m.run === run)); };
 
 // Every account must be able to add its files: each state folder is 1777, set again when it already exists (an
 // account that died between mkdir and chmod must not lock the others out). Another account's folder cannot be changed.
@@ -383,6 +413,7 @@ async function reserve(opts) {
   const checked = new Map(); // ticket id -> { newer, at }
   const asked = new Set(); // the newer tickets this run already asked GitHub about
   let cancelledAt = 0;
+  let cancelling = null; // this job's mark while it cancels its run
   // A newer, real run of this suite waits too: this one asks GitHub to stop it (once per newer run).
   const supersede = async (line) => {
     for (const t of line) {
@@ -396,7 +427,11 @@ async function reserve(opts) {
       }
       if (!newer) continue;
       // Cancelling would stop a job of this run that tests, or has tested: this job stays, and tests before the newer.
-      if (runStarted(p, process.env)) {
+      // Marked first, checked after: a job of this run taking the machine meanwhile sees the mark and lets it go.
+      cancelling = markCancelling(p, process.env);
+      if (!cancelling || runStarted(p, process.env)) {
+        dropMark(cancelling);
+        cancelling = null;
         if (!ticket.data.stays) {
           try { mark(false, true); } catch { /* next poll */ }
           say('A newer run of this suite waits, but this run already tests: it stays in line and tests first.');
@@ -414,6 +449,8 @@ async function reserve(opts) {
         cancelledAt = Date.now();
         return;
       }
+      dropMark(cancelling);
+      cancelling = null;
       githubFile('GITHUB_OUTPUT', ['superseded=false']);
       say('A newer run of this suite waits, but this run could not be stopped: it stays in line and tests after it.');
     }
@@ -431,6 +468,8 @@ async function reserve(opts) {
       // Cancelled: never takes the machine, unless GitHub never stops it; then back in line, to test later.
       if (Date.now() - cancelledAt < grace) { await sleep(poll); continue; }
       cancelledAt = 0;
+      dropMark(cancelling);
+      cancelling = null;
       githubFile('GITHUB_OUTPUT', ['superseded=false']);
       say('This run was not stopped: it goes back in line and tests later.');
     }
@@ -442,7 +481,15 @@ async function reserve(opts) {
     }
     const mixed = line.some((t) => t.kind === 'branch') && line.some(prRank);
     const isNow = mixed ? isNight(new Date(), await night()) : true;
-    if (!missing && nextInLine(line, isNow) === id && !ticket.data.superseded && tryLock(lockFd)) break;
+    if (!missing && nextInLine(line, isNow) === id && !ticket.data.superseded && tryLock(lockFd)) {
+      // Marked first, checked after: a job of this run that is cancelling it sees the mark and does not cancel, or
+      // this job sees its mark and lets the machine go (it will be stopped with its run, or tests once it is not).
+      const made = markStarted(p, process.env);
+      if (!runCancelling(p, process.env)) break;
+      if (made) { try { unlinkSync(runMark(p, process.env)); } catch { /* gone */ } }
+      closeSync(lockFd);
+      lockFd = openSync(p.lock, 'r');
+    }
     if (Date.now() - at + waited > maxWait) {
       try { unlinkSync(ticket.file); } catch { /* gone */ }
       closeSync(ticket.fd);
@@ -459,7 +506,6 @@ async function reserve(opts) {
     await sleep(poll);
   }
 
-  markStarted(p, process.env);
   let holder;
   let child;
   try {

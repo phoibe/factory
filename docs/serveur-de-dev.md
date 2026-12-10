@@ -468,7 +468,9 @@ jobs:
     sans test. Une suite commencée n'est jamais arrêtée : annuler arrête toutes les tâches du lancement, donc un
     lancement dont une tâche a déjà pris son tour (elle teste ou a testé, marque dans `started/` du dossier d'état)
     ne s'annule jamais ; ses tâches qui attendent gardent leur place et testent avant le plus récent. Deux tâches du
-    même lancement (une matrice) ne se demandent rien l'une sur l'autre.
+    même lancement (une matrice) ne se demandent rien l'une sur l'autre. Pendant qu'une tâche annule son lancement
+    (marque dans `cancelling/`, tenue tant qu'elle vit), aucune autre tâche de ce lancement ne prend la machine :
+    chacune écrit sa marque puis regarde celle de l'autre, et celle qui voit l'autre recule.
   - Réglages lus dans la tâche : `"reserveMachine": false` dans `factory.config.json` (option `--config`) ou un
     projet public (`repository.private` de `$GITHUB_EVENT_PATH`) : l'étape passe aussitôt sans rien réserver ; sur
     les machines GitHub, rien n'est réservé.

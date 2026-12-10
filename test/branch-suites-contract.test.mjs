@@ -67,6 +67,11 @@ async function fakeGitHub() {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify(runs.get(Number(get[1]))));
     }
+    if (req.method === 'POST' && cancel && g.onCancel) {
+      // Its own way: told the run, it answers (202) when the returned promise settles.
+      Promise.resolve(g.onCancel(Number(cancel[1]))).then(() => { res.writeHead(202); res.end('{}'); });
+      return undefined;
+    }
     if (req.method === 'POST' && cancel) {
       if (g.cancel === 403) { res.writeHead(403); return res.end('{"message":"Resource not accessible by integration"}'); }
       if (g.cancel === 'kill') { try { processes.get(Number(cancel[1]))?.kill('SIGKILL'); } catch { /* gone */ } }
@@ -493,4 +498,35 @@ test('deux tâches du même lancement qui attendent ne demandent rien à GitHub 
   const nw = await newer.done;
   assert.ok(reserved(nw));
   await m.release(nw);
+});
+
+// Round 2 of the #783 review: a job of the run asks GitHub to cancel it; meanwhile the machine frees up and another job
+// of the same run (another job name, first in line) would take it, and be stopped by the cancel while it tests.
+test('une tâche du lancement qu\'on annule ne prend jamais la machine', NEEDS_FLOCK, async () => {
+  for (const latency of [1500, 0]) {
+    const m = await machine(NIGHT());
+    const start = (run, job, label) => m.reserve('branch', label, suiteEnv(run, { GITHUB_JOB: job }));
+    const other = start(5, 'lint', 'run 5');
+    const held = await other.done;
+    assert.ok(reserved(held));
+    const e2e = start(10, 'e2e', 'run 10 e2e');
+    await until(() => m.status().queue.length === 1);
+    const unit = start(10, 'unit', 'run 10 unit');
+    await until(() => m.status().queue.length === 2);
+    // GitHub stops every job of run 10, after its latency; the machine frees up as the cancel is on its way.
+    m.gh.onCancel = async (run) => {
+      other.job.end(0);
+      await new Promise((r) => setTimeout(r, latency));
+      if (run === 10) for (const r of [e2e, unit]) { r.child.kill('SIGKILL'); r.job.kill('SIGKILL'); }
+    };
+    m.gh.addRun(11);
+    const newer = start(11, 'unit', 'run 11 unit');
+    const n = await within(newer.done, 30_000, `${latency} ms: the newer run`);
+    assert.ok(reserved(n), `${latency} ms: the newer run tests`);
+    const [e, u] = await Promise.all([e2e.done, unit.done]);
+    assert.doesNotMatch(e.output, /reserved=true/, `${latency} ms: the job of the cancelled run never took the machine`);
+    assert.doesNotMatch(u.output, /reserved=true/, `${latency} ms`);
+    assert.equal(m.gh.cancels().length, 1, `${latency} ms`);
+    await m.release(n);
+  }
 });
