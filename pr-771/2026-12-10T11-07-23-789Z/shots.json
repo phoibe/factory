@@ -1,0 +1,19 @@
+{
+  "files": [
+    "agent--desktop--sombre.png",
+    "agent--desktop.png",
+    "agent--mobile--sombre.png",
+    "agent--mobile.png",
+    "agent-jeton-enregistre--desktop--sombre.png",
+    "agent-jeton-enregistre--desktop.png",
+    "agent-jeton-enregistre--mobile--sombre.png",
+    "agent-jeton-enregistre--mobile.png"
+  ],
+  "unchanged": [],
+  "framed": [
+    "agent--desktop--sombre.png",
+    "agent--desktop.png",
+    "agent--mobile--sombre.png",
+    "agent--mobile.png"
+  ]
+}
