@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stand-in for install: logs, and installs as the real one would, keeping the files' owner (the tests run as one user).
+echo "install $*" >> "$FAKE/log"
+args=()
+while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; *) args+=("$1"); shift ;; esac; done
+exec /usr/bin/install "${args[@]}"

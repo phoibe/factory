@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, diskStep, diskAlerts, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readCleanup, diskStep, diskAlerts, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
@@ -172,6 +172,23 @@ test('a fresh reading gives the free space, anything else is unknown', () => {
   assert.equal(readDisk(reading(12, -10 * 60_000), NOW_DISK), null, 'from the future');
   const bad = ['', undefined, '12', 'null', '[]', '{', JSON.stringify({ free: '12', at: NOW_DISK / 1000 }), reading(140), reading(-1), reading(12.5), JSON.stringify({ free: 12 }), JSON.stringify({ free: 12, at: 'now' })];
   for (const raw of bad) assert.equal(readDisk(raw, NOW_DISK), null, String(raw));
+});
+
+// The last cleanup the server leaves in FACTORY_DEV_DISK (#749): seconds there, milliseconds in status.json.
+test('a cleanup reading gives its date and room, a broken one nothing', () => {
+  const A = Math.floor(NOW_DISK / 1000) - 3 * 3600;
+  const E = Math.floor(NOW_DISK / 1000);
+  const withCleanup = (cleanup) => JSON.stringify({ free: 40, at: E, cleanup });
+  assert.deepEqual(readCleanup(`{"free":40,"at":${E},"cleanup":{"at":${A},"freed":1288490188}}`, NOW_DISK), { at: A * 1000, freed: 1288490188 });
+  assert.deepEqual(readCleanup(withCleanup({ at: A, freed: 0 }), NOW_DISK), { at: A * 1000, freed: 0 });
+  assert.equal(readCleanup(JSON.stringify({ free: 40, at: E }), NOW_DISK), null, 'no cleanup');
+  assert.equal(readCleanup(withCleanup({ at: A, freed: -1 }), NOW_DISK), null, 'negative');
+  assert.equal(readCleanup(withCleanup({ at: A, freed: 1.5 }), NOW_DISK), null, 'not an integer');
+  assert.equal(readCleanup(withCleanup({ at: 'x', freed: 10 }), NOW_DISK), null, 'date not a number');
+  assert.equal(readCleanup(withCleanup({ at: E + 600, freed: 10 }), NOW_DISK), null, '10 minutes ahead');
+  assert.equal(readCleanup(withCleanup({ at: A }), NOW_DISK), null, 'no room');
+  assert.equal(readCleanup(withCleanup(null), NOW_DISK), null, 'null');
+  for (const raw of ['{', '', undefined, 'null', '[]']) assert.equal(readCleanup(raw, NOW_DISK), null, String(raw));
 });
 
 test('low under 15 %, full under 5 % until back above 10 %', () => {
