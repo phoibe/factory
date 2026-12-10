@@ -178,9 +178,14 @@ export function defaultGh(path, { exec = execFileSync } = {}) {
   }
 }
 
-export async function saveSpec({ dir, repo, n, gh = defaultGh }) {
+// The `gh(args)` style of alive, plan-limit and release as a `getJson(path)` for writerCheck.
+export const argsJson = (gh) => (path) => JSON.parse(gh(['api', path]) || 'null');
+
+// `check`: can this person write in the project (issue #738)? A read-only member's spec never counts.
+export async function saveSpec({ dir, repo, n, gh = defaultGh, check = writerCheck(defaultGh, repo) }) {
   const issue = await gh(`repos/${repo}/issues/${n}`);
-  const spec = latestSpec(await gh(`repos/${repo}/issues/${n}/comments`), repo.split('/')[0]);
+  const owner = repo.split('/')[0];
+  const spec = latestSpec(writersOnly(await gh(`repos/${repo}/issues/${n}/comments`), owner, check), owner);
   if (!spec) throw new Error(`la demande #${n} n'a aucune spec validée (commentaire ${SPEC_MARK})`);
   const existing = findSpecFile(dir, n);
   const keep = existing ? parseSpec(readFileSync(join(dir, DIR, existing), 'utf8')).modifiedBy : [];

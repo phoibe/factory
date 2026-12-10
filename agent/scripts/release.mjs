@@ -8,7 +8,7 @@
 // Every failure is silent: the relay still frees a lock left behind (scripts/relay/state.mjs).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { trusted } from './specs.mjs';
+import { argsJson, trusted, writerCheck, writersOnly } from './specs.mjs';
 
 const RUNNING = 'factory:running';
 // The PR steps where no agent works: the checks run, the owner looks at the captures or tries the feature.
@@ -96,8 +96,10 @@ export function handedBack(gh, repo, issue, pr, prLabels = null, stage = null) {
   // the time only counts the second), and not before the latest lock of the run.
   const since = events.map((list) => list.slice(list.findLastIndex(isLock) + 1).filter((e) => time(e) >= start));
   if (since.flat().some((e) => e?.event === 'labeled' && HAND_BACK.includes(e.label?.name))) return true;
-  const comments = (n) => listOf(gh, `repos/${repo}/issues/${n}/comments`) || [];
   const owner = String(repo).split('/')[0];
+  // Issue #738: a read-only member of an organisation's project is an outsider; one permission check for the whole call.
+  const check = writerCheck(argsJson(gh), repo);
+  const comments = (n) => writersOnly(listOf(gh, `repos/${repo}/issues/${n}/comments`) || [], owner, check);
   const replied = () => cards.some((n) => comments(n).some((c) => agentReply(c) && trusted(c, owner) && time(c) >= start));
   if (stage === 'feedback' && replied()) return true;
   if (pr && prLabels && !prLabels.includes('factory:fixing') && !prLabels.includes('factory:blocked') && !prLabels.includes('factory:checks')
