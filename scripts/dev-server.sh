@@ -426,6 +426,36 @@ runner_archive() {
 
 # A fresh folder only root can enter, beside the shared copy (same disk: what is built there is moved into place):
 # never in the temporary folder, which may forbid running programs (noexec), and where other accounts can write.
+# The only way root moves runner software: one rename(2) (perl is on every Debian and Ubuntu: perl-base is essential),
+# that fails between two disks where mv would copy instead. A copy run by root in a folder a runner account can write
+# follows a folder swapped for a link while it runs, and writes wherever that link leads.
+# shellcheck disable=SC2016
+RENAME='rename($ARGV[0], $ARGV[1]) or die "rename $ARGV[0] $ARGV[1]: $!\n"'
+root_rename() { root perl -e "$RENAME" -- "$1" "$2"; }
+
+# Root puts the runner folder it built in its stage ($1) in place at $2, for account $3, as
+# « root bash -c "$PLACE_RUNNER" _ <built> <folder> <account> ». The folder of the runners is the account's: root enters
+# it (cd -P), checks it is still the account's, and names the new folder from there. On the disk of the stage, one
+# rename. On another disk (the runner then has its own copy of the software), a copy, made only inside a folder root
+# has just made there and checked is its own and empty: no account can swap anything inside it while it is filled.
+# It is given to the account last.
+# shellcheck disable=SC2016
+PLACE_RUNNER='
+set -euo pipefail
+built=$1 dir=$2 owner=$3 name=${2##*/}
+cd -P -- "${dir%/*}"
+[ "$(stat -c %U .)" = "$owner" ] || { echo "${dir%/*}: not $owner" >&2; exit 1; }
+if [ "$(stat -c %d .)" = "$(stat -c %d "${built%/*}")" ]; then perl -e "$RENAME" -- "$built" "$name"; exit 0; fi
+here=$(stat -c %d:%i .)
+mkdir -m 700 -- "$name"
+cd -P -- "$name"
+[ "$(stat -c %d:%i ..)" = "$here" ] && [ -O . ] && [ "$(stat -c %a .)" = 700 ] && [ -z "$(ls -A)" ] \
+  || { echo "$dir: not the folder just made" >&2; exit 1; }
+cp -a -- "$built/." .
+chown -- "$owner:" .
+chmod --reference="$built" -- .
+'
+
 root_stage() {
   root mkdir -p "$SHARED_DIR/.stage"
   root chmod 700 "$SHARED_DIR/.stage"
@@ -459,7 +489,7 @@ ensure_shared_copy() {
     root chmod -R u-s,g-s,go-w "$tmp/copy"
     # A copy of this version left incomplete: never used by a runner (no Runner.Listener), replaced.
     root rm -rf "$copy"
-    root mv -T "$tmp/copy" "$copy"
+    root_rename "$tmp/copy" "$copy"
     root rm -rf "$tmp"
     ok "Logiciel des runners (version $(latest_version)) prêt, partagé par tous les runners du serveur"
   fi
@@ -546,10 +576,10 @@ add_runner() {
   ) || { root rm -rf "$stage"; return 1; }
   # Everything is the account's but the software, which stays root's: it waits beside the folder (still in the stage
   # only root can enter) while the folder is given to the account, so that no file of the shared copy changes owner.
-  for part in bin externals; do root mv -T "$stage/runner/$part" "$stage/$part"; done
+  for part in bin externals; do root_rename "$stage/runner/$part" "$stage/$part"; done
   root chown -R "$user:" "$stage/runner"
-  for part in bin externals; do root mv -T "$stage/$part" "$stage/runner/$part"; done
-  root mv -T "$stage/runner" "$dir"
+  for part in bin externals; do root_rename "$stage/$part" "$stage/runner/$part"; done
+  root env RENAME="$RENAME" bash -c "$PLACE_RUNNER" _ "$stage/runner" "$dir" "$user"
   root rm -rf "$stage"
   ok "Runner $name ajouté"
 }
@@ -1308,33 +1338,38 @@ old_copy() { printf '%s/.switch/%s' "$SHARED_DIR" "$1"; }
 # of the runner's account can swap any entry of its folder, or move the folder itself, at any time: root enters the
 # folder (cd -P), checks it is the account's, and from there names entries of that folder only (relative names, that
 # stay in that folder wherever it is moved), never a path through one of them. The other end of every move is the old
-# copy, root's alone. « .added » lists the items the folder did not have. Root only renames (mv -T: a link is moved as a
-# link), links in trees it built in its own stage, and deletes (rm -rf never follows a link): it never writes through a
-# link, nor reads a file of the account.
+# copy, root's alone. « .added » lists the items the folder did not have. Root only renames (one rename(2), RENAME: a
+# link is moved as a link, and a move to another disk fails instead of turning into a copy, which would follow a folder
+# swapped for a link while it runs), links in trees it built in its own stage, and deletes (rm -rf never follows a
+# link): it never writes through a link, nor reads a file of the account. At every step, the folder it entered must
+# still be the account's and on the disk of the old copy (a job can swap it for a link to another disk between two
+# steps): otherwise the step stops before anything is moved.
 # shellcheck disable=SC2016
 SWITCH_STEPS='
 set -euo pipefail
 step=$1 dir=$2 owner=$3 old=$4
 shift 4
+rename() { perl -e "$RENAME" -- "$1" "$2"; }
+mkdir -p -m 700 "${old%/*}"
 cd -P -- "$dir"
 [ "$(stat -c %U .)" = "$owner" ] || { echo "$dir: not $owner" >&2; exit 1; }
+[ "$(stat -c %d .)" = "$(stat -c %d "${old%/*}")" ] || { echo "$dir: not on the disk of ${old%/*}" >&2; exit 1; }
 case "$step" in
   aside)
-    mkdir -p -m 700 "${old%/*}"
     mkdir -m 700 "$old"
     : > "$old/.added"
     for e in "$@"; do if [ ! -e "$e" ] && [ ! -L "$e" ]; then printf "%s\n" "$e" >> "$old/.added"; fi; done
-    for e in "$@"; do if [ -e "$e" ] || [ -L "$e" ]; then mv -T -- "$e" "$old/$e"; fi; done ;;
+    for e in "$@"; do if [ -e "$e" ] || [ -L "$e" ]; then rename "$e" "$old/$e"; fi; done ;;
   link)
     shared=$1 stage=$2
-    for p in bin externals; do cp -al -- "$shared/$p" "$stage/$p"; mv -T -- "$stage/$p" "$p"; done ;;
+    for p in bin externals; do cp -al -- "$shared/$p" "$stage/$p"; rename "$stage/$p" "$p"; done ;;
   undo)
     for f in "$old"/* "$old"/.[!.]* "$old"/..?*; do
       [ -e "$f" ] || [ -L "$f" ] || continue
       e=${f##*/}
       case "$e" in .added|.done) continue ;; esac
       rm -rf -- "$e"
-      mv -T -- "$f" "$e"
+      rename "$f" "$e"
     done
     if [ -f "$old/.added" ]; then
       while IFS= read -r e; do case "$e" in ""|.|..|*/*) continue ;; esac; rm -rf -- "$e"; done < "$old/.added"
@@ -1342,7 +1377,7 @@ case "$step" in
   *) exit 1 ;;
 esac
 '
-switch_step() { root bash -c "$SWITCH_STEPS" _ "$@"; }
+switch_step() { root env RENAME="$RENAME" bash -c "$SWITCH_STEPS" _ "$@"; }
 
 # The old copy of runner $1 (GitHub id) goes: renamed first, in one step, to « <id>.gone », a name switch_state never
 # reads, then deleted. Deleting 700 MB takes a while and goes entry by entry: a run cut meanwhile must not leave a
@@ -1352,7 +1387,7 @@ drop_old_copy() {
   local old
   old=$(old_copy "$1")
   root rm -rf "$old.gone"
-  if root test -e "$old" || root test -L "$old"; then root mv -T "$old" "$old.gone"; fi
+  if root test -e "$old" || root test -L "$old"; then root_rename "$old" "$old.gone"; fi
   root rm -rf "$old.gone"
 }
 

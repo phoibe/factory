@@ -1385,6 +1385,8 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const r = await run(['phoibe/prive'], { fake: disk(total, need, fake) });
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /autre disque/);
+    // Root's own copy is made in a folder only root can write while it fills it, never by a move turned into a copy.
+    assert.doesNotMatch(r.log, /^mv-copied /m);
     const listener = statSync(join(fake, 'shared', '2.329.0', 'bin', 'Runner.Listener')).ino;
     const [code1, code2, key1, key2] = runnerDirs(fake, 'phoibe-prive');
     for (const dir of [code1, code2]) {
@@ -1715,6 +1717,38 @@ PATH=/usr/bin:/bin exec rm "$@"
     assert.deepEqual(readdirSync(outside), ['file']);
   });
 
+  // Security pass of #748: a move between two disks is a copy, and a copy run by root follows a folder that a job
+  // swaps for a link while it runs (the fake mv logs it as « mv-copied »).
+  test('a runner folder swapped for a link to another disk during its switch: root moves nothing there, never copies, and names the runner', async () => {
+    for (const [hook, env] of [['on-stop', {}], ['on-start', { DEV_SERVER_ONLINE_WAIT_SECONDS: '0' }]]) {
+      const { fake } = await fourPrivate();
+      const dir = join(fake, 'runners', 'phoibe-prive-1');
+      const away = join(fake, 'disk2', 'x');
+      const snapshot = join(fake, 'swapped-tree');
+      // A job of the runner's account, when the runner stops (before its software is moved aside) or starts (before
+      // it is put back): its folder goes to another disk, a link takes its place.
+      writeFileSync(join(fake, hook), [
+        'if [ "$1" = devbox-prive-1 ]; then',
+        `  rm -f "${join(fake, hook)}"; mkdir -p "${join(fake, 'disk2')}"; mv "${dir}" "${away}"; ln -s "${away}" "${dir}"`,
+        `  printf '%s\\n' "${join(fake, 'disk2')}" > "${join(fake, 'other-disk')}"`,
+        `  (cd "${away}" && find . -printf '%p %i %s %y\\n' | sort) > "${snapshot}"`,
+        'fi',
+        '',
+      ].join('\n'));
+      if (hook === 'on-start') writeFileSync(join(fake, 'never-online'), 'devbox-prive-1\n');
+      const r = await run(['phoibe/prive'], { fake, env });
+      assert.ok(existsSync(snapshot), `${hook}: the swap did happen`);
+      assert.notEqual(r.code, 0, `${hook}: ${r.out}`);
+      assert.match(r.out, /devbox-prive-1[^\n]*relance/, hook);
+      assert.doesNotMatch(r.log, /^mv-copied /m, hook);
+      // Nothing half-moved: before its software was moved aside, no old copy; after, the old copy whole, root's.
+      const old = join(fake, 'shared', '.switch', lineOf(r.runners, 'devbox-prive-1').split(' ')[0]);
+      assert.equal(existsSync(join(old, 'bin', 'Runner.Listener')), hook === 'on-start', hook);
+      const now = execFileSync('bash', ['-c', `cd "${away}" && find . -printf '%p %i %s %y\\n' | sort`], { encoding: 'utf8' });
+      assert.equal(now, readFileSync(snapshot, 'utf8'), `${hook}: nothing written in the folder on the other disk`);
+    }
+  });
+
   test('runners already on the shared copy are neither stopped nor drained', async () => {
     const { fake } = await fourPrivate();
     const second = await run(['phoibe/prive'], { fake });
@@ -1902,7 +1936,10 @@ PATH=/usr/bin:/bin exec rm "$@"
       const dir = handDir(fake);
       const before = snapshot(dir);
       const state = handState(fake);
-      const r = await run(['phoibe/prive'], { fake, env, runners: handRunners, answers: ['oui'] });
+      // A hand runner of the administrator is not the code account's: the new runners go to the dedicated account,
+      // which owns the folder of the runners.
+      const runEnv = what === 'owner' ? { ...env, FAKE_RUNNER_USER: 'factory-runner' } : env;
+      const r = await run(['phoibe/prive'], { fake, env: runEnv, runners: handRunners, answers: ['oui'] });
       assert.equal(r.code, 0, `${what}\n${r.out}`);
       const line = r.out.split('\n').filter((l) => l.includes('main-dev-prive')).at(-1);
       assert.ok(line, `${what}\n${r.out}`);

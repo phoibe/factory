@@ -30,10 +30,10 @@ for (const [title, scanned] of [['shared copy outside the scanned folders (contr
     mkdirSync(join(fake, 'systemd'), { recursive: true });
     mkdirSync(join(fake, 'elsewhere'), { recursive: true });
     mkdirSync(join(fake, 'home'), { recursive: true });
-    // The final « mv -T <stage>/runner <runners>/phoibe-prive-1 » of add_runner fails once: the run stops there, as a
-    // Ctrl-C or a lost connection at that moment would stop it.
+    // The final move of add_runner (one rename of <stage>/runner to phoibe-prive-2, from the folder of the runners)
+    // fails once: the run stops there, as a Ctrl-C or a lost connection at that moment would stop it.
     mkdirSync(join(fake, 'wrap'));
-    writeFileSync(join(fake, 'wrap', 'mv'), `#!/usr/bin/env bash\nif [ -f "$FAKE/cut" ] && [ "$1" = -T ] && [[ "$2" == */.stage/*/runner ]] && [[ "$3" == */runners/phoibe-prive-2 ]]; then rm -f "$FAKE/cut"; exit 1; fi\nexec /usr/bin/mv "$@"\n`, { mode: 0o755 });
+    writeFileSync(join(fake, 'wrap', 'perl'), `#!/usr/bin/env bash\nif [ -f "$FAKE/cut" ] && [ "$3" = -- ] && [[ "$4" == */.stage/*/runner ]] && [ "$5" = phoibe-prive-2 ]; then rm -f "$FAKE/cut"; exit 1; fi\nexec /usr/bin/perl "$@"\n`, { mode: 0o755 });
     const shared = scanned ? join(fake, 'home', 'factory-runner-software') : join(fake, 'shared');
     const env = { DEV_SERVER_SHARED: shared, DEV_SERVER_SCAN: `${join(fake, 'elsewhere')} ${join(fake, 'home')}` };
     const install = await run(fake, env);
@@ -45,6 +45,7 @@ for (const [title, scanned] of [['shared copy outside the scanned folders (contr
     writeFileSync(join(fake, 'cut'), '');
     const first = await run(fake, env);
     assert.notEqual(first.code, 0, first.out);
+    assert.ok(!existsSync(join(fake, 'cut')), 'the cut did happen');
     // Registered on GitHub but never started: GitHub lists it offline.
     writeFileSync(join(fake, 'runners.txt'), readFileSync(join(fake, 'runners.txt'), 'utf8').replace(/^(\d+ \S+-prive-2 \S+) online/m, '$1 offline'));
     const second = await run(fake, env);

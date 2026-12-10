@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Stand-in for GNU mv: a move between two disks (as the stat stand-in tells them apart) is what the real one does
+# when rename fails with EXDEV: a copy, then the source deleted. Such a copy follows a folder swapped for a link while
+# it runs, so it is logged (« mv-copied <from> <to> »). Any other move is the real mv's.
+args=() opts=1 target_dir=""
+for a in "$@"; do
+  if [ -n "$opts" ]; then case "$a" in --) opts=""; continue ;; -T) target_dir=no; continue ;; -*) continue ;; esac; fi
+  args+=("$a")
+done
+if [ "${#args[@]}" = 2 ]; then
+  from=${args[0]} to=${args[1]}
+  if [ -z "$target_dir" ] && [ -d "$to" ]; then to="$to/${from##*/}"; fi
+  disk() { "${0%/*}/stat" -c %d "$(dirname -- "$1")"; }
+  if [ "$(disk "$from")" != "$(disk "$to")" ]; then
+    echo "mv-copied $from $to" >> "$FAKE/log"
+    cp -a -- "$from" "$to" && rm -rf -- "$from"
+    exit
+  fi
+fi
+for m in /usr/bin/mv /bin/mv; do if [ -x "$m" ]; then exec "$m" "$@"; fi; done
+exit 127
