@@ -143,6 +143,20 @@ class ServiceTest(unittest.TestCase):
         r = self.client.post("/chat", json=body, headers={"authorization": f"Bearer {token}"})
         return r, [json.loads(l) for l in r.text.splitlines() if l.strip()] if r.status_code == 200 else []
 
+    def test_a_local_server_answers_under_the_key_of_its_template(self):
+        # Issue #737: the panel sends to `<template with the key>/chat`; locally the template is
+        # http://localhost:<port>/{key}, so a local server accepts one /<32 hex> prefix. On Modal the key is in the host.
+        local = TestClient(create_app("phoibe", claude_bin=self.claude, repos_dir=os.path.join(self.tmp, "repos"),
+                                      transport=httpx.MockTransport(self.gh), key_prefix=True))
+        body = {"repo": "phoibe/habitudes", "message": "Salut"}
+        bad = {"authorization": "Bearer github_pat_bad"}
+        self.assertEqual(local.post("/" + "ab" * 16 + "/chat", json=body, headers=bad).status_code, 403)  # reached
+        self.assertEqual(local.post("/chat", json=body, headers=bad).status_code, 403)
+        for path in ["/" + "AB" * 16 + "/chat", "/abc/chat", "/" + "ab" * 16 + "/" + "cd" * 16 + "/chat"]:
+            self.assertEqual(local.post(path, json=body, headers=bad).status_code, 404, path)
+        # The Modal server (no prefix) knows only /chat.
+        self.assertEqual(self.client.post("/" + "ab" * 16 + "/chat", json=body, headers=bad).status_code, 404)
+
     def test_only_the_owner(self):
         r, _ = self.post("github_pat_bad", {"repo": "phoibe/habitudes", "message": "Salut"})
         self.assertEqual(r.status_code, 403)

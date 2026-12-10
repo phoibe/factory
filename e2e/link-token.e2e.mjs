@@ -6,7 +6,8 @@ import { withPanel } from './fixture.mjs';
 
 const OLD_LINK = 'Ce lien n\'est plus accepté : connectez-vous avec un jeton.';
 const QR_SENTENCE = 'Ce code ne contient aucun jeton. Sur votre téléphone, vous créerez un jeton réservé au téléphone.';
-const RIGHTS = { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write' };
+// Issue #737: plus the rights to read the chat server's key and write its secret (`github-pages` environment).
+const RIGHTS = { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write', environments: 'write', secrets: 'write' };
 const stored = (page) => page.evaluate(() => [localStorage.getItem('factory.token'), localStorage.getItem('factory.chatToken')]);
 const createLink = async (page) => new URL(await page.getByRole('link', { name: /Créer le jeton sur GitHub/ }).getAttribute('href'));
 const rights = (u) => Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'name' && k !== 'expires_in'));

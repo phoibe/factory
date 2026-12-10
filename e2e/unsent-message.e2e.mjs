@@ -34,15 +34,15 @@ async function openFallback(page, url, title = 'Comment publier ?') {
 const RATE = 'https://api.github.com/rate_limit';
 const cut = async (page) => {
   await page.route(RATE, (r) => r.abort('internetdisconnected'));
-  await page.route('http://localhost:7777/chat', (r) => (r.request().method() === 'OPTIONS' ? r.fallback() : r.abort('internetdisconnected')));
+  await page.route('http://localhost:7777/*/chat', (r) => (r.request().method() === 'OPTIONS' ? r.fallback() : r.abort('internetdisconnected')));
 };
-const breakdown = (page, wait = 0) => page.route('http://localhost:7777/chat', async (r) => {
+const breakdown = (page, wait = 0) => page.route('http://localhost:7777/*/chat', async (r) => {
   if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
   if (wait) await new Promise((ok) => setTimeout(ok, wait));
   return r.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ error: 'Panne.' }) });
 });
 const restore = async (page) => {
-  await page.unroute('http://localhost:7777/chat');
+  await page.unroute('http://localhost:7777/*/chat');
   await page.unroute(RATE);
 };
 
