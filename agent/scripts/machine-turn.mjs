@@ -19,7 +19,8 @@
 // the PRs by day). They have no wait limit. Of two waiting runs of the same suite (repository + workflow file + job +
 // branch), the newer takes the older's place in line and the older asks GitHub to cancel itself (`superseded=true`),
 // after checking with the job's token that the newer run is real; refused or never stopped, it waits again and tests
-// later. The token is never printed.
+// later. The token is never printed. Cancelling stops every job of the run: a run one of whose jobs has taken its turn
+// (it tests, or has tested) is never cancelled; its waiting jobs stay (`stays`) and test before the newer run.
 // Only `node:` modules: this file is copied alone into the projects.
 import { spawn, spawnSync } from 'node:child_process';
 import {
@@ -42,6 +43,7 @@ const RELEASE_WAIT_MS = 30_000;
 const STALE_TMP_MS = 60_000;
 const DEFAULT_CANCEL_GRACE_MS = 300_000;
 const RECHECK_MS = 60_000;
+const STARTED_KEEP_MS = 3 * 86_400_000;
 const KINDS = new Set(['pr', 'branch', 'deploy']);
 
 // ---------- pure parts ----------
@@ -77,13 +79,16 @@ const prRank = (t) => t.kind === 'pr' || t.kind === 'deploy';
 
 // Whose turn it is: by day, the PRs and the suites before going live first (by place), a branch suite only when none
 // of them waits; by night, by place. A superseded ticket never counts. Of the runs of the same suite at the first
-// place, the newest goes first (the older ones are on their way out, or test after it).
+// place, the newest goes first (the older ones are on their way out, or test after it), unless older ones stay
+// (their run already tests, so it is never cancelled): then the oldest that stays.
 export function nextInLine(tickets, night) {
   const line = [...(tickets || [])].filter((t) => !t.superseded).sort(byArrival);
   const first = night ? line[0] : (line.find(prRank) || line[0]);
   if (!first) return null;
   if (!first.key) return first.id;
   const same = line.filter((t) => t.key === first.key && place(t) === place(first));
+  const stay = same.filter((t) => t.stays);
+  if (stay.length) return stay.reduce((a, b) => (b.at < a.at ? b : a)).id;
   return same.reduce((a, b) => (b.at > a.at ? b : a)).id;
 }
 
@@ -142,8 +147,31 @@ function tryLock(fd) {
 
 function paths(lock) {
   const state = `${lock}.d`;
-  return { lock, state, queue: join(state, 'queue'), holder: join(state, 'holder') };
+  return { lock, state, queue: join(state, 'queue'), holder: join(state, 'holder'), started: join(state, 'started') };
 }
+
+// A run one of whose jobs has taken its turn leaves a mark (a hash of repository and run id, never a name).
+function runMark(p, env) {
+  if (!env.GITHUB_RUN_ID || !env.GITHUB_REPOSITORY) return null;
+  return join(p.started, createHash('sha256').update(`${String(env.GITHUB_REPOSITORY).toLowerCase()}|${env.GITHUB_RUN_ID}`).digest('hex').slice(0, 24));
+}
+
+function markStarted(p, env) {
+  const file = runMark(p, env);
+  if (!file) return;
+  try {
+    makeDir(p.started);
+    closeSync(openSync(file, 'a', 0o644));
+    readable(file);
+    // The marks of runs long over go (another account's cannot be removed: that account does it).
+    for (const name of readdirSync(p.started)) {
+      const old = join(p.started, name);
+      try { if (Date.now() - statSync(old).mtimeMs > STARTED_KEEP_MS) unlinkSync(old); } catch { /* gone, or another account's */ }
+    }
+  } catch { /* no mark: the machine is taken all the same */ }
+}
+
+const runStarted = (p, env) => { const file = runMark(p, env); return Boolean(file && existsSync(file)); };
 
 // Every account must be able to add its files: each state folder is 1777, set again when it already exists (an
 // account that died between mkdir and chmod must not lock the others out). Another account's folder cannot be changed.
@@ -337,25 +365,29 @@ async function reserve(opts) {
     return goOn();
   }
 
-  // Rewrites this ticket (marked superseded or not): a new locked file moved in place, then the old one let go.
-  const mark = (superseded) => {
+  // Rewrites this ticket (marked superseded or not, staying or not): a new locked file moved in place, then the old
+  // one let go.
+  const mark = (superseded, stays = ticket.data.stays) => {
     // A rewrite that broke half-way may have left its hidden file: it would block every later one.
     try { unlinkSync(join(p.queue, `.${id}.json`)); } catch { /* none */ }
-    const data = { ...ticket.data, superseded };
+    const data = { ...ticket.data, superseded, stays };
     if (!superseded) delete data.superseded;
+    if (!stays) delete data.stays;
     const next = lockedFile(p.queue, id, data);
     closeSync(ticket.fd);
     ticket = { ...next, data };
   };
 
   const gh = key ? github() : null;
+  const ownRun = String(process.env.GITHUB_RUN_ID || '');
   const checked = new Map(); // ticket id -> { newer, at }
   const asked = new Set(); // the newer tickets this run already asked GitHub about
   let cancelledAt = 0;
   // A newer, real run of this suite waits too: this one asks GitHub to stop it (once per newer run).
   const supersede = async (line) => {
     for (const t of line) {
-      if (t.key !== key || t.id === id || !(t.at > at) || t.superseded || asked.has(t.id)) continue;
+      // A job of this very run (a matrix leg) is no newer run: GitHub is not even asked.
+      if (t.key !== key || t.id === id || !(t.at > at) || t.superseded || asked.has(t.id) || String(t.run) === ownRun) continue;
       const known = checked.get(t.id);
       let newer = known?.newer;
       if (!known || (!known.newer && Date.now() - known.at >= RECHECK_MS)) {
@@ -363,6 +395,14 @@ async function reserve(opts) {
         checked.set(t.id, { newer, at: Date.now() });
       }
       if (!newer) continue;
+      // Cancelling would stop a job of this run that tests, or has tested: this job stays, and tests before the newer.
+      if (runStarted(p, process.env)) {
+        if (!ticket.data.stays) {
+          try { mark(false, true); } catch { /* next poll */ }
+          say('A newer run of this suite waits, but this run already tests: it stays in line and tests first.');
+        }
+        continue;
+      }
       asked.add(t.id);
       // Said and marked before asking: GitHub may stop this process as soon as it accepts.
       githubFile('GITHUB_OUTPUT', ['superseded=true']);
@@ -419,6 +459,7 @@ async function reserve(opts) {
     await sleep(poll);
   }
 
+  markStarted(p, process.env);
   let holder;
   let child;
   try {

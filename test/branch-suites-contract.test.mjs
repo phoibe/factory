@@ -422,3 +422,75 @@ test('le gardien de la machine ne garde aucun jeton de la tâche', NEEDS_FLOCK, 
   assert.doesNotMatch(environ, /(^|\0)[A-Z_]*TOKEN=/, 'no token variable at all');
   await m.release(r);
 });
+
+// Several jobs of one run (matrix legs, or other jobs of the same workflow) each wait their turn: cancelling the run
+// stops them all, so a run that already tests is never cancelled; its waiting job tests before the newer run.
+async function ownRunTests({ holderJob, waiterJob, released }) {
+  const m = await machine(NIGHT());
+  const start = (run, job, label) => {
+    const r = m.reserve('branch', label, suiteEnv(run, { GITHUB_JOB: job }));
+    m.gh.processes.set(run, r.child);
+    return r;
+  };
+  const a = await start(10, holderJob, 'run 10 a').done;
+  assert.ok(reserved(a));
+  let first;
+  if (released) {
+    // The job has tested and finished; the run goes on with its other jobs.
+    await m.release(a);
+    first = await m.reserve('pr', 'holder').done;
+  }
+  const b = start(10, waiterJob, 'run 10 b');
+  await until(() => m.status().queue.length === 1);
+  m.gh.addRun(11);
+  const newer = start(11, waiterJob, 'run 11');
+  await until(() => m.gh.cancels().length > 0 || (m.status().queue.length === 2 && m.status().queue[0].label === 'run 10 b'));
+  assert.deepEqual(m.gh.cancels(), [], 'the own run is never cancelled');
+  assert.equal(b.ended(), false, 'the job of the run that tests still waits');
+  assert.ok(m.gh.calls.some((c) => c.path === '/repos/o/r/actions/runs/11'), 'the newer run was looked at');
+  await m.release(released ? first : a);
+  const rb = await b.done;
+  assert.equal(rb.code, 0);
+  assert.ok(reserved(rb), 'tests before the newer run');
+  assert.doesNotMatch(rb.output, /superseded=true/);
+  assert.equal(newer.ended(), false, 'the newer run waits behind');
+  await m.release(rb);
+  const rn = await newer.done;
+  assert.ok(reserved(rn));
+  await m.release(rn);
+  assert.deepEqual(m.gh.cancels(), []);
+}
+
+test('une suite qui teste n\'est jamais arrêtée par l\'annulation d\'une autre tâche du même lancement (matrice)', NEEDS_FLOCK, async () => {
+  await ownRunTests({ holderJob: 'test', waiterJob: 'test' });
+});
+
+test('une suite qui teste n\'est jamais arrêtée par l\'annulation d\'une autre tâche du même lancement (deux tâches)', NEEDS_FLOCK, async () => {
+  await ownRunTests({ holderJob: 'e2e', waiterJob: 'unit' });
+});
+
+test('un lancement dont une tâche a déjà testé n\'est jamais annulé', NEEDS_FLOCK, async () => {
+  await ownRunTests({ holderJob: 'e2e', waiterJob: 'unit', released: true });
+});
+
+test('deux tâches du même lancement qui attendent ne demandent rien à GitHub l\'une sur l\'autre', NEEDS_FLOCK, async () => {
+  const m = await machine(NIGHT());
+  const first = await m.reserve('pr', 'holder').done;
+  const legA = m.reserve('branch', 'leg a', suiteEnv(10));
+  await until(() => m.status().queue.length === 1);
+  const legB = m.reserve('branch', 'leg b', suiteEnv(10));
+  await until(() => m.status().queue.length === 2);
+  m.gh.processes.set(10, legA.child);
+  m.gh.addRun(11);
+  const newer = m.suite('branch', 11);
+  // None of run 10 has tested: it steps aside for the newer run.
+  await until(() => m.gh.cancels().length > 0);
+  await until(() => legA.ended());
+  assert.ok(m.gh.cancels().every((c) => c.path === '/repos/o/r/actions/runs/10/cancel'));
+  assert.ok(!m.gh.calls.some((c) => c.path === '/repos/o/r/actions/runs/10'), 'no GitHub call about a job of the own run');
+  legB.child.kill('SIGKILL');
+  await m.release(first);
+  const nw = await newer.done;
+  assert.ok(reserved(nw));
+  await m.release(nw);
+});

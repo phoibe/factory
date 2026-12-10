@@ -465,7 +465,10 @@ jobs:
     (`POST …/actions/runs/$GITHUB_RUN_ID/cancel`) et écrit `superseded=true` ; à lire par la sortie de l'étape
     (`steps.turn.outputs.superseded`), jamais dans le fichier brut, où GitHub garde la dernière valeur. Annulation
     refusée (pas de `actions: write`) ou jamais faite : il reprend sa place et teste plus tard, jamais rouge ni vert
-    sans test. Une suite commencée n'est jamais arrêtée.
+    sans test. Une suite commencée n'est jamais arrêtée : annuler arrête toutes les tâches du lancement, donc un
+    lancement dont une tâche a déjà pris son tour (elle teste ou a testé, marque dans `started/` du dossier d'état)
+    ne s'annule jamais ; ses tâches qui attendent gardent leur place et testent avant le plus récent. Deux tâches du
+    même lancement (une matrice) ne se demandent rien l'une sur l'autre.
   - Réglages lus dans la tâche : `"reserveMachine": false` dans `factory.config.json` (option `--config`) ou un
     projet public (`repository.private` de `$GITHUB_EVENT_PATH`) : l'étape passe aussitôt sans rien réserver ; sur
     les machines GitHub, rien n'est réservé.
