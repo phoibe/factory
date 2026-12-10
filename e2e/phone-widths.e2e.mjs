@@ -70,6 +70,12 @@ export const SCREENS = [
     await tab(page, 'Agent').click();
     await page.locator('#chat-new').waitFor();
   } },
+  // Issue #737: the card « Refaites votre jeton » (its content and the key it needs come with the card itself).
+  { name: 'Carte « Refaites votre jeton »', files: ['screen-chat-key.mjs'], open: async (page, url) => {
+    await home(page, url);
+    await tab(page, 'Agent').click();
+    await page.locator('#chat-new').waitFor();
+  } },
   { name: 'Paramètres', files: ['screen-rules.mjs'], open: async (page, url) => {
     await home(page, url);
     await tab(page, 'Paramètres').click();

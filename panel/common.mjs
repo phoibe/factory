@@ -56,6 +56,11 @@ export function el(tag, attrs = {}, ...children) {
   return n;
 }
 
+// A vendored script (panel/vendor), loaded only when first needed.
+export function loadScript(src) {
+  return new Promise((ok, ko) => document.head.append(el('script', { src, onload: ok, onerror: ko })));
+}
+
 // A screen may move the toast out of the way of what it shows (the Agent tab's composer, issue #580).
 const toastPlacers = [];
 export function onToast(fn) { toastPlacers.push(fn); }

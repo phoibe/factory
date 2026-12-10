@@ -1,4 +1,4 @@
-import { fromBase64, issuesUrl, issuesLinkText, chatServerUrl, isDeployed, versioned, reloadBlocker } from './lib.mjs';
+import { fromBase64, issuesUrl, issuesLinkText, isDeployed, versioned, reloadBlocker } from './lib.mjs';
 import { resolveConfig, parseRawConfig } from './config-core.mjs';
 import { watchNumbers } from './numbers.mjs';
 import { setupTabs } from './tabs.mjs';
@@ -11,7 +11,8 @@ import './screen-usage.mjs';
 import { refreshGauges } from './screen-gauges.mjs';
 import { recallProjects, loadProjects, checkProjects, refreshDots, renderProjectList } from './screen-projects.mjs';
 import { enterBoard, renderBoard, startLive, boardInfo } from './screen-board.mjs';
-import { resetChat, setChatServer } from './screen-chat.mjs';
+import { setChatTemplate } from './screen-chat-key.mjs';
+import { resetChat } from './screen-chat.mjs';
 import { drawSub, drawGap, refreshGap, drawRelease, refreshRelease, loadDelivery, refreshStable, refreshRuns } from './screen-header.mjs';
 import { renderRules, loadMachine, updateTrigger, refreshRunnerAlert } from './screen-rules.mjs';
 import { askAboutLink } from './screen-login.mjs';
@@ -131,7 +132,7 @@ async function start() {
       let server;
       [app.catalog, app.defaults, server] = await Promise.all([fetchJson(versioned('catalog.json', BUILD)), fetchJson(versioned('factory.config.json', BUILD)),
         fetch('chat-server.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
-      setChatServer(chatServerUrl(server?.url));
+      setChatTemplate(server);
     }
     if (!app.token) return show('login');
     const remembered = await recallProjects();
