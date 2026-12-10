@@ -33,9 +33,11 @@ KEY_USER=factory-cles
 KEY_HOME=${DEV_SERVER_KEY_ROOT:-/home/$KEY_USER/actions-runners}
 # The light runners of earlier versions (one account for everything): only looked for, to be replaced.
 LIGHT_LABEL=factory-leger
-# Room one more runner takes (its own copy of the runner software, measured at 683 MB), the archive downloaded once
-# (counted only when the cache holds none), and the share of the disk always left free (issue #745).
+# Room one full copy of the runner software takes (measured at 683 MB: the shared copy, or a runner on another disk),
+# a new runner's own folder before its first job (its bin and externals are links to the shared copy, issue #748), the
+# archive downloaded once (counted only when the cache holds none), and the share of the disk always left free (#745).
 RUNNER_MB=700
+RUNNER_OWN_MB=50
 ARCHIVE_MB=250
 KEEP_FREE_PCT=5
 # The server reports its free space to the factory: one Actions variable of the factory, {"free":<percent>,"at":<epoch>}.
@@ -90,6 +92,8 @@ check_machine() {
   CACHE_DIR=${DEV_SERVER_CACHE:-/var/cache/factory-runner}
   # The free space reporter, owned by the administrator (no job can rewrite it).
   LIB_DIR=${DEV_SERVER_LIB:-/usr/local/lib/factory-dev-server}
+  # The one copy of the runner software every runner of the server uses (issue #748): root's, one folder per version.
+  SHARED_DIR=${DEV_SERVER_SHARED:-/home/factory-runner-software}
 }
 
 # Jobs run project code: never as root nor as the owner (whose home holds his GitHub login), always as a dedicated
@@ -352,13 +356,29 @@ free_number() {
   done
 }
 
+# The latest version of the runner software (« 2.329.0 »): asked of GitHub once per run, then kept in LATEST. Called
+# once outside « $(…) » (main) so that the answer is kept. A version that is not three numbers stops the command: it
+# names a folder of the shared copy.
+LATEST=""
+latest_version() {
+  if [ -z "$LATEST" ]; then
+    LATEST=$(gh api repos/actions/runner/releases/latest --jq .tag_name 2>/dev/null) || LATEST=""
+    LATEST=${LATEST#v}
+    printf '%s\n' "$LATEST" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' \
+      || die "Je n'arrive pas à savoir quelle est la dernière version des runners chez GitHub : rien n'a été installé. Relancez la commande ; si cela recommence, signalez-le."
+  fi
+  printf '%s' "$LATEST"
+}
+
+# The archive of the latest version, in the administrator's cache (it may not be downloaded yet).
+archive_file() { printf '%s/actions-runner-linux-%s-%s.tar.gz' "$CACHE_DIR" "$ARCH" "$(latest_version)"; }
+
 # The runner archive, kept in a cache that belongs to the administrator: the dedicated user can read it, never change
-# it, since the administrator also runs a program taken from it (installdependencies.sh).
+# it, since the administrator unpacks the shared copy from it.
 runner_archive() {
   local version file
-  version=$(gh api repos/actions/runner/releases/latest --jq .tag_name)
-  version=${version#v}
-  file="$CACHE_DIR/actions-runner-linux-$ARCH-$version.tar.gz"
+  version=$(latest_version)
+  file=$(archive_file)
   if ! root test -s "$file"; then
     root mkdir -p "$CACHE_DIR"
     root chmod 755 "$CACHE_DIR"
@@ -370,33 +390,90 @@ runner_archive() {
   printf '%s' "$file"
 }
 
-# A fresh folder only root can enter, beside the administrator's cache: never in the temporary folder, which may forbid
-# running programs (noexec), and where other accounts of the server can write.
+# A fresh folder only root can enter, beside the shared copy (same disk: what is built there is moved into place):
+# never in the temporary folder, which may forbid running programs (noexec), and where other accounts can write.
 root_stage() {
-  root mkdir -p "$CACHE_DIR/stage"
-  root chmod 700 "$CACHE_DIR/stage"
-  root mktemp -d -p "$CACHE_DIR/stage"
+  root mkdir -p "$SHARED_DIR/.stage"
+  root chmod 700 "$SHARED_DIR/.stage"
+  root mktemp -d -p "$SHARED_DIR/.stage"
 }
 
-# The runner's own system libraries (ICU…), missing on a minimal Debian. Run by the administrator from his own copy
-# of the archive, never from the runner's folder, which the jobs can rewrite.
+# The shared copy of the latest version of the runner software.
+shared_copy() { printf '%s/%s' "$SHARED_DIR" "$(latest_version)"; }
+
+# The shared copy of the latest version is in place (issue #748): unpacked by root from the administrator's archive in
+# a folder only root can enter, made root's with no write right for anyone else, then moved into place. The other
+# versions go: runners still linked to them keep their files (a file lives until its last link goes), so no runner of
+# another project loses anything. Only folders named like a version are ever deleted in $SHARED_DIR.
+ensure_shared_copy() {
+  local copy archive tmp old
+  copy=$(shared_copy)
+  root mkdir -p "$SHARED_DIR"
+  root chown root:root "$SHARED_DIR"
+  root chmod 755 "$SHARED_DIR"
+  if ! root test -e "$copy/bin/Runner.Listener"; then
+    archive=$(runner_archive)
+    tmp=$(root_stage)
+    root mkdir "$tmp/copy"
+    root tar -xzf "$archive" -C "$tmp/copy" || { root rm -rf "$tmp"; die "L'archive du logiciel des runners est abîmée : rien n'a été ajouté. Relancez la commande ; si cela recommence, signalez-le."; }
+    root chown -R root:root "$tmp/copy"
+    root chmod -R u-s,g-s,go-w "$tmp/copy"
+    # A copy of this version left incomplete: never used by a runner (no Runner.Listener), replaced.
+    root rm -rf "$copy"
+    root mv -T "$tmp/copy" "$copy"
+    root rm -rf "$tmp"
+    ok "Logiciel des runners (version $(latest_version)) prêt, partagé par tous les runners du serveur"
+  fi
+  while IFS= read -r old <&3; do
+    [ -n "$old" ] && [ "$old" != "$copy" ] || continue
+    root rm -rf "$old"
+  done 3<<EOF
+$(root find "$SHARED_DIR" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9]+\.[0-9]+\.[0-9]+' 2>/dev/null || true)
+EOF
+}
+
+# The nearest folder that exists on the way to $1.
+nearest() {
+  local d=$1
+  while [ "$d" != / ] && ! exists "$d"; do d=$(dirname "$d"); done
+  printf '%s' "$d"
+}
+
+# Folders $1 and $2 (or where they will be) are on the same disk: a hard link from one to the other is possible.
+same_disk() {
+  local a b
+  a=$(root stat -c %d "$(nearest "$1")" 2>/dev/null) || return 1
+  b=$(root stat -c %d "$(nearest "$2")" 2>/dev/null) || return 1
+  [ -n "$a" ] && [ "$a" = "$b" ]
+}
+
+# The runner in folder $1 runs the shared copy of the latest version (its Runner.Listener is the same file).
+on_current() {
+  local mine theirs
+  mine=$(root stat -c %i "$1/bin/Runner.Listener" 2>/dev/null) || return 1
+  theirs=$(root stat -c %i "$(shared_copy)/bin/Runner.Listener" 2>/dev/null) || return 1
+  [ -n "$mine" ] && [ "$mine" = "$theirs" ]
+}
+
+# The runner's own system libraries (ICU…), missing on a minimal Debian. Run by the administrator from the shared copy,
+# which only he can change, never from the runner's folder, which the jobs can rewrite.
 runner_dependencies() {
-  local archive=$1 tmp
-  tmp=$(root_stage)
-  root tar -xzf "$archive" -C "$tmp"
-  in_dir "$tmp" ./bin/installdependencies.sh >/dev/null 2>&1 || warn "Bibliothèques du runner : installation incomplète (sans gravité si le runner démarre)"
-  root rm -rf "$tmp"
+  in_dir "$(shared_copy)" ./bin/installdependencies.sh >/dev/null 2>&1 || warn "Bibliothèques du runner : installation incomplète (sans gravité si le runner démarre)"
 }
 
-# Registers runner $2 in folder $3, owned by account $1, unpacked fresh from the administrator's archive. Its labels:
-# the factory label, or the flags given after (the key runners).
+# Registers runner $2 in folder $3, owned by account $1, on the shared copy of the runner software. Its labels: the
+# factory label, or the flags given after (the key runners).
+# Its « bin » and « externals » are links to the files of the shared copy made by root (folders and files root's: the
+# account can read them, never change them), or a full copy of them, root's too, when its folder is on another disk.
+# The other files of the shared copy (config.sh, run.sh…) are copied and given to the account. It never updates itself
+# (--disableupdate): the install command updates the shared copy.
 # The registration key lets whoever holds it add a runner of their own to the project, one that could receive the key
-# jobs: only root holds it. The runner is unpacked and registered by root in a folder only root can reach (root_stage,
+# jobs: only root holds it. The runner is built and registered by root in a folder only root can reach (root_stage,
 # never in the account's home, where the account could swap it), given to its account, then
 # moved into place. The key goes through root's environment (config.sh reads ACTIONS_RUNNER_INPUT_TOKEN), never on a
 # command line, which any account of the server can read.
 add_runner() {
-  local user=$1 name=$2 dir=$3 archive token stage
+  local user=$1 name=$2 dir=$3 token stage shared part
   shift 3
   [ $# -gt 0 ] || set -- --labels "$LABEL"
   # Written before anything else of this runner, with its project and name: a relaunch then knows it was started and
@@ -407,18 +484,32 @@ add_runner() {
       printf '%s %s\n' "$REPO" "$name" | as_user "$RUNNER_USER" tee "$(marker_for "${dir##*/}")" >/dev/null \
         || die "Je n'arrive pas à écrire dans le dossier des runners (disque plein, ou droits modifiés) : rien n'a été ajouté. Vérifiez la place libre, puis relancez la commande." ;;
   esac
-  archive=$(runner_archive)
-  runner_dependencies "$archive"
+  shared=$(shared_copy)
+  root test -e "$shared/bin/Runner.Listener" || die "Le logiciel des runners n'est pas en place : rien n'a été ajouté. Relancez la commande ; si cela recommence, signalez-le."
+  runner_dependencies
   token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
   stage=$(root_stage)
   root mkdir "$stage/runner"
-  root tar -xzf "$archive" -C "$stage/runner"
+  if same_disk "$dir" "$SHARED_DIR"; then
+    for part in bin externals; do root cp -al "$shared/$part" "$stage/runner/$part"; done
+  else
+    warn "Runner $name : son dossier est sur un autre disque que le logiciel partagé des runners, il en garde sa propre copie (700 Mo)"
+    for part in bin externals; do
+      root cp -a "$shared/$part" "$stage/runner/$part"
+      root chown -R root:root "$stage/runner/$part"
+    done
+  fi
+  root find "$shared" -mindepth 1 -maxdepth 1 ! -name bin ! -name externals -exec cp -a -t "$stage/runner" {} +
   (
     export ACTIONS_RUNNER_INPUT_TOKEN=$token RUNNER_ALLOW_RUNASROOT=1
     root_keep_key bash -c 'cd "$1" && shift && exec "$@"' _ "$stage/runner" \
-      ./config.sh --unattended --url "https://github.com/$REPO" --name "$name" "$@" --replace >/dev/null
+      ./config.sh --unattended --url "https://github.com/$REPO" --name "$name" "$@" --disableupdate --replace >/dev/null
   ) || { root rm -rf "$stage"; return 1; }
+  # Everything is the account's but the software, which stays root's: it waits beside the folder (still in the stage
+  # only root can enter) while the folder is given to the account, so that no file of the shared copy changes owner.
+  for part in bin externals; do root mv -T "$stage/runner/$part" "$stage/$part"; done
   root chown -R "$user:" "$stage/runner"
+  for part in bin externals; do root mv -T "$stage/$part" "$stage/runner/$part"; done
   root mv -T "$stage/runner" "$dir"
   root rm -rf "$stage"
   ok "Runner $name ajouté"
@@ -736,24 +827,21 @@ EOF
 
 # The number of runners this run will add, key runners included: the « add », « move » and « key-add » lines of the very plan
 # ensure_runners and ensure_key_runners carry out, so the space check and the install cannot tell two stories.
+# With « key », only the key runners among them.
 count_additions() {
   local plan
   plan=$(plan_runners)
-  printf '%s\n' "$plan" | awk -F'\t' '$1 == "add" || $1 == "move" || $1 == "key-add" { n++ } END { printf "%d", n }'
+  printf '%s\n' "$plan" | awk -F'\t' -v keys="${1:-}" '$1 == "key-add" || (keys == "" && ($1 == "add" || $1 == "move")) { n++ } END { printf "%d", n }'
 }
 
 # The nearest folder that exists on the way to $RUNNER_HOME: the disk the runners are (or will be) written to.
-space_target() {
-  local d=$RUNNER_HOME
-  while [ "$d" != / ] && ! exists "$d"; do d=$(dirname "$d"); done
-  printf '%s' "$d"
-}
+space_target() { nearest "$RUNNER_HOME"; }
 
-# The size and free space of that disk, in KB (DISK_TOTAL_KB, DISK_AVAIL_KB). A figure it cannot read stops the
-# script: nothing is installed blind.
+# The size and free space of the disk of the shared copy (where every runner's software is), in KB (DISK_TOTAL_KB,
+# DISK_AVAIL_KB). A figure it cannot read stops the script: nothing is installed blind.
 disk_kb() {
   local out total avail
-  out=$(root df -Pk "$(space_target)" 2>/dev/null) || out=""
+  out=$(root df -Pk "$(nearest "$SHARED_DIR")" 2>/dev/null) || out=""
   read -r total avail <<EOF
 $(printf '%s\n' "$out" | awk 'NR==2 { print $2, $4 }')
 EOF
@@ -772,25 +860,33 @@ in_go() {
   printf '%d,%d Go' $((tenths / 10)) $((tenths % 10))
 }
 
-# The runner archive is already in the cache: no download to make room for.
-archive_cached() {
-  [ -n "$(root find "$CACHE_DIR" -maxdepth 1 -type f -name 'actions-runner-linux-*.tar.gz' -size +0 2>/dev/null | head -1 || true)" ]
-}
+# The room in MB one runner added in folder $1 takes: its own folder when it is on the disk of the shared copy, a full
+# copy of the runner software otherwise.
+runner_mb() { if same_disk "$1" "$SHARED_DIR"; then printf '%s' "$RUNNER_OWN_MB"; else printf '%s' "$RUNNER_MB"; fi; }
 
-# Adding $1 runners leaves at least $KEEP_FREE_PCT % of the disk free; otherwise it stops with the free space, the
-# space needed and what is missing (sizes only). Nothing to add is never refused.
+# Adding $1 runners ($3 of them key runners) and moving $2 runners to the shared copy leaves at least $KEEP_FREE_PCT %
+# of the disk free; otherwise it stops with the free space, the space needed and what is missing (sizes only). The
+# shared copy (and its archive) counts when it is not there yet. Nothing to do is never refused.
 check_space() {
-  local n=$1 need required what
+  local n=$1 switches=${2:-0} keys=${3:-0} v need=0 required what=""
   # A count that is not a number (a failed count) never lets the install through unchecked.
-  case "$n" in ''|*[!0-9]*) die "Je n'arrive pas à compter les runners à ajouter : rien n'a été installé. Relancez la commande ; si cela recommence, signalez-le." ;; esac
-  [ "$n" -gt 0 ] || return 0
+  for v in "$n" "$switches" "$keys"; do
+    case "$v" in ''|*[!0-9]*) die "Je n'arrive pas à compter les runners à ajouter : rien n'a été installé. Relancez la commande ; si cela recommence, signalez-le." ;; esac
+  done
+  [ "$keys" -le "$n" ] || keys=$n
+  [ $((n + switches)) -gt 0 ] || return 0
+  if ! root test -e "$(shared_copy)/bin/Runner.Listener"; then
+    need=$((RUNNER_MB * 1024))
+    root test -s "$(archive_file)" || need=$((need + ARCHIVE_MB * 1024))
+  fi
+  need=$((need + (n - keys) * $(runner_mb "$RUNNER_HOME") * 1024 + keys * $(runner_mb "$KEY_HOME") * 1024))
+  [ "$need" -gt 0 ] || return 0
   disk_kb
-  need=$((n * RUNNER_MB * 1024))
-  archive_cached || need=$((need + ARCHIVE_MB * 1024))
   required=$((need + (DISK_TOTAL_KB * KEEP_FREE_PCT + 99) / 100))
   [ "$DISK_AVAIL_KB" -lt "$required" ] || return 0
-  if [ "$n" = 1 ]; then what="un runner"; else what="$n runners"; fi
-  die "Pas assez de place sur le serveur pour ajouter $what : place libre $(in_go "$DISK_AVAIL_KB"), place nécessaire $(in_go "$required") (en gardant $KEEP_FREE_PCT % du disque libre), il manque $(in_go $((required - DISK_AVAIL_KB))). Rien n'a été installé : faites de la place, puis relancez la commande."
+  if [ "$n" = 1 ]; then what="ajouter un runner"; elif [ "$n" -gt 1 ]; then what="ajouter $n runners"; fi
+  if [ "$switches" -gt 0 ]; then what="${what:+$what et }passer les runners à la copie partagée"; fi
+  die "Pas assez de place sur le serveur pour $what : place libre $(in_go "$DISK_AVAIL_KB"), place nécessaire $(in_go "$required") (en gardant $KEEP_FREE_PCT % du disque libre), il manque $(in_go $((required - DISK_AVAIL_KB))). Rien n'a été installé : faites de la place, puis relancez la commande."
 }
 
 # ---- Relevé de la place libre (issue #745) -----------------------------------------------------
@@ -931,14 +1027,55 @@ $dir"; fi
   done 3<<EOF
 $paths
 EOF
-  ok "Séparation vérifiée : le compte du code ne peut pas entrer chez le compte des clés"
+  verify_shared_copy
+  ok "Séparation vérifiée : le compte du code ne peut pas entrer chez le compte des clés, et aucun ne peut changer le logiciel des runners"
+}
+
+# Proves that neither account can change the shared copy, nor the software of this project's runners linked to it:
+# a job could otherwise rewrite the program every runner of the server runs. Skipped while there is no shared copy.
+verify_shared_copy() {
+  local copy n user dir dirs p paths
+  copy=$(shared_copy)
+  root test -e "$copy/bin/Runner.Listener" || return 0
+  for user in "$RUNNER_USER" "$KEY_USER"; do
+    # Control: the account can read the shared copy. Otherwise its failures below would prove nothing.
+    as_user "$user" test -r "$copy/bin/Runner.Listener" 2>/dev/null || die "Je n'arrive pas à faire la vérification du logiciel partagé des runners avec le compte $user : je ne peux pas prouver qu'une tâche ne peut pas le modifier, je m'arrête. Relancez la commande ; si ce message revient, demandez de l'aide à la personne qui gère le serveur."
+    dirs=""
+    paths="$SHARED_DIR
+$copy
+$copy/bin
+$copy/bin/Runner.Listener"
+    if [ "$user" = "$RUNNER_USER" ]; then
+      for n in $(seq 1 "$WANTED"); do dirs="$dirs
+$RUNNER_HOME/$SLUG-$n"; done
+    else
+      for n in $(seq 1 "$WANTED_KEYS"); do dirs="$dirs
+$(local_dir "$(key_name "$n")")"; done
+    fi
+    while IFS= read -r dir <&4; do
+      if [ -n "$dir" ] && on_current "$dir"; then paths="$paths
+$dir/bin
+$dir/bin/Runner.Listener"; fi
+    done 4<<EOF
+$dirs
+EOF
+    # The list comes on fd 3: sudo and runuser inside the loop never eat it.
+    while IFS= read -r p <&3; do
+      [ -n "$p" ] || continue
+      if as_user "$user" test -w "$p" 2>/dev/null; then
+        die "La copie partagée du logiciel des runners pourrait être modifiée par une tâche : je m'arrête. Relancez la commande ; si ce message revient, demandez de l'aide à la personne qui gère le serveur."
+      fi
+    done 3<<EOF
+$paths
+EOF
+  done
 }
 
 main() {
   check_machine
   need_gh
   local old_light=0 arg
-  local additions
+  local additions key_additions
   REPO=""
   for arg in "$@"; do
     case "$arg" in
@@ -960,13 +1097,17 @@ main() {
   # The reporter first too: only small files of the administrator, no runner, and a refused run is the one whose
   # free space the panel most needs to show.
   install_disk_report
+  # The latest version of the runner software, asked of GitHub once (kept in LATEST for the steps below).
+  latest_version >/dev/null
   # No runner is written on the server, and none registered, before the room for the whole set is known.
   # An assignment, not an argument: a failed count stops the script (set -e ignores a failing « $(…) » argument).
   additions=$(count_additions)
-  check_space "$additions"
+  key_additions=$(count_additions key)
+  check_space "$additions" 0 "$key_additions"
   ensure_user
   ensure_key_user
   install_software
+  if [ "$additions" -gt 0 ]; then ensure_shared_copy; fi
   ensure_runners
   ensure_key_runners
   verify_separation

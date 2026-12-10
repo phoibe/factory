@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # Stand-in for « stat -c %U <dir> »: a folder may name its owner in « .owner » (a runner of another account);
 # otherwise folders made by the script belong to the dedicated user, those under the key root to the key account,
-# others to the owner.
-if [ -f "$3/.owner" ]; then cat "$3/.owner"; exit 0; fi
-case "$3" in
-  "$DEV_SERVER_ROOT"/*) echo "${FAKE_RUNNER_USER:-factory-runner}" ;;
-  "${DEV_SERVER_KEY_ROOT:-/nonexistent}"|"${DEV_SERVER_KEY_ROOT:-/nonexistent}"/*) echo factory-cles ;;
-  *) echo pierre ;;
-esac
+# others to the owner. Any other format is the real stat's, except « -c %d <path> » (the disk), which is 99999 for a
+# path under the folder named in $FAKE/other-disk (a second disk).
+if [ "$1" = -c ] && [ "$2" = %U ]; then
+  if [ -f "$3/.owner" ]; then cat "$3/.owner"; exit 0; fi
+  case "$3" in
+    "$DEV_SERVER_ROOT"/*) echo "${FAKE_RUNNER_USER:-factory-runner}" ;;
+    "${DEV_SERVER_KEY_ROOT:-/nonexistent}"|"${DEV_SERVER_KEY_ROOT:-/nonexistent}"/*) echo factory-cles ;;
+    *) echo pierre ;;
+  esac
+  exit 0
+fi
+if [ "$1" = -c ] && [ "$2" = %d ] && [ -f "$FAKE/other-disk" ]; then
+  other=$(cat "$FAKE/other-disk")
+  case "$3" in "$other"|"$other"/*) echo 99999; exit 0 ;; esac
+fi
+exec /usr/bin/stat "$@"

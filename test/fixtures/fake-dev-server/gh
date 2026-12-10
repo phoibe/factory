@@ -14,7 +14,7 @@ case "$*" in
   "repo list"*) printf 'phoibe/prive\nphoibe/autre\n' ;;
   *"repos/phoibe/prive/contents/factory.config.json"*|*"repos/phoibe/prive-web/contents/factory.config.json"*) echo "{}" ;;
   *"/contents/factory.config.json"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
-  "api repos/actions/runner/releases/latest"*) echo v2.329.0 ;;
+  "api repos/actions/runner/releases/latest"*) echo "v${FAKE_RUNNER_VERSION:-2.329.0}" ;;
   *"actions/runners/registration-token"*) echo REGTOKEN ;;
   *"actions/runners/"*"/labels"*)
     id=$(printf '%s' "$*" | sed -E 's#.*actions/runners/([0-9]+)/labels.*#\1#')

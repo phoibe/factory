@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -13,7 +13,7 @@ function run(args, { runners = '', fake, answers = [], env = {} } = {}) {
   fake ??= mkdtempSync(join(tmpdir(), 'dev-server-'));
   if (!existsSync(join(fake, 'runners.txt'))) writeFileSync(join(fake, 'runners.txt'), runners);
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', ...env };
   mkdirSync(join(fake, 'systemd'), { recursive: true });
   return new Promise((done) => {
     const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
@@ -69,8 +69,9 @@ function disk(totalKb, availKb, fake = mkdtempSync(join(tmpdir(), 'dev-server-')
   writeFileSync(join(fake, 'df'), `${totalKb} ${availKb}\n`);
   return fake;
 }
-// What the script must keep free to add n runners (archive not cached yet): n × 700 MB + 250 MB + 5 % of the disk.
-const required = (n, totalKb) => n * 700 * 1024 + 250 * 1024 + Math.ceil((totalKb * 5) / 100);
+// What the script must keep free to add n runners: the shared copy of the runner software (700 MB) and its archive
+// (250 MB) when they are not there yet, n × 50 MB (a runner's own folder), and 5 % of the disk.
+const required = (n, totalKb, { shared = false } = {}) => (shared ? 0 : 700 * 1024 + 250 * 1024) + n * 50 * 1024 + Math.ceil((totalKb * 5) / 100);
 // The sizes in Go of the refusal message, in order (free, needed, missing).
 const sizes = (out) => [...out.matchAll(/(\d+),(\d) Go/g)].map((m) => Number(`${m[1]}.${m[2]}`));
 const markers = (fake) => (existsSync(join(fake, 'runners')) ? readdirSync(join(fake, 'runners')).filter((f) => f.startsWith('.installing-')) : []);
@@ -80,7 +81,7 @@ const lineOf = (runners, name) => runners.split('\n').find((l) => l.split(' ')[1
 function sourced(code, env = {}) {
   const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_TEST: '1', ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_TEST: '1', ...env };
   return new Promise((done) => {
     execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), fake });
@@ -127,6 +128,28 @@ function lightRunners(fake, { busy = false } = {}) {
     list += `${400 + i} devbox-prive-${suffix} factory-leger online${busy && i === 1 ? ' true' : ''}\n`;
   }
   writeFileSync(join(fake, 'runners.txt'), list);
+}
+
+// The folder only root can enter (shared/.stage, or cache/stage) that holds path, empty when none does.
+const stageOf = (fake, path) => [join(fake, 'shared', '.stage'), join(fake, 'cache', 'stage')].find((s) => path.startsWith(`${s}/`)) ?? '';
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+// The version folders of the shared copy of the runner software.
+const versions = (fake) => (existsSync(join(fake, 'shared')) ? readdirSync(join(fake, 'shared')).filter((n) => /^\d+\.\d+\.\d+$/.test(n)) : []);
+// The folders of a project's runners on the fake server: its 2 code runners and its 2 key runners.
+const runnerDirs = (fake, slug) => [join(fake, 'runners', `${slug}-1`), join(fake, 'runners', `${slug}-2`), join(fake, 'key-runners', `${slug}-cles`), join(fake, 'key-runners', `${slug}-cles-2`)];
+// Every entry under dir with its inode, in order: a folder left exactly as it was gives the same list.
+function tree(dir) {
+  const out = [];
+  const walk = (d, rel) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const s = lstatSync(p);
+      out.push(`${rel}${name} ${s.ino}`);
+      if (s.isDirectory()) walk(p, `${rel}${name}/`);
+    }
+  };
+  walk(dir, '');
+  return out;
 }
 
 const factoryDev = (runners) => runners.trim().split('\n').filter((l) => l && l.split(' ')[2].split(',').includes('factory-dev') && l.endsWith(' online'));
@@ -680,7 +703,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const first = await run(['phoibe/prive']);
     const fake = first.fake;
     writeFileSync(join(fake, 'log'), '');
-    const env = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib') };
+    const env = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0' };
     // A pseudo-terminal 47 rows high: bash then rewrites LINES after every command.
     const out = await new Promise((done) => execFile('script', ['-qec', `stty rows 47 cols 120; bash ${SCRIPT} phoibe/prive </dev/null`, '/dev/null'], { env, encoding: 'utf8', timeout: 120_000 }, (err, o) => done(o)));
     assert.match(out, /devbox-prive-1 déjà là/, out);
@@ -716,7 +739,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   test('several runners to add are checked all at once, key runners included: none is added when the room is short for the set', async () => {
     const total = 72 * GB;
     // Room for the 2 code runners, not for the 2 key runners a first install adds too.
-    const avail = required(2, total) + 100 * 1024;
+    const avail = required(2, total) + 40 * 1024;
     assert.ok(avail < required(4, total));
     const r = await run(['phoibe/prive'], { fake: disk(total, avail) });
     assert.notEqual(r.code, 0, r.out);
@@ -738,8 +761,8 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const first = await run(['phoibe/prive']);
     rmSync(join(first.fake, 'key-runners'), { recursive: true });
     writeFileSync(join(first.fake, 'runners.txt'), first.runners.replace(/^(\d+ devbox-prive-cles\S* factory-cles) online$/gm, '$1 offline'));
-    // 72 GB, archive cached: two runners need 1.4 GB + 3.6 GB kept free = 5.0 GB; 4.0 GB free.
-    disk(72 * GB, 4 * GB, first.fake);
+    // 72 GB, shared copy already there: two runners need 100 MB + 3.6 GB kept free = 3.7 GB; 3.6 GB free.
+    disk(72 * GB, Math.floor(3.6 * GB), first.fake);
     const r = await run(['phoibe/prive'], { fake: first.fake });
     assert.notEqual(r.code, 0, r.out);
     assert.match(r.out, /Pas assez de place sur le serveur pour ajouter 2 runners/);
@@ -1141,11 +1164,15 @@ describe('dev-server.sh', { concurrency: true }, () => {
   test('the runner is unpacked and registered outside the temporary folder, in a folder only root can enter', async () => {
     const r = await run(['phoibe/prive'], { env: { TMPDIR: '/nonexistent-tmp' } });
     assert.equal(r.code, 0, r.out);
-    const stage = join(r.fake, 'cache', 'stage');
     const extracts = [...r.log.matchAll(/^tar -xzf \S+ -C (\S+)$/gm)].map((m) => m[1]);
+    const registrations = [...r.log.matchAll(/^config-in (\S+)$/gm)].map((m) => m[1]);
     assert.ok(extracts.length > 0, r.log);
-    for (const dest of extracts) assert.ok(dest.startsWith(`${stage}/`), dest);
-    assert.match(r.log, new RegExp(`^sudo chmod 700 ${stage.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`, 'm'));
+    assert.equal(registrations.length, 4, r.log);
+    for (const dest of [...extracts, ...registrations]) {
+      const stage = stageOf(r.fake, dest);
+      assert.ok(stage, dest);
+      assert.match(r.log, new RegExp(`^sudo chmod 700 ${escape(stage)}$`, 'm'));
+    }
   });
 
   // Review of #734: when a key runner of the same name lives on another machine, it is not counted here.
@@ -1155,6 +1182,111 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(keyRunners(r.runners).length, 2, r.runners);
     assert.doesNotMatch(r.out, /\b4 runners\b/);
     assert.match(r.out, /\b3 runners\b/);
+  });
+
+  // Issue #748: one copy of the runner software, root's, that every runner of the server shares.
+  test('new runners share one copy of the runner software, and never update themselves', async () => {
+    const r = await run(['phoibe/prive']);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(versions(r.fake), ['2.329.0']);
+    const shared = join(r.fake, 'shared', '2.329.0');
+    for (const file of ['bin/Runner.Listener', 'externals/node24/bin/node']) {
+      const original = statSync(join(shared, file));
+      assert.ok(original.nlink >= 5, `${file}: ${original.nlink} links`);
+      for (const dir of runnerDirs(r.fake, 'phoibe-prive')) assert.equal(statSync(join(dir, file)).ino, original.ino, `${dir}/${file}`);
+    }
+    for (const dir of runnerDirs(r.fake, 'phoibe-prive')) assert.match(readFileSync(join(dir, '.runner'), 'utf8'), /"disableUpdate": *true/, dir);
+    assert.equal((r.log.match(/^config\.sh .*--disableupdate/gm) || []).length, 4, r.log);
+  });
+
+  test('the shared copy is unpacked once, even for two projects', async () => {
+    const first = await run(['phoibe/prive']);
+    assert.equal(first.code, 0, first.out);
+    writeFileSync(join(first.fake, 'runners.txt'), '');
+    const second = await run(['phoibe/prive-web'], { fake: first.fake });
+    assert.equal(second.code, 0, second.out);
+    assert.deepEqual(versions(first.fake), ['2.329.0']);
+    const unpacks = (log) => [...log.matchAll(/^tar -xzf \S+ -C (\S+)$/gm)].filter((m) => m[1].startsWith(`${join(first.fake, 'shared', '.stage')}/`)).length;
+    assert.equal(unpacks(first.log) + unpacks(second.log), 1, `${first.log}\n${second.log}`);
+    const listener = statSync(join(first.fake, 'shared', '2.329.0', 'bin', 'Runner.Listener')).ino;
+    for (const dir of runnerDirs(first.fake, 'phoibe-prive-web')) assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, listener, dir);
+  });
+
+  test('a new version of the runner software replaces the shared copy, the runners of another project keep every file', async () => {
+    const other = await run(['phoibe/prive-web']);
+    assert.equal(other.code, 0, other.out);
+    assert.deepEqual(versions(other.fake), ['2.329.0']);
+    const before = runnerDirs(other.fake, 'phoibe-prive-web').map(tree);
+    writeFileSync(join(other.fake, 'runners.txt'), '');
+    const r = await run(['phoibe/prive'], { fake: other.fake, env: { FAKE_RUNNER_VERSION: '2.330.0' } });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(versions(r.fake), ['2.330.0']);
+    const listener = statSync(join(r.fake, 'shared', '2.330.0', 'bin', 'Runner.Listener')).ino;
+    for (const dir of runnerDirs(r.fake, 'phoibe-prive')) assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, listener, dir);
+    const dirs = runnerDirs(r.fake, 'phoibe-prive-web');
+    assert.deepEqual(dirs.map(tree), before);
+    for (const dir of dirs) {
+      for (const line of tree(dir)) {
+        const path = join(dir, line.split(' ')[0]);
+        if (lstatSync(path).isFile()) readFileSync(path);
+      }
+    }
+  });
+
+  test('with nothing to add and the shared copy up to date, nothing is downloaded, unpacked nor linked', async () => {
+    const first = await run(['phoibe/prive']);
+    const again = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(again.code, 0, again.out);
+    assert.doesNotMatch(again.log, /\btar -xzf|\bcp -al\b|\bcurl\b/);
+  });
+
+  test('with the shared copy already there, one runner more only needs its own folder', async () => {
+    const first = await run(['phoibe/prive']);
+    const fake = first.fake;
+    rmSync(join(fake, 'runners', 'phoibe-prive-2'), { recursive: true });
+    rmSync(join(fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-2.service'));
+    writeFileSync(join(fake, 'runners.txt'), first.runners.split('\n').filter((l) => !/ devbox-prive-2 /.test(l)).join('\n'));
+    const total = 72 * GB;
+    const short = await run(['phoibe/prive'], { fake: disk(total, required(1, total, { shared: true }) - 1024, fake) });
+    assert.notEqual(short.code, 0, short.out);
+    assert.equal(sizes(short.out).length, 3, short.out);
+    assert.doesNotMatch(short.log, /config\.sh/);
+    const fit = await run(['phoibe/prive'], { fake: disk(total, required(1, total, { shared: true }), fake) });
+    assert.equal(fit.code, 0, fit.out);
+    assert.equal(factoryDev(fit.runners).length, 2);
+  });
+
+  test('a runner whose folder is on another disk than the shared copy gets its own copy, still the administrator\'s', async () => {
+    const other = await run(['phoibe/prive-web']);
+    const fake = other.fake;
+    writeFileSync(join(fake, 'runners.txt'), '');
+    writeFileSync(join(fake, 'other-disk'), join(fake, 'runners'));
+    const total = 72 * GB;
+    // 2 code runners on the other disk, a full copy each; 2 key runners linked to the shared copy.
+    const need = 2 * 700 * 1024 + 2 * 50 * 1024 + Math.ceil((total * 5) / 100);
+    const short = await run(['phoibe/prive'], { fake: disk(total, need - 1024, fake) });
+    assert.notEqual(short.code, 0, short.out);
+    assert.doesNotMatch(short.log, /config\.sh/);
+    const r = await run(['phoibe/prive'], { fake: disk(total, need, fake) });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /autre disque/);
+    const listener = statSync(join(fake, 'shared', '2.329.0', 'bin', 'Runner.Listener')).ino;
+    const [code1, code2, key1, key2] = runnerDirs(fake, 'phoibe-prive');
+    for (const dir of [code1, code2]) {
+      assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).nlink, 1, dir);
+      assert.equal(readFileSync(join(dir, 'bin', '.owner'), 'utf8').trim(), 'root', dir);
+    }
+    for (const dir of [key1, key2]) assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, listener, dir);
+  });
+
+  test('a job that could change the shared copy stops the command without « C\'est prêt »', async () => {
+    const ok = await run(['phoibe/prive']);
+    assert.equal(ok.code, 0, ok.out);
+    assert.match(ok.out, /Séparation vérifiée/);
+    const r = await run(['phoibe/prive'], { env: { FAKE_SHARED_OPEN: '1' } });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /copie partagée/);
+    assert.doesNotMatch(r.out, /C'est prêt/);
   });
 });
 
