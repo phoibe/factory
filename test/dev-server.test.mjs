@@ -1279,6 +1279,32 @@ describe('dev-server.sh', { concurrency: true }, () => {
     for (const dir of [key1, key2]) assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, listener, dir);
   });
 
+  // Review of #748: the runner's folder is given to its account with « chown -R »; reaching the files linked to the
+  // shared copy would give the program every runner of the server runs to that account.
+  for (const [who, env] of [['through sudo', {}], ['as root', { FAKE_UID: '0', FAKE_USER: 'root' }]]) {
+    test(`${who}, giving a new runner to its account never gives it a file of the shared copy`, async () => {
+      const r = await run(['phoibe/prive'], { env });
+      assert.equal(r.code, 0, r.out);
+      // Control: the fake chown does walk the folders it is given (the root-only stage is made root's, once).
+      assert.match(r.log, /^chown -R factory-runner: /m);
+      assert.match(r.log, /^chown -R factory-cles: /m);
+      assert.doesNotMatch(r.log, /^chown-reached-shared (?!root )/m);
+    });
+  }
+
+  test('a stage left by a cut run is cleaned before the next addition', async () => {
+    const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+    for (const left of [join(fake, 'shared', '.stage', 'tmp.cut', 'runner'), join(fake, 'cache', 'stage', 'tmp.old', 'runner')]) {
+      mkdirSync(left, { recursive: true });
+      writeFileSync(join(left, '.credentials'), 'x');
+    }
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(!existsSync(join(fake, 'shared', '.stage', 'tmp.cut')), 'the cut stage goes');
+    assert.ok(!existsSync(join(fake, 'cache', 'stage')), 'the stage of earlier versions goes');
+    assert.equal(factoryDev(r.runners).length, 2);
+  });
+
   test('a job that could change the shared copy stops the command without « C\'est prêt »', async () => {
     const ok = await run(['phoibe/prive']);
     assert.equal(ok.code, 0, ok.out);

@@ -411,6 +411,9 @@ ensure_shared_copy() {
   root mkdir -p "$SHARED_DIR"
   root chown root:root "$SHARED_DIR"
   root chmod 755 "$SHARED_DIR"
+  # Stages left by a cut run (links that keep an old version alive, a registered runner's files), and the stage of
+  # earlier versions of this command: nothing else uses them (one run at a time), they go before anything is built.
+  root rm -rf "$SHARED_DIR/.stage" "$CACHE_DIR/stage"
   if ! root test -e "$copy/bin/Runner.Listener"; then
     archive=$(runner_archive)
     tmp=$(root_stage)
