@@ -230,3 +230,4 @@
 {"t":"2026-12-10T00:54:36.953Z","kind":"upstream","doc":"spec","status":"unproved","by":[{"model":"fable","role":"plan"}]}
 {"t":"2026-12-10T00:54:44.713Z","kind":"agent","model":"fable","effort":"medium","role":"plan","up":true,"task":"questions","label":"Spec 754 v2","id":"toolu_01DGVnCoHR3aggVG6qu5dtH7"}
 {"t":"2026-12-10T00:54:47.055Z","kind":"skill","name":"requesting-code-review","id":"toolu_01Ui4tMB7TMcFjufqhQA9ZvR"}
+{"t":"2026-12-10T00:55:28.553Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"fable","role":"plan"}]}
