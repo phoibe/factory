@@ -1,5 +1,5 @@
 // Issue #466: every project's README (« présentation ») is written in French, follows GitHub's recommended
-// content, and is reviewed on each delivered feature. The rules live in the instructions synced to projects.
+// content. The rules live in the instructions synced to projects (issue #788: no longer reviewed on each delivery).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -30,12 +30,6 @@ test('the README guide never lets the agent add a licence, and leaves the factor
   assert.match(g, /`repo`[^\n]*`factory`/);
 });
 
-test('each delivered feature reviews the README in the same PR, without blocking it', () => {
-  const b = read('agent/stages/build.md');
-  assert.match(b, /\.factory\/stages\/readme\.md/);
-  assert.match(b, /Présentation[\s\S]{0,600}ne bloque/);
-});
-
 test('a new project gets the French README from the start', () => {
   const f = read('agent/stages/foundation.md');
   assert.doesNotMatch(f, /README\.md` technique court \(en anglais\)/);
@@ -50,16 +44,4 @@ test('the home-page screenshot sits between the address and the list of features
   const g = read('agent/stages/readme.md');
   const img = g.indexOf('![');
   assert.ok(img > g.indexOf('## Adresse') && img < g.indexOf('## Ce que vous pouvez faire'));
-});
-
-test('the README screenshot is the « after » home-page capture, so it follows the design pass and every retouch', () => {
-  const s = read('agent/stages/screenshots.md');
-  assert.match(s, /accueil--desktop\.png[\s\S]{0,300}docs\/readme\/accueil\.png/);
-  assert.match(s, /accueil--tablet\.png/);
-});
-
-test('the build step comes after the saved spec and leaves the factory itself alone', () => {
-  const b = read('agent/stages/build.md');
-  assert.ok(b.indexOf('6 quater.') > b.indexOf('6 ter.'));
-  assert.match(b, /6 quater\.[\s\S]{0,700}factory elle-même/);
 });

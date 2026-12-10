@@ -37,7 +37,7 @@ const TABLE = {
   answer: ['question'],
   prepare: ['grilling', 'spec', 'framing', 'stack', 'docs'],
   build: ['build', 'bugfix', 'fix-checks', 'audit', 'hunt', 'foundation', 'ui-polish', 'visual-fix', 'acceptance-fix',
-    'update-branch', 'screenshots', 'code-review', 'design-pass', 'readme'],
+    'update-branch', 'screenshots', 'code-review', 'design-pass', 'readme', 'sensitive'],
 };
 
 test('each stage gets its level', () => {

@@ -11,7 +11,7 @@ const stage = (f) => readFileSync(new URL(`../agent/stages/${f}`, import.meta.ur
 const SECTION = 'Mises en page';
 
 test('design-pass.md defines the « Mises en page » section with its fixed grid', () => {
-  const section = stage('design-pass.md').split(`\n## ${SECTION}\n`)[1]?.split('\n## ')[0];
+  const section = stage('design-pass.md').split(`\n## ${SECTION}\n`)[1]?.split('\n## ')[0].replace(/\s+/g, ' ');
   assert.ok(section, `missing "## ${SECTION}" section`);
   for (const term of ['Disposition générale', 'Sommaire ou navigation', 'Largeur', 'Libellés et explications',
     'Volets repliables', 'Sur téléphone', 'Écrans concernés', 'schéma', 'capture', 'Aucun écran pour l\'instant',
@@ -50,13 +50,14 @@ test('a reused design never gets the project\'s own layouts written over the ref
   assert.match(md, /ne la modifie jamais avec ce qui est propre à ce projet/);
   assert.match(md, /ne complète jamais le document/);
   assert.match(md, /Mise en page absente de <projet de référence>/);
-  assert.match(stage('build.md'), /design repris\*\* ne change jamais cette partie/);
+  // build.md points to the section of design-pass.md that holds the exceptions (issue #788).
+  assert.match(stage('build.md').replace(/\s+/g, ' '), /« Mises en page » de `design-pass\.md` : design repris/);
   assert.match(stage('foundation.md'), /en tête de `DESIGN\.md` la ligne « Design repris de/);
 });
 
 test('a project without the section only gets it on request, never in passing (PR #512)', () => {
   assert.match(stage('design-pass.md'), /ne la reçoit que sur demande du\s+propriétaire[^]{0,200}Ne la crée jamais en passant/);
-  assert.match(stage('build.md'), /\*\*sans\*\* cette partie ne la\s+reçoit que si la demande la réclame/);
+  assert.match(stage('build.md').replace(/\s+/g, ' '), /design repris, document sans cette partie/);
 });
 
 test('the general review and the UI improvement keep the layouts in DESIGN.md current', () => {

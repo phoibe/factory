@@ -106,7 +106,7 @@ test('the hunt stage runs the shared hunt section alone, without design pass nor
   assert.ok(checks >= 0 && checks < gate, 'local checks before the journal check');
   assert.ok(huntStage.indexOf('Closes #<n>') < huntStage.indexOf('`factory:checks`'), 'the PR before factory:checks');
   assert.ok(huntStage.trimEnd().endsWith("retire `factory:running` de l'issue et de la PR (issue #674 : un run qui l'oublie laisse la carte « Un agent travaille » alors qu'elle attend le propriétaire)."));
-  assert.ok(agent.includes('ni une chasse `factory:hunt`, sauf le cas prévu par `stages/hunt.md`'));
+  assert.ok(agent.includes('feature ou bug, sauf les cas de `stages/ui-polish.md` et `stages/hunt.md`'));
 });
 
 test('the hunt reads the end notes first, and the history only for requests without one (issue #708)', () => {

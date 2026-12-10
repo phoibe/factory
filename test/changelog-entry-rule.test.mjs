@@ -21,7 +21,9 @@ test('the rule only applies on approval with a « Non publié » / Unreleased se
   const r = rule().replace(/\s+/g, ' ');
   assert.match(r, /`## \[Non publié\]` ou `## \[Unreleased\]`/);
   assert.match(render(r, { base: 'preprod' }), /sur mon accord[^.]*`preprod`/);
-  assert.match(r, /Dans tout autre projet[^.]*comme aujourd'hui/);
+  // Issue #788: every request adds its entry where the project keeps a CHANGELOG; a project without one gets none.
+  assert.match(r, /Dans tout autre projet qui en tient un, écris dans le CHANGELOG lui-même/);
+  assert.match(r, /un projet sans CHANGELOG n'en reçoit pas/);
   assert.match(r, /règles du projet.{0,40}passent toujours avant/);
 });
 test('the build and bugfix stages point to the rule', () => {

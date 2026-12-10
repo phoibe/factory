@@ -1,5 +1,6 @@
-// Issue #604: in the four code reviews that have rounds, a problem blocks only when it is proven by a command the
-// reviewer ran (or is one of three cases seen on reading). The rule lives in one guide the four stages point to.
+// Issue #604: in the code reviews, a problem blocks only when it is proven by a command the reviewer ran (or is one of
+// three cases seen on reading). The rule lives in one guide the stages point to. Issue #788: one final review, the rounds
+// only for a sensitive change (sensitive.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
@@ -11,11 +12,12 @@ const read = (f) => readFileSync(new URL(`../agent/${f}`, import.meta.url), 'utf
 const flat = (s) => s.replace(/\s+/g, ' ');
 const GUIDE = '.factory/stages/code-review.md';
 const guide = () => flat(read('stages/code-review.md'));
+const sensitive = () => flat(read('stages/sensitive.md'));
 const between = (file, from, to) => { const t = flat(read(`stages/${file}`)); const i = t.indexOf(from); return i < 0 ? '' : t.slice(i, t.indexOf(to, i)); };
 // The review step of each of the four stages.
 const STEPS = {
-  'build.md': () => between('build.md', ' 5. **Revue de code**', ' 5 bis.'),
-  'bugfix.md': () => between('bugfix.md', ' 3. Revue par', ' 3 bis.'),
+  'build.md': () => between('build.md', ' 5. **Revue de code**', ' 6. '),
+  'bugfix.md': () => between('bugfix.md', ' 2. **Une seule relecture finale**', ' 3. '),
   'audit.md': () => between('audit.md', 'Puis une revue neuve des corrections', ' 3 bis.'),
 };
 
@@ -24,7 +26,7 @@ test('a blocking problem is proven by a command: exact command, what it printed,
   assert.match(g, /prouvé\*\* par une commande que le relecteur a lancée lui-même/);
   assert.match(g, /la commande exacte, ce qu'elle a affiché, et ce qu'elle aurait dû afficher/);
   assert.match(g, /est une lecture, pas une preuve/);
-  assert.match(g, /Une simple remarque ne bloque jamais, ne compte pas dans les tours et n'est jamais remontée au propriétaire/);
+  assert.match(g, /simple remarque\*\*, qui ne bloque jamais, ne compte pas dans les tours et n'est jamais remontée au propriétaire/);
 });
 
 test('three cases block without a command: security or data loss, spec gap, written rule', () => {
@@ -44,9 +46,9 @@ test('the fixer re-runs the command first; an unconfirmed problem becomes a rema
   assert.match(g, /qu'il a vérifiées lui-même[^.]*sans nouvelle revue/);
 });
 
-test('a round counts only when a blocking problem was confirmed then fixed; the escalation says how it was shown', () => {
-  const g = guide();
-  assert.match(g, /ne repart que si au moins un problème bloquant confirmé puis corrigé était \*\*prouvé par une commande\*\*/);
+test('a round (sensitive change) counts only when a blocking problem was confirmed then fixed; the escalation says how it was shown', () => {
+  const g = sensitive();
+  assert.match(g, /Un tour repart dès qu'au moins un problème bloquant a été confirmé puis corrigé/);
   assert.match(g, /Au plus \{\{maxLoops\}\} tours/);
   assert.match(g, /Une revue sans problème bloquant confirmé termine l'étape, même s'il reste des remarques/);
   assert.match(g, /`factory:blocked`[^.]*\. Ce message dit en plus, en mots simples, comment le problème a été démontré/);
@@ -58,7 +60,7 @@ test('the technical part of the PR lists the proven problems with their command,
 });
 
 test('the PR steps of build.md and bugfix.md point to the `Code review` section of the guide', () => {
-  for (const s of [between('build.md', ' 8. **PR**', ' 9. '), between('bugfix.md', ' 4. PR', 'pas de recette')]) {
+  for (const s of [between('build.md', ' 8. **PR**', ' 9. '), between('bugfix.md', ' 3. PR', 'pas de recette')]) {
     assert.match(s, /section `Code review` décrite dans `code-review\.md`/);
   }
 });
@@ -69,7 +71,7 @@ for (const [file, step] of Object.entries(STEPS)) {
     assert.ok(s.includes(GUIDE), 'names the guide');
     assert.match(s, /ne bloque que s'il est prouvé/);
     assert.match(s, /\{\{maxLoops\}\} tours/);
-    assert.match(s, /rôle `review`/);
+    assert.match(s, /rôle `review`|\[role:think\]/);
     assert.doesNotMatch(s, /Corrige ce qu'il trouve/);
   });
 }
@@ -78,7 +80,7 @@ test('the reviewer and the fixer are both given the guide; the build escalation 
   const b = STEPS['build.md']();
   assert.match(b, /dans sa consigne/);
   assert.match(b, /problèmes bloquants confirmés \(skill `receiving-code-review`/);
-  assert.match(b, /en disant comment le problème a été démontré, mets `factory:blocked`/);
+  assert.match(sensitive(), /en disant comment le problème a été démontré, mets `factory:blocked`/);
 });
 
 test('only the four reviews with rounds follow the guide', () => {
@@ -88,9 +90,9 @@ test('only the four reviews with rounds follow the guide', () => {
   // A new project's first PR gets it through step 5 of build.md.
   assert.match(read('stages/foundation.md'), /\*\*Revue de code\*\* et \*\*passe design\*\* comme dans `\.factory\/stages\/build\.md` \(étapes 5 et 6/);
   // Out of scope: the security review still fixes everything; the first full read of a general review is untouched.
-  assert.match(between('build.md', ' 5 bis.', ' 6. '), /Corrige ce qu'il trouve avec un test qui échoue d'abord/);
+  assert.match(sensitive(), /\*\*Revue de sécurité\*\*[^]*Corrige ce qu'il trouve avec un test qui échoue d'abord/);
   assert.match(between('audit.md', ' 3. **Revue de code générale**', 'Puis une revue neuve des corrections'), /Fais corriger chaque point par des sous-agents du rôle `code`/);
-  assert.match(guide(), /Il ne change rien à la première lecture de tout le code d'une review générale, à la revue de sécurité/);
+  assert.match(guide(), /Il ne change rien à la revue ni à la passe de sécurité, ni à la première lecture de tout le code d'une review générale/);
 });
 
 test('AGENT.md names the rule, and the sync sends the guide to every project', () => {
@@ -99,5 +101,5 @@ test('AGENT.md names the rule, and the sync sends the guide to every project', (
   sync({ projectDir: dir });
   const sent = readFileSync(join(dir, GUIDE), 'utf8');
   assert.ok(!sent.includes('{{'));
-  assert.match(sent, /Au plus 3 tours/);
+  assert.match(readFileSync(join(dir, '.factory/stages/sensitive.md'), 'utf8'), /Au plus 3 tours/);
 });

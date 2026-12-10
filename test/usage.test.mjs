@@ -166,10 +166,16 @@ test('months older than 3 before this month expire', () => {
 test('AGENT.md lists every kind and the stages tag their sub-agents', () => {
   const read = (f) => readFileSync(new URL(`../agent/${f}`, import.meta.url), 'utf8');
   const agent = read('AGENT.md').replace(/\s+/g, ' ');
-  for (const [role, ids] of Object.entries(KINDS)) for (const id of ids) assert.ok(agent.includes(`\`${id}\``), `${role}: ${id}`);
-  assert.ok(agent.includes('`[role:<rôle>] [kind:<id>] <libellé>`'));
-  assert.ok(agent.includes("juste avant : `node .factory/scripts/usage.mjs` depuis le dossier du projet (s'il échoue, continue)"));
-  const build = read('stages/build.md');
+  // Issue #788: the two roles name the kinds a sub-agent announces (the others are read from the stage).
+  const said = { think: ['plan', 'final-review', 'review-round', 'scope-check', 'security', 'audit', 'other'],
+    execute: ['build', 'design-critique', 'research', 'screenshots', 'other'] };
+  for (const [role, ids] of Object.entries(said)) for (const id of ids) {
+    assert.ok(KINDS[role].includes(id), `${role}: ${id} is a kind of the page`);
+    assert.ok(agent.includes(`\`${id}\``), `${role}: ${id}`);
+  }
+  assert.ok(agent.includes('`[role:think|execute] [kind:<id>] …`'));
+  assert.ok(agent.includes("`node .factory/scripts/usage.mjs` depuis le dossier du projet (s'il échoue, continue), puis retirer `factory:running`"));
+  const build = read('stages/build.md') + read('stages/sensitive.md');
   for (const k of ['[kind:final-review]', '[kind:review-round]', '[kind:scope-check]', '[kind:security]', '[kind:plan]']) assert.ok(build.includes(k), k);
   const question = read('stages/question.md');
   assert.ok(question.indexOf('node .factory/scripts/usage.mjs') > question.indexOf('5. **Dernière action**'), 'the chat records it in its last step');

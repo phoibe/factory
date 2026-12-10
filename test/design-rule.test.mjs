@@ -9,7 +9,7 @@ const RULE = 'Textes à l\'écran';
 
 test('design-pass.md holds the screen-text rule', () => {
   const md = read('design-pass.md');
-  const section = md.split(`## ${RULE}`)[1]?.split('\n## ')[0];
+  const section = md.split(`## ${RULE}`)[1]?.split('\n## ')[0].replace(/\s+/g, ' ');
   assert.ok(section, `missing "## ${RULE}" section`);
   for (const term of [
     'libellés', 'messages d\'erreur', 'écran vide', 'une seule phrase',
