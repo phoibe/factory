@@ -1,3 +1,9 @@
 {"t":"2026-12-10T12:40:50.465Z","kind":"run","stage":"resume","issue":749,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"},"economy":true}
 {"t":"2026-12-10T12:41:35.529Z","kind":"agent","model":"opus","effort":"high","role":"plan","task":"plan","label":"Plan","id":"toolu_01K2XrRRrvg4pgdVEZjLCmy3"}
 {"t":"2026-12-10T12:41:36.631Z","kind":"skill","name":"writing-plans","id":"toolu_01BThjhSmACM6MmDS3XfRQLL"}
+{"t":"2026-12-10T12:50:33.979Z","kind":"skill","name":"subagent-driven-development","id":"toolu_01LgAS9ZNcjnBWpneUDxABCq"}
+{"t":"2026-12-10T12:50:34.228Z","kind":"skill","name":"dispatching-parallel-agents","id":"toolu_01YcP9DRh2QM6768ajEoFhsw"}
+{"t":"2026-12-10T12:50:45.444Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 1","copy":true,"id":"toolu_01YD8WQZ8MNQKLHXH4RgzW4N"}
+{"t":"2026-12-10T12:50:51.402Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 3","copy":true,"id":"toolu_01V2569ZdsCJKWQ81T2BngVh"}
+{"t":"2026-12-10T12:50:53.808Z","kind":"skill","name":"test-driven-development","id":"toolu_01X8Yw97yPDZxf7GYgsDzCLq"}
+{"t":"2026-12-10T12:50:53.894Z","kind":"skill","name":"test-driven-development","id":"toolu_01HpSuY2vYcZdppizxy7tVbm"}
