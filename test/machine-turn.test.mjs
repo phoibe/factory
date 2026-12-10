@@ -275,6 +275,20 @@ test('a waiter whose ticket file disappears puts it back and keeps its turn', NE
   await m.release(r);
 });
 
+test('a waiter whose ticket cannot be put back still gives up at its limit', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const first = await m.reserve('first').done;
+  const waiting = m.reserve('late', 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '2000' });
+  const [t] = await until(() => { const q = m.status().queue; return q.length === 1 && q; });
+  // Its hidden file is a folder: the ticket can no longer be written again.
+  mkdirSync(join(`${m.lock}.d`, 'queue', `.${t.id}.json`));
+  rmSync(join(`${m.lock}.d`, 'queue', `${t.id}.json`));
+  const r = await Promise.race([waiting.done, new Promise((_, no) => setTimeout(() => no(new Error('never gave up')), 20_000))]);
+  assert.equal(r.code, 1);
+  assert.match(r.output, /^gaveup=true$/m);
+  await m.release(first);
+});
+
 test('a waiter that dies leaves the queue', NEEDS_FLOCK, async () => {
   const m = machine();
   const first = await m.reserve('first').done;

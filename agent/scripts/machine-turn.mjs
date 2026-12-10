@@ -394,20 +394,15 @@ async function reserve(opts) {
       githubFile('GITHUB_OUTPUT', ['superseded=false']);
       say('This run was not stopped: it goes back in line and tests later.');
     }
-    if (ticket.data.superseded) {
-      // Back in line (tried again at each poll if the ticket could not be rewritten).
-      try { mark(false); } catch { await sleep(poll); continue; }
-      line = tickets(p);
-    }
-    if (!line.some((t) => t.id === id)) {
-      // This ticket's file was removed (a clean-up that raced a rewrite): put it back, with the same place.
-      try { mark(false); } catch { /* tried again at the next poll */ }
-      await sleep(poll);
-      continue;
+    // Back in line, or this ticket's file was removed (a clean-up that raced a rewrite): put it back, same place.
+    // Not rewritten: tried again at the next poll, and the wait limit still holds meanwhile.
+    let missing = !line.some((t) => t.id === id);
+    if (ticket.data.superseded || missing) {
+      try { mark(false); line = tickets(p); missing = !line.some((t) => t.id === id); } catch { /* next poll */ }
     }
     const mixed = line.some((t) => t.kind === 'branch') && line.some(prRank);
     const isNow = mixed ? isNight(new Date(), await night()) : true;
-    if (nextInLine(line, isNow) === id && !ticket.data.superseded && tryLock(lockFd)) break;
+    if (!missing && nextInLine(line, isNow) === id && !ticket.data.superseded && tryLock(lockFd)) break;
     if (Date.now() - at + waited > maxWait) {
       try { unlinkSync(ticket.file); } catch { /* gone */ }
       closeSync(ticket.fd);
@@ -496,7 +491,15 @@ async function release() {
 function status() {
   const p = paths(process.env.FACTORY_MACHINE_LOCK || DEFAULT_LOCK);
   const h = holderOf(p);
-  const queue = tickets(p).sort(byArrival).map(({ id, kind, label, since, superseded }) => ({ id, kind, label, since, ...(superseded ? { superseded } : {}) }));
+  // In the order they are served (by night): of the runs of one suite at the same place, the newest first.
+  const rest = tickets(p).sort(byArrival);
+  const served = [];
+  while (rest.length) {
+    const next = nextInLine(rest, true);
+    const i = next === null ? 0 : rest.findIndex((t) => t.id === next);
+    served.push(...rest.splice(i, 1));
+  }
+  const queue = served.map(({ id, kind, label, since, superseded }) => ({ id, kind, label, since, ...(superseded ? { superseded } : {}) }));
   console.log(JSON.stringify({ holder: h ? { id: h.id, kind: h.kind, label: h.label, since: h.since, pid: h.pid } : null, queue }));
   return 0;
 }
