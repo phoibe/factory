@@ -1,0 +1,3 @@
+{"t":"2026-12-10T12:40:50.465Z","kind":"run","stage":"resume","issue":749,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"},"economy":true}
+{"t":"2026-12-10T12:41:35.529Z","kind":"agent","model":"opus","effort":"high","role":"plan","task":"plan","label":"Plan","id":"toolu_01K2XrRRrvg4pgdVEZjLCmy3"}
+{"t":"2026-12-10T12:41:36.631Z","kind":"skill","name":"writing-plans","id":"toolu_01BThjhSmACM6MmDS3XfRQLL"}
