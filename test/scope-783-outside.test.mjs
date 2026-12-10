@@ -203,6 +203,10 @@ function fakeApi({ state = null, isPrivate = true } = {}) {
     const u = new URL(url);
     const path = `${u.pathname}${u.search}`;
     calls.push(`${init.method || 'GET'} ${path}`);
+    // The state written (setState): a tree, a commit holding the JSON, then the ref created.
+    if (init.method === 'POST' && u.pathname === '/repos/o/r/git/trees') return json(201, { sha: 't1' });
+    if (init.method === 'POST' && u.pathname === '/repos/o/r/git/commits') { state = JSON.parse(JSON.parse(init.body).message); return json(201, { sha: 's1' }); }
+    if (init.method === 'POST' && u.pathname === '/repos/o/r/git/refs') return json(201, {});
     if (u.pathname === '/repos/o/r/git/ref/factory/state-machine-suites') return state ? json(200, { object: { sha: 's1' } }) : json(404, { message: 'Not Found' });
     if (u.pathname === '/repos/o/r/git/commits/s1') return json(200, { message: JSON.stringify(state) });
     if (u.pathname === '/repos/o/r') return json(200, { private: isPrivate, default_branch: 'main', full_name: 'o/r', owner: { login: 'o', type: 'User' } });
@@ -230,13 +234,17 @@ test('each guard pass: the alignment check reads 2 calls once its card is starte
   }
 });
 
-test('each guard pass: a public project reads 2 calls and remembers nothing; a project on GitHub\'s machines 1', async () => {
+// Review of #783 (B2): a public project's check is remembered like one that found nothing (looked at again in an
+// hour), and a project its settings exclude costs no call at all.
+test('each guard pass: a public project is checked once an hour; a project on GitHub\'s machines costs no call', async () => {
   const pub = fakeApi({ isPrivate: false });
   await part(pub.gh).ensureSuitesCard();
+  const first = pub.calls.splice(0);
+  assert.deepEqual(first.slice(0, 2), ['GET /repos/o/r/git/ref/factory/state-machine-suites', 'GET /repos/o/r']);
+  assert.ok(first.slice(2).every((c) => / \/repos\/o\/r\/git\/(trees|commits|refs)/.test(c)), first.join('\n'));
   await part(pub.gh).ensureSuitesCard();
-  assert.deepEqual(pub.calls, ['GET /repos/o/r/git/ref/factory/state-machine-suites', 'GET /repos/o/r',
-    'GET /repos/o/r/git/ref/factory/state-machine-suites', 'GET /repos/o/r']);
+  assert.deepEqual(pub.calls, ['GET /repos/o/r/git/ref/factory/state-machine-suites', 'GET /repos/o/r/git/commits/s1']);
   const away = fakeApi();
   await part(away.gh, { reserveMachine: true, machine: 'github' }).ensureSuitesCard();
-  assert.deepEqual(away.calls, ['GET /repos/o/r/git/ref/factory/state-machine-suites']);
+  assert.deepEqual(away.calls, []);
 });
