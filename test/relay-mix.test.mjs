@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay } from '../scripts/relay.mjs';
 import { L, CHECKS_FAILED_MARKER } from '../scripts/lib/labels.mjs';
-import { readChecked, writeChecked, MIX_MOVED } from '../scripts/lib/checked.mjs';
+import { readChecked, writeChecked } from '../scripts/lib/checked.mjs';
+import { markGitHubDown } from '../scripts/lib/ratelimit.mjs';
 
 const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true, checks: true }, review: { maxLoops: 3 } };
 const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
@@ -40,6 +41,13 @@ function fakeGh(state) {
     deployments: async () => [{ id: 1 }],
     recentDeployments: async () => state.deployments || [{ id: 1, environment: 'Preview' }],
     deploymentStatuses: async () => [{ state: 'success', environment_url: 'https://preview.example' }],
+    compareAll: async (b, h) => (state.compare ? state.compare(b, h) : null),
+    // The project's files: its factory settings from state.config, every other file present and empty.
+    getContent: async (path, ref) => {
+      calls.push(['content', path, ref]);
+      if (path !== 'factory.config.json') return { content: '' };
+      return state.config ? { content: Buffer.from(JSON.stringify(state.config)).toString('base64') } : null;
+    },
   };
 }
 function make(gh, cfg = config) {
@@ -52,14 +60,22 @@ function make(gh, cfg = config) {
 }
 const world = ({ kind = L.feature, labels = [L.checks], note = null, tips = { main: 'm1' }, pr = {} } = {}) => ({
   issues: [{ number: 1, labels: [kind, L.building] }],
-  prs: [{ number: 10, state: 'open', body: writeChecked('Closes #1', note), head: { sha: 'abc' }, labels, ...pr }],
+  prs: [{ number: 10, state: 'open', body: writeChecked('Closes #1', note), head: { sha: 'abc' }, labels, mergeable: true, ...pr }],
   comments: { 10: [] },
   tips,
 });
 const merged = (gh) => gh.calls.some((c) => c[0] === 'merge' && c[1] === 10);
 const prSaid = (gh) => gh.calls.filter((c) => c[0] === 'comment' && c[1] === 10).map((c) => c[2]);
 const checksAsked = (gh) => gh.calls.filter((c) => c[0] === 'dispatch' && /checksFor/.test(c[3]?.payload || '')).map((c) => JSON.parse(c[3].payload));
-const movedSaid = (gh) => prSaid(gh).filter((b) => b.includes(MIX_MOVED));
+const said = (gh, text) => prSaid(gh).filter((b) => b.includes(text));
+const movedSaid = (gh) => said(gh, 'depuis les derniers contrôles');
+// A comparison as GitHub gives it: the files changed on the target and the commits that changed them.
+const changed = (files, messages = ['chore(factory): sync skills and agent instructions']) => () => ({
+  status: 'ahead', total_commits: messages.length,
+  commits: messages.map((message, i) => ({ sha: `c${i}`, commit: { message }, parents: [{ sha: 'p' }] })),
+  files: files.map((filename) => ({ filename, status: 'modified' })),
+});
+const WRITES = new Set(['dispatch', 'comment', 'add', 'remove', 'merge', 'close', 'react']);
 const stages = (sent) => sent.map((s) => payloadOf(s.body).stage);
 const okOn10 = { kind: 'pr', event: 'issue_comment', action: 'created', number: 10, labels: [L.acceptance], text: 'ok', fromOwner: true };
 const passed = { result: 'passed', url: 'https://preview.example' };
@@ -73,7 +89,6 @@ test('the note round-trips and is removed', () => {
   assert.deepEqual(readChecked(twice), { sha: 'abc', base: 'm2', merging: true });
   assert.equal(twice.match(/factory-checked/g).length, 1);
   assert.equal(writeChecked(twice, null), 'Closes #1');
-  assert.equal(MIX_MOVED, "Une autre modification a été intégrée depuis les derniers contrôles : je les relance sur le nouveau mélange avant d'intégrer celle-ci. Rien à faire de votre côté.");
 });
 
 test('green checks note which version they ran on', async () => {
@@ -100,6 +115,7 @@ test('nothing else was merged: merged at once, no extra round', async () => {
 
 test('another change was merged since the green checks: not merged, checks start again with the message', async () => {
   const state = world({ labels: [L.acceptance], note: { sha: 'abc', base: 'm1' }, tips: { main: 'm2' } });
+  state.compare = changed(['src/app.js'], ['Ajoute X (#12)']);
   const gh = fakeGh(state);
   await make(gh).relay.handle(okOn10);
   assert.ok(!merged(gh));
@@ -107,7 +123,7 @@ test('another change was merged since the green checks: not merged, checks start
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.checks));
   assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 10 && c[2] === L.acceptance));
   assert.deepEqual(checksAsked(gh), [{ checksFor: 10 }]);
-  assert.deepEqual(readChecked(state.prs[0].body), { sha: 'abc', base: 'm1', merging: true });
+  assert.deepEqual(readChecked(state.prs[0].body), { sha: 'abc', base: 'm1', merging: true, why: { kind: 'requests', prs: [12] } });
   assert.ok(!prSaid(gh).some((b) => b.includes(CHECKS_FAILED_MARKER)));
   assert.ok(!gh.calls.some((c) => c[0] === 'close'), 'the card is not freed');
 });
@@ -132,12 +148,13 @@ test('red on the new mix: the usual red path', async () => {
 
 test('the version moved again during the extra round: one more round', async () => {
   const state = world({ note: { sha: 'abc', base: 'm1', merging: true }, tips: { main: 'm3' } });
+  state.compare = changed(['src/app.js'], ['Ajoute X (#12)']);
   const gh = fakeGh(state);
   await make(gh).relay.report({ result: 'success', pr: 10, sha: 'abc', base: 'm2', preview: passed });
   assert.ok(!merged(gh));
   assert.equal(movedSaid(gh).length, 1);
   assert.deepEqual(checksAsked(gh), [{ checksFor: 10 }]);
-  assert.deepEqual(readChecked(state.prs[0].body), { sha: 'abc', base: 'm2', merging: true });
+  assert.deepEqual(readChecked(state.prs[0].body), { sha: 'abc', base: 'm2', merging: true, why: { kind: 'requests', prs: [12] } });
 });
 
 test('on approval the version compared is preprod', async () => {
@@ -223,4 +240,146 @@ test('the checks could not be started again: the owner is not told they restarte
   await make(gh).relay.handle(okOn10).catch(() => {});
   assert.ok(!merged(gh));
   assert.deepEqual(movedSaid(gh), []);
+});
+
+// Issue #779: the target moved only in files without effect on the checks.
+const moved = (extra = {}) => world({ labels: [L.acceptance], note: { sha: 'abc', base: 'm1' }, tips: { main: 'm2' }, ...extra });
+const AGAIN = 'depuis les derniers contrôles';
+const fusedSaid = (gh) => prSaid(gh).filter((b) => b.includes("C'est fusionné ✅"));
+
+test('the target changed only in .factory/: merged on the green checks, nothing more said', async () => {
+  const state = moved();
+  state.compare = changed(['.factory/AGENT.md', '.claude/skills/tdd/SKILL.md']);
+  const gh = fakeGh(state);
+  await make(gh).relay.handle(okOn10);
+  assert.ok(merged(gh));
+  assert.deepEqual(checksAsked(gh), []);
+  assert.deepEqual(said(gh, AGAIN), []);
+  assert.equal(fusedSaid(gh).length, 1);
+});
+
+test('one code file changed: checks again, naming the request merged', async () => {
+  const state = moved();
+  state.compare = changed(['src/app.js'], ['Ajoute X (#12)']);
+  const gh = fakeGh(state);
+  await make(gh).relay.handle(okOn10);
+  assert.ok(!merged(gh));
+  assert.deepEqual(checksAsked(gh), [{ checksFor: 10 }]);
+  assert.equal(said(gh, 'La n° 12 a été intégrée depuis les derniers contrôles').length, 1);
+  assert.deepEqual(readChecked(state.prs[0].body), { sha: 'abc', base: 'm1', merging: true, why: { kind: 'requests', prs: [12] } });
+});
+
+test('a factory update and code merged in the same interval: checks again', async () => {
+  const state = moved();
+  state.compare = changed(['.factory/AGENT.md', 'src/app.js'], ['chore(factory): sync skills and agent instructions', 'Y (#15)']);
+  const gh = fakeGh(state);
+  await make(gh).relay.handle(okOn10);
+  assert.ok(!merged(gh));
+  assert.equal(said(gh, 'La n° 15 a été intégrée').length, 1);
+});
+
+test('a comparison that cannot be read in full: checks again', async () => {
+  const state = moved();
+  state.compare = changed(Array.from({ length: 300 }, (_, i) => `.factory/f${i}.md`));
+  const gh = fakeGh(state);
+  await make(gh).relay.handle(okOn10);
+  assert.ok(!merged(gh));
+  assert.equal(said(gh, "Je n'ai pas pu lire en entier").length, 1);
+  const without = fakeGh(moved());
+  delete without.compareAll;
+  await make(without).relay.handle(okOn10);
+  assert.ok(!merged(without));
+  assert.equal(said(without, "Je n'ai pas pu lire en entier").length, 1);
+  const broken = fakeGh(moved());
+  broken.compareAll = async () => { throw new Error('404 Not Found'); };
+  await make(broken).relay.handle(okOn10);
+  assert.ok(!merged(broken));
+  assert.equal(said(broken, "Je n'ai pas pu lire en entier").length, 1);
+});
+
+test('a folder of the project settings, read at the tested version: merged', async () => {
+  const state = moved();
+  state.compare = changed(['notes/a.md']);
+  state.config = { noEffectPaths: ['notes'] };
+  const gh = fakeGh(state);
+  await make(gh).relay.handle(okOn10);
+  assert.ok(merged(gh));
+  assert.ok(gh.calls.some((c) => c[0] === 'content' && c[1] === 'factory.config.json' && c[2] === 'm1'));
+});
+
+test('the project settings cannot be read: checks again', async () => {
+  const state = moved();
+  state.compare = changed(['notes/a.md']);
+  const gh = fakeGh(state);
+  gh.getContent = async () => { throw new Error('403 Forbidden'); };
+  await make(gh).relay.handle(okOn10);
+  assert.ok(!merged(gh));
+  assert.equal(said(gh, "Je n'ai pas pu lire en entier").length, 1);
+});
+
+test('the factory settings changed: checks again', async () => {
+  const state = moved();
+  state.compare = changed(['factory.config.json'], ['Règles (#14)']);
+  const gh = fakeGh(state);
+  await make(gh).relay.handle(okOn10);
+  assert.ok(!merged(gh));
+  assert.equal(said(gh, 'Les réglages du projet ont changé').length, 1);
+});
+
+test('the glossary changed and the tests read it: checks again', async () => {
+  const state = moved();
+  state.compare = changed(['GLOSSARY.md'], ['docs: glossary and decisions (#20)']);
+  state.config = { checksReadDocs: true };
+  const gh = fakeGh(state);
+  await make(gh).relay.handle(okOn10);
+  assert.ok(!merged(gh));
+  assert.equal(said(gh, 'La n° 20 a été intégrée').length, 1);
+});
+
+test('the glossary changed and the tests do not read it: merged', async () => {
+  const state = moved();
+  state.compare = changed(['GLOSSARY.md', 'docs/adr/0001-x.md'], ['docs: glossary and decisions (#20)']);
+  const gh = fakeGh(state);
+  await make(gh).relay.handle(okOn10);
+  assert.ok(merged(gh));
+});
+
+test('a conflict on the new mix, or GitHub still computing it: checks again', async () => {
+  for (const mergeable of [null, false]) {
+    const state = moved({ pr: { mergeable } });
+    state.compare = changed(['.factory/AGENT.md'], ['X (#12)']);
+    const gh = fakeGh(state);
+    await make(gh).relay.handle(okOn10);
+    assert.ok(!merged(gh), String(mergeable));
+    assert.equal(said(gh, 'La n° 12 a été intégrée').length, 1, String(mergeable));
+  }
+});
+
+test('GitHub down while comparing: nothing written, the step is replayed', async () => {
+  const state = moved();
+  const gh = fakeGh(state);
+  gh.compareAll = async () => { throw markGitHubDown(new Error('502')); };
+  const before = state.prs[0].body;
+  await assert.rejects(make(gh).relay.handle(okOn10));
+  assert.deepEqual(gh.calls.filter((c) => WRITES.has(c[0])), []);
+  assert.equal(state.prs[0].body, before);
+  const cfg = moved();
+  cfg.compare = changed(['notes/a.md']);
+  const gh2 = fakeGh(cfg);
+  gh2.getContent = async () => { throw markGitHubDown(new Error('502')); };
+  await assert.rejects(make(gh2).relay.handle(okOn10));
+  assert.deepEqual(gh2.calls.filter((c) => WRITES.has(c[0])), []);
+});
+
+test('the checks report drops the reason, green or red', async () => {
+  const note = { sha: 'abc', base: 'm1', merging: true, why: { kind: 'requests', prs: [12] } };
+  const red = world({ note, tips: { main: 'm1' } });
+  await make(fakeGh(red)).relay.report({ result: 'failure', pr: 10, sha: 'abc', base: 'm1' });
+  assert.equal(readChecked(red.prs[0].body)?.why, undefined);
+  const conflict = world({ note, tips: { main: 'm1' }, pr: { mergeable_state: 'dirty' } });
+  await make(fakeGh(conflict)).relay.report({ result: 'failure', pr: 10, sha: 'abc', conflict: true });
+  assert.equal(readChecked(conflict.prs[0].body)?.why, undefined);
+  const green = world({ note, tips: { main: 'm1' } });
+  await make(fakeGh(green)).relay.report({ result: 'success', pr: 10, sha: 'abc', base: 'm1', preview: passed });
+  assert.equal(readChecked(green.prs[0].body)?.why, undefined);
 });

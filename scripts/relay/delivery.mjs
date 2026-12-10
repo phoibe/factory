@@ -1,7 +1,8 @@
 // Part of the relay engine (scripts/relay.mjs): merging, production (release, live check, rollback, redo), the site version tag and the stack sheet.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, REVERT_MARKER, PROD_BUG_MARKER, releaseNote } from '../lib/labels.mjs';
-import { effectiveProduction, workBranch, PREPROD_BRANCH } from '../lib/config-core.mjs';
+import { effectiveProduction, workBranch, PREPROD_BRANCH, noEffectSettings, parseRawConfig } from '../lib/config-core.mjs';
+import { mixVerdict, mixReason, CONFIG_FILE } from '../lib/mix.mjs';
 import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
@@ -11,7 +12,7 @@ import { deliveryOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
 import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink } from '../../panel/lib.mjs';
-import { readChecked, writeChecked, MIX_MOVED } from '../lib/checked.mjs';
+import { readChecked, writeChecked, rerunText } from '../lib/checked.mjs';
 import { PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
 
 // The framing under way holds the automatic cards back: only the project's own framing card, never an outsider's
@@ -83,22 +84,43 @@ export function deliveryPart(ctx) {
         log(`PR #${prNumber} moved from ${pr.base.ref} to ${target}`);
       } catch (e) { log(`PR #${prNumber} not moved to ${target}: ${e.message || e}`); }
     }
-    // Another change was merged into the PR's base since the green checks: they ran on a mix that no longer exists.
-    // They run again first; their green report merges (`merging`), without asking the owner again (#706). The tip is
-    // read on the branch the checks mix with (the PR's base after the move above), never on a branch the PR is not
-    // on: otherwise the note could never match it and every green report would start another round.
+    // The PR's base moved since the green checks: they ran on a mix that no longer exists. If it moved only in files
+    // without effect on the checks (issue #779: what the factory installs, the glossary and decisions, the project's
+    // own list read at the tested commit) and GitHub sees no conflict, the PR is merged on its green checks. Otherwise
+    // they run again first, saying why; their green report merges (`merging`), without asking the owner again (#706).
+    // The tip is read on the branch the checks mix with (the PR's base after the move above), never on a branch the
+    // PR is not on: otherwise the note could never match it and every green report would start another round.
+    // Every read comes before the first write: an outage stops the step there and the « ok » is replayed.
     if (!already && config.stages.checks) {
       const note = readChecked(pr.body);
       const tip = note && (await gh.getBranch?.(base).catch(() => null))?.object?.sha;
       if (note && note.sha === (sha || pr.head.sha) && tip && note.base !== tip) {
-        await gh.updateIssue(prNumber, { body: writeChecked(pr.body, { ...note, merging: true }) });
-        await gh.removeLabel(prNumber, L.acceptance);
-        await gh.addLabels(prNumber, [L.checks]);
-        // Started before the message, so the owner is never told the checks restarted when they did not.
-        await gh.dispatch(PROJECT_WORKFLOW, def, { payload: JSON.stringify({ checksFor: prNumber }) });
-        await gh.comment(prNumber, say(MIX_MOVED));
-        log(`PR #${prNumber}: ${base} moved since its checks (${note.base} -> ${tip}), checks again before the merge`);
-        return;
+        const soft = (e) => { if (isGitHubDown(e) || isRateLimited(e)) throw e; log(`PR #${prNumber}: ${e.message || e}, counted as unreadable`); return null; };
+        let compare = gh.compareAll ? await gh.compareAll(note.base, tip).catch(soft) : null;
+        let verdict = mixVerdict(compare, {});
+        // The project's own settings, as they were on the tested commit: only worth reading when the comparison is
+        // readable and does not change them (a change there reruns whatever they say).
+        if (verdict.why?.kind !== 'unreadable' && verdict.why?.kind !== 'settings' && gh.getContent) {
+          let unread = false;
+          const file = await gh.getContent(CONFIG_FILE, note.base).catch((e) => { soft(e); unread = true; return null; });
+          if (unread) compare = null;
+          const text = file?.content != null ? Buffer.from(file.content, 'base64').toString('utf8') : null;
+          verdict = mixVerdict(compare, noEffectSettings(parseRawConfig(text).raw));
+        }
+        if (verdict.merge && pr.mergeable === true) {
+          log(`PR #${prNumber}: ${base} moved only in files without effect on the checks, merged on its green checks`);
+        } else {
+          // A direct merge refused only because GitHub sees a conflict (or is still computing it) names what moved.
+          const why = verdict.merge ? mixReason(compare) : verdict.why;
+          await gh.updateIssue(prNumber, { body: writeChecked(pr.body, { ...note, merging: true, why }) });
+          await gh.removeLabel(prNumber, L.acceptance);
+          await gh.addLabels(prNumber, [L.checks]);
+          // Started before the message, so the owner is never told the checks restarted when they did not.
+          await gh.dispatch(PROJECT_WORKFLOW, def, { payload: JSON.stringify({ checksFor: prNumber }) });
+          await gh.comment(prNumber, say(rerunText(why)));
+          log(`PR #${prNumber}: ${base} moved since its checks (${note.base} -> ${tip}, ${why.kind}), checks again before the merge`);
+          return;
+        }
       }
     }
     try {

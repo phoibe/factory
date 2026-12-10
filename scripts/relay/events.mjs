@@ -725,6 +725,14 @@ export function eventsPart(ctx) {
       pr = { ...pr, body: writeWatch(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
+    // The checks the merge sent back have reported: the reason shown on the card (issue #779) is dropped, whatever
+    // they say. A green report writes its own note below, without it.
+    const checkedNote = readChecked(pr.body);
+    if (checkedNote?.why) {
+      const { why, ...rest } = checkedNote;
+      pr = { ...pr, body: writeChecked(pr.body, rest) };
+      await gh.updateIssue(prNumber, { body: pr.body });
+    }
     // The PR could not be merged with its target branch for the checks: not red, the branch update is sent (#706).
     if (conflict) {
       log(`checks: PR #${prNumber} is in conflict with its target branch, its branch is updated`);
