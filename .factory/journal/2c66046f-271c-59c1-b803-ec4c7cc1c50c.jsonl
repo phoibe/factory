@@ -117,3 +117,5 @@
 {"t":"2026-12-10T09:14:36.269Z","kind":"test","cmd":"node --test test/dev-server.test.mjs 2>&1 | grep -E \"^# (pass|fail)|error:\" | sort | uniq -c | head","ok":true,"id":"toolu_01FjrCD4EE6f21mvCdYhHpqb"}
 {"t":"2026-12-10T09:15:22.811Z","kind":"test","cmd":"node --test test/dev-server.test.mjs 2>&1 | grep -A8 \"error: |-\" | head -30","ok":true,"id":"toolu_014dHRbx6xsL3KVe5EMDLNQa"}
 {"t":"2026-12-10T09:23:49.346Z","kind":"test","cmd":"grep -E \"^not ok|^# (tests|pass|fail)\" /tmp/claude-0/-home-user-factory/2c66046f-271c-59c1-b803-ec4c7cc1c50c/scratchpad/e2e2.log; cd /home/user/factory/.claude/worktrees/agent-a29a6b5d5351ede25 && npm","ok":true,"id":"toolu_01H2KsadNnDPrTkeSsNyx1qm"}
+{"t":"2026-12-10T09:24:30.401Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Re-relecture tâche 7","id":"toolu_01MLwVd9c397oTLtuxpK7S4z"}
+{"t":"2026-12-10T09:24:40.046Z","kind":"agent","model":"opus","effort":"high","role":"review","task":"scope-check","label":"Vérification de portée","id":"toolu_01REnwued2gK2q6mBcir4iyV"}
