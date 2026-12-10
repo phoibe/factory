@@ -108,3 +108,23 @@ test('writers.mjs keeps only the lines of people who can write', () => {
   assert.match(lost.err, /writers\.mjs/);
   for (const args of [['--repo'], ['--repo', 'nope'], ['extra']]) assert.equal(main(args, { stdin: '', gh }).code, 1, args.join(' '));
 });
+
+test('writers.mjs reads a login whatever its case, as GitHub does', () => {
+  // GitHub logins are not case-sensitive: the permission question answers for « BOSS » as for « boss ».
+  const { gh, calls } = fakeGh(orgAnswers());
+  const insensitive = (path) => gh(path.replace(/collaborators\/([^/]+)\//, (m, l) => `collaborators/${l.toLowerCase()}/`));
+  const res = main(['--repo', 'acme/app'], { stdin: 'ACME #1 A\nReader #2 B\nBOSS #3 C\nGitHub-Actions[bot] #4 D\nClaude[BOT] #5 E\nTRIAGER #6 F\n', gh: insensitive });
+  assert.equal(res.code, 0);
+  assert.equal(res.out.replace(/\n$/, ''), '#1 A\n#3 C\n#4 D\n#5 E');
+  assert.ok(!calls.some((p) => /acme\/permission|bot/i.test(p)), 'the owner and the bots are never asked about');
+});
+
+test('writers.mjs never lets a kept line print a line break of its own', () => {
+  // A title can hold a carriage return or a Unicode line or paragraph separator: printed as is, the reader would see a
+  // second line, made to look like someone else's. Only « \n » separates lines; the others become spaces.
+  const { gh } = fakeGh(orgAnswers());
+  const res = main(['--repo', 'acme/app'], { stdin: 'boss #3 C\racme #9 forged\u2028#10 x\u2029#11 y\r\nreader #2 B\n', gh });
+  assert.equal(res.code, 0);
+  assert.equal(res.out.replace(/\n$/, ''), '#3 C acme #9 forged #10 x #11 y');
+  assert.doesNotMatch(res.out, /[\r\u2028\u2029]/);
+});
