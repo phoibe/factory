@@ -1,0 +1,31 @@
+{
+ "id": "20261210-070931-gc13s",
+ "title": "Le bouton « Voir l'aperçu » a son label qui est totalement décentré…",
+ "state": "open",
+ "created": "2026-12-10T07:10:16Z",
+ "updated": "2026-12-10T07:10:16Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Le bouton « Voir l'aperçu » a son label qui est totalement décentré verticalement.",
+   "images": [
+    "attachments/chat/1796886568117-roow07.jpg"
+   ],
+   "at": "2026-12-10T07:10:16Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, le défaut se confirme : le texte est collé en haut du bouton au lieu d'être au milieu.\n\nLa cause se lit dans le code. Les boutons ont une hauteur minimale de 44 pixels, mais le texte est posé en haut de cette hauteur. Les vrais boutons centrent leur texte tout seuls. Ici, « Voir l'aperçu » est un lien habillé en bouton, qui ne le fait pas. Il apparaît donc décentré sur les cartes en cours, comme celle de votre capture. Je n'ai pas testé de correction, c'est un constat tiré de la lecture du code et de votre image.\n\nLa correction est petite : centrer verticalement le contenu de ce lien. Elle devrait aussi valoir pour les autres boutons de ce type, comme « Ouvrir l'aperçu à tester ».\n\n➡️ Relisez la carte ci-dessous et cliquez dessus si vous êtes d'accord.",
+   "at": "2026-12-10T07:10:16Z",
+   "proposals": [
+    {
+     "id": "0399215e-0",
+     "kind": "bug",
+     "title": "Le label du bouton « Voir l'aperçu » est décentré verticalement",
+     "body": "Le propriétaire signale que sur les cartes du tableau, le texte du bouton « Voir l'aperçu » (avec sa flèche ↗) est collé en haut du bouton au lieu d'être centré verticalement. Une capture le montre sur une carte en étape « Contrôles ».\n\nCause trouvée dans le code : le bouton d'aperçu est un lien stylé comme un bouton (classes « preview button »). Le style commun des boutons impose une hauteur minimale de 44 px, mais ce lien est en affichage « inline-block » sans centrage vertical, contrairement à un vrai bouton. Le texte reste donc en haut. Le défaut doit toucher tous les liens-boutons de ce type, par exemple « Ouvrir l'aperçu à tester » et la version courte « Aperçu » sur les cartes « À vous ».\n\nAttendu : le texte et la flèche sont centrés verticalement dans le bouton, sur toutes les cartes et à toutes les largeurs.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
