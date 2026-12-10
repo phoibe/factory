@@ -46,7 +46,8 @@ function stub(dir, name, script) {
 
 // Runs the « Chat server » step of the real workflow with fake pip, modal and python. The fakes print the address on
 // stdout and on stderr (as a Modal error or a Python traceback would), so any output that reaches the log shows up.
-function runChatServerStep(key, { deployFails = false, pythonFails = false } = {}) {
+// `wakeToken`: the #754 wake-up's key (FACTORY_WAKE_TOKEN); `wakeFails`: its deploy fails.
+function runChatServerStep(key, { deployFails = false, pythonFails = false, wakeToken = '', wakeFails = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'chat-key-'));
   try {
     const bin = join(dir, 'bin');
@@ -60,7 +61,9 @@ function runChatServerStep(key, { deployFails = false, pythonFails = false } = {
       `echo "$*" >> '${calls}'`,
       // `modal secret create` runs before the key is used: only the commands that see the label print it.
       `[ "$1" = secret ] || echo "modal: ${url}" >&2`,
-      'if [ "$1" = deploy ]; then',
+      'if [ "$1 $2" = "deploy wake.py" ]; then',
+      wakeFails ? `  echo "Error: wake-up at ${url}" >&2; exit 1` : `  echo "Created scheduled function wake (next to ${url})"`,
+      'elif [ "$1" = deploy ]; then',
       deployFails ? `  echo "Error: invalid label chat-$FACTORY_CHAT_KEY" >&2; exit 1` : `  echo "Created web function web => ${url}"`,
       'fi',
     ].join('\n'));
@@ -81,6 +84,8 @@ function runChatServerStep(key, { deployFails = false, pythonFails = false } = {
         OWNER: 'o',
         GITHUB_WORKSPACE: dir,
         FACTORY_CHAT_KEY: key,
+        FACTORY_WAKE_TOKEN: wakeToken,
+        GITHUB_REPOSITORY: 'o/factory',
       },
     });
     const file = join(dir, '_site/chat-server.json');
@@ -130,6 +135,44 @@ test('a failed keyed deploy stops the old server and publishes no address', () =
     assert.match(r.calls, /^app stop factory-chat$/m);
     assert.deepEqual(r.json, { template: null });
   }
+});
+
+// Issue #754: the regular wake-up (its own Modal app, wake.py) is deployed from the same step. Neither a missing key
+// nor a failed chat deploy may skip it, and its output stays hidden like the chat server's.
+const CHAT_CASES = [
+  ['with a key', KEY, {}],
+  ['without a key', '', {}],
+  ['with an unreadable key', 'not-a-key', {}],
+  ['when the chat deploy fails', KEY, { deployFails: true }],
+  ['when the address cannot be read', KEY, { pythonFails: true }],
+];
+
+test('the regular wake-up is deployed whatever happens to the chat server', () => {
+  for (const [what, key, options] of CHAT_CASES) {
+    const r = runChatServerStep(key, { ...options, wakeToken: 'wake-secret' });
+    assert.match(r.calls, /^secret create factory-wake /m, `${what}: the wake-up's secret is not written`);
+    assert.match(r.calls, /^deploy wake\.py$/m, `${what}: the wake-up is not deployed`);
+    assert.ok(!r.output.includes('modal.run'), `${what}: the address is in the log`);
+    assert.ok(!r.output.includes('wake-secret'), `${what}: the wake-up's key is in the log`);
+    assert.ok(!key || !r.output.includes(key), `${what}: the key is in the log`);
+  }
+});
+
+test('without its key the regular wake-up is stopped, silently', () => {
+  for (const [what, key, options] of CHAT_CASES) {
+    const r = runChatServerStep(key, options);
+    assert.match(r.calls, /^app stop --yes factory-wake$/m, `${what}: the old wake-up is not stopped`);
+    assert.doesNotMatch(r.calls, /^deploy wake\.py$/m, `${what}: the wake-up is deployed without its key`);
+    assert.ok(!r.output.includes('modal.run'), `${what}: the address is in the log`);
+  }
+});
+
+test('a failed wake-up deploy neither shows the address nor stops the chat server', () => {
+  const r = runChatServerStep(KEY, { wakeToken: 'wake-secret', wakeFails: true });
+  assert.ok(!r.output.includes('modal.run'), 'the address is in the log');
+  assert.ok(!r.output.includes(KEY), 'the key is in the log');
+  assert.match(r.output, /::warning::/);
+  assert.deepEqual(r.json, { template: 'https://ws--chat-{key}.us-east.modal.run' });
 });
 
 function runAddressCheck(json) {

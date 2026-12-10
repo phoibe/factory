@@ -30,10 +30,12 @@ test('only the « Chat server » step gets the wake key, and it stops the wake-u
   const step = holders[0];
   assert.match(step, /- name: Chat server\n/);
   assert.match(step, /FACTORY_WAKE_TOKEN: \$\{\{ secrets\.FACTORY_WAKE_TOKEN \}\}/);
-  assert.match(step, /modal secret create factory-wake [^\n]*--force > \/dev\/null && modal deploy wake\.py/);
+  // Issue #737: the wake-up's output is hidden like the chat server's (it could show the chat server's label).
+  assert.match(step, /\{ modal secret create factory-wake [^\n]*--force \\\n\s*&& modal deploy wake\.py; \} > \/dev\/null 2>&1/);
   // Without --yes, modal 1.6.3 aborts when no terminal is attached (CI), and the app would keep running.
-  assert.match(step, /modal app stop (--yes|-y) factory-wake \|\| true/);
-  assert.ok(step.indexOf('modal deploy app.py') < step.indexOf('modal deploy wake.py'));
+  assert.match(step, /modal app stop (--yes|-y) factory-wake > \/dev\/null 2>&1 \|\| true/);
+  // Issue #737: before the chat server, whose missing key or failed deploy ends the step (test/chat-key-public.test.mjs).
+  assert.ok(step.indexOf('modal deploy wake.py') < step.indexOf('modal deploy app.py'));
   assert.doesNotMatch(step, /echo[^\n]*\$FACTORY_WAKE_TOKEN/);
 });
 

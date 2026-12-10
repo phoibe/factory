@@ -6,8 +6,9 @@ The server runs only while the panel's « Agent » tab is in use: it sleeps afte
 
 Secret address (#737): the web endpoint exists only under the secret label `chat-<key>`, the key coming from
 FACTORY_CHAT_KEY (secret of the `github-pages` environment, given by the deploy step). Without a valid key the
-endpoint is not deployed, so no guessable or old address wakes the server. Any other function (such as #754's)
-goes outside the `if LABEL` block below.
+endpoint is not deployed, so no guessable or old address wakes the server. Any other function of this app goes
+outside the `if LABEL` block below. The regular wake-up (#754) is not one: it is its own app (wake.py), deployed by
+the same workflow step whether or not this app has a key.
 """
 import os
 
