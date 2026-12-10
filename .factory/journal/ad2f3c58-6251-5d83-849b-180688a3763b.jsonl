@@ -107,3 +107,7 @@
 {"t":"2026-12-10T14:38:37.045Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\na=…\"const codeOf = (err) => (typeof err?.code === 'string' ? err.code : 'EUNKNOWN');\n\"\"\"\nb=…\"const codeOf = (err) => (typeof err?.code === 'string' ? err.code : 'EUNKNOWN');\n","ok":false,"id":"toolu_01VpvpyeSNAz6BBTzQP65naK"}
 {"t":"2026-12-10T14:40:00.306Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\na=…\"// The programs and working folders of the running account's processes (/proc/<pid>/exe and cwd, ` (deleted)` cut),\n// or null when they cannot all be known: the list can","ok":true,"id":"toolu_01SLdQgxo98CvgpZm5aigKHo"}
 {"t":"2026-12-10T14:40:11.462Z","kind":"test","cmd":"(npm test > /tmp/claude-0/-home-user-factory/ad2f3c58-6251-5d83-849b-180688a3763b/scratchpad/final.log 2>&1; echo \"exit $?\" >> /tmp/claude-0/-home-user-factory/ad2f3c58-6251-5d83-849b-180688a3763b/scr","ok":true,"id":"toolu_019VJePoAHcwxPVJx7AhX6X8"}
+{"t":"2026-12-10T14:44:47.205Z","kind":"skill","name":"requesting-code-review","id":"toolu_015gws8aX9ui1quERheSNP5S"}
+{"t":"2026-12-10T14:44:58.939Z","kind":"agent","model":"opus","effort":"high","role":"review","task":"final-review","label":"Relecture finale","id":"toolu_01Pyb6VD4fhLFcKGpK9u8Cuz"}
+{"t":"2026-12-10T14:45:05.122Z","kind":"skill","name":"security-review","id":"toolu_01JgWDxo3aCdSnTqm1yUkm32"}
+{"t":"2026-12-10T14:45:15.475Z","kind":"agent","model":"opus","effort":"high","role":"review","task":"security","label":"Sécurité","id":"toolu_01Sj4SP9Vm7hE23YtRnMnLDi"}
