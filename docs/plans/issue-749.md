@@ -55,6 +55,7 @@
 - Owner-facing text in French, vouvoiement, plain words; « Activer le ménage automatique ? » verbatim. Code and comments in English.
 - Tests: `npm test` or `node --test test/<file>`, never a bare `node --test`; each test written first and seen red; times injected (`now`, `utimesSync`), no sleeps; assertions on structure, figures and the fixed question, not on exact wording. At the end `npm test`, `npm run lint`, `npm run typecheck`, `bash -n scripts/dev-server.sh` (and `shellcheck` if installed) green.
 - Do not edit `.factory/` nor `.claude/skills/`.
+- Left to the recette on the real server (not provable in tests): criterion 5 (a check of each installed project runs after a pass), 6 and 10 (as the code account, `rm` of a file of the owner's account is refused by the system; the owner's home and the Pulsar Wheel caches have the same sizes and dates before and after).
 
 ## Review Focus
 
@@ -146,7 +147,7 @@ Run: `node --test test/server-cleanup.test.mjs` — Expected: FAIL (module not f
 
 - [ ] **Step 4: Run them to see them pass** — `node --test test/server-cleanup.test.mjs`: PASS; `node --check scripts/server-cleanup.mjs`.
 
-- [ ] **Step 5: Commit** — `git commit -am "feat(dev-server): cleanup tick, trace and command line (#749)"` (add the test file).
+- [ ] **Step 5: Commit** — `git add scripts/server-cleanup.mjs test/server-cleanup.test.mjs && git commit -m "feat(dev-server): cleanup tick, trace and command line (#749)"`
 
 ---
 
