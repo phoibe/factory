@@ -2,11 +2,11 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseNight, isNight, nextInLine } from '../agent/scripts/machine-turn.mjs';
+import { parseNight, isNight, nextInLine, suiteKey, inheritedRank, waitLimit, newerRun } from '../agent/scripts/machine-turn.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../agent/scripts/machine-turn.mjs', import.meta.url));
 const HAS_FLOCK = !spawnSync('flock', ['--version'], { stdio: 'ignore' }).error;
@@ -126,6 +126,67 @@ test('by day a branch suite lets every waiting PR pass; by night first come firs
   assert.equal(nextInLine([], true), null);
 });
 
+// #783: the projects' own suites wait their turn too; a suite before going live ranks with the PRs by day.
+test('a suite before going live ranks with the PRs by day, never ahead of an earlier PR', () => {
+  const t = [{ id: 'b1', kind: 'branch', at: 1 }, { id: 'd2', kind: 'deploy', at: 2 }, { id: 'p3', kind: 'pr', at: 3 }];
+  assert.equal(nextInLine(t, false), 'd2');
+  assert.equal(nextInLine(t, true), 'b1');
+  assert.equal(nextInLine([{ id: 'p2', kind: 'pr', at: 2 }, { id: 'd1', kind: 'deploy', at: 1 }], false), 'd1');
+  assert.equal(nextInLine([{ id: 'p1', kind: 'pr', at: 1 }, { id: 'd2', kind: 'deploy', at: 2 }], false), 'p1');
+});
+
+test('the inherited rank wins over the arrival; a superseded ticket never counts', () => {
+  const t = [{ id: 'p2', kind: 'pr', at: 2 }, { id: 'b3', kind: 'branch', at: 3, rank: 1 }];
+  assert.equal(nextInLine(t, true), 'b3');
+  assert.equal(nextInLine([{ id: 'b1', kind: 'branch', at: 1, superseded: true }, { id: 'b2', kind: 'branch', at: 2 }], true), 'b2');
+  assert.equal(nextInLine([{ id: 'b1', kind: 'branch', at: 1, superseded: true }], true), null);
+  // Two runs of the same suite with the same rank: the newer one tests first (the older one is on its way out).
+  assert.equal(nextInLine([{ id: 'old', kind: 'branch', key: 'k', at: 1 }, { id: 'new', kind: 'branch', key: 'k', at: 5, rank: 1 }], true), 'new');
+  // Same place, mixed keys: one answer whatever the order of the list.
+  const tie = [
+    { id: 'a', kind: 'branch', key: 'k', at: 1 },
+    { id: 'b', kind: 'branch', key: 'k', at: 5, rank: 1 },
+    { id: 'c', kind: 'branch', at: 1 },
+  ];
+  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  for (const o of orders) assert.equal(nextInLine(o.map((i) => tie[i]), true), 'b', o.join(''));
+  assert.equal(inheritedRank([], 'k', 9), 9);
+  assert.equal(inheritedRank([{ key: 'k', at: 4 }, { key: 'k', at: 6, rank: 2 }, { key: 'x', at: 1 }], 'k', 9), 2);
+  assert.equal(inheritedRank([{ key: 'k', at: 12 }], 'k', 9), 9);
+});
+
+test('a suite is known by its repository, workflow file, job and branch', () => {
+  const env = { GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/tests.yml@refs/heads/main', GITHUB_JOB: 'test', GITHUB_RUN_ID: '1' };
+  const k = suiteKey(env);
+  assert.match(k, /^[0-9a-f]{16}$/);
+  assert.equal(suiteKey({ ...env, GITHUB_RUN_ID: '2', GITHUB_RUN_NUMBER: '7' }), k, 'another run of the same suite');
+  assert.notEqual(suiteKey({ ...env, GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/e2e.yml@refs/heads/main' }), k, 'file');
+  assert.notEqual(suiteKey({ ...env, GITHUB_JOB: 'lint' }), k, 'job');
+  assert.notEqual(suiteKey({ ...env, GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/tests.yml@refs/heads/preprod' }), k, 'branch');
+  assert.notEqual(suiteKey({ ...env, GITHUB_WORKFLOW_REF: 'o/other/.github/workflows/tests.yml@refs/heads/main' }), k, 'repository');
+  assert.equal(suiteKey({ GITHUB_JOB: 'test' }), null);
+});
+
+test('only the PRs keep a wait limit', () => {
+  assert.equal(waitLimit('pr', {}), 21_600_000);
+  assert.equal(waitLimit('branch', {}), Infinity);
+  assert.equal(waitLimit('deploy', {}), Infinity);
+  assert.equal(waitLimit('branch', { FACTORY_MACHINE_MAX_WAIT_MS: '200' }), 200);
+});
+
+test('a newer run is one of the same suite, same repository, later and not finished', () => {
+  const own = { GITHUB_REPOSITORY: 'o/r', GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/tests.yml@refs/heads/main', GITHUB_REF_NAME: 'main', GITHUB_RUN_NUMBER: '10' };
+  const run = { id: 11, path: '.github/workflows/tests.yml', head_branch: 'main', run_number: 11, status: 'queued', repository: { full_name: 'o/r' } };
+  assert.equal(newerRun(own, run), true);
+  assert.equal(newerRun(own, { ...run, path: '.github/workflows/other.yml' }), false, 'another path');
+  assert.equal(newerRun(own, { ...run, head_branch: 'preprod' }), false, 'another branch');
+  assert.equal(newerRun(own, { ...run, run_number: 9 }), false, 'a lower run number');
+  assert.equal(newerRun(own, { ...run, run_number: 10 }), false, 'the same run number');
+  assert.equal(newerRun(own, { ...run, status: 'completed' }), false, 'completed');
+  assert.equal(newerRun(own, { ...run, repository: { full_name: 'x/r' } }), false, 'another repository');
+  assert.equal(newerRun(own, null), false);
+});
+
 test('reserve takes a free machine and keeps it after the command has ended', NEEDS_FLOCK, async () => {
   const m = machine();
   const r = await m.reserve('PR 1 of app').done;
@@ -197,6 +258,35 @@ test('three waiters are served in arrival order', NEEDS_FLOCK, async () => {
   }
   assert.deepEqual(order, ['A', 'B', 'C']);
   await m.release(last);
+});
+
+// A ticket is rewritten in place when a suite steps aside; another process's clean-up may then remove the new file.
+test('a waiter whose ticket file disappears puts it back and keeps its turn', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const first = await m.reserve('first').done;
+  const waiting = m.reserve('waiting');
+  const [t] = await until(() => { const q = m.status().queue; return q.length === 1 && q; });
+  rmSync(join(`${m.lock}.d`, 'queue', `${t.id}.json`));
+  await until(() => m.status().queue.some((q) => q.id === t.id));
+  await m.release(first);
+  const r = await waiting.done;
+  assert.equal(r.code, 0);
+  assert.match(r.output, /^reserved=true$/m);
+  await m.release(r);
+});
+
+test('a waiter whose ticket cannot be put back still gives up at its limit', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const first = await m.reserve('first').done;
+  const waiting = m.reserve('late', 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '2000' });
+  const [t] = await until(() => { const q = m.status().queue; return q.length === 1 && q; });
+  // Its hidden file is a folder: the ticket can no longer be written again.
+  mkdirSync(join(`${m.lock}.d`, 'queue', `.${t.id}.json`));
+  rmSync(join(`${m.lock}.d`, 'queue', `${t.id}.json`));
+  const r = await Promise.race([waiting.done, new Promise((_, no) => setTimeout(() => no(new Error('never gave up')), 20_000))]);
+  assert.equal(r.code, 1);
+  assert.match(r.output, /^gaveup=true$/m);
+  await m.release(first);
 });
 
 test('a waiter that dies leaves the queue', NEEDS_FLOCK, async () => {
