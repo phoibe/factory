@@ -53,3 +53,4 @@
 {"t":"2026-12-10T12:13:42.781Z","kind":"test","cmd":"grep -E '\"(test|lint|typecheck|check)[^\"]*\"' package.json; npm test 2>&1 | tail -12","ok":true,"id":"toolu_01TTn6qd5f3oxVej9aPhQekT"}
 {"t":"2026-12-10T12:14:21.298Z","kind":"agent","model":"opus","effort":"medium","role":"review","task":"review-round","label":"Tour 2","id":"toolu_01FLWP7YZT9eTf5MnrBMWsnQ"}
 {"t":"2026-12-10T12:14:27.508Z","kind":"test","cmd":"(npm test > /tmp/claude-0/-home-user-factory/74696a1a-323f-5533-be65-880e350ae7f6/scratchpad/npmtest.log 2>&1; echo EXIT $? >> /tmp/claude-0/-home-user-factory/74696a1a-323f-5533-be65-880e350ae7f6/scr","ok":true,"id":"toolu_017dpGHz9sX6fSwJxLFoj7M1"}
+{"t":"2026-12-10T12:16:55.169Z","kind":"test","cmd":"timeout 500 node --test e2e/card-estimate.e2e.mjs e2e/phone-widths.e2e.mjs 2>&1 | grep -E \"^# (pass|fail)|^not ok\" ","ok":true,"id":"toolu_01KaRRar8PK2ENdr8Jh7cxhA"}
