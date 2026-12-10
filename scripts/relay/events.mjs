@@ -6,7 +6,7 @@ import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
 import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
 import { CATCH_UP, FABRICATION_MARKER, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
-import { writeFrozen } from '../lib/frozen.mjs';
+import { readFrozen, writeFrozen } from '../lib/frozen.mjs';
 import { readOutage, writeOutage, outageStep, isRetry, OUTAGE_TOLD, SERVER_TOLD } from '../lib/outage.mjs';
 import { toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
@@ -686,6 +686,8 @@ export function eventsPart(ctx) {
   async function report(args) {
     const call = { answers: false };
     await reportStep(args, call);
+    // The frozen checks' count kept through the report goes only now: a report stopped half-way keeps it (issue #754).
+    if (call.reported) await ctx.dropReported(args.pr);
     // The preview check this report answers is forgotten only once the card has moved (issue #732): a run stopped
     // half-way leaves the note, and the tick starts the check again (retryLostChecks), instead of a card left with no step.
     if (!call.answers) return;
@@ -738,6 +740,7 @@ export function eventsPart(ctx) {
     // Any other result ends the outage: a later one starts a new schedule. And the stage gave a result: not frozen
     // any more (issue #754), the card's « Relancée automatiquement » line goes.
     pr = await clearFrozen(pr);
+    call.reported = Boolean(readFrozen(pr.body)?.reported);
     if (readOutage(pr.body)) {
       pr = { ...pr, body: writeOutage(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });

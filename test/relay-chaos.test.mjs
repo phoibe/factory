@@ -62,6 +62,12 @@ const PASSAGES = [
   { name: 'the hunt card opened by the counter', world: () => ({ config: base, hunt: { count: 49 } }), run: async (w, step) => {
     await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
   } },
+  // Issue #754, final review: its first passes lost, the checks are started again once by the guard, then report green
+  // and merge. A report stopped half-way keeps the frozen count (never 3 fresh tries); the merged card ends with none.
+  { name: 'a lost pass relaunched once by the guard, then merged', world: () => ({ config: base, ntfy: true, lost: (pr, attempt) => (attempt <= 2 ? 'no-run' : null) }), run: async (w, step) => {
+    await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
+    await w.wait(30);
+  } },
   // Issue #754: a checks stage GitHub loses for good (`lost`, test/sim/world.mjs) is relaunched by the guard three
   // times, then the card is blocked with its cause and one phone alert. One bug card, no other card starts by itself.
   ...[

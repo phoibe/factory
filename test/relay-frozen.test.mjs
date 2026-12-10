@@ -103,7 +103,7 @@ test("a relaunch that vanished on the dev server is the cause of the next one", 
   w.tick({ dispatched: true });
   await w.settle();
   await until(w, () => seen.dispatched.length === 2);
-  const second = notesOf(seen, pr).filter((s) => s.tries === 2);
+  const second = notesOf(seen, pr).filter((s) => s.tries === 2 && !s.reported); // a reported note keeps the count only
   assert.ok(second.length, JSON.stringify(notesOf(seen, pr)));
   assert.ok(second.every((s) => s.cause === 'server'), JSON.stringify(second));
   await w.settle();

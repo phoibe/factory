@@ -25,7 +25,8 @@ export function writeFrozen(body, state) {
   return state ? `${clean}\n\n${FROZEN_MARKER} ${JSON.stringify(state).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')} -->` : clean;
 }
 
-const retried = (s) => (s && Number(s.tries) >= 1 && !s.blocked ? s : null);
+// A note `reported` only keeps the count of a stage that gave its result: no line.
+const retried = (s) => (s && Number(s.tries) >= 1 && !s.blocked && !s.reported ? s : null);
 
 // The note of a stage the guard started again and has not given up on: the frozen note, else the watch note.
 export function retriedState(body) {

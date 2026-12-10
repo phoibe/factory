@@ -36,6 +36,15 @@ export const FAMILIES = {
 const named = (name) => (j) => new RegExp(`(^|/ )${name}$`).test(j?.name || '');
 const inFamily = (kind) => (j) => FAMILIES[kind].some((name) => named(name)(j));
 const open = (j) => j?.status !== 'completed';
+// Whether a job may be this PR's. Only the checks job names its PR (its « Machine turn (PR #n) » step): one that names
+// another PR is not this one's. Any other job (no step yet, queued for a runner; preview-*, production-*, report, an
+// agent job) says nothing of its card: it may be this one's, so it counts as this card's (final review of #754: a
+// preview or live-site check that runs longer than 10 minutes was started again, then blocked while it ran).
+const PR_STEP = /\(PR #(\d+)\)$/;
+const mayBeFor = (j, pr) => {
+  const marks = (j.steps || []).map((s) => PR_STEP.exec(s.name || '')).filter(Boolean);
+  return !marks.length || marks.some((m) => Number(m[1]) === Number(pr));
+};
 // How far back the cause of a frozen stage is looked for in the runs dispatched on the default branch.
 export const CAUSE_WINDOW_MS = 2 * 60 * 60_000;
 // A launch run as a Claude routine is taken for never started only this long after its lock (review of #754).
@@ -62,20 +71,15 @@ export function frozenPart(ctx) {
 
   // Whether something of this stage may still be under way for the PR: (a) a job of the stage on the PR's commit not
   // completed; (b) an open run whose decide job is not completed (or not listed yet: it may be this PR's), or whose job
-  // of the stage is not completed and carries this PR's « Machine turn » step or has no step yet (queued for a runner:
-  // its PR is unknown, so it counts). A list that cannot be read counts as running: never relaunch on a failed read
-  // (the opposite of checksRunning, on purpose).
+  // of the stage is not completed and may be this PR's (mayBeFor). A list that cannot be read counts as running: never
+  // relaunch on a failed read (the opposite of checksRunning, on purpose).
   async function stageRunning(kind, { pr, sha }, pass = {}) {
     try {
       if (!gh.commitJobs) return true;
       if (((await gh.commitJobs(sha)) || []).some((j) => inFamily(kind)(j) && open(j))) return true;
-      const turn = turnStepName(pr);
       for (const { jobs } of await openRunJobs(pass)) {
         if (!jobs.length || jobs.some((j) => named('decide')(j) && open(j))) return true;
-        if (jobs.some((j) => inFamily(kind)(j) && open(j) && (!(j.steps || []).length || j.steps.some((s) => s.name === turn)))) return true;
-        // An agent job (« GitHub Actions » engine) has no « Machine turn » step and writes no sign of life: any open one
-        // may be this PR's agent at work. Never a second agent on it.
-        if (kind === 'launch' && jobs.some((j) => inFamily(kind)(j) && open(j))) return true;
+        if (jobs.some((j) => inFamily(kind)(j) && open(j) && mayBeFor(j, pr))) return true;
       }
       return false;
     } catch (e) {
@@ -127,15 +131,34 @@ export function frozenPart(ctx) {
     return frozenCause({ jobs: last, annotations });
   }
 
-  // A stage that gave any result is no longer frozen: its note goes (and the card's line with it). Returns the PR as
-  // written. The checks' note, and an agent launch's not blocked (checks that report: the agent did its work). A
-  // blocked launch belongs to its card's « réessaie ».
+  // A stage that gave any result is no longer frozen: the card's line goes. Returns the PR as written. The checks'
+  // note, and an agent launch's not blocked (checks that report: the agent did its work). A blocked launch belongs to
+  // its card's « réessaie ».
+  // The checks' count on this commit is kept until the report's outcome is written (dropReported, once the report
+  // ended): a report that stops after this (the merge answers 502) must not give its stage 3 fresh tries each time
+  // (final review of #754: relaunched every 10 minutes, without end). The note is only marked `reported` (no line, no
+  // cause: it rings nothing). Checks blocked by the guard that report after all: their block is over (labels first,
+  // the note last, so a failed call leaves what the next replay finds again).
   async function clearFrozen(pr) {
     const st = readFrozen(pr?.body);
     if (!st || (st.kind && st.kind !== 'checks' && !(st.kind === 'launch' && !st.blocked))) return pr;
-    const body = writeFrozen(pr.body, null);
+    let next = null;
+    if ((st.kind || 'checks') === 'checks' && st.blocked) {
+      const issue = prIssue(pr);
+      for (const k of [issue, pr.number].filter(Boolean)) await gh.removeLabel(k, L.blocked);
+      log(`checks of #${pr.number} reported after their frozen block: the block is over`);
+    } else if ((st.kind || 'checks') === 'checks' && st.sha === pr.head?.sha && Number(st.tries) >= 1) {
+      if (st.reported) return pr;
+      next = { kind: 'checks', sha: st.sha, tries: st.tries, at: st.at, reported: true };
+    }
+    const body = writeFrozen(pr.body, next);
     await gh.updateIssue(pr.number, { body });
     return { ...pr, body };
+  }
+  // Once the report ended (its outcome written), the count it kept goes.
+  async function dropReported(n) {
+    const pr = await gh.getPr(n);
+    if (readFrozen(pr?.body)?.reported) await gh.updateIssue(n, { body: writeFrozen(pr.body, null) });
   }
 
   // The checks stage of one PR (label factory:checks): started again when frozen.
@@ -272,12 +295,15 @@ export function frozenPart(ctx) {
       log(`guard: agent launch of #${n} no longer blocked: its frozen note cleared`);
       noted = null;
     }
-    if (!labels.includes(L.fixing) || !labels.includes(L.running)) return;
+    // A relaunch noted but not made (its launch stopped on a rate limit), or refused for good (fireAgent threw): the
+    // lock is off already, the next passes still owe it a try, then the block (final review of #754).
+    const owed = noted && !noted.blocked && (noted.started === false || noted.refused);
+    if (!labels.includes(L.fixing) || !(labels.includes(L.running) || owed)) return;
     const held = [L.relaunch, L.blocked];
     if (held.some((l) => labels.includes(l) || issueLabels.includes(l))) return;
     pass.pause ||= ctx.planPause();
     if ((await pass.pause).active) return;
-    const start = await ctx.lockStart(n);
+    const start = (await ctx.lockStart(n)) ?? (owed ? Number(noted.at) || null : null);
     if (start === null || now() - start < launchWait()) return;
     if (await ctx.lastAlive([n, issue], start)) return;
     if (await committedSince(sha, start)) return;
@@ -285,12 +311,13 @@ export function frozenPart(ctx) {
     if (!which) return;
     // A relaunch noted but not confirmed, whose lock was taken since: it started (here, or saved and started by
     // retryLaunches).
-    const relaunched = noted?.started === false && start >= Number(noted.at);
+    const relaunched = noted?.started === false && labels.includes(L.running) && start >= Number(noted.at);
     const running = relaunched || (await stageRunning('launch', { pr: n, sha }, pass));
     const { action, state } = frozenStep(noted, { sha, now: now(), running, lastEventAt: start });
     if (action === 'wait' || action === 'blocked') return;
     const since = start - FROZEN_MS;
-    let note = { ...state, kind: 'launch', stage: which.stage, extra: which.extra };
+    const { refused, ...kept } = state;
+    let note = { ...kept, kind: 'launch', stage: which.stage, extra: which.extra };
     if (action === 'block') return blockFrozen({ pr, issue }, note, await launchCause(n, sha, since), pass);
     let body = pr.body;
     if (action === 'retry') {
@@ -305,7 +332,18 @@ export function frozenPart(ctx) {
       // The issue's first, the PR's last: until the PR's goes, a failed call leaves the card as this pass found it
       // (fixing and running on the PR), and the next pass makes the relaunch again (redo).
       for (const k of [issue, n].filter(Boolean)) await gh.removeLabel(k, L.running);
-      const started = await ctx.launch({ stage: which.stage, issue, pr: n, extra: { ...which.extra, relaunch: true }, quiet: true });
+      let started;
+      try {
+        started = await ctx.launch({ stage: which.stage, issue, pr: n, extra: { ...which.extra, relaunch: true }, quiet: true });
+      } catch (e) {
+        // Refused for a reason that does not pass by itself (the routine's 4xx, its secrets gone, the factory not
+        // installed): no agent, no lock. The try is spent; the next passes try again, then block the card with its
+        // message. A rate limit or a lost turn leaves the note unconfirmed: the relaunch is made again, no try more.
+        if (isRateLimited(e) || isLostTurn(e)) throw e;
+        await gh.updateIssue(n, { body: writeFrozen(body, { ...note, started: true, refused: true }) });
+        pass.notes?.set(n, { ...note, started: true, refused: true });
+        return log(`guard: agent launch of #${n} refused (${e.message}): try ${note.tries} of ${FROZEN_MAX_TRIES} spent`);
+      }
       // Saved for a passing failure, or held: retryLaunches owns it from here (the card carries factory:relaunch).
       if (!started) return log(`guard: agent launch of #${n} not started again now: left to its saved relaunch`);
     }
@@ -382,7 +420,9 @@ export function frozenPart(ctx) {
       const note = pass.notes.get(p.number);
       const labels = names(p.labels);
       const unfinished = note?.blocked && !note.told;
-      const fixing = labels.includes(L.fixing) && labels.includes(L.running);
+      // A launch relaunch owed (not made, or refused) has no lock any more: looked at all the same.
+      const owed = note?.kind === 'launch' && !note.blocked && (note.started === false || note.refused) && note.sha === p.head?.sha;
+      const fixing = labels.includes(L.fixing) && (labels.includes(L.running) || owed);
       let part = null;
       // A blocked agent launch is looked at again only once its PR is fixed again (« réessaie »), or to finish its block.
       // Its PR back on its checks (the block over without « réessaie »): the checks follow their own rule.
@@ -559,5 +599,5 @@ export function frozenPart(ctx) {
     });
   }
 
-  return { frozenStages, stageRunning, clearFrozen, openRunJobs, dispatchedJobs, causeOf, frozenChecks, frozenLaunch, frozenWatch, finishWatchBlock, blockFrozen, finishBlock, blockTold, alertOutages, frozenBlocked, watchRetry, launchRetry, lockedLaunch, committedSince, launchCause, launchWait };
+  return { frozenStages, stageRunning, clearFrozen, dropReported, openRunJobs, dispatchedJobs, causeOf, frozenChecks, frozenLaunch, frozenWatch, finishWatchBlock, blockFrozen, finishBlock, blockTold, alertOutages, frozenBlocked, watchRetry, launchRetry, lockedLaunch, committedSince, launchCause, launchWait };
 }

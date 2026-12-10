@@ -28,7 +28,8 @@ export function frozenStep(state, { sha, now, running, lastEventAt }) {
   if (now - Math.max(Number(lastEventAt) || 0, Number(s.at) || 0) < FROZEN_MS) return { action: 'wait', state: s };
   const tries = Number(s.tries) || 0;
   if (tries >= FROZEN_MAX_TRIES) return { action: 'block', state: { ...s, blocked: true } };
-  return { action: 'retry', state: { ...s, tries: tries + 1, at: now, started: false } };
+  const { reported, ...rest } = s;
+  return { action: 'retry', state: { ...rest, tries: tries + 1, at: now, started: false } };
 }
 
 // Why a stage froze, from its last jobs for the commit (Actions API shape), their annotations and the dispatch's status.
