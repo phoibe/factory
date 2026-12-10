@@ -19,8 +19,8 @@ angle de la sécurité. Pas de questions, pas de spec à valider : le propriéta
    et l'entretien ne retire, ne remet ni ne fusionne rien), il n'y a rien à fusionner : ne pousse rien et n'ouvre aucune PR. Écris sur l'issue un message
    court : une phrase claire (« Aucune erreur répétée dans les N dernières modifications, et la liste « Pièges connus »
    n'avait rien à nettoyer. »), puis la phrase de la passe de sécurité (« Aucune faille trouvée par la passe de
-   sécurité. »), ou ses trouvailles « non corrigée ici » avec le lien de leur demande (sans détail exploitable, point 6
-   de la passe), plus, s'il y en a, les familles trouvées mais non protégées, avec leur raison, et les
+   sécurité. »), ou ses trouvailles « non corrigée ici » avec le lien de leur demande et celles retrouvées par cette passe que le
+   propriétaire a jetées, « non corrigée, écartée par vous », avec le lien de la demande fermée (sans détail exploitable, point 6 de la passe), plus, s'il y en a, les familles trouvées mais non protégées, avec leur raison, et les
    idées ouvertes dans la factory. Sans PR, la chasse précédente ne change pas : la prochaine chasse relira ces mêmes
    modifications et retrouvera ces familles. Ajoute à l'issue `factory:close` (sans label de raison) : ce n'est ni un
    doublon ni une demande obsolète, et termine. En dehors de ce cas, ne ferme jamais cette carte de toi-même.

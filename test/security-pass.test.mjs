@@ -75,12 +75,12 @@ test('a sensitive request turns each security finding into a rule, and AGENT.md 
   assert.ok(read('stages/code-review.md').includes('passe de sécurité'));
 });
 
-test('a security finding left « non corrigée ici » is kept, and its fixing request adds the rule (issue #712)', () => {
+test('a security finding left « non corrigée ici » waits in « Idées à trier », and its fixing request adds the rule (issue #755)', () => {
   const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
-  for (const s of ['avec le label `factory:kept`', 'pas une idée à trier', 'même si elle ressemble à une idée refusée',
-    'sa correction doit ajouter', '« Pièges connus »', 'protection prouvée'])
+  for (const s of ['sans `factory:kept`', '« Idées à trier »', '« Sécurité : »', 'même si elle ressemble à une idée refusée',
+    'sa correction doit ajouter', '« Pièges connus »', 'protection prouvée', '« non corrigée ici »'])
     assert.ok(five.includes(s), `missing: ${s}`);
-  assert.ok(!five.includes('sans `factory:kept`'), 'a security hole is never left to sort');
+  assert.ok(!five.includes('avec le label `factory:kept`'), 'a finding no longer launches itself');
   const agent = read('AGENT.md');
   const traps = agent.slice(agent.indexOf('Lis aussi la partie « Pièges connus »'), agent.indexOf("3. Lis l'issue et son fil"));
   for (const s of ['« non corrigée ici »', 'points 2 à 4 de la « Passe de sécurité »'])
@@ -88,8 +88,34 @@ test('a security finding left « non corrigée ici » is kept, and its fixing re
   assert.ok(traps.indexOf('« non corrigée ici »') < traps.indexOf("N'y ajoute rien d'autre"), 'named before the ban');
 });
 
+test('a finding already opened is looked up among trusted requests, read through thread.mjs (issue #755)', () => {
+  const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
+  for (const s of ['--paginate', 'startswith("Sécurité : ")', '.author_association == "OWNER"', 'thread.mjs'])
+    assert.ok(five.includes(s), `missing: ${s}`);
+});
+
+test('a waiting finding is not opened twice, a discarded one is not reopened (issue #755)', () => {
+  const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
+  for (const s of ['pas ouverte une deuxième fois', 'jamais rouverte', 'même si la faille est toujours là', '`not_planned`'])
+    assert.ok(five.includes(s), `missing: ${s}`);
+  const six = pass.slice(pass.indexOf('6. **Résumé « Sécurité »'));
+  for (const s of ['« non corrigée, écartée par vous »', 'le lien de la demande fermée', 'celle qui attend'])
+    assert.ok(six.includes(s), `missing: ${s}`);
+  const four = huntStage.slice(huntStage.indexOf('4. **Rien de livré**'), huntStage.indexOf('5. **Vérifie**'));
+  assert.ok(four.includes('« non corrigée, écartée par vous »'), 'the hunt without PR says the discarded ones too');
+});
+
 test('a finding already fixed in review step 3 is proven on the commit before its fix (issue #712)', () => {
   const three = pass.slice(pass.indexOf('3. **Preuve.**'), pass.indexOf('4. **Liste « Pièges connus »'));
   for (const s of ["déjà corrigée à l'étape 3", 'rejoue la protection', 'commit qui précède sa correction', 'point 5 de la chasse'])
     assert.ok(three.includes(s), `missing: ${s}`);
+});
+
+test('the summary cites only the discarded findings this pass found again, not every one ever discarded (issue #755)', () => {
+  const six = pass.slice(pass.indexOf('6. **Résumé « Sécurité »'));
+  assert.ok(six.includes('celles retrouvées par cette passe que le propriétaire a jetées, « non corrigée, écartée par vous »'),
+    'point 6 limits the discarded ones to those found again');
+  const four = huntStage.slice(huntStage.indexOf('4. **Rien de livré**'), huntStage.indexOf('5. **Vérifie**'));
+  assert.ok(four.includes('celles retrouvées par cette passe que le propriétaire a jetées, « non corrigée, écartée par vous »'),
+    'the hunt without PR limits them the same way');
 });
