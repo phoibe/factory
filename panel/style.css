@@ -367,6 +367,25 @@ html { touch-action: manipulation; }
 .chat-setup .error { margin: 8px 0 0; text-wrap: balance; }
 .chat-setup .error:empty { min-height: 0; margin: 0; }
 #read-token-save { margin-top: 8px; }
+/* Issue #737: the card « Refaites votre jeton », above the conversations of the Agent tab; the composer stays usable. */
+.chat-key-card { margin: 0 0 16px; padding: 20px 24px; }
+.chat-key-card h2 { margin: 0 0 8px; font-size: 1.125rem; text-wrap: balance; }
+.chat-key-card p { margin: 0 0 16px; max-width: 72ch; }
+.chat-key-card .button { white-space: normal; }
+#chat-key-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#chat-key-form label { flex: 1 0 100%; }
+#chat-key-token { flex: 1 1 240px; min-width: 0; max-width: 420px; }
+#chat-key-save { flex: none; white-space: normal; }
+#chat-key-error { order: 1; flex: 1 0 100%; margin: 0; text-wrap: balance; }
+#chat-key-error:empty { min-height: 0; display: none; }
+.chat-key-saved { margin: 0 0 16px; font-size: .8125rem; color: var(--muted); }
+.chat-key-saved a { color: var(--text); }
+/* The full screen is asked for while reading a conversation: the card waits at the usual width. */
+body.chat-fullscreen :is(#chat-key-card, #chat-key-saved) { display: none; }
+@media (max-width: 700px) {
+  .chat-key-card { padding: 16px; }
+  #chat-key-token { flex-basis: 100%; max-width: none; }
+}
 .nowrap { white-space: nowrap; }
 .chat-intro { margin: auto; max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 10px; padding: 12px 0; }
 .intro-title { margin: 0; font-size: 1.125rem; font-weight: 700; letter-spacing: -.01em; }
@@ -522,7 +541,7 @@ a:not(.main):focus-visible { outline: 2px solid var(--text); outline-offset: 2px
 .cta { color: var(--text); }
 .lane-yours .count { background: var(--text); color: var(--bg); }
 .issue-chip { border-color: var(--line); background: var(--surface-2); }
-#login-form button[type=submit], #read-token-save { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+#login-form button[type=submit], #read-token-save, #chat-key-save { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 button.go:focus-visible { outline-color: var(--text); }
 
 /* « Plus » menu: invisible plumbing on a computer, a folding menu on a phone. */

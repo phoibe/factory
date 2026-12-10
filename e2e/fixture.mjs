@@ -73,6 +73,7 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // (« test » too with `right: false`); writes go to `writes`. The journey gets `chatKey` (with its defaults) to change on
 // the way. `chatCalls[i].url`: the address each message was sent to (recorded even where it is refused).
 // « github_pat_autre » (account `x`) is also a full token of the panel: it signs in, and the key is not its to read.
+// « github_pat_sansdroit » (account `o`) too: the owner's token made without the key's right (refused by the card).
 export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {} }, journey) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
@@ -172,7 +173,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (req.method() === 'GET') reads.push(path);
       const auth = req.headers().authorization;
       if (path === '/user') {
-        const login = { 'Bearer test': 'o', 'Bearer github_pat_lecture': 'o', 'Bearer github_pat_ecriture': 'o', 'Bearer github_pat_actions': 'o', 'Bearer github_pat_scopes': 'o', 'Bearer github_pat_autre': 'x', 'Bearer github_pat_neuf': 'o' }[auth];
+        const login = { 'Bearer test': 'o', 'Bearer github_pat_lecture': 'o', 'Bearer github_pat_ecriture': 'o', 'Bearer github_pat_actions': 'o', 'Bearer github_pat_scopes': 'o', 'Bearer github_pat_autre': 'x', 'Bearer github_pat_neuf': 'o', 'Bearer github_pat_sansdroit': 'o' }[auth];
         const scope = scopes[String(auth).replace(/^Bearer /, '')];
         if (login && scope !== undefined) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-oauth-scopes': scope, 'access-control-expose-headers': 'X-OAuth-Scopes' }, body: JSON.stringify({ login }) });
         if (auth === 'Bearer github_pat_scopes') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-oauth-scopes': 'repo', 'access-control-expose-headers': 'X-OAuth-Scopes' }, body: JSON.stringify({ login }) });
@@ -220,7 +221,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         return json({ message: 'probe' }, writer ? 422 : 403);
       }
       // The panel reads with the read token only to check it can see the project.
-      if (chatServer && !['Bearer test', 'Bearer github_pat_neuf', 'Bearer github_pat_autre'].includes(auth)) {
+      if (chatServer && !['Bearer test', 'Bearer github_pat_neuf', 'Bearer github_pat_sansdroit', 'Bearer github_pat_autre'].includes(auth)) {
         if (req.method() === 'GET' && path === '/repos/o/r/contents/factory.config.json') return json({ content: Buffer.from(JSON.stringify(config)).toString('base64'), encoding: 'base64', sha: 's' });
         return json({ message: 'Resource not accessible by personal access token' }, 403);
       }

@@ -2,7 +2,7 @@ import { toBase64, fromBase64 } from './lib.mjs';
 import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenOf, markSeenIn, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, READ_TOKEN_URL, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
-import { $, store, app, el, toast, copyButton, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide } from './common.mjs';
+import { $, store, app, el, toast, copyButton, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide, showRefusal } from './common.mjs';
 import { API, guardRead, api, branchJson } from './github.mjs';
 
 // Opening « Agent » on a computer puts the cursor where there is something to type (issue #489): the read token
@@ -41,7 +41,8 @@ function fitChat() {
 addEventListener('resize', fitChat);
 if ('ResizeObserver' in window) {
   const watch = new ResizeObserver(() => fitChat());
-  for (const n of document.querySelectorAll('.top, .project-head, .tabs')) watch.observe(n);
+  // The card « Refaites votre jeton » and its saved line sit above the frame (issue #737): it gets shorter under them.
+  for (const n of document.querySelectorAll('.top, .project-head, .tabs, #chat-key-card, #chat-key-saved')) watch.observe(n);
 }
 
 // ---- Agent (chat) -------------------------------------------------------------------------------
@@ -93,6 +94,8 @@ provide('chatServer', () => liveChat());
 // The key was read (or the deploy of a new one is online): the card, the composer and the conversation drawn again.
 provide('chatKeyChanged', () => {
   if (!app.current || !chat.repo) return;
+  // The card « Refaites votre jeton » has no full-screen button either: it shows at the usual width.
+  if (call('chatKey').state === 'no-right' && document.body.classList.contains('chat-fullscreen')) setChatFull(false);
   if (chatAway()) return void drawReadTokenCard();
   openChat();
   // The read-token card appears only now: the cursor goes in its field, as when it shows at once.
@@ -197,18 +200,8 @@ function readTokenRefused(message) {
   showReadTokenError(message);
 }
 
-// Shows a refusal on the read-token card, never breaking a line at the hyphen of « ci-dessus » or « créez-en », nor
-// leaving a « : » alone at the start of a line (issue #558).
-function showReadTokenError(message) {
-  const parts = String(message || '').split(/(\S*-\S+|\S+ [:;!?])/).map((part, i) => {
-    if (i % 2 === 0) return part;
-    const span = document.createElement('span');
-    span.className = 'nowrap';
-    span.textContent = part;
-    return span;
-  });
-  $('read-token-error').replaceChildren(...parts.filter((part) => part !== ''));
-}
+// Shows a refusal on the read-token card (issue #558: never cut at « ci-dessus », showRefusal).
+const showReadTokenError = (message) => showRefusal($('read-token-error'), message);
 
 // Checks a pasted read token with GitHub: it is a fine-grained one, belongs to the owner, reads the project, and cannot
 // write (issue #558: nor launch automated tasks, change settings, or add an SSH key to the account).

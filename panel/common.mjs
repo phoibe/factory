@@ -56,6 +56,13 @@ export function el(tag, attrs = {}, ...children) {
   return n;
 }
 
+// Shows a token card's refusal in `box`, never breaking a line at the hyphen of « ci-dessus » or « créez-en », nor
+// leaving a « : » alone at the start of a line (issue #558).
+export function showRefusal(box, message) {
+  const parts = String(message || '').split(/(\S*-\S+|\S+ [:;!?])/).map((part, i) => (i % 2 === 0 ? part : el('span', { class: 'nowrap' }, part)));
+  box.replaceChildren(...parts.filter((part) => part !== ''));
+}
+
 // A vendored script (panel/vendor), loaded only when first needed.
 export function loadScript(src) {
   return new Promise((ok, ko) => document.head.append(el('script', { src, onload: ok, onerror: ko })));

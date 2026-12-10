@@ -135,7 +135,9 @@ test('se déconnecter oublie l\'adresse secrète', async () => {
     await page.locator('#chat-messages .notice', { hasText: FALLBACK }).waitFor();
     await until(page, () => slowIssues(writes).length === 1, 'la conversation lente créée');
     assert.equal(chatCalls.length, 1, 'aucun appel à l\'ancienne adresse');
-    assert.equal(await page.locator('#chat-key-card').isHidden(), true);
+    // The new account's own answer (it may not read the key), not the previous session's key: the card asks for a token.
+    assert.equal(await page.locator('#chat-key-card').isVisible(), true);
+    assert.equal(await page.locator('#chat-key-saved').isHidden(), true);
   });
 });
 
@@ -154,5 +156,130 @@ test('se déconnecter pendant la première lecture de l\'adresse n\'envoie pas l
     await page.waitForRequest((req) => req.method() === 'POST' && new URL(req.url()).pathname === '/repos/o/r/issues', { timeout: 3000 }).catch(() => null);
     assert.deepEqual(posted, [], 'aucune conversation lente créée après la déconnexion');
     assert.equal(chatCalls.length, 0);
+  });
+});
+
+// ---- The card « Refaites votre jeton »: a token made before issue #737 cannot read the key --------------------------
+const CARD_TITLE = 'Refaites votre jeton pour retrouver la discussion rapide';
+const card = (page) => page.locator('#chat-key-card');
+const paste = async (page, token) => {
+  await page.locator('#chat-key-token').fill(token);
+  await page.locator('#chat-key-save').click();
+};
+
+test('sans le nouveau droit, l\'onglet Agent affiche la carte « Refaites votre jeton » et un message reçoit sa réponse par le chemin lent, avec la ligne qui le dit', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false } }, async ({ page, url, writes, chatCalls }) => {
+    await page.goto(url);
+    await agent(page);
+    await card(page).getByRole('heading', { name: CARD_TITLE }).waitFor();
+    assert.equal(await page.getByRole('region', { name: CARD_TITLE }).count(), 1, 'la carte porte son titre');
+    assert.equal(await page.locator('#chat-input').isEnabled(), true);
+    await send(page, 'Bonjour');
+    await page.locator('#chat-messages .notice', { hasText: FALLBACK }).waitFor();
+    await until(page, () => slowIssues(writes).length === 1, 'la conversation lente créée');
+    assert.equal(chatCalls.length, 0);
+    assert.equal(await page.locator('#chat-setup').isHidden(), true, 'pas de carte du jeton de lecture');
+    // The card belongs to the Agent tab only.
+    await page.getByRole('tab', { name: 'Suivi', exact: true }).click();
+    await card(page).waitFor({ state: 'hidden' });
+  });
+});
+
+test('le bouton de la carte ouvre GitHub avec un nom de jeton nouveau et le droit de plus déjà coché', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false } }, async ({ page, url }) => {
+    await page.goto(url);
+    await agent(page);
+    await card(page).waitFor();
+    const link = page.locator('#chat-key-link');
+    assert.equal(await link.getAttribute('target'), '_blank');
+    assert.equal(await link.getAttribute('rel'), 'noopener');
+    const href = new URL(await link.getAttribute('href'));
+    assert.equal(href.origin + href.pathname, 'https://github.com/settings/personal-access-tokens/new');
+    assert.notEqual(href.searchParams.get('name'), 'factory panneau');
+    assert.equal(href.searchParams.get('environments'), 'write');
+    assert.equal(href.searchParams.get('secrets'), 'write');
+  });
+});
+
+test('une fois le nouveau jeton collé, la carte disparaît, la ligne propose de supprimer l\'ancien jeton et les réponses reviennent en quelques secondes', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false } }, async ({ page, url, writes, chatCalls }) => {
+    await page.goto(url);
+    await agent(page);
+    await card(page).waitFor();
+    await send(page, 'Bonjour');
+    await until(page, () => slowIssues(writes).length === 1, 'la conversation lente créée');
+    await page.locator('#chat-items li').first().waitFor();
+    const conversations = await page.locator('#chat-items li').count();
+    const readToken = await page.evaluate(() => localStorage.getItem('factory.chatToken'));
+    await page.locator('#chat-new').click();
+    await page.locator('#chat-input').fill('Un brouillon pas encore envoyé');
+    await paste(page, 'github_pat_neuf');
+    await card(page).waitFor({ state: 'hidden' });
+    const saved = page.locator('#chat-key-saved');
+    await saved.waitFor();
+    assert.equal(await saved.getAttribute('role'), 'status');
+    assert.equal((await saved.textContent()).trim(), 'Nouveau jeton enregistré. Vous pouvez supprimer l\'ancien sur GitHub.');
+    const old = saved.getByRole('link', { name: 'sur GitHub' });
+    assert.equal(await old.getAttribute('href'), 'https://github.com/settings/personal-access-tokens');
+    assert.equal(await old.getAttribute('target'), '_blank');
+    assert.equal(await old.getAttribute('rel'), 'noopener');
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.token')), 'github_pat_neuf');
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.chatToken')), readToken);
+    assert.equal(await page.locator('#chat-input').inputValue(), 'Un brouillon pas encore envoyé');
+    assert.equal(await page.locator('#chat-items li').count(), conversations);
+    assert.equal(await page.locator('#login').isHidden(), true, 'pas de déconnexion');
+    await send(page, 'Et maintenant ?');
+    await until(page, () => chatCalls.length === 1, 'le message envoyé au serveur de discussion');
+    assert.ok(chatCalls[0].url.includes(`/${AB}/chat`), chatCalls[0].url);
+    await page.locator('#chat-messages .msg.agent', { hasText: 'Bien reçu.' }).waitFor();
+  });
+});
+
+test('un jeton d\'un autre compte collé dans la carte est refusé avec le message prévu', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false } }, async ({ page, url }) => {
+    await page.goto(url);
+    await agent(page);
+    await card(page).waitFor();
+    await paste(page, 'github_pat_autre');
+    await page.locator('#chat-key-error', { hasText: 'autre compte' }).waitFor();
+    assert.equal((await page.locator('#chat-key-error').textContent()).trim(), 'Ce jeton est celui d\'un autre compte GitHub : pour changer de compte, utilisez « Se déconnecter ».');
+    assert.equal(await page.locator('#chat-key-token').getAttribute('aria-invalid'), 'true');
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.token')), 'test');
+    assert.equal(await card(page).isVisible(), true);
+  });
+});
+
+test('un jeton collé sans le nouveau droit est refusé avec le message prévu', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false } }, async ({ page, url }) => {
+    await page.goto(url);
+    await agent(page);
+    await card(page).waitFor();
+    await paste(page, 'github_pat_sansdroit');
+    await page.locator('#chat-key-error', { hasText: 'droit' }).waitFor();
+    assert.equal((await page.locator('#chat-key-error').textContent()).trim(), 'Ce jeton n\'a pas le droit de lire l\'adresse du serveur : recréez-le avec le bouton ci-dessus.');
+    assert.equal(await page.evaluate(() => localStorage.getItem('factory.token')), 'test');
+  });
+});
+
+test('une seule carte à la fois : la carte du jeton de lecture n\'apparaît qu\'une fois le nouveau jeton enregistré', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false }, readToken: false }, async ({ page, url }) => {
+    await page.goto(url);
+    await agent(page);
+    await card(page).waitFor();
+    assert.equal(await page.locator('#chat-setup').isHidden(), true);
+    await paste(page, 'github_pat_neuf');
+    await page.locator('#chat-setup').waitFor();
+    assert.equal(await card(page).isHidden(), true);
+  });
+});
+
+test('l\'écran de connexion propose le bouton de création du jeton avec le nouveau droit', async () => {
+  await withPanel({ token: false }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('#login').waitFor();
+    const href = new URL(await page.locator('#login a.button').getAttribute('href'));
+    assert.equal(href.searchParams.get('environments'), 'write');
+    assert.equal(href.searchParams.get('secrets'), 'write');
+    assert.equal(href.searchParams.get('workflows'), 'write');
   });
 });
