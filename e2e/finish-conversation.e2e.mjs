@@ -303,7 +303,7 @@ test('si l\'agent n\'arrive pas à répondre, la conversation reste ouverte avec
     await card.getByRole('button', { name: 'Créer cette demande' }).waitFor();
     await page.waitForFunction(() => !document.getElementById('chat-send').disabled);
     // The agent fails after a while, once the card has been clicked.
-    await page.route('http://localhost:7777/chat', async (route) => {
+    await page.route('http://localhost:7777/*/chat', async (route) => {
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
       await new Promise((r) => setTimeout(r, 2500));

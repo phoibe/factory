@@ -63,7 +63,8 @@ async function general(page, url) {
 }
 
 // The screens, each with the panel/screen-*.mjs files it shows and how to open it from the panel's address.
-// `login`: shown without a token; `project`: the project opened (« o/r » otherwise).
+// `login`: shown without a token; `project`: the project opened (« o/r » otherwise); `chatKey`: the chat key's state
+// (e2e/fixture.mjs) the screen needs.
 export const SCREENS = [
   { name: 'Connexion', files: ['screen-login.mjs'], login: true, open: async (page, url) => {
     await page.goto(url);
@@ -103,6 +104,13 @@ export const SCREENS = [
   { name: 'Agent', files: ['screen-chat.mjs'], open: async (page, url) => {
     await home(page, url);
     await tab(page, 'Agent').click();
+    await page.locator('#chat-new').waitFor();
+  } },
+  // Issue #737: the card « Refaites votre jeton », shown above the conversations to a token that cannot read the key.
+  { name: 'Carte « Refaites votre jeton »', files: ['screen-chat-key.mjs'], chatKey: { right: false }, open: async (page, url) => {
+    await home(page, url);
+    await tab(page, 'Agent').click();
+    await page.locator('#chat-key-card').waitFor();
     await page.locator('#chat-new').waitFor();
   } },
   { name: 'Paramètres', files: ['screen-rules.mjs'], open: async (page, url) => {
@@ -152,10 +160,13 @@ async function sweep({ login = false, screens }) {
     issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES }, usage: USAGE,
     chatServer: { answer: 'Bien reçu.' }, device: { hasTouch: true, isMobile: true },
   };
-  await withPanel({ ...options, viewport: { width: WIDTHS[0], height: 800 } }, async ({ page, url }) => {
+  await withPanel({ ...options, viewport: { width: WIDTHS[0], height: 800 } }, async ({ page, url, chatKey }) => {
+    const keyAsUsual = { ...chatKey };
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
       for (const screen of screens) {
+        // `chatKey`: the chat key's state that screen needs (the fixture reads it at each request), the usual one otherwise.
+        Object.assign(chatKey, keyAsUsual, screen.chatKey);
         await page.goto(url);
         if (!login) await page.evaluate((p) => localStorage.setItem('factory.project', p), screen.project || 'o/r');
         await screen.open(page, url);

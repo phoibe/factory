@@ -2,6 +2,7 @@
 
 POST /chat        {repo, conversation: id|null, message, images: [paths]}  ->  NDJSON stream of events
 GET  /health      wakes the server up when the panel opens the « Agent » tab
+A local server (create_app(..., key_prefix=True)) also answers under /<key>/…, as its template http://localhost:<port>/{key} asks.
 
 The caller proves who it is with a read-only GitHub token (the panel's second token): only the factory's owner,
 only on his own repositories. The server never writes to GitHub: the panel saves the conversation and creates the
@@ -149,10 +150,29 @@ class GitHub:
         return json.loads(raw.decode()), meta["sha"]
 
 
+KEY_PREFIX_RE = re.compile(r"/[0-9a-f]{32}(/.*)", re.ASCII | re.DOTALL)
+
+
+class KeyPrefix:
+    """Issue #737: the panel sends to `<template with the key>/chat`. On Modal the key is in the host name; a local
+    server's template is http://localhost:<port>/{key}, so it drops one leading /<32 lowercase hex> from the path."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        m = KEY_PREFIX_RE.fullmatch(scope.get("path", "")) if scope["type"] == "http" else None
+        if m:
+            scope = {**scope, "path": m.group(1), "raw_path": m.group(1).encode()}
+        await self.app(scope, receive, send)
+
+
 def create_app(owner, github_api="https://api.github.com", claude_bin="claude", repos_dir="/repos", model="sonnet",
                origins=None, on_repo_change=None, git_url="https://github.com/{repo}.git", transport=None, git_bin="git",
-               git_timeout=GIT_TIMEOUT, clone_timeout=CLONE_TIMEOUT):
+               git_timeout=GIT_TIMEOUT, clone_timeout=CLONE_TIMEOUT, key_prefix=False):
     app = FastAPI()
+    if key_prefix:  # a local server only: on Modal the key is in the host name
+        app.add_middleware(KeyPrefix)
     app.add_middleware(CORSMiddleware, allow_origins=origins or [f"https://{owner.lower()}.github.io"],
                        allow_methods=["GET", "POST"], allow_headers=["authorization", "content-type"])
     fetched = {}

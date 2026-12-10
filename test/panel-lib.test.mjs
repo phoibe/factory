@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenCreateUrl, sessionKeys, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, phaseFrom, issuesUrl, chatServerUrl, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
+import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenCreateUrl, sessionKeys, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, phaseFrom, issuesUrl, chatServerUrl, chatServerAddress, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
 
 test('columnFor picks the most urgent state', () => {
   assert.equal(columnFor(['factory:feature', 'factory:grilling']), 'grilling');
@@ -47,7 +47,8 @@ test('the token creation link: one year on a computer, 90 days and its own dated
   assert.ok(phone.searchParams.get('name').endsWith('2026-12-09'), phone.searchParams.get('name'));
   const rights = (u) => Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'name' && k !== 'expires_in'));
   assert.deepEqual(rights(phone), rights(computer));
-  assert.deepEqual(rights(computer), { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write' });
+  // Issue #737: the rights to read the chat server's key in the `github-pages` environment and write its secret.
+  assert.deepEqual(rights(computer), { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write', environments: 'write', secrets: 'write' });
 });
 
 test('logging out keeps the phone mark', () => {
@@ -167,6 +168,23 @@ test('chatServerUrl accepts a Modal address with or without its region, or local
   for (const bad of ['https://x.us-east.modal.run.evil.example', 'https://a.b.c.modal.run', 'https://x.us_east.modal.run', 'http://x.us-east.modal.run']) assert.equal(chatServerUrl(bad), null);
   assert.equal(chatServerUrl('http://localhost:8000'), 'http://localhost:8000');
   for (const bad of ['https://evil.example', 'https://x.modal.run.evil.example', 'https://evil.example/.modal.run', 'http://x.modal.run', '', null]) assert.equal(chatServerUrl(bad), null);
+  const hex = '0123456789abcdef0123456789abcdef';
+  assert.equal(chatServerUrl(`http://localhost:8000/${hex}`), `http://localhost:8000/${hex}`);
+  assert.equal(chatServerUrl('http://localhost:8000/x'), null);
+});
+
+test('chatServerAddress builds the secret address from the published template', () => {
+  const K = '0123456789abcdef0123456789abcdef';
+  assert.equal(chatServerAddress('https://phoibe--chat-{key}.us-east.modal.run', K), `https://phoibe--chat-${K}.us-east.modal.run`);
+  assert.equal(chatServerAddress('http://localhost:7777/{key}', K), `http://localhost:7777/${K}`);
+  assert.equal(chatServerAddress(null, K), null);
+  assert.equal(chatServerAddress('http://localhost:7777/{key}', null), null);
+  assert.equal(chatServerAddress('http://localhost:7777/{key}', 'abc'), null);
+  assert.equal(chatServerAddress('http://localhost:7777/{key}', K.toUpperCase()), null);
+  assert.equal(chatServerAddress('https://phoibe--chat-web.us-east.modal.run', K), null);
+  assert.equal(chatServerAddress('https://phoibe--chat-{key}.modal.run/{key}', K), null);
+  assert.equal(chatServerAddress('https://evil.example/{key}', K), null);
+  assert.equal(chatServerAddress('https://x.modal.run.evil.example/{key}', K), null);
 });
 
 test('allPages reads every page of a list', async () => {
