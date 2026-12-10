@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-09T18:10:23.764Z",
+  "checkedAt": "2026-12-10T04:39:40.787Z",
   "key": "ok",
   "general": "dev-server",
   "labels": [
@@ -10,56 +10,56 @@
       "machine": "github",
       "reason": "public",
       "online": 0,
-      "light": false,
+      "keys": false,
       "since": "2026-11-07T09:49:20.785Z"
     },
     "0c297ad5e6d8d9af": {
       "machine": "github",
       "reason": "public",
       "online": 0,
-      "light": false,
+      "keys": false,
       "since": "2026-11-07T09:49:20.785Z"
     },
     "13c9db63b3bec2be": {
       "machine": "github",
       "reason": "offline",
       "online": 0,
-      "light": false,
+      "keys": false,
       "since": "2026-11-19T02:02:03.689Z"
     },
     "35067a9fde96bc84": {
       "machine": "dev-server",
       "reason": "online",
       "online": 2,
-      "light": true,
+      "keys": false,
       "since": "2026-11-19T02:02:03.689Z"
     },
     "84aa29a413c2f7c8": {
       "machine": "dev-server",
       "reason": "online",
       "online": 2,
-      "light": true,
+      "keys": false,
       "since": "2026-11-09T19:59:29.406Z"
     },
     "695e35c1ebe0912c": {
       "machine": "dev-server",
       "reason": "online",
       "online": 2,
-      "light": true,
+      "keys": false,
       "since": "2026-11-07T09:49:20.785Z"
     },
     "4f72ae7b744d6c66": {
       "machine": "dev-server",
       "reason": "online",
       "online": 2,
-      "light": true,
+      "keys": false,
       "since": "2026-11-07T10:20:53.060Z"
     },
     "2e7e558342bc9d65": {
       "machine": "dev-server",
       "reason": "online",
       "online": 2,
-      "light": true,
+      "keys": false,
       "since": "2026-11-07T10:20:53.060Z"
     }
   },
