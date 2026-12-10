@@ -13,11 +13,12 @@ const SUITE = 'Suite Zorglub';
 const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, machine: 'default', reserveMachine: true, nonTestWorkflows: [] };
 const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
 const runOn = { id: 41, name: SUITE, event: 'push', path: '.github/workflows/tests.yml', head_branch: 'main', display_title: `Merge ${OTHER}`, repository: { full_name: REPO }, head_repository: { full_name: OTHER } };
+const launched = (sent) => JSON.parse(JSON.parse(sent.init.body).text.split('\n\n').slice(1).join('\n\n')).issue;
 const noTurnJobs = [{ name: 'test', labels: ['self-hosted', 'linux'], runner_name: 'dev-1', steps: [{ name: 'Run tests', conclusion: 'success' }] }];
 
 // A project on the dev server: one suite of main that took the machine without its turn. `issues` carry their author.
-function world({ isPrivate = true, runs = [runOn], jobs = noTurnJobs, issues = [], state = null, cfg = {}, loseCreate = false } = {}) {
-  const w = { issues: [...issues], states: { 'machine-suites': state }, calls: [], logs: [], sent: [], fail: null, count: 0 };
+function world({ isPrivate = true, runs = [runOn], jobs = noTurnJobs, issues = [], state = null, cfg = {}, loseCreate = false, clock = { at: Date.parse('2026-12-10T10:00:00Z') } } = {}) {
+  const w = { issues: [...issues], states: { 'machine-suites': state }, calls: [], logs: [], sent: [], comments: {}, fail: null, count: 0 };
   // Every call of the fake is counted; `w.fail = k` makes the k-th one throw once (relay-chaos style).
   const counted = (name, fn) => async (...args) => {
     w.count += 1;
@@ -38,9 +39,9 @@ function world({ isPrivate = true, runs = [runOn], jobs = noTurnJobs, issues = [
       return w.issues.filter((i) => (st === 'all' || i.open !== false) && i.labels.includes(labels)).map(asGh);
     },
     listOpenIssues: async () => w.issues.filter((i) => i.open !== false).map(asGh),
-    listComments: async () => [],
+    listComments: async (n) => w.comments[n] || [],
     listEvents: async () => [],
-    comment: async () => {},
+    comment: async (n, body) => { (w.comments[n] ||= []).push({ body, user: { login: 'github-actions[bot]' } }); },
     react: async () => {},
     addLabels: async (n, ls) => { const i = find(n); if (i) i.labels.push(...ls); },
     removeLabel: async (n, l) => { const i = find(n); if (i) i.labels = i.labels.filter((x) => x !== l); },
@@ -62,9 +63,10 @@ function world({ isPrivate = true, runs = [runOn], jobs = noTurnJobs, issues = [
   };
   const gh = Object.fromEntries(Object.entries(raw).map(([k, fn]) => [k, counted(k, fn)]));
   const fetchImpl = async (url, init) => { w.sent.push({ url, init }); return { ok: true, json: async () => ({ claude_code_session_url: 'https://claude.ai/code/s' }) }; };
-  const relay = () => createRelay({ gh, repo: REPO, config: { ...config, ...cfg }, env, fetchImpl, log: (m) => w.logs.push(String(m)), sleep: async () => {} });
+  const relay = () => createRelay({ gh, repo: REPO, config: { ...config, ...cfg }, env, fetchImpl, now: () => clock.at, log: (m) => w.logs.push(String(m)), sleep: async () => {} });
   w.tick = () => relay().handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
   w.ask = () => relay().handle(eventFromPayload('workflow_dispatch', { inputs: { payload: ALIGN_PAYLOAD }, repository: { owner: { login: 'acme' } } }));
+  w.clock = clock;
   w.created = () => w.calls.filter((c) => c[0] === 'createIssue');
   return w;
 }
@@ -80,7 +82,7 @@ test('un projet du serveur dont la suite de main prend la machine reçoit une de
   assert.deepEqual(labels, [L.feature, L.kept]);
   for (const marker of [AGENT_MARKER, ALIGN_MARKER, DECIDED_MARKER]) assert.ok(body.includes(marker), marker);
   assert.ok(body.includes(`Les tests « ${SUITE} » de main de ce projet prennent le serveur sans attendre leur tour`));
-  assert.deepEqual(w.states['machine-suites'], { card: 100 });
+  assert.deepEqual(w.states['machine-suites'], { card: 100, started: true });
   // Started through the relay's own decision, like the other cards the factory opens.
   assert.ok(w.sent.some((s) => JSON.parse(JSON.parse(s.init.body).text.split('\n\n').slice(1).join('\n\n')).issue === 100), 'card started');
 });
@@ -127,7 +129,10 @@ test('si GitHub échoue, la factory réessaie au passage suivant sans jamais en 
     assert.ok(w.created().length <= 1, `call #${k}`);
     await w.tick();
     await w.tick();
-    assert.equal(w.issues.filter((i) => i.body?.includes(ALIGN_MARKER)).length, 1, `call #${k} (${w.calls[k - 1]?.[0]}) failed once`);
+    const what = `call #${k} (${w.calls[k - 1]?.[0]}) failed once`;
+    assert.equal(w.issues.filter((i) => i.body?.includes(ALIGN_MARKER)).length, 1, what);
+    // And the card is started, once: never left bare, never started twice.
+    assert.equal(w.sent.filter((x) => launched(x) === 100).length, 1, what);
   }
   // GitHub opened the card but its answer was lost: found again by its note, never a second one.
   const lost = world({ loseCreate: true });
@@ -135,7 +140,7 @@ test('si GitHub échoue, la factory réessaie au passage suivant sans jamais en 
   await lost.tick();
   await lost.tick();
   assert.equal(lost.issues.filter((i) => i.body?.includes(ALIGN_MARKER)).length, 1);
-  assert.deepEqual(lost.states['machine-suites'], { card: 100 });
+  assert.deepEqual(lost.states['machine-suites'], { card: 100, started: true });
 });
 
 test('une demande fermée n\'est pas rouverte', async () => {
@@ -176,4 +181,19 @@ test('la demande du panneau est reconnue et ne fait rien d\'autre', async () => 
   // Nothing found: no card, and none of the other work of an event (labels, queue, guard).
   assert.equal(w.created().length, 0);
   assert.ok(!w.calls.some((c) => ['listOpenIssues', 'dispatch'].includes(c[0])), JSON.stringify(w.calls.map((c) => c[0])));
+});
+
+test('sans suite à corriger, le relais ne relit les lancements qu\'une fois par heure', async () => {
+  const w = world({ jobs: [{ ...noTurnJobs[0], steps: [{ name: 'Machine turn', conclusion: 'success' }] }] });
+  const reads = () => w.calls.filter((c) => c[0] === 'recentRuns').length;
+  await w.tick();
+  assert.equal(reads(), 1);
+  w.clock.at += 30 * 60_000;
+  await w.tick();
+  assert.equal(reads(), 1, 'checked half an hour ago: not read again');
+  await w.ask();
+  assert.equal(reads(), 2, 'the panel\'s ask always looks');
+  w.clock.at += 31 * 60_000;
+  await w.tick();
+  assert.equal(reads(), 3, 'an hour later: read again');
 });

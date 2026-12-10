@@ -6,8 +6,11 @@ import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { ALIGN_MARKER, DECIDED_MARKER, ALIGN_TITLE, unqueuedSuites, suiteWarning, alignCard } from '../lib/machine-suites.mjs';
 import { trustedCard } from '../lib/trust.mjs';
 import { framingUnderWay } from './delivery.mjs';
+import { errorCode, names, linkedIssue, branchIssue } from './shared.mjs';
 
 const STATE = 'machine-suites';
+// A check that found nothing is made again after this long (the panel's ask always looks).
+const RECHECK_MS = 3600_000;
 const ownerOf = (repo) => String(repo || '').split('/')[0];
 
 // The card's description: the owner's part in French (which suites, what changes in this project), then the agent's.
@@ -34,6 +37,8 @@ export function suitesPart(ctx) {
   const { gh, repo, config, log } = ctx;
   const liveLabels = (...a) => ctx.liveLabels(...a);
   const handle = (...a) => ctx.handle(...a);
+  const fromFork = (...a) => ctx.fromFork(...a);
+  const planPause = (...a) => ctx.planPause(...a);
 
   // Every alignment card of the project, open or closed, by a trusted author (the client already downgraded the
   // members who cannot write, #738). All pages: the reading stops on an empty page only.
@@ -52,12 +57,13 @@ export function suitesPart(ctx) {
   async function ensureSuitesCard({ asked = false } = {}) {
     if (!gh.getState || !gh.setState || !gh.createIssue || !gh.recentRuns || !gh.runJobs) return;
     const state = asked ? null : await gh.getState(STATE);
-    if (state?.card && state.card !== 'opening') return;
+    if (Number.isInteger(state?.card)) return state.started ? undefined : startIfBare(state.card);
     if (state?.card === 'opening') {
       // A pass stopped while opening it: GitHub may have opened it all the same.
       const found = (await alignCards())[0];
-      if (found) { await gh.setState(STATE, { card: found.number }); return; }
+      if (found) { await gh.setState(STATE, { card: found.number }); return startIfBare(found.number); }
     }
+    if (state?.card === null && ctx.now() - (Date.parse(state.checked) || 0) < RECHECK_MS) return;
     if (config.reserveMachine === false || config.machine === 'github') return;
     const project = await gh.getRepo();
     if (project?.private !== true) return;
@@ -82,14 +88,29 @@ export function suitesPart(ctx) {
     }
     await gh.setState(STATE, { card: card.number }).catch((e) => log(`machine suites: card not remembered (${errorCode(e)})`));
     log(`machine suites: card #${card.number} opened for ${suites.length} suite(s)`);
-    const labels = await liveLabels(card.number);
-    await handle({ kind: 'issue', event: 'issues', action: 'opened', number: card.number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
+    await start(card.number, await liveLabels(card.number));
   }
 
-  return { ensureSuitesCard, alignCards };
-}
+  // Started through the relay's own decision; remembered as started only once that returned.
+  async function start(n, labels) {
+    await handle({ kind: 'issue', event: 'issues', action: 'opened', number: n, labels, fromOwner: true, fromAgent: false, openedRecently: false });
+    await gh.setState(STATE, { card: n, started: true });
+  }
 
-// What a log may say of a failure: its HTTP status, never the path (it names the repository and the workflows).
-export function errorCode(e) {
-  return /\b[1-5]\d\d\b/.exec(String(e?.message || e))?.[0] || 'error';
+  // A card opened but whose start was lost (a GitHub call failing once during it), told from what GitHub shows, like
+  // the hunt's stranded card: open, no factory label but feature and kept, no message and no PR naming it. Started
+  // again then; anything else means it moved (or a failed launch said why on it): only remembered as started.
+  async function startIfBare(n) {
+    const issue = await gh.getIssue(n);
+    const labels = names(issue?.labels || []);
+    const bare = issue?.state === 'open' && labels.every((l) => !l.startsWith('factory:') || l === L.feature || l === L.kept);
+    if (bare && (await planPause()).active) return; // started once the plan limit pause is over
+    const pulls = bare ? [...((await gh.listPulls()) || []), ...((await gh.listClosedPulls()) || [])] : [];
+    const linked = pulls.filter((p) => !fromFork(p)).some((p) => linkedIssue(p.body) === n || branchIssue(p) === n);
+    if (!bare || linked || ((await gh.listComments(n)) || []).length) return gh.setState(STATE, { card: n, started: true });
+    log(`machine suites: card #${n} never started, started now`);
+    await start(n, labels);
+  }
+
+  return { ensureSuitesCard, alignCards, start, startIfBare };
 }

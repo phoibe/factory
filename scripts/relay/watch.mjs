@@ -11,10 +11,9 @@ import { readOutage, writeOutage, syncStep, OUTAGE_GIVE_UP_MS } from '../lib/out
 import { waitedFor } from '../lib/waits.mjs';
 import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { PREVIEW_STEPS } from './frozen.mjs';
-import { errorCode } from './suites.mjs';
 import { frozenCause, FROZEN_BLOCKED_MARKER } from '../lib/frozen.mjs';
 import { isTickRun } from '../lib/tick.mjs';
-import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue } from './shared.mjs';
+import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
 
 // The factory's files never change while it runs: their fingerprint is read from disk once per process.
 let factoryFingerprint = null;
