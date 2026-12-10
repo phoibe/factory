@@ -31,7 +31,8 @@ Issue / commentaire / PR ──► GitHub Actions (relay.yml) ──► decide()
   relance, c'est un **contrôle instable** : la demande continue et une demande est ouverte pour le rendre fiable
   (ADR 0042).
 - Les contrôles tournent sur le **mélange** de la PR avec sa branche cible. Si la cible a bougé depuis, ils
-  repartent sur le nouveau mélange avant l'intégration (ADR 0043).
+  repartent sur le nouveau mélange avant l'intégration (ADR 0043), sauf si elle n'a bougé que dans des fichiers
+  sans effet sur les contrôles et que le mélange se fait sans conflit (ADR 0060).
 - Les étapes intelligentes tournent dans une **routine Claude Code** (cloud Anthropic, abonnement du
   propriétaire). Les étapes déterministes (contrôles, merge, file d'attente) tournent dans **GitHub Actions**.
 - Les skills (superpowers, Matt Pocock, impeccable) sont copiés dans `packs/` à un commit figé, et installés
