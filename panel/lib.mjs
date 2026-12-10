@@ -305,6 +305,16 @@ export function aliveFrom(comments) {
   return times.length ? Math.max(...times) : null;
 }
 
+// Issue #770: where the agent stands in its build ({ phase, at } with `at` in ms), from the phase note the agent's
+// journal hook writes in the same comment (agent/scripts/alive.mjs). Only the factory's own comment counts; null without it.
+const PHASE_NOTE = /<!-- factory-phase (plan|ecriture|relecture|captures) (\S+) -->/;
+export function phaseFrom(comments) {
+  const note = (comments || []).find((c) => c?.user?.login === 'github-actions[bot]' && String(c.body || '').includes('<!-- factory-session -->'));
+  const m = PHASE_NOTE.exec(String(note?.body || ''));
+  const at = m ? Date.parse(m[2]) : NaN;
+  return m && Number.isFinite(at) ? { phase: m[1], at } : null;
+}
+
 // The chat server's address comes from a file published with the panel, and the GitHub token is sent to it:
 // only a Modal address (or a local one, for development) is accepted. Modal may add its region to the address
 // (« …-web.us-east.modal.run », issue #642).

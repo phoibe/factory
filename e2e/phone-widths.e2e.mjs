@@ -35,7 +35,16 @@ const ISSUES = [
     body: writeFrozen('Corrige #9', { kind: 'checks', sha: 'f'.repeat(40), tries: 2, at: Date.now() - 5 * MIN, started: true }),
     pull_request: { url: 'https://api.github.com/repos/o/r/pulls/3' }, html_url: 'https://github.com/o/r/pull/3', head: { sha: 'f'.repeat(40) },
   }),
+  // Issue #770: a build past its expected end, in « relecture »: both lines wrap at 320 px, never cut.
+  issue(4, 'Recalculer les estimations de temps du tableau', ['factory:feature', 'factory:building', 'factory:running'], { comments: 1 }),
 ];
+// Its label history (opened 5 h ago) and the factory's comment with the agent's phase.
+const EVENTS = [
+  { id: 1, event: 'labeled', label: { name: 'factory:building' }, issue: { number: 4 }, created_at: ago(5 * HOUR) },
+  { id: 2, event: 'labeled', label: { name: 'factory:running' }, issue: { number: 4 }, created_at: ago(5 * HOUR) },
+];
+const COMMENTS = { 4: [{ id: 1, user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: ago(5 * HOUR), updated_at: ago(MIN), html_url: 'u',
+  body: `<!-- factory-session -->\n<!-- factory-agent -->\nDernier lancement de l'agent : **Construction**.\n<!-- factory-alive ${ago(MIN)} -->\n<!-- factory-phase relecture ${ago(2 * MIN)} -->` }] };
 
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });
 async function home(page, url) {
@@ -72,6 +81,8 @@ export const SCREENS = [
     await home(page, url);
     await page.locator('.ticket', { hasText: 'Le bouton Envoyer' }).waitFor();
     await page.locator('.ticket[data-number="3"] .eta', { hasText: 'Relancée automatiquement' }).waitFor();
+    await page.locator('.ticket[data-number="4"] .eta', { hasText: 'Plus long que prévu' }).waitFor();
+    await page.locator('.ticket[data-number="4"] .step-name', { hasText: 'relecture' }).waitFor();
   } },
   { name: 'Suivi d\'un projet au nom ordinaire', files: ['screen-header.mjs'], project: NAMED, open: async (page, url) => {
     await home(page, url);
@@ -138,7 +149,7 @@ function cuts(width) {
 async function sweep({ login = false, screens }) {
   const failures = [];
   const options = login ? { token: false } : {
-    issues: ISSUES, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES }, usage: USAGE,
+    issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES }, usage: USAGE,
     chatServer: { answer: 'Bien reçu.' }, device: { hasTouch: true, isMobile: true },
   };
   await withPanel({ ...options, viewport: { width: WIDTHS[0], height: 800 } }, async ({ page, url }) => {
