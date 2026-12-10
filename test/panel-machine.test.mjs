@@ -168,7 +168,7 @@ test('the settings line carries the free space', () => {
 
 // ---- Issue #749: the date and room of the dev server's last cleanup --------------------------------------------------
 test('the settings line and the banner give the date and room of the last cleanup', () => {
-  const cleanup = { at: Date.parse('2026-12-09T03:10:00Z'), freed: 1.2 * 1024 ** 3 };
+  const cleanup = { at: Date.parse('2026-12-09T03:10:00Z'), freed: Math.round(1.2 * 1024 ** 3) };
   const line = (disk) => machineLine({ ...base, status: at(disk, { projects: { h: { reason: 'online' } } }), now: NOW });
   const online = line({ free: 42, low: false, full: false, cleanup }).text;
   for (const re of [/42 % de place libre/, /\b9\b/, /1,2 Go/]) assert.match(online, re);
@@ -197,6 +197,18 @@ test('the cleanup date is the Paris day', () => {
   assert.match(late, /\b10\b/);
   assert.match(late, /2,0 Go/);
   assert.equal(cleanupText(null), null);
+});
+
+test('a cleanup with a broken date or room is not shown, and 1024 Mo reads as 1,0 Go', () => {
+  const day = Date.parse('2026-12-09T03:10:00Z');
+  for (const bad of [{ at: 1e20, freed: 10 }, { at: day + 0.5, freed: 10 }, { at: day, freed: 10.5 }, { at: day, freed: -1 }, { at: NaN, freed: 1 }, { at: day }]) {
+    assert.equal(cleanupText(bad), null, JSON.stringify(bad));
+    const text = machineLine({ ...base, status: at({ free: 42, low: false, full: false, cleanup: bad }, { projects: { h: { reason: 'online' } } }), now: NOW }).text;
+    assert.doesNotMatch(text, /Invalid|ménage/, JSON.stringify(bad));
+  }
+  assert.match(cleanupText({ at: day, freed: 1024 * 1024 ** 2 - 1000 }), /1,0 Go/);
+  assert.doesNotMatch(cleanupText({ at: day, freed: 1024 * 1024 ** 2 - 1000 }), /Mo/);
+  assert.match(cleanupText({ at: day, freed: 1023 * 1024 ** 2 }), /1023 Mo/);
 });
 
 test('an old status shows no cleanup', () => {

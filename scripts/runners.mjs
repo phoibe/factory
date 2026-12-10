@@ -76,6 +76,8 @@ async function rerunStopped(api, repo, pending, { sleep, now, log, budget, tag }
   return left;
 }
 
+// The previous status's cleanup, rebuilt from its two integers only (the status branch is public), else null.
+const carriedCleanup = (c) => (c && Number.isInteger(c.at) && Number.isInteger(c.freed) && c.freed >= 0 ? { at: c.at, freed: c.freed } : null);
 const comparable = (s) => JSON.stringify({ ...s, checkedAt: undefined });
 const parseLabels = (value) => { try { const l = JSON.parse(value); return Array.isArray(l) && l.length ? l : null; } catch { return null; } };
 
@@ -95,7 +97,7 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
   // Decided before the projects, and also without the key: the owner hears about a full server either way.
   next.disk = diskStep(prev?.disk, readDisk(disk, now()));
   // The last cleanup (#749): an unreadable or absent one keeps the previous one.
-  next.disk.cleanup = readCleanup(disk, now()) ?? prev?.disk?.cleanup ?? null;
+  next.disk.cleanup = readCleanup(disk, now()) ?? carriedCleanup(prev?.disk?.cleanup);
   if (keyApi) {
     const listed = await keyApi.repos();
     if (!listed.ok && ![401, 403].includes(listed.status)) {

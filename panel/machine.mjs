@@ -87,7 +87,9 @@ export function diskOf(status, now = Date.now()) {
   return { free: Number.isFinite(d.free) ? d.free : null, low: d.low === true, full: d.full === true, cleanup: cleanupOf(d.cleanup) };
 }
 
-const cleanupOf = (c) => (c && Number.isFinite(c.at) && Number.isFinite(c.freed) && c.freed >= 0 ? { at: c.at, freed: c.freed } : null);
+// Integers only, and a date the browser can write (never « Invalid Date »).
+const cleanupOf = (c) => (c && Number.isInteger(c.at) && Number.isFinite(new Date(c.at).getTime()) && Number.isInteger(c.freed) && c.freed >= 0
+  ? { at: c.at, freed: c.freed } : null);
 
 const freeText = (free) => (free == null ? 'place libre inconnue' : `${free} % de place libre`);
 
@@ -98,8 +100,9 @@ export function cleanupText(cleanup) {
   if (!c) return null;
   const day = new Date(c.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' });
   if (c.freed === 0) return `Dernier ménage le ${day} : rien à retirer.`;
-  const size = c.freed >= GO ? `${(c.freed / GO).toFixed(1).replace('.', ',')} Go`
-    : c.freed < MO ? 'moins de 1 Mo' : `${Math.round(c.freed / MO)} Mo`;
+  const mo = Math.round(c.freed / MO);
+  // From 1 Go once rounded, so 1023.6 Mo reads « 1,0 Go », never « 1024 Mo ».
+  const size = mo >= 1024 ? `${(c.freed / GO).toFixed(1).replace('.', ',')} Go` : mo < 1 ? 'moins de 1 Mo' : `${mo} Mo`;
   return `Dernier ménage le ${day} : ${size} libérés.`;
 }
 

@@ -594,6 +594,15 @@ test('the check keeps the last cleanup in the status, and the previous one when 
   assert.deepEqual(unknown.status.disk.cleanup, { at: CLEANED.at * 1000, freed: CLEANED.freed });
 });
 
+test('a carried cleanup keeps its two numbers only, and a broken one is dropped', async () => {
+  const carried = (cleanup) => runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', disk: { free: 40, low: false, full: false, cleanup }, projects: {} } }), disk: disk(40), fetchImpl: alertsOf([]) });
+  const kept = await carried({ at: 1_700_000_000_000, freed: 5, path: '/home/x' });
+  assert.deepEqual(kept.status.disk.cleanup, { at: 1_700_000_000_000, freed: 5 });
+  for (const bad of [{ at: 'x', freed: 5 }, { at: 1.5, freed: 5 }, { at: 1_700_000_000_000, freed: -1 }, { at: 1_700_000_000_000, freed: 1.5 }, 'text', [1, 2]]) {
+    assert.equal((await carried(bad)).status.disk.cleanup, null, JSON.stringify(bad));
+  }
+});
+
 test('the status carries numbers only for the cleanup', async () => {
   const res = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: diskCleaned(40), fetchImpl: alertsOf([]) });
   assert.deepEqual(Object.keys(res.status.disk.cleanup).sort(), ['at', 'freed']);
