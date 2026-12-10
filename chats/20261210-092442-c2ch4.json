@@ -1,0 +1,29 @@
+{
+ "id": "20261210-092442-c2ch4",
+ "title": "Pour le moment, la Factory est vraiment mauvaise pour ce qui est…",
+ "state": "open",
+ "created": "2026-12-10T09:25:25Z",
+ "updated": "2026-12-10T09:25:25Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Pour le moment, la Factory est vraiment mauvaise pour ce qui est des estimations de temps. Il ne serait pas inutile que les estimations soient mises à jour de temps en temps pour éviter d'avoir des fourchettes trop larges ou des temps totalement fantaisistes. Finalement, en fin de tâche, la Factory admette qu'en fait, ça prend plus de temps que prévu et que je n'ai pas de nouvelle estimation.",
+   "images": [],
+   "at": "2026-12-10T09:25:25Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, vous avez raison, et le défaut est identifié.\n\n- **Ce qui existe déjà.** L'agent donne une fourchette en minutes au début du travail. Le tableau la corrige avec l'historique des demandes de même taille, quand il y en a au moins deux. Si le temps dépasse le haut de la fourchette, la carte affiche « Plus long que prévu · nouvelle estimation en cours ».\n- **Ce qui pose problème.** Ce message promet une nouvelle estimation, mais rien ne la déclenche. L'agent a seulement une consigne de la republier s'il s'en souvient. Sinon la carte reste sur ce message, et vous n'avez plus aucun chiffre en fin de tâche.\n- **Les fourchettes trop larges.** Elles viennent en grande partie de valeurs fixes. Pour les étapes à venir, c'est « environ 45 min de construction » tant que l'historique est mince. Autour de chaque durée, le tableau ajoute aussi une marge fixe (30 % en dessous, 40 % au-dessus), quelle que soit la fiabilité réelle.\n- **Certitude.** C'est lu dans le code et dans les consignes de l'agent. Je n'ai pas vérifié les cas réels sur vos demandes passées.\n\nVoici ce que je propose. Le tableau recalculerait lui-même l'estimation à intervalle régulier, à partir du temps déjà écoulé et de l'historique. Il rétrécirait la fourchette à mesure que la fin approche. Dépassé le temps prévu, il afficherait une nouvelle estimation honnête, par exemple « encore environ X min », au lieu de « en cours ». Relisez la carte et cliquez si elle vous convient.",
+   "at": "2026-12-10T09:25:25Z",
+   "proposals": [
+    {
+     "id": "c74f35ce-0",
+     "kind": "feature",
+     "title": "Estimations de temps recalculées en continu, sans fourchette fantaisiste ni « nouvelle estimation en cours » qui n'arrive jamais",
+     "body": "Demande du propriétaire : la Factory est mauvaise pour les estimations de temps. Il voudrait que les estimations soient mises à jour de temps en temps, pour éviter des fourchettes trop larges ou des temps totalement fantaisistes. En fin de tâche, la Factory admet que ça prend plus de temps que prévu et il se retrouve sans nouvelle estimation.\n\nContexte trouvé :\n- L'agent publie une fourchette au début de la construction. Le tableau la plafonne avec l'historique des demandes de même taille (médiane à partir de 2 demandes terminées), sinon il utilise des valeurs par défaut fixes (par exemple 45 min de construction).\n- Les fourchettes autour des durées typiques sont des marges fixes (−30 % / +40 %), sans lien avec la fiabilité réelle de l'estimation.\n- Quand le haut de la fourchette est dépassé, la carte affiche « Plus long que prévu · nouvelle estimation en cours », mais rien ne produit cette nouvelle estimation. Seule une consigne demande à l'agent d'en republier une. Le message reste donc affiché jusqu'à la fin.\n- Attendu : le tableau recalcule seul l'estimation du temps restant (temps déjà écoulé, historique, étape en cours), resserre la fourchette à l'approche de la fin, et après un dépassement affiche un nouveau « encore environ X min » au lieu d'un message sans chiffre. Il faut aussi réviser les valeurs par défaut des étapes à venir pour qu'elles collent aux durées réellement observées.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
