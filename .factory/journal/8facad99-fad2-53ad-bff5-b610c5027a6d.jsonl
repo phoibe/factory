@@ -53,3 +53,4 @@
 {"t":"2026-12-10T14:40:30.276Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/no-effect-files.e2e.mjs 2>&1 | grep -E \"^not ok|^ok|^# (pass|fail)\"","ok":false,"id":"toolu_01Ekf5vbdnsc7WknGGNGMxmZ"}
 {"t":"2026-12-10T14:40:56.702Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… noEffectProblem } from './config-core.mjs';\",\"MAX_EXTRA_CHECKS, noEffectProblem, noEffectHint } from './config-core.mjs';\",1)\nold=…\"el('p', { id: 'no-effect-hint', class:","ok":true,"id":"toolu_01MG3PLeGXvgdyWBtJVUCLkq"}
 {"t":"2026-12-10T14:44:23.508Z","kind":"test","cmd":"timeout 600 npm test 2>&1 | grep -E \"^not ok|^# (tests|pass|fail)\" | tail -20","ok":true,"id":"toolu_019yEuyXUQqYoNREBGMmJCrv"}
+{"t":"2026-12-10T14:45:22.329Z","kind":"agent","model":"sonnet","effort":"low","role":"simple","task":"screenshots","label":"Captures #779","id":"toolu_01D7o9FV68w9G9g1H9R9cyiz"}
