@@ -2,7 +2,7 @@ import { toBase64, fromBase64 } from './lib.mjs';
 import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenOf, markSeenIn, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, readTokenUrl, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
-import { $, store, app, isPhone, el, toast, copyButton, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide } from './common.mjs';
+import { $, store, app, isPhone, el, toast, copyButton, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide, showRefusal } from './common.mjs';
 import { API, guardRead, api, branchJson } from './github.mjs';
 
 // Opening « Agent » on a computer puts the cursor where there is something to type (issue #489): the read token
@@ -41,7 +41,8 @@ function fitChat() {
 addEventListener('resize', fitChat);
 if ('ResizeObserver' in window) {
   const watch = new ResizeObserver(() => fitChat());
-  for (const n of document.querySelectorAll('.top, .project-head, .tabs')) watch.observe(n);
+  // The card « Refaites votre jeton » and its saved line sit above the frame (issue #737): it gets shorter under them.
+  for (const n of document.querySelectorAll('.top, .project-head, .tabs, #chat-key-card, #chat-key-saved')) watch.observe(n);
 }
 
 // ---- Agent (chat) -------------------------------------------------------------------------------
@@ -82,11 +83,24 @@ function laterMarks(repo) {
   };
 }
 
-const chat = { error: false, repo: null, list: null, open: null, issue: null, comments: [], etags: new Map(), timer: null, busy: false, pending: null, seen: {}, files: [], images: new Map(), server: null, conv: null, live: null, warmed: 0, badge: null, run: null, decided: new Map(), deciding: new Set(), refused: new Map(), later: laterMarks(null), created: createdMarks(store, null), recording: false, unsent: unsentBox(), fellBack: new Map() };
+const chat = { error: false, repo: null, list: null, open: null, issue: null, comments: [], etags: new Map(), timer: null, busy: false, pending: null, seen: {}, files: [], images: new Map(), conv: null, live: null, warmed: 0, badge: null, run: null, decided: new Map(), deciding: new Set(), refused: new Map(), later: laterMarks(null), created: createdMarks(store, null), recording: false, unsent: unsentBox(), fellBack: new Map() };
 
-export function setChatServer(url) { chat.server = url; }
+// Issue #737: the live chat exists when the deployment published chat-server.json (liveChat); its address is known
+// once the secret key is read (liveAddress, screen-chat-key.mjs). Meanwhile messages leave by the slow path.
+const liveChat = () => call('chatKey').configured;
+const liveAddress = () => call('chatKey').address;
 // Issue #665: the project list reads the other projects' chat index only when a chat server exists.
-provide('chatServer', () => chat.server);
+provide('chatServer', () => liveChat());
+// The key was read (or the deploy of a new one is online): the card, the composer and the conversation drawn again.
+provide('chatKeyChanged', () => {
+  if (!app.current || !chat.repo) return;
+  // The card « Refaites votre jeton » has no full-screen button either: it shows at the usual width.
+  if (call('chatKey').state === 'no-right' && document.body.classList.contains('chat-fullscreen')) setChatFull(false);
+  if (chatAway()) return void drawReadTokenCard();
+  openChat();
+  // The read-token card appears only now: the cursor goes in its field, as when it shows at once.
+  if (needsReadToken() && !$('chat-setup').contains(document.activeElement)) focusChat();
+});
 
 export function resetChat() {
   clearTimeout(chat.timer);
@@ -147,7 +161,7 @@ const threadShown = () => !chatAway() && (!matchMedia('(max-width: 700px)').matc
 const slowKey = (key) => typeof key === 'number';
 // A slow conversation cannot be continued while the live chat exists: it is read-only (issue #642), from the moment a
 // message falls back to it (its issue not created yet).
-const readOnly = () => Boolean(chat.server) && (slowKey(chat.open) || Boolean(chat.pending?.fellBack));
+const readOnly = () => liveChat() && (slowKey(chat.open) || Boolean(chat.pending?.fellBack));
 
 async function chatGet(path) {
   const cache = chat.etags; // this project's: the owner may open another one before the answer (#581)
@@ -168,7 +182,8 @@ async function chatGet(path) {
 }
 
 // Instant mode needs the read-only token: without it the « Agent » tab shows only the card that asks for it.
-const needsReadToken = () => Boolean(chat.server) && !app.readToken;
+// One card at a time (issue #737): asked for only once the chat server's address is known.
+const needsReadToken = () => Boolean(liveAddress()) && !app.readToken;
 function drawReadTokenCard() {
   const needed = needsReadToken();
   $('chat').classList.toggle('needs-token', needed);
@@ -187,18 +202,8 @@ function readTokenRefused(message) {
   showReadTokenError(message);
 }
 
-// Shows a refusal on the read-token card, never breaking a line at the hyphen of « ci-dessus » or « créez-en », nor
-// leaving a « : » alone at the start of a line (issue #558).
-function showReadTokenError(message) {
-  const parts = String(message || '').split(/(\S*-\S+|\S+ [:;!?])/).map((part, i) => {
-    if (i % 2 === 0) return part;
-    const span = document.createElement('span');
-    span.className = 'nowrap';
-    span.textContent = part;
-    return span;
-  });
-  $('read-token-error').replaceChildren(...parts.filter((part) => part !== ''));
-}
+// Shows a refusal on the read-token card (issue #558: never cut at « ci-dessus », showRefusal).
+const showReadTokenError = (message) => showRefusal($('read-token-error'), message);
 
 // Checks a pasted read token with GitHub: it is a fine-grained one, belongs to the owner, reads the project, and cannot
 // write (issue #558: nor launch automated tasks, change settings, or add an SSH key to the account).
@@ -265,10 +270,12 @@ $('read-token-form').addEventListener('submit', async (e) => {
 async function openChat() {
   if (!app.current) return;
   if (chat.repo !== app.current.repo.full_name) return resetChat();
+  call('readChatKey'); // its end draws the tab again (chatKeyChanged)
   if (drawReadTokenCard()) return;
   pickDefaultConversation(); // the list fetched in the background, if any
   // Wakes the chat server up while the owner types (it sleeps when unused).
-  if (chat.server && Date.now() - chat.warmed > 60_000) { chat.warmed = Date.now(); fetch(`${chat.server}/health`).catch(() => {}); }
+  const address = liveAddress();
+  if (address && Date.now() - chat.warmed > 60_000) { chat.warmed = Date.now(); fetch(`${address}/health`).catch(() => {}); }
   drawChat();
   await refreshChat();
 }
@@ -292,7 +299,7 @@ async function loadLiveConversation() {
 function pickDefaultConversation() {
   if (chat.open != null || !chat.list || shown().tab !== 'chat') return;
   const drafting = chat.live || chat.sending || chat.pending || chat.files.length || $('chat-input').value.trim() || chat.unsent.shown('new').length;
-  chat.open = drafting ? 'new' : defaultConversation(chat.list, Boolean(chat.server));
+  chat.open = drafting ? 'new' : defaultConversation(chat.list, liveChat());
   if (chat.open === 'new') return;
   $('chat').classList.add('viewing');
   // Its answers are already there, not new ones: nothing to read out.
@@ -307,7 +314,7 @@ async function refreshChat() {
   const clicks = chat.clicks;
   try {
     // Both paths in one list (issue #642): the live chat's index, and the slow conversations (about a hundred in three weeks).
-    const [index, issues] = await Promise.all([chat.server ? branchJson(repo, 'index.json', chat.etags) : null,
+    const [index, issues] = await Promise.all([liveChat() ? branchJson(repo, 'index.json', chat.etags) : null,
       chatGet(`/repos/${repo}/issues?labels=${encodeURIComponent(CHAT_LABEL)}&state=all&sort=updated&direction=desc&per_page=100`)]); // one page: the 100 most recently active conversations are listed; older ones stay on GitHub
     if (chat.repo !== repo) return;
     chat.list = chatList(index, issues);
@@ -399,7 +406,7 @@ function scheduleChat(delay) {
   if (delay == null) {
     const waiting = (chat.pending && !chat.live) || (slowKey(chat.open) && chat.issue && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking')
       || (chat.list || []).some((c) => c.state === 'open' && c.labels?.some((l) => l.name === 'factory:running'));
-    delay = waiting ? 4000 : chat.server || away ? 30_000 : 15_000;
+    delay = waiting ? 4000 : liveChat() || away ? 30_000 : 15_000;
   }
   chat.timer = setTimeout(refreshChat, delay);
 }
@@ -846,7 +853,7 @@ function drawChatList() {
     const key = c.key;
     // A slow conversation whose message just fell back is answering too, before its agent starts (issue #642).
     const thinking = !slowKey(key) ? Boolean(chat.live || chat.pending?.fellBack) && chat.open === key
-      : c.state === 'open' && (c.labels.some((l) => l.name === 'factory:running') || (chat.open === key && chat.issue?.number === key && chat.server && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking'));
+      : c.state === 'open' && (c.labels.some((l) => l.name === 'factory:running') || (chat.open === key && chat.issue?.number === key && liveChat() && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking'));
     const fresh = isUnread(c, chat.seen) && !(chat.open === key && threadShown());
     const unsent = chat.unsent.shown(key).length > 0;
     return el('li', {},
@@ -890,7 +897,7 @@ function drawThread() {
   const isNew = (chat.open === 'new' || chat.open == null) && !chat.live;
   drawComposer();
   const fell = chat.pending?.fellBack; // a message on its way by the slow path, its issue not created yet (issue #642)
-  if (chat.server && !slowKey(chat.open) && !fell) { drawServerChat(isNew); return endThread(); }
+  if (liveChat() && !slowKey(chat.open) && !fell) { drawServerChat(isNew); return endThread(); }
   $('chat-title').textContent = fell ? chat.pending.title : isNew ? 'Nouvelle conversation' : chat.issue?.title || chat.list?.find((c) => c.key === chat.open)?.title || '';
   $('chat-tools').hidden = isNew || !chat.issue;
   const list = $('chat-messages');
@@ -1115,8 +1122,38 @@ async function sendChat(text, withImages = true, again = null) {
   if ((!text && !files.length) || !app.current) return;
   if (chat.sending) return;
   if (readOnly()) return; // continued in a new conversation (issue #642)
-  if (chat.server) return sendToServer(text, files, withImages, again);
+  // The key's read (issue #737), the first time only: quick, and the message waits for it rather than leave the slow
+  // way. Once read, the send starts at once (« Renvoyer » counts on its redraw before it moves the keyboard).
+  const known = call('chatKey');
+  if (known.reading || (known.configured && !known.state)) {
+    const session = app.token, repo = chat.repo;
+    await call('readChatKey');
+    // Signed out (or another account), the project left, or sent twice meanwhile: this message is not sent.
+    if (app.token !== session || !app.current || chat.repo !== repo || chat.sending || chat.live) return;
+  }
+  if (liveAddress()) return sendToServer(text, files, withImages, again);
+  if (liveChat()) return sendFallback(text, files, withImages, again);
   return sendSlow(text, files, { again, withImages });
+}
+
+// The live chat exists but has no address yet (issue #737: the key cannot be read, or its deploy is still running):
+// the message leaves by the slow path at once, with the line the live chat's fallback says.
+function sendFallback(text, files, withImages, again) {
+  const key = unsentKey(chat.open);
+  if (again) chat.unsent.retry(key, again.id);
+  if (withImages && !again) clearComposer();
+  return fallBack(text, files, { again, run: chat.run = {}, key, paths: null, sentTo: chat.open, since: new Date().toISOString() });
+}
+
+// The slow path in place of the live chat (issue #642), in a new issue carrying the live conversation's exchange.
+// `paths`: the images already uploaded by the live send (null: sendSlow uploads them).
+function fallBack(text, files, { again, run, key, paths, sentTo, since }) {
+  const isNew = !sentTo || sentTo === 'new';
+  stepSaid = SLOW_STEP.sent; // said with the fallback, in one sentence
+  sayInChat(`${FALLBACK_SAID}. ${SLOW_STEP.sent}`);
+  const title = (!isNew && (chat.conv?.id === sentTo ? chat.conv.title : chat.list?.find((c) => c.key === sentTo)?.title)) || titleFrom(text || 'Image envoyée');
+  const context = !isNew && chat.conv?.id === sentTo ? contextBlock(serverMessages(chat.conv)) : '';
+  return sendSlow(text, files, { again, run, fallback: { key, paths, title, context, since } });
 }
 
 // A message by the slow path: a new `factory:question` issue, or a comment on the open one.
@@ -1144,7 +1181,7 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
   drawChat();
   try {
     const open = fallback ? 'new' : chat.open, wasClosed = !fallback && chat.issue?.state === 'closed';
-    const paths = fallback ? fallback.paths : await uploadImages(repo, files);
+    const paths = fallback?.paths || await uploadImages(repo, files);
     const body = [text, ...paths.map((p) => imageBlock(repo, p))].filter(Boolean).join('\n\n') + (fallback?.context || '');
     // Sent to the end even if the owner switched project meanwhile; only the screen updates below are skipped.
     if (typeof open !== 'number') {
@@ -1198,6 +1235,7 @@ const boardRequests = (repo) => { const b = call('board'); return openRequests(b
 async function sendToServer(text, files, withImages, again = null) {
   if (chat.live) return;
   const repo = chat.repo;
+  const address = liveAddress(); // this session's: a sign-out meanwhile never sends to it again
   const btn = $('chat-send');
   const run = chat.run = {};
   // The owner switched project: the answer is still read to the end (the server stops the agent when the panel hangs
@@ -1234,7 +1272,7 @@ async function sendToServer(text, files, withImages, again = null) {
     const timer = setTimeout(() => wake.abort(), LIVE_WAKE_MS);
     let res = null, failed = null;
     try {
-      res = await fetch(`${chat.server}/chat`, {
+      res = await fetch(`${address}/chat`, {
         method: 'POST',
         signal: wake.signal,
         headers: { authorization: `Bearer ${app.readToken}`, 'content-type': 'application/json' },
@@ -1253,11 +1291,7 @@ async function sendToServer(text, files, withImages, again = null) {
       if (gone()) return;
       chat.live = null;
       if (streamed) streaming.delete(streamed);
-      stepSaid = SLOW_STEP.sent; // said with the fallback, in one sentence
-      sayInChat(`${FALLBACK_SAID}. ${SLOW_STEP.sent}`);
-      const title = (!isNew && (chat.conv?.id === sentTo ? chat.conv.title : chat.list?.find((c) => c.key === sentTo)?.title)) || titleFrom(text || 'Image envoyée');
-      const context = !isNew && chat.conv?.id === sentTo ? contextBlock(serverMessages(chat.conv)) : '';
-      await sendSlow(text, files, { again, run, fallback: { key, paths, title, context, since: live.since } });
+      await fallBack(text, files, { again, run, key, paths, sentTo, since: live.since });
       return;
     }
     if (failed) throw down.timedOut ? saidError(agentRefusal()) : failed;
@@ -1427,7 +1461,7 @@ const closeServerConversation = (id) => writeChatFile(chat.repo, 'index.json', (
 async function closeConversation({ id = chat.open, stay = false, said } = {}) {
   const open = id, repo = chat.repo; // the conversation's project, even if the owner opens another one meanwhile
   const server = !slowKey(open); // a live conversation is closed in the branch's index
-  if (open == null || open === 'new' || (server && !chat.server)) return;
+  if (open == null || open === 'new' || (server && !liveChat())) return;
   try {
     if (server) {
       await closeServerConversation(open);

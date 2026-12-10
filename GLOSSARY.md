@@ -368,6 +368,18 @@ _À éviter_ : relance (une relance est un lancement retenté), redémarrage
 Le « depuis … » affiché en haut d'une carte du tableau : le temps écoulé depuis que la carte est dans sa situation actuelle. Sur une carte où un agent travaille, il compte depuis la dernière reprise ; sur une carte qui attend, depuis le début de cette attente. Il ne mélange jamais attente et travail.
 _À éviter_ : temps passé à l'étape, durée totale, chrono
 
+**Estimation du temps restant** :
+La ligne d'une carte où un agent ou une machine travaille qui dit combien de temps il faut encore avant l'étape suivante (« entre 10 et 20 min avant la suite », « environ 5 min avant la suite », « Plus long que prévu · encore environ 15 min »). Le tableau la recalcule lui-même d'après le temps déjà passé et la durée réelle des demandes comparables ; elle ne compte jamais le temps de réponse du propriétaire.
+_À éviter_ : ETA, délai, prévision de l'agent, nouvelle estimation en cours
+
+**Valeurs de départ** :
+Les durées habituelles de chaque étape, mesurées sur la factory, qu'utilise l'estimation du temps restant tant qu'un projet n'a pas assez de demandes terminées à lui.
+_À éviter_ : valeurs par défaut, durées théoriques
+
+**Phase de la construction** :
+L'endroit où en est l'agent à l'intérieur de l'étape Construction : plan, écriture, relecture ou captures. Elle s'affiche après le nom de l'étape (« Étape 3/6 · Construction · relecture ») tant que l'agent travaille.
+_À éviter_ : sous-étape, étape (une étape est une colonne du parcours), avancement
+
 **Nombre de nouvelles réponses** :
 Le petit nombre sombre qui dit combien de réponses de l'agent le propriétaire n'a pas encore eues sous les yeux, sur cet appareil, dans les conversations encore ouvertes d'un projet : affiché sur l'onglet « Agent » du projet ouvert et au bout de la ligne de chaque projet dans la liste des projets. Il ne remplace pas le point d'état, qui parle des demandes : les deux peuvent s'afficher ensemble.
 _À éviter_ : compteur de non lus, notification, pastille de message

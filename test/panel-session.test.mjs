@@ -43,7 +43,7 @@ test('un projet devenu introuvable ne bloque pas le compteur des lancements du j
 test('la remise à zéro vit dans la partie commune ; chaque écran y déclare la sienne', () => {
   assert.match(files['common.mjs'], /export function resetSession\(/);
   const declaring = Object.keys(files).filter((f) => /^onReset\(\(\) => \{$/m.test(files[f])).sort();
-  assert.deepEqual(declaring, ['github.mjs', 'screen-board.mjs', 'screen-chat.mjs', 'screen-gauges.mjs', 'screen-general.mjs', 'screen-header.mjs', 'screen-projects.mjs', 'screen-rules.mjs', 'screen-usage.mjs']);
+  assert.deepEqual(declaring, ['github.mjs', 'screen-board.mjs', 'screen-chat-key.mjs', 'screen-chat.mjs', 'screen-gauges.mjs', 'screen-general.mjs', 'screen-header.mjs', 'screen-projects.mjs', 'screen-rules.mjs', 'screen-usage.mjs']);
 });
 
 test('après un retour à la connexion, le projet qui s\'ouvre montre toujours « Suivi » (issue #590)', () => {
@@ -72,6 +72,10 @@ const SURVIVES = {
     actions: 'registered once at load by the screens, not session data',
     boardGate: 'held again at every project open, and opens by itself after BOARD_FIRST_MS at most',
     gateOpener: 'held again at every project open, and opens by itself after BOARD_FIRST_MS at most',
+  },
+  'screen-chat-key.mjs': {
+    template: 'chat-server.json as the deployment published it: a public file, the same for every account (issue #737)',
+    configured: 'whether the deployment published chat-server.json: a public file, the same for every account (issue #737)',
   },
   'screen-chat.mjs': {
     decidingAnywhere: 'a creation still on its way, removed by its own finally: clearing it earlier would offer a second creation',

@@ -5,7 +5,7 @@ import { errorText } from './errors.mjs';
 import { parisMidnight, runsToday, runsText } from './runs.mjs';
 import { parseStack, inlineParts, stackDate, frenchSpaces, deliveryOf, STACK_FILE } from './stack.mjs';
 import { CHANGELOG_PATHS, readChangelog, versionProblem, entriesDir, isEntryFile } from './changelog.mjs';
-import { FACTORY_REPO, $, app, el, toast, onReset, onView, shown, selectTab, boardFirst, provide, call } from './common.mjs';
+import { FACTORY_REPO, $, app, el, loadScript, toast, onReset, onView, shown, selectTab, boardFirst, provide, call } from './common.mjs';
 import { api, cachedGet, mapLimit } from './github.mjs';
 
 provide('refreshRuns', refreshRuns);
@@ -386,10 +386,6 @@ $('stable').addEventListener('click', async () => {
     btn.disabled = false;
   }
 });
-
-function loadScript(src) {
-  return new Promise((ok, ko) => document.head.append(el('script', { src, onload: ok, onerror: ko })));
-}
 
 async function openPhone() {
   const link = phoneLink(location.href);

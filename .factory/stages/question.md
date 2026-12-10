@@ -48,7 +48,7 @@ et ouvre-les avec Read avant de répondre (dans la conversation : `<!-- factory-
    Les boutons du chat (« Créez une issue … à partir de cette conversation ») et une demande explicite de fiche
    (« crée une feature pour… », « fais-moi une fiche bug ») donnent aussi une carte, qui résume toute la conversation.
    Avant chaque carte, vérifie qu'aucune issue ouverte ne traite déjà le sujet
-   (`gh api --paginate "repos/<repo>/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "factory:question") | not) | select((.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "#\(.number) \(.title)"'`,
+   (`gh api --paginate "repos/<repo>/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "factory:question") | not) | select((.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "\(.user.login) #\(.number) \(.title)" | gsub("[\r\n\u2028\u2029]"; " ")' | node .factory/scripts/writers.mjs --repo <repo>`,
    sans les PR ni les conversations `factory:question`, dont celle-ci) : si c'est le cas,
    dis-lui qu'elle est déjà prévue, avec son titre, au lieu de proposer une carte. **Propose**-la sans jamais la
    créer toi-même (ni `gh api …/issues`, ni `gh issue create`, ni autre moyen) : écris à la toute fin de ta réponse,

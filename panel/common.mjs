@@ -48,6 +48,18 @@ export function el(tag, attrs = {}, ...children) {
   return n;
 }
 
+// Shows a token card's refusal in `box`, never breaking a line at the hyphen of « ci-dessus » or « créez-en », nor
+// leaving a « : » alone at the start of a line (issue #558).
+export function showRefusal(box, message) {
+  const parts = String(message || '').split(/(\S*-\S+|\S+ [:;!?])/).map((part, i) => (i % 2 === 0 ? part : el('span', { class: 'nowrap' }, part)));
+  box.replaceChildren(...parts.filter((part) => part !== ''));
+}
+
+// A vendored script (panel/vendor), loaded only when first needed.
+export function loadScript(src) {
+  return new Promise((ok, ko) => document.head.append(el('script', { src, onload: ok, onerror: ko })));
+}
+
 // A screen may move the toast out of the way of what it shows (the Agent tab's composer, issue #580).
 const toastPlacers = [];
 export function onToast(fn) { toastPlacers.push(fn); }
@@ -97,8 +109,12 @@ export const FACTORY_REPO = 'phoibe/factory';
 // The session itself is forgotten first, then each screen's own reset runs, in the order the screens declared them.
 const resets = [];
 export function onReset(fn) { resets.push(fn); }
+// A refused token (not `forget`) erases the stored tokens only when they are still its own: another tab of the panel
+// may have stored a new one since (issue #737's card), which this tab's old token must never wipe.
 export function resetSession({ forget = false } = {}) {
-  store.del(TOKEN_KEY); store.del(PROJECTS_KEY); store.del(READ_TOKEN_KEY);
+  const stored = store.get(TOKEN_KEY);
+  if (forget || !stored || stored === app.token) { store.del(TOKEN_KEY); store.del(READ_TOKEN_KEY); }
+  store.del(PROJECTS_KEY);
   if (forget) for (const k of sessionKeys(store.keys())) store.del(k);
   app.token = null; app.readToken = null; app.projects = []; app.current = null;
   for (const reset of resets) reset();

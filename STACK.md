@@ -31,6 +31,7 @@
 - **Modal 1.6** — met en ligne le serveur de discussion
 - **QR Code Generator** (copie intégrée au panneau, version non indiquée) — dessine le code à scanner pour ouvrir le panneau sur votre téléphone
 - **Geist** (police, copie intégrée au panneau, version non indiquée) — les caractères du panneau
+- **TweetNaCl 1.0** (copie intégrée au panneau, version 1.0.3) — chiffre la clé de la discussion avant de la ranger dans les secrets de GitHub
 - Le moteur et le panneau n'utilisent aucune autre bibliothèque : seulement ce que Node.js et le navigateur fournissent.
 ### Pour la fabrication et les tests
 - **Playwright 1.56** — pilote un vrai navigateur pour rejouer les parcours du panneau et prendre les captures
