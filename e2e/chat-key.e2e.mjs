@@ -108,6 +108,24 @@ test('GitHub indisponible : pas de carte, le message part par le chemin lent', a
   });
 });
 
+test('environnement ouvert à toutes les branches : aucune adresse n\'est tirée, le message part par le chemin lent', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { value: null, open: true } }, async ({ page, url, writes, chatCalls }) => {
+    const seen = [];
+    page.on('request', (req) => { if (new URL(req.url()).pathname === ENV) seen.push(req.method()); });
+    await page.goto(url);
+    await agent(page);
+    await send(page, 'Bonjour');
+    await page.locator('#chat-messages .notice', { hasText: FALLBACK }).waitFor();
+    await until(page, () => slowIssues(writes).length === 1, 'la conversation lente créée');
+    assert.ok(seen.includes('GET'), "l'environnement est lu");
+    assert.equal(created(writes).length, 0);
+    assert.equal(secrets(writes).length, 0);
+    assert.equal(dispatches(writes).length, 0);
+    assert.equal(await page.locator('#chat-key-card').isHidden(), true);
+    assert.equal(chatCalls.length, 0);
+  });
+});
+
 test('adresse pas encore en ligne : le message part par le chemin lent avec la ligne habituelle', async () => {
   await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { deployed: 'ef'.repeat(16) } }, async ({ page, url, writes }) => {
     await page.goto(url);

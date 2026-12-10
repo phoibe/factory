@@ -25,6 +25,7 @@ export const keyPaths = (repo) => {
     publicKey: `${env}/secrets/public-key`,
     create: `${env}/variables`,
     dispatch: `/repos/${repo}/actions/workflows/pages.yml/dispatches`,
+    environment: env, // its deployment branch policy, read before any write
   };
 };
 
@@ -61,6 +62,15 @@ async function ask(io, method, path, body) {
   return { answer: keyAnswer(status, headers, r?.data?.message), status, data: r?.data };
 }
 
+// The variable is never masked: only the environment's deployment branch policy keeps other workflows (another
+// branch, a dispatch on another ref, a fork's PR declaring the environment) from reading it. Fail closed: no write
+// unless the environment is limited to chosen or protected branches.
+export const limitedToBranches = (environment) => {
+  const policy = environment?.deployment_branch_policy;
+  return !!policy && (policy.protected_branches === true || policy.custom_branch_policies === true);
+};
+export const ENV_OPEN_WARNING = "L'environnement github-pages doit être limité à la branche main (Settings > Environments > github-pages > Deployment branches) : l'adresse du serveur de discussion n'est ni tirée ni réécrite.";
+
 const STOPPED = { state: 'stopped' };
 const failed = (answer) => ({ state: answer === 'missing' ? 'no-right' : answer });
 
@@ -72,6 +82,16 @@ export async function ensureChatKey(io, repo) {
   const go = async (method, path, body) => {
     const r = await ask(io, method, path, body);
     return io.alive() ? r : null;
+  };
+
+  // Before the first write: null when the environment is limited, else the state to give (nothing written).
+  const guard = async () => {
+    const r = await go('GET', p.environment);
+    if (!r) return STOPPED;
+    if (r.answer !== 'ok') return failed(r.answer);
+    if (limitedToBranches(r.data)) return null;
+    console.warn(ENV_OPEN_WARNING);
+    return { state: 'down' };
   };
 
   // Writes the secret, then redeploys: never the dispatch without the secret. A failure here still gives the key
@@ -103,10 +123,13 @@ export async function ensureChatKey(io, repo) {
     if (!secret) return STOPPED;
     const stale = secret.answer === 'missing'
       || (secret.answer === 'ok' && Date.parse(secret.data?.updated_at) < Date.parse(read.data.updated_at));
-    return stale ? store(key) : { state: 'ready', key };
+    if (!stale) return { state: 'ready', key };
+    return (await guard()) ?? store(key);
   }
 
   if (read.answer === 'ok') { // a value that is not a key (written by hand): replaced
+    const refused = await guard();
+    if (refused) return refused;
     const pk = await go('GET', p.publicKey);
     if (!pk) return STOPPED;
     if (pk.answer !== 'ok') return failed(pk.answer);
@@ -122,6 +145,8 @@ export async function ensureChatKey(io, repo) {
   const list = await go('GET', p.variables);
   if (!list) return STOPPED;
   if (list.answer !== 'ok') return failed(list.answer);
+  const refused = await guard();
+  if (refused) return refused;
 
   const pk = await go('GET', p.publicKey);
   if (!pk) return STOPPED;

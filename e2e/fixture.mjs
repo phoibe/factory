@@ -66,9 +66,10 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // deployed: the key the chat server was deployed with (default: `value`; null: chat-server.json has no template),
 // right: the token « test » may read and write it (default true), down: GitHub answers 502 to all of it,
 // conflict: another device's key, created first (the panel's creation gets a 409 and the variable becomes it),
-// secretStale: the secret is older than the variable }. chat-server.json is `{ template: '<chat server>/{key}' }`, or
+// secretStale: the secret is older than the variable, open: the environment's deployment branch policy is null (any
+// branch may deploy to it; by default it is limited to chosen branches) }. chat-server.json is `{ template: '<chat server>/{key}' }`, or
 // `{ template: null }` while `deployed` is null; the chat server answers only under `/<deployed>/…` (any other path is
-// refused like an unknown Modal host). The variable, its list, the secrets' public key and metadata, the writes of
+// refused like an unknown Modal host). The environment itself, the variable, its list, the secrets' public key and metadata, the writes of
 // the variable and the secret, and pages.yml's dispatch answer 403 to any token but « test » and « github_pat_neuf »
 // (« test » too with `right: false`); writes go to `writes`. The journey gets `chatKey` (with its defaults) to change on
 // the way. `chatCalls[i].url`: the address each message was sent to (recorded even where it is refused).
@@ -91,7 +92,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
   const probes = [];
   let chatHttp = null;
   // Issue #737: the chat key, completed in place so the journey's object stays the one the fakes read.
-  const key = Object.assign(chatKey, { value: 'ab'.repeat(16), right: true, down: false, conflict: null, secretStale: false, ...chatKey });
+  const key = Object.assign(chatKey, { value: 'ab'.repeat(16), right: true, down: false, conflict: null, secretStale: false, open: false, ...chatKey });
   if (!('deployed' in chatKey)) key.deployed = key.value;
   const keyDates = { variable: new Date(Date.now() - 3_600_000).toISOString() };
   // No secret yet without a variable (a first device, a key erased by hand).
@@ -185,7 +186,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       }
       // Issue #737: the chat key in the `github-pages` environment of the factory, and the redeploy it asks for.
       const env = '/repos/phoibe/factory/environments/github-pages';
-      if (chatServer && (path.startsWith(`${env}/`) || path === '/repos/phoibe/factory/actions/workflows/pages.yml/dispatches')) {
+      if (chatServer && (path === env || path.startsWith(`${env}/`) || path === '/repos/phoibe/factory/actions/workflows/pages.yml/dispatches')) {
         const body = req.method() === 'GET' ? null : req.postDataJSON?.() ?? null;
         if (body) writes.push({ method: req.method(), path, body });
         if (key.down) return json({ message: 'Bad Gateway' }, 502);
@@ -193,6 +194,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         if (!allowed) return route.fulfill({ status: 403, contentType: 'application/json', headers: { 'x-accepted-github-permissions': 'environments=write', 'access-control-expose-headers': 'X-Accepted-GitHub-Permissions' }, body: JSON.stringify({ message: 'Resource not accessible by personal access token' }) });
         const variable = `${env}/variables/FACTORY_CHAT_KEY`, secret = `${env}/secrets/FACTORY_CHAT_KEY`;
         const m = req.method();
+        if (m === 'GET' && path === env) return json({ name: 'github-pages', deployment_branch_policy: key.open ? null : { protected_branches: false, custom_branch_policies: true } });
         if (m === 'GET' && path === variable) return key.value == null ? json({ message: 'Not Found' }, 404) : json({ name: 'FACTORY_CHAT_KEY', value: key.value, created_at: keyDates.variable, updated_at: keyDates.variable });
         if (m === 'GET' && path === `${env}/variables`) return json({ total_count: key.value == null ? 0 : 1, variables: [] });
         if (m === 'GET' && path === `${env}/secrets/public-key`) return json({ key_id: '3380204578043523366', key: 'E75P6uryBMf9M1j8nAByGIHRdCeBKCJ+xnTzf3/pe20=' });

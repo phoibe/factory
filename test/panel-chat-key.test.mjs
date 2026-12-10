@@ -15,6 +15,8 @@ const VARIABLE = (value, updated_at = '2026-12-01T10:00:00Z') => ({ status: 200,
 const SECRET = (updated_at = '2026-12-02T10:00:00Z') => ({ status: 200, data: { name: CHAT_KEY_NAME, updated_at } });
 const answer = (status, data = {}, headers = {}) => ({ status, data, headers: new Headers(headers) });
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const POLICY = (protected_branches, custom_branch_policies) => ({ status: 200, data: { name: 'github-pages', deployment_branch_policy: { protected_branches, custom_branch_policies } } });
+const OPEN = { status: 200, data: { name: 'github-pages', deployment_branch_policy: null } };
 
 // A fake GitHub: `routes` maps "METHOD path" to an answer, or to a list of answers given in turn.
 // Anything not listed is a 404, like a missing variable or secret.
@@ -27,7 +29,7 @@ const fakeIo = (routes, { alive = () => true, draws = [NEW] } = {}) => {
     sealed,
     async call(method, path, body) {
       calls.push([method, path, body]);
-      let r = routes[`${method} ${path}`];
+      let r = routes[`${method} ${path}`] ?? (`${method} ${path}` === `GET ${P.environment}` ? POLICY(false, true) : undefined);
       if (Array.isArray(r)) r = r.length > 1 ? r.shift() : r[0];
       r ??= { status: 404, data: { message: 'Not Found' } };
       return { headers: new Headers(), data: {}, ...r, headers: r.headers instanceof Headers ? r.headers : new Headers(r.headers || {}) };
@@ -52,6 +54,7 @@ test('the key names and paths live in the github-pages environment', () => {
     publicKey: `${base}/secrets/public-key`,
     create: `${base}/variables`,
     dispatch: '/repos/phoibe/factory/actions/workflows/pages.yml/dispatches',
+    environment: base,
   });
 });
 
@@ -267,12 +270,81 @@ test('ensureChatKey stops after a token change', async () => {
   let calls = 0;
   const half = fakeIo({
     [`GET ${P.variables}`]: answer(200), [`GET ${P.publicKey}`]: { status: 200, data: PUBLIC }, [`POST ${P.create}`]: answer(201),
-  }, { alive: () => calls < 4 });
+  }, { alive: () => calls < 5 });
   const call = half.call;
   half.call = (...a) => { calls += 1; return call(...a); };
   assert.deepEqual(await ensureChatKey(half, REPO), { state: 'stopped' });
-  assert.equal(half.calls.length, 4);
+  assert.equal(half.calls.length, 5);
+  assert.deepEqual(half.calls.at(-1).slice(0, 2), ['POST', P.create]);
   assert.ok(!half.calls.some(([m]) => m === 'PUT'));
+});
+
+// Issue #737 security review: the variable is never masked, so only an environment limited to chosen or protected
+// branches keeps other workflows (another branch, a fork's PR) from reading it. Without that limit nothing is written.
+const EVERY_WRITE_PATH = {
+  'first draw': {
+    [`GET ${P.variables}`]: answer(200), [`GET ${P.publicKey}`]: { status: 200, data: PUBLIC },
+    [`POST ${P.create}`]: answer(201), [`PUT ${P.secret}`]: answer(201), [`POST ${P.dispatch}`]: answer(204),
+  },
+  'invalid value replaced': {
+    [`GET ${P.variable}`]: VARIABLE('not a key'), [`GET ${P.publicKey}`]: { status: 200, data: PUBLIC },
+    [`PATCH ${P.variable}`]: answer(204), [`PUT ${P.secret}`]: answer(204), [`POST ${P.dispatch}`]: answer(204),
+  },
+  'stale secret repaired': {
+    [`GET ${P.variable}`]: VARIABLE(OLD), [`GET ${P.secret}`]: answer(404), [`GET ${P.publicKey}`]: { status: 200, data: PUBLIC },
+    [`PUT ${P.secret}`]: answer(204), [`POST ${P.dispatch}`]: answer(204),
+  },
+};
+
+test('an environment open to every branch gets no key drawn nor rewritten', async (t) => {
+  const warn = quiet(t);
+  for (const [name, routes] of Object.entries(EVERY_WRITE_PATH)) {
+    for (const open of [OPEN, { status: 200, data: { name: 'github-pages' } }, POLICY(false, false)]) {
+      const io = fakeIo({ ...routes, [`GET ${P.environment}`]: open });
+      assert.deepEqual(await ensureChatKey(io, REPO), { state: 'down' }, name);
+      assert.deepEqual(writes(io), [], name);
+      assert.ok(io.calls.some(([m, p]) => m === 'GET' && p === P.environment), name);
+    }
+  }
+  const said = warn.mock.calls.map((c) => c.arguments.join(' '));
+  assert.ok(said.some((l) => l.includes('github-pages')), 'the console says why');
+  for (const l of said) for (const k of [NEW, OLD]) assert.ok(!l.includes(k), 'no key in the console');
+});
+
+test('an environment limited to chosen or protected branches lets the key be written', async () => {
+  for (const [name, routes] of Object.entries(EVERY_WRITE_PATH)) {
+    for (const limited of [POLICY(false, true), POLICY(true, false)]) {
+      const io = fakeIo({ ...routes, [`GET ${P.environment}`]: limited });
+      assert.equal((await ensureChatKey(io, REPO)).state, 'ready', name);
+      assert.ok(writes(io).length >= 2, name);
+      const env = io.calls.findIndex(([m, p]) => m === 'GET' && p === P.environment);
+      const first = io.calls.findIndex(([m]) => WRITES.has(m));
+      assert.ok(env >= 0 && env < first, `${name}: the environment is read before the first write`);
+    }
+  }
+});
+
+test('the environment read follows the usual answers: 403 is no-right, a broken GitHub is down', async (t) => {
+  quiet(t);
+  for (const [name, routes] of Object.entries(EVERY_WRITE_PATH)) {
+    for (const [got, state] of [
+      [answer(403, { message: 'Resource not accessible by personal access token' }), 'no-right'],
+      [answer(404), 'no-right'],
+      [answer(502), 'down'],
+      [answer(0), 'down'],
+      [answer(403, { message: 'You have exceeded a secondary rate limit' }), 'down'],
+    ]) {
+      const io = fakeIo({ ...routes, [`GET ${P.environment}`]: got });
+      assert.deepEqual(await ensureChatKey(io, REPO), { state }, `${name} ${got.status}`);
+      assert.deepEqual(writes(io), [], name);
+    }
+  }
+});
+
+test('the environment read stops after a token change', async () => {
+  const io = fakeIo(EVERY_WRITE_PATH['first draw'], { alive: () => !io.calls.some(([m, p]) => m === 'GET' && p === P.environment) });
+  assert.deepEqual(await ensureChatKey(io, REPO), { state: 'stopped' });
+  assert.deepEqual(writes(io), []);
 });
 
 const USER = (login) => ({ status: 200, data: { login } });
