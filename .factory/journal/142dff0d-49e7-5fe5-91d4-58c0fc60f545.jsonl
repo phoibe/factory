@@ -1,0 +1,2 @@
+{"t":"2026-12-10T11:05:09.157Z","kind":"run","stage":"grilling","issue":749,"pr":null,"repo":"phoibe/factory","models":{"plan":"opus","review":"opus"},"economy":true}
+{"t":"2026-12-10T11:05:37.989Z","kind":"agent","model":"opus","effort":"high","role":"plan","up":true,"task":"questions","label":"Tranche #749","id":"toolu_013RCJ5CdtCK3mQxpAxt9pGn"}
