@@ -96,5 +96,6 @@
         "webapp-testing": true
       }
     }
-  }
+  },
+  "checksReadDocs": true
 }

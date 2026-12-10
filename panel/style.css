@@ -67,6 +67,10 @@ legend { font-weight: 700; padding: 0 6px; }
 .extra-fields label.extra-switch { padding: 10px 0 2px; margin: 0; }
 .extra-fields input[type=text] { width: 100%; font-size: 16px; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 44px; }
 .extra-fields input.mono { font-family: var(--mono); }
+/* Issue #779: the files without effect on the checks, one per line. */
+.no-effect-paths { display: block; width: 100%; box-sizing: border-box; font-size: 16px; font-family: var(--mono); color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 88px; resize: vertical; }
+.no-effect-paths[aria-invalid="true"] { border-color: var(--danger); }
+.field-error { margin: 6px 0 0; overflow-wrap: anywhere; }
 .extra-fields button { margin-top: 10px; }
 .sub-setting[aria-disabled=true] { opacity: .7; }
 .pack-skills[aria-disabled=true] { opacity: .7; }

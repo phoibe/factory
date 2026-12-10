@@ -122,7 +122,7 @@ test('the runner files are read past the browser cache, a failed read told apart
 });
 
 // ---- Issue #745: the dev server's free space ---------------------------------------------------------------------------
-import { diskOf, diskBanner, diskCardNote, CARD_FULL } from '../panel/machine.mjs';
+import { diskOf, diskBanner, diskCardNote, cleanupText, CARD_FULL } from '../panel/machine.mjs';
 
 const at = (disk, extra = {}) => ({ key: 'ok', checkedAt: '2026-11-19T11:50:00Z', ...(disk === undefined ? {} : { disk }), projects: {}, ...extra });
 
@@ -140,8 +140,8 @@ test('no banner above 15 %, without a reading, or from an old check', () => {
   assert.equal(diskBanner(at({ free: null, low: true, full: false }), NOW), null);
   assert.equal(diskBanner(at({ free: 12, low: true, full: false }, { checkedAt: '2026-11-19T09:00:00Z' }), NOW), null);
   assert.equal(diskBanner(null, NOW), null);
-  assert.deepEqual(diskOf(at({ free: 12, low: true, full: false }, { checkedAt: '2026-11-19T09:00:00Z' }), NOW), { free: null, low: false, full: false });
-  assert.deepEqual(diskOf(at({ free: 12, low: true, full: false }), NOW), { free: 12, low: true, full: false });
+  assert.deepEqual(diskOf(at({ free: 12, low: true, full: false }, { checkedAt: '2026-11-19T09:00:00Z' }), NOW), { free: null, low: false, full: false, cleanup: null });
+  assert.deepEqual(diskOf(at({ free: 12, low: true, full: false }), NOW), { free: 12, low: true, full: false, cleanup: null });
 });
 
 test('the card mention only for a project sent to GitHub because the server is almost full', () => {
@@ -164,6 +164,57 @@ test('the settings line carries the free space', () => {
   assert.equal(full.text, 'Serveur de dev presque plein : 4 % de place libre, GitHub en secours.');
   assert.equal(full.tone, 'warn');
   assert.match(line({ free: null, low: true, full: true }, 'full').text, /presque plein : place libre inconnue/);
+});
+
+// ---- Issue #749: the date and room of the dev server's last cleanup --------------------------------------------------
+test('the settings line and the banner give the date and room of the last cleanup', () => {
+  const cleanup = { at: Date.parse('2026-12-09T03:10:00Z'), freed: Math.round(1.2 * 1024 ** 3) };
+  const line = (disk) => machineLine({ ...base, status: at(disk, { projects: { h: { reason: 'online' } } }), now: NOW });
+  const online = line({ free: 42, low: false, full: false, cleanup }).text;
+  for (const re of [/42 % de place libre/, /\b9\b/, /1,2 Go/]) assert.match(online, re);
+  const banner = diskBanner(at({ free: 12, low: true, full: false, cleanup }), NOW);
+  for (const re of [/12 %/, /\b9\b/, /1,2 Go/]) assert.match(banner, re);
+  const fullBanner = diskBanner(at({ free: 4, low: true, full: true, cleanup }), NOW);
+  for (const re of [/4 %/, /\b9\b/, /1,2 Go/]) assert.match(fullBanner, re);
+  const fullLine = machineLine({ ...base, status: at({ free: 4, low: true, full: true, cleanup }, { projects: { h: { reason: 'full' } } }), now: NOW }).text;
+  for (const re of [/4 %/, /\b9\b/, /1,2 Go/]) assert.match(fullLine, re);
+  assert.match(line({ free: 42, low: false, full: false, cleanup: { ...cleanup, freed: 300 * 1024 ** 2 } }).text, /300 Mo/);
+  // Nothing removed: the date stays, with no « 0 Mo ».
+  const nothing = line({ free: 42, low: false, full: false, cleanup: { ...cleanup, freed: 0 } }).text;
+  assert.match(nothing, /\b9\b/);
+  assert.doesNotMatch(nothing, /\b0 Mo|Go/);
+  // Without a cleanup (or a broken one), today's texts.
+  assert.equal(line({ free: 42, low: false, full: false, cleanup: null }).text, 'Serveur de dev : en ligne, 42 % de place libre.');
+  assert.equal(line({ free: 42, low: false, full: false, cleanup: { at: 'x', freed: 3 } }).text, 'Serveur de dev : en ligne, 42 % de place libre.');
+  assert.equal(diskBanner(at({ free: 12, low: true, full: false, cleanup: null }), NOW), 'Serveur de dev : 12 % de place libre.');
+  // The cleanup alone never makes a banner.
+  assert.equal(diskBanner(at({ free: 42, low: false, full: false, cleanup }), NOW), null);
+});
+
+test('the cleanup date is the Paris day', () => {
+  // 23:30 UTC on 9 December is already 10 December in Paris.
+  const late = cleanupText({ at: Date.parse('2026-12-09T23:30:00Z'), freed: 2 * 1024 ** 3 });
+  assert.match(late, /\b10\b/);
+  assert.match(late, /2,0 Go/);
+  assert.equal(cleanupText(null), null);
+});
+
+test('a cleanup with a broken date or room is not shown, and 1024 Mo reads as 1,0 Go', () => {
+  const day = Date.parse('2026-12-09T03:10:00Z');
+  for (const bad of [{ at: 1e20, freed: 10 }, { at: day + 0.5, freed: 10 }, { at: day, freed: 10.5 }, { at: day, freed: -1 }, { at: NaN, freed: 1 }, { at: day }]) {
+    assert.equal(cleanupText(bad), null, JSON.stringify(bad));
+    const text = machineLine({ ...base, status: at({ free: 42, low: false, full: false, cleanup: bad }, { projects: { h: { reason: 'online' } } }), now: NOW }).text;
+    assert.doesNotMatch(text, /Invalid|ménage/, JSON.stringify(bad));
+  }
+  assert.match(cleanupText({ at: day, freed: 1024 * 1024 ** 2 - 1000 }), /1,0 Go/);
+  assert.doesNotMatch(cleanupText({ at: day, freed: 1024 * 1024 ** 2 - 1000 }), /Mo/);
+  assert.match(cleanupText({ at: day, freed: 1023 * 1024 ** 2 }), /1023 Mo/);
+});
+
+test('an old status shows no cleanup', () => {
+  const cleanup = { at: Date.parse('2026-11-19T03:10:00Z'), freed: 1024 ** 3 };
+  assert.equal(diskOf(at({ free: 12, low: true, full: false, cleanup }, { checkedAt: '2026-11-19T09:00:00Z' }), NOW).cleanup, null);
+  assert.deepEqual(diskOf(at({ free: 12, low: true, full: false, cleanup }), NOW).cleanup, cleanup);
 });
 
 // ---- Issue #734: a private project on the server without key runners is « à sécuriser » ------------------------------

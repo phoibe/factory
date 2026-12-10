@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Stand-in for curl: « downloads » an empty file, or a cut-off one then fails when $FAKE/curl-fails exists.
+# The cleanup module (an address ending in /server-cleanup.mjs) is a copy of $FAKE_CLEANUP_SRC when it is set.
 echo "curl $*" >> "$FAKE/log"
-out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+out="" url=""; while [ $# -gt 0 ]; do case "$1" in -o) out=$2 ;; https://*) url=$1 ;; esac; shift; done
+if [ "${url%/server-cleanup.mjs}" != "$url" ]; then
+  if [ -n "${FAKE_CLEANUP_SRC:-}" ] && [ -n "$out" ]; then cp "$FAKE_CLEANUP_SRC" "$out"; elif [ -n "$out" ]; then : > "$out"; fi
+  exit 0
+fi
 if [ -f "$FAKE/curl-fails" ]; then [ -n "$out" ] && echo partial > "$out"; rm -f "$FAKE/curl-fails"; exit 18; fi
 [ -n "$out" ] && : > "$out"
 exit 0

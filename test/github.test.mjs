@@ -608,3 +608,27 @@ test('runsSince reads the ended runs of a workflow created since a time, on all 
   assert.deepEqual((await gh.runsSince('factory.yml', '2026-12-09T20:00:00.000Z')).map((r) => r.id), [4, 5]);
   assert.ok(urls[0].includes('/actions/workflows/factory.yml/runs?status=completed&created=%3E%3D2026-12-09T20%3A00%3A00.000Z'), urls[0]);
 });
+
+test('a comparison is read on all its pages, files from the first one', async () => {
+  const urls = [];
+  const commits = (n, from) => Array.from({ length: n }, (_, i) => ({ sha: `c${from + i}`, commit: { message: `m${from + i}` }, parents: [{}] }));
+  const gh = github({
+    token: 't', repo: 'o/r', sleep: async () => {},
+    fetchImpl: async (url, init) => {
+      urls.push([init.method, url]);
+      const page = Number(/[?&]page=(\d+)/.exec(url)?.[1]);
+      if (page === 1) return answer(200, { status: 'ahead', total_commits: 150, commits: commits(100, 0), files: [{ filename: 'a' }, { filename: 'b' }] });
+      if (page === 2) return answer(200, { status: 'ahead', total_commits: 150, commits: commits(50, 100), files: [{ filename: 'a' }, { filename: 'b' }] });
+      return answer(200, { status: 'ahead', total_commits: 150, commits: [], files: [] });
+    },
+  });
+  const c = await gh.compareAll('m1', 'm2');
+  assert.equal(c.commits.length, 150);
+  assert.equal(c.files.length, 2);
+  assert.equal(c.status, 'ahead');
+  assert.equal(c.total_commits, 150);
+  assert.equal(urls.length, 3);
+  assert.ok(urls.every(([m, u]) => m === 'GET' && u.includes('/repos/o/r/compare/m1...m2?per_page=100&page=')));
+  const missing = github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl: async () => answer(404) });
+  assert.equal(await missing.compareAll('m1', 'm2'), null);
+});

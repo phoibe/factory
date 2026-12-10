@@ -1,2 +1,16 @@
 #!/usr/bin/env bash
+# Stand-in for node. The cleanup module (« node …/server-cleanup.mjs <cmd> <arg> ») logs its call and prints what
+# $FAKE/cleanup-out holds for it: « <cmd>-<file name of arg> » (dry-run, tick), « <cmd> » (measure-owner, version;
+# version 1 by default). A dry run exits with the number in $FAKE/cleanup-exit when it exists. Anything else: the version.
+if [ "${1:-}" != "${1%server-cleanup.mjs}" ]; then
+  echo "node $*" >> "$FAKE/log"
+  cmd=${2:-}
+  case "$cmd" in
+    measure-owner|version) f="$FAKE/cleanup-out/$cmd" ;;
+    *) f="$FAKE/cleanup-out/$cmd-$(basename -- "${3:-none}")" ;;
+  esac
+  if [ -f "$f" ]; then cat "$f"; elif [ "$cmd" = version ]; then echo 1; fi
+  if [ "$cmd" = dry-run ] && [ -f "$FAKE/cleanup-exit" ]; then exit "$(cat "$FAKE/cleanup-exit")"; fi
+  exit 0
+fi
 echo "${FAKE_NODE_VERSION:-v22.11.0}"
