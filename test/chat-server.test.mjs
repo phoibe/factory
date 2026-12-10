@@ -24,10 +24,11 @@ test('the chat server probes the same writes as the panel', async () => {
 });
 
 // Issue #642: Modal added its region to the address and the panel silently refused it for three weeks.
+// Issue #737: only the template is published; the check builds an address from it as the panel does.
 test('the Pages deploy fails when the panel refuses the published chat server address', async () => {
   const { readFile } = await import('node:fs/promises');
   const yml = await readFile(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  const at = yml.indexOf('chatServerUrl(');
+  const at = yml.indexOf('chatServerAddress(');
   assert.ok(at > 0, 'no check of the published address');
   assert.ok(yml.includes('_site/chat-server.json'));
   assert.ok(at > yml.indexOf('actions/deploy-pages'), 'the check runs after the deploy');
