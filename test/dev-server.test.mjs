@@ -2290,6 +2290,26 @@ describe('cleanup (#749)', { concurrency: true }, () => {
     assert.match(r.log, /^sudo install -m 644 -o root -g root \S+ \S*\/lib\/server-cleanup\.mjs$/m);
   });
 
+  test('an organisation runner on the server marks the installed list incomplete and has no repo of its own', async () => {
+    const hand = handMadeRunner('main-dev-org', 'phoibe');
+    const { fake } = await server();
+    cpSync(join(hand, 'elsewhere'), join(fake, 'elsewhere'), { recursive: true });
+    const r = await again(fake, ['non'], { DEV_SERVER_SCAN: join(fake, 'elsewhere') });
+    assert.equal(r.code, 0, r.out);
+    for (const a of ['code', 'keys']) {
+      const c = JSON.parse(readFileSync(join(fake, 'lib', `cleanup-${a}.json`), 'utf8'));
+      assert.equal(c.installedReposComplete, false, a);
+      // The organisation's name is never taken for a project name.
+      assert.ok(!c.installedRepos.includes('phoibe'), a);
+      for (const x of c.runners) if (x.dir.startsWith(join(fake, 'elsewhere'))) assert.ok(!x.repo, JSON.stringify(x));
+    }
+    // Without one, the list is complete.
+    const plain = await server();
+    const again2 = await again(plain.fake, ['non']);
+    assert.equal(again2.code, 0, again2.out);
+    assert.equal(JSON.parse(readFileSync(join(plain.fake, 'lib', 'cleanup-code.json'), 'utf8')).installedReposComplete, true);
+  });
+
   test('root never writes inside a trace folder an account owns', async () => {
     const { fake } = await server();
     const r = await again(fake, ['non']);

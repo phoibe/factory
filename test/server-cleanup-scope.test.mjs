@@ -127,7 +127,7 @@ test('the shared copy of the runner software (#748) and what runner links lead t
   symlinkSync(join(shared, 'bin'), join(r, '_work', '_temp', 'to-shared'));
   symlinkSync(shared, join(r, '_work', 'ancien', 'to-shared'));
   const old = (p) => execFileSync('touch', ['-h', '-a', '-m', '-d', '2020-01-01', p]);
-  for (const p of ['_work/_tool/node/16.0.0/node', '_work/_tool/node/16.0.0', '_work/_temp/f', '_work/_temp/to-shared', '_work/_temp']) old(join(r, p));
+  for (const p of ['_work/_tool/node/16.0.0/node', '_work/_tool/node/16.0.0', '_work/_temp/f', '_work/_temp/to-shared', '_work/_temp', '_work/ancien/to-shared', '_work/ancien']) old(join(r, p));
   const before = execFileSync('find', [shared, '-printf', '%p %s %T@\n'], { encoding: 'utf8' });
   const found = inventory({ runners: [{ dir: r, repo: 'prive' }], installedRepos: ['prive'], home: join(base, 'home', 'runner') }, { uid });
   assert.ok(found.candidates.every((c) => !c.path.startsWith(join(base, 'factory-runner-software'))));

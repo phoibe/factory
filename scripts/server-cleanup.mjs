@@ -23,6 +23,8 @@ export const LOCATIONS = [
 export const TEMP_QUIET_MS = 3_600_000;
 export const TOOL_IDLE_DAYS = 7;
 export const CACHE_IDLE_DAYS = 30;
+// A work folder of a project no longer installed goes only once unchanged for this long (a renamed project in use).
+export const GONE_QUIET_DAYS = 30;
 
 // A pass runs when the free room of the disk falls under this percentage (once per drop).
 export const CLEANUP_LOW = 15;
@@ -136,8 +138,10 @@ function cacheUnits(fs, home, uid) {
 }
 
 // Everything of the closed list found for one account (conf.runners[].dir, conf.home), owned by `uid`.
-// `gone` is skipped for a runner (reason `conf`) when installedRepos is empty or misses the runner's own repo: a bad
-// settings file would otherwise make every work folder look gone.
+// `gone` is skipped for a runner (reason `conf`) when installedRepos is empty or misses the runner's own repo (none for
+// a runner of an organisation), and for every runner when root marked the list incomplete (installedReposComplete
+// false: an organisation runner on the server runs projects it cannot name): a bad settings file would otherwise make
+// every work folder look gone.
 export function inventory(conf, { fs = nodeFs, uid = process.getuid() } = {}) {
   const candidates = [];
   const skipped = [];
@@ -179,7 +183,7 @@ export function inventory(conf, { fs = nodeFs, uid = process.getuid() } = {}) {
     }
 
     const own = typeof runner.repo === 'string' ? runner.repo.toLowerCase() : '';
-    if (!own || !installed.includes(own)) {
+    if (conf.installedReposComplete === false || !own || !installed.includes(own)) {
       skipped.push({ root: dir, reason: 'conf' });
       continue;
     }
@@ -214,7 +218,7 @@ export function plan({ candidates, now, approved, busy = new Set(), accountBusy 
     const go = {
       temp: () => now - c.lastChange >= TEMP_QUIET_MS,
       tools: () => now - c.lastUse >= TOOL_IDLE_DAYS * DAY_MS,
-      gone: () => true,
+      gone: () => now - c.lastChange >= GONE_QUIET_DAYS * DAY_MS,
       browsers: () => c.rank < highest.get(c.group) && now - c.lastUse >= CACHE_IDLE_DAYS * DAY_MS,
       grype: () => c.rank < highest.get(c.group) && now - c.lastUse >= CACHE_IDLE_DAYS * DAY_MS,
     }[c.id];
@@ -400,15 +404,25 @@ export function busyRunners(procDir, dirs, { fs = nodeFs, uid = process.getuid()
   return busy;
 }
 
-// Whether a check pass holds the machine (issue #740): `flock -n <lock> true` answers 1, the lock being busy. A missing
-// lock file, a missing flock or any other failure of flock means no check pass. The cleanup never keeps that lock.
+// Whether a check pass holds the machine (issue #740): the lock file is opened read-only here (never created, never
+// through a link) and flock tries it by descriptor, as tryLock in machine-turn.mjs does; `flock -n <path>` would open
+// it with O_CREAT, which a sticky folder refuses to another account (fs.protected_regular). flock answering 1 means
+// busy. A missing or odd lock file, a missing flock or any other failure means no check pass. The cleanup never keeps
+// that lock: the descriptor is closed right after.
 export function machineHeld(lockPath, { spawnSync = nodeSpawnSync, fs = nodeFs } = {}) {
   if (typeof lockPath !== 'string' || !isAbsolute(lockPath)) return false;
-  try { fs.lstatSync(lockPath); } catch { return false; }
-  let r;
-  try { r = spawnSync('flock', ['-n', lockPath, 'true'], { stdio: 'ignore', timeout: 60_000 }); } catch { return false; }
-  if (!r || r.error) return false;
-  return r.status === 1;
+  let fd;
+  try {
+    fd = fs.openSync(lockPath, nodeFs.constants.O_RDONLY | nodeFs.constants.O_NOFOLLOW | nodeFs.constants.O_NONBLOCK);
+    if (!fs.fstatSync(fd).isFile()) return false;
+    const r = spawnSync('flock', ['-n', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd], timeout: 60_000 });
+    if (!r || r.error) return false;
+    return r.status === 1;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ }
+  }
 }
 
 // Mount table lines (/proc/self/mounts): the mount path with its octal escapes (\040 space, \011 tab, \012 newline,

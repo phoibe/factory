@@ -167,14 +167,15 @@ la place ne file pas. Il ne s'occupe que de ce que les runners ont laissé, et s
 
 - les fichiers temporaires des runners, laissés par une tâche finie depuis plus d'une heure ;
 - les outils téléchargés par les runners qui n'ont pas servi depuis 7 jours ;
-- les dossiers de travail d'un projet qui n'est plus installé sur le serveur ;
+- les restes d'un projet qui n'est plus installé et qui n'ont pas servi depuis 30 jours (rien de ce genre n'est enlevé
+  tant qu'un runner de toute une organisation est sur le serveur) ;
 - les anciennes versions des navigateurs de test, quand une plus récente est là et que l'ancienne n'a pas servi
   depuis 30 jours ;
 - les anciennes bases de vulnérabilités, dans les mêmes conditions (une plus récente est là, 30 jours sans servir).
 
 **Ce qu'il ne touche jamais** : votre propre compte (celui avec lequel vous lancez la commande), vos propres
-applications, qui tournent sous votre compte, les dossiers de travail des projets installés sur le serveur, et tout ce qui n'est
-pas dans la liste ci-dessus. Il ne travaille pas en administrateur : il n'a que les droits des comptes des runners,
+applications, qui tournent sous votre compte, les dossiers de travail des projets installés sur le serveur, ce qu'un
+programme encore en marche utilise, et tout ce qui n'est pas dans la liste ci-dessus. Il ne travaille pas en administrateur : il n'a que les droits des comptes des runners,
 et ne peut donc enlever que ce qui leur appartient. Il n'enlève rien à un runner occupé par une tâche, et attend
 quand un passage de contrôles tient la machine.
 

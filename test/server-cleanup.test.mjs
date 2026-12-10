@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as realFs from 'node:fs';
 import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import {
   LIST_VERSION, LOCATIONS, TEMP_QUIET_MS, TOOL_IDLE_DAYS, CACHE_IDLE_DAYS,
@@ -130,6 +131,37 @@ test('an empty or incomplete installed list skips the gone place', () => {
     assert.equal(candidates.filter((c) => c.id === 'gone').length, 0);
     assert.ok(skipped.some((s) => s.root === runner && s.reason === 'conf'));
   }
+});
+
+test('a runner without a repo of its own (organisation runner) skips the gone place', () => {
+  for (const repo of [undefined, '', null]) {
+    const { runner, conf } = server();
+    put(join(runner, '_work/ancien/f'));
+    const { candidates, skipped } = inventory({ ...conf, runners: [{ dir: runner, repo }] }, { fs: realFs, uid });
+    assert.equal(candidates.filter((c) => c.id === 'gone').length, 0, String(repo));
+    assert.ok(skipped.some((s) => s.root === runner && s.reason === 'conf'), String(repo));
+  }
+});
+
+test('an installed list marked incomplete (an organisation runner on the server) skips the gone place everywhere', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/ancien/f'));
+  const { candidates, skipped } = inventory({ ...conf, installedReposComplete: false }, { fs: realFs, uid });
+  assert.equal(candidates.filter((c) => c.id === 'gone').length, 0);
+  assert.ok(skipped.some((s) => s.root === runner && s.reason === 'conf'));
+  // Other places of that runner are still looked at.
+  put(join(runner, '_work/_temp/t'));
+  assert.ok(inventory({ ...conf, installedReposComplete: false }, { fs: realFs, uid }).candidates.some((c) => c.id === 'temp'));
+});
+
+test('a work folder of a project no longer installed goes only once unchanged for 30 days', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/ancien/f'), { mtime: NOW - 31 * DAY });
+  touchDir(join(runner, '_work/ancien'), NOW - 31 * DAY);
+  // A renamed project still in use: its folder changed yesterday.
+  put(join(runner, '_work/renomme/f'), { mtime: NOW - DAY });
+  touchDir(join(runner, '_work/renomme'), NOW - 40 * DAY);
+  assert.deepEqual(removePaths(conf), [join(runner, '_work/ancien')]);
 });
 
 test('a busy runner keeps everything, a busy account keeps its browsers and bases', () => {
@@ -544,9 +576,63 @@ describe('tick', () => {
     const calls = [];
     assert.equal(machineHeld(lock, { spawnSync: (...args) => { calls.push(args); return { status: 1 }; }, fs: realFs }), true);
     assert.equal(calls[0][0], 'flock');
+    // The lock is opened read-only by the module and handed to flock as a descriptor, never by its path: flock would
+    // open the path with O_CREAT, refused to another account in a sticky folder (fs.protected_regular).
+    assert.ok(!calls[0][1].includes(lock), calls[0][1].join(' '));
+    const fd = Number(calls[0][1].at(-1));
+    assert.ok(Number.isInteger(fd), calls[0][1].join(' '));
+    assert.equal(typeof calls[0][2].stdio[fd], 'number', 'a descriptor reaches flock');
     assert.equal(machineHeld(lock, { spawnSync: () => ({ status: 0 }), fs: realFs }), false);
     assert.equal(machineHeld(lock, { spawnSync: () => ({ status: null, error: Object.assign(new Error('x'), { code: 'ENOENT' }) }), fs: realFs }), false);
     assert.equal(machineHeld(join(base, 'missing'), { spawnSync: () => ({ status: 1 }), fs: realFs }), false);
+  });
+
+  test('a lock that is not a plain file is not a check pass, and flock is not even asked', () => {
+    const base = fresh();
+    const target = put(join(base, 'target'));
+    symlinkSync(target, join(base, 'link'));
+    mkdirSync(join(base, 'dir'));
+    for (const p of [join(base, 'link'), join(base, 'dir')]) {
+      let asked = false;
+      assert.equal(machineHeld(p, { spawnSync: () => { asked = true; return { status: 1 }; }, fs: realFs }), false, p);
+      assert.equal(asked, false, p);
+    }
+  });
+
+  test('another account sees the lock held in a sticky folder with protected_regular (root only)', (t) => {
+    if (process.getuid() !== 0) return t.skip('needs root');
+    const prot = '/proc/sys/fs/protected_regular';
+    let old;
+    try { old = realFs.readFileSync(prot, 'utf8').trim(); realFs.writeFileSync(prot, '2'); } catch { return t.skip('protected_regular cannot be set'); }
+    const run = (user, args) => spawnSync('runuser', ['-u', user, '--', ...args], { encoding: 'utf8', timeout: 30_000 });
+    const users = ['nobody', 'nixbld1', 'daemon'].filter((u) => spawnSync('id', ['-u', u]).status === 0);
+    if (users.length < 2 || spawnSync('flock', ['--version']).error || spawnSync('runuser', ['--help']).error) {
+      realFs.writeFileSync(prot, old);
+      return t.skip('needs flock, runuser and two accounts');
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'sticky-'));
+    realFs.chmodSync(dir, 0o1777);
+    const mod = join(dir, 'sc.mjs');
+    realFs.copyFileSync(new URL('../scripts/server-cleanup.mjs', import.meta.url), mod);
+    realFs.chmodSync(mod, 0o644);
+    const lock = join(dir, 'factory-machine.lock');
+    const holder = spawn('runuser', ['-u', users[0], '--', 'bash', '-c', `umask 022; : > '${lock}'; exec flock '${lock}' bash -c 'echo held; sleep 60'`], { stdio: ['ignore', 'pipe', 'ignore'] });
+    try {
+      return new Promise((resolve, reject) => {
+        holder.stdout.once('data', () => {
+          try {
+            const probe = `import { machineHeld } from '${mod}'; console.log(machineHeld('${lock}'))`;
+            const r = run(users[1], [process.execPath, '--input-type=module', '-e', probe]);
+            assert.equal(r.stdout.trim(), 'true', r.stderr);
+            resolve();
+          } catch (err) { reject(err); }
+        });
+      }).finally(() => { holder.kill(); realFs.writeFileSync(prot, old); });
+    } catch (err) {
+      holder.kill();
+      realFs.writeFileSync(prot, old);
+      throw err;
+    }
   });
 
   test('only a busy lock counts as held: any other flock failure is not a check pass', () => {

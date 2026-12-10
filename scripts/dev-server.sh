@@ -48,7 +48,7 @@ DISK_VAR=FACTORY_DEV_DISK
 # The cleanup of the server (issue #749): one module of the factory, taken from its stable branch and installed by root
 # only when its bytes have this hash (a module that moved on stable waits for the dev-server.sh of the same commit).
 CLEANUP_URL=${DEV_SERVER_CLEANUP_URL:-https://raw.githubusercontent.com/phoibe/factory/stable/scripts/server-cleanup.mjs}
-CLEANUP_SHA256=4795944872e03c4e4f0609ae31457d089a03e4c824142b22e25b8dda13457002
+CLEANUP_SHA256=c049dee62f47a4a39b75be80ae709db90af7a562f9c6d4f6e439d1beea994ae6
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1
@@ -1063,6 +1063,8 @@ CLEANUP_QUESTION="Activer le ménage automatique ?"
 # The runners found on the server (« <dir> TAB <owner> TAB <repo> » lines) and the repo names of all of them.
 CLEANUP_RUNNERS=""
 CLEANUP_REPOS=""
+# false when a runner of the server runs projects it cannot name (organisation runner): see find_cleanup_runners.
+CLEANUP_REPOS_COMPLETE=false
 
 # The account that cleans as « code » or as « keys ».
 cleanup_account() { if [ "$1" = code ]; then printf '%s' "$RUNNER_USER"; else printf '%s' "$KEY_USER"; fi; }
@@ -1140,13 +1142,16 @@ cleanup_trace_dir() {
 
 # Every runner of the server, in CLEANUP_RUNNERS and CLEANUP_REPOS: the « .runner » files root finds where runners
 # live, the shared copy aside. A runner whose repo name is not a plain name is left out of the cleanup (it keeps
-# everything); a forged « .runner » can only add a name, so keep more.
+# everything); a forged « .runner » can only add a name, so keep more. A runner of an organisation (its address has
+# no repo part) is kept with no repo of its own. Either way the projects it runs cannot be named: CLEANUP_REPOS_COMPLETE
+# is then false and no work folder anywhere counts as left by a project gone.
 find_cleanup_runners() {
-  local f d url repo owner
+  local f d url path repo owner
   # A runner's folder is found once per scanned folder above it (its runner home is under /home): listed once.
   local -A seen=()
   CLEANUP_RUNNERS=""
   CLEANUP_REPOS=""
+  CLEANUP_REPOS_COMPLETE=true
   # shellcheck disable=SC2086
   while IFS= read -r -d '' f; do
     case "$f" in *$'\n'*|*$'\t'*|"${SHARED_DIR%/}"/*) continue ;; esac
@@ -1154,9 +1159,19 @@ find_cleanup_runners() {
     [ -z "${seen[$d]:-}" ] || continue
     seen[$d]=1
     url=$(runner_field "$d" gitHubUrl)
-    repo=${url##*/}
-    [[ "$repo" =~ ^[A-Za-z0-9._-]+$ ]] || continue
+    path=${url#*://}
+    path=${path#*/}
     owner=$(root stat -c %U "$d" 2>/dev/null) || owner=""
+    if [[ "$url" == *://*/* && "$path" =~ ^[A-Za-z0-9._-]+/?$ ]]; then
+      CLEANUP_REPOS_COMPLETE=false
+      CLEANUP_RUNNERS+="$d"$'\t'"$owner"$'\t'$'\n'
+      continue
+    fi
+    repo=${path#*/}
+    if [[ "$path" != */* || "$path" == enterprises/* || ! "$repo" =~ ^[A-Za-z0-9._-]+$ ]]; then
+      CLEANUP_REPOS_COMPLETE=false
+      continue
+    fi
     CLEANUP_RUNNERS+="$d"$'\t'"$owner"$'\t'"$repo"$'\n'
     CLEANUP_REPOS+="$repo"$'\n'
   done < <(root find "$RUNNER_HOME" "$KEY_HOME" $SCAN_DIRS -maxdepth 6 -name .runner -type f -print0 2>/dev/null || true)
@@ -1190,11 +1205,11 @@ write_cleanup_confs() {
     home=$(cleanup_home "$acct")
     if [ "$sub" = code ]; then disk=$(nearest "$RUNNER_HOME"); else disk=$(nearest "$KEY_HOME"); fi
     runners=$(printf '%s' "$CLEANUP_RUNNERS" | jq -Rn --arg acct "$acct" \
-      '[inputs | split("\t") | select(length == 3 and .[1] == $acct) | { dir: .[0], repo: .[2] }] | unique_by(.dir)') || return 1
+      '[inputs | split("\t") | select(length == 3 and .[1] == $acct) | { dir: .[0], repo: (if .[2] == "" then null else .[2] end) }] | unique_by(.dir)') || return 1
     json=$(jq -n --arg account "$acct" --argjson approved "$1" --arg home "$home" --argjson runners "$runners" \
-      --argjson installedRepos "$repos" --arg traceDir "$TRACE_DIR/$sub" --arg disk "$disk" --arg machineLock "$MACHINE_LOCK" \
+      --argjson installedRepos "$repos" --argjson installedReposComplete "${CLEANUP_REPOS_COMPLETE:-false}" --arg traceDir "$TRACE_DIR/$sub" --arg disk "$disk" --arg machineLock "$MACHINE_LOCK" \
       --arg procDir "$PROC_DIR" \
-      '{ $account, $approved, $home, $runners, $installedRepos, $traceDir, $disk, $machineLock, $procDir, mounts: "/proc/self/mounts" }') || return 1
+      '{ $account, $approved, $home, $runners, $installedRepos, $installedReposComplete, $traceDir, $disk, $machineLock, $procDir, mounts: "/proc/self/mounts" }') || return 1
     f="$LIB_DIR/cleanup-$sub.json"
     printf '%s\n' "$json" | write_conf_file "$f" "$group" || return 1
   done
