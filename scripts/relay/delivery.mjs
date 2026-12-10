@@ -113,8 +113,10 @@ export function deliveryPart(ctx) {
           // A direct merge refused only because GitHub sees a conflict (or is still computing it) names what moved.
           const why = verdict.merge ? mixReason(compare) : verdict.why;
           await gh.updateIssue(prNumber, { body: writeChecked(pr.body, { ...note, merging: true, why }) });
-          await gh.removeLabel(prNumber, L.acceptance);
+          // The checks label first: a failure between the two leaves the « ok » card in place, and its replay
+          // comes back here (issue #779, chaos passage « two features built together »).
           await gh.addLabels(prNumber, [L.checks]);
+          await gh.removeLabel(prNumber, L.acceptance);
           // Started before the message, so the owner is never told the checks restarted when they did not.
           await gh.dispatch(PROJECT_WORKFLOW, def, { payload: JSON.stringify({ checksFor: prNumber }) });
           await gh.comment(prNumber, say(rerunText(why)));

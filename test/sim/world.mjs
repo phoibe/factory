@@ -52,6 +52,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   let num = 0; // issue and PR numbers
   let tip = 0; // the target branch's tip: each merge moves it
   const tipSha = () => `main${tip}`;
+  const history = []; // the target's commits: history[k] made main<k+1> ({ message, files, parents })
   let paused = false; // agent runs wait (the owner writes while an agent works)
   const items = new Map(); // issues and PRs share their numbers, like on GitHub
   const events = []; // webhooks waiting for a relay run
@@ -75,7 +76,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     user: i.user, author_association: i.author_association,
   });
   const asPr = (i) => ({
-    ...asIssue(i), head: { ref: i.branch, sha: i.sha, ...(i.fork ? { repo: { full_name: i.fork } } : {}) }, merged_at: i.merged_at || null, mergeable_state: i.dirty ? 'dirty' : 'clean',
+    ...asIssue(i), head: { ref: i.branch, sha: i.sha, ...(i.fork ? { repo: { full_name: i.fork } } : {}) }, merged_at: i.merged_at || null, mergeable_state: i.dirty ? 'dirty' : 'clean', mergeable: !i.dirty,
     state: i.open ? 'open' : 'closed',
   });
   // Who each actor is on GitHub: the agent works with the owner's account, a stranger has no rights on the repository.
@@ -190,9 +191,23 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       if (i.dirty) throw new Error('Pull Request is not mergeable');
       i.open = false;
       i.merged_at = iso();
+      history.push({ message: `${i.title} (#${i.number})`, files: (i.files || []).map((f) => f.path), parents: 1 });
       tip += 1;
       // Merging moves main: the other open PRs touching the same files fall into conflict.
       for (const other of items.values()) if (other.pr && other.open && other.conflictsWith === n) other.dirty = true;
+    },
+    // What changed on the target between two of its commits (issue #779), as GitHub's compare answers it.
+    compareAll: async (base, head) => {
+      const at = (sha) => (/^main\d+$/.test(sha) ? Number(sha.slice(4)) : NaN);
+      const [k, j] = [at(base), at(head)];
+      if (!(k >= 0 && k <= tip && j >= 0 && j <= tip)) return null;
+      const list = history.slice(Math.min(k, j), Math.max(k, j));
+      return {
+        status: j > k ? 'ahead' : j < k ? 'behind' : 'identical',
+        total_commits: j > k ? list.length : 0,
+        commits: j > k ? list.map((c, x) => ({ sha: `main${k + x + 1}`, commit: { message: c.message }, parents: Array.from({ length: c.parents }, () => ({})) })) : [],
+        files: [...new Set(list.flatMap((c) => c.files))].map((filename) => ({ filename, status: 'modified' })),
+      };
     },
     listPrFiles: async (n) => (get(n)?.files || []).map((f) => ({ filename: f.path, status: 'added', patch: '' })),
     getContent: async (path) => {
@@ -493,6 +508,12 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     // An idea the agent files during a build or a general review: it waits for the owner's sorting.
     agentIdea: async (o) => { const n = openIssue('agent', { ...o, body: `${AGENT_MARKER}\n${o.body || ''}` }); await settle(); return n; },
     settle,
+    // A commit pushed straight onto the target (a factory sync by default), then the world runs.
+    land: async (files, message = 'chore(factory): sync skills and agent instructions') => {
+      history.push({ message, files: [...files], parents: 1 });
+      tip += 1;
+      await settle();
+    },
     // Agents started from now on wait until `resume` (to write while an agent works).
     pauseAgents: () => { paused = true; },
     resumeAgents: async () => { paused = false; await settle(); },
