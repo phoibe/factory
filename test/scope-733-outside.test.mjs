@@ -45,7 +45,7 @@ test('witness files beside them do not disturb the run pointer nor the « alive 
   process.env.TMPDIR = tmp;
   try {
     const { rememberRoot, sessionRoot, witnessGate, gateWitnessed } = await import('../agent/scripts/run-root.mjs');
-    const { heartbeat } = await import('../agent/scripts/alive.mjs');
+    const { heartbeat, beatAndStamp, SESSION_MARKER } = await import('../agent/scripts/alive.mjs');
     const s = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
     mkdirSync(join(tmp, 'factory-runs'));
     for (const f of ['other.gate', 'garbage.gate', `${s}.json.gate`]) writeFileSync(join(tmp, 'factory-runs', f), f === 'garbage.gate' ? 'not a number' : String(Date.now()));
@@ -56,8 +56,11 @@ test('witness files beside them do not disturb the run pointer nor the « alive 
     const journal = join(tmp, 'j.jsonl');
     writeFileSync(journal, `${JSON.stringify({ kind: 'run', repo: 'o/r', issue: 1 })}\n`);
     const launched = [];
-    assert.equal(heartbeat({ session: s, journalFile: journal, launch: (run) => launched.push(run) }), true);
-    assert.equal(heartbeat({ session: s, journalFile: journal, launch: (run) => launched.push(run) }), false);
+    // The beat goes through: its detached process stamps the time (review of #754: only once it went through).
+    const gh = (args) => (args.includes('PATCH') ? '{}' : JSON.stringify([{ id: 1, body: SESSION_MARKER, user: { login: 'github-actions[bot]' } }]));
+    const launch = (run, iso, stamp) => { launched.push(run); beatAndStamp({ ...run, iso, stamp }, gh); };
+    assert.equal(heartbeat({ session: s, journalFile: journal, launch }), true);
+    assert.equal(heartbeat({ session: s, journalFile: journal, launch }), false);
     assert.equal(launched.length, 1);
     assert.equal(gateWitnessed(s), true);
     assert.deepEqual(readdirSync(join(tmp, 'factory-runs')).filter((f) => f.startsWith(s)).sort(), [`${s}.alive`, `${s}.gate`, `${s}.json`, `${s}.json.gate`]);

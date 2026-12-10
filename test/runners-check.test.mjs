@@ -145,6 +145,24 @@ test('server down: the variable goes, the stuck runs are cancelled and re-run on
   assert.equal(res.status.projects[key].reason, 'offline');
 });
 
+// Scope check of #754 (B2): a tick dispatched by the regular wake-up (run named « Factory tick » by factory.yml) is
+// redone by the next tick, like a scheduled one; another dispatched run (an agent's) is re-run.
+test('server down: a cancelled dispatched tick is not re-run, a dispatched agent run is', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    vars: { 'pierre/app': '["self-hosted"]' },
+    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'workflow_dispatch', display_title: 'Factory' }, { id: 8, status: 'queued', event: 'workflow_dispatch', display_title: 'Factory tick' }] },
+    jobs: { 7: [{ status: 'queued', labels: ['self-hosted'] }], 8: [{ status: 'queued', labels: ['self-hosted'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
+  await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: true }) });
+  const paths = a.calls.map(([m, p]) => `${m} ${p}`);
+  assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/8/cancel'));
+  assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
+  assert.ok(!paths.includes('POST /repos/pierre/app/actions/runs/8/rerun-failed-jobs'), 'a cancelled tick is redone by the next tick');
+});
+
 // The two families of runners (ADR 0048): the code runners take the jobs that run the project's code, the key runners
 // (account and label factory-cles) the jobs that hold a key. Only the key jobs read FACTORY_RUNS_ON_KEYS.
 const keys = [{ status: 'online', labels: [{ name: 'factory-cles' }] }];

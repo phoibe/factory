@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { aliveAt, markAlive, runOf, beatDue, heartbeat, beat, SESSION_MARKER, BEAT_MINUTES } from '../agent/scripts/alive.mjs';
+import { aliveAt, markAlive, runOf, beatDue, heartbeat, beat, beatAndStamp, SESSION_MARKER, BEAT_MINUTES } from '../agent/scripts/alive.mjs';
 import { SESSION_MARKER as RELAY_MARKER } from '../scripts/lib/labels.mjs';
 
 const MIN = 60_000;
+// GitHub as the beat sees it: the card's « Dernier lancement » comment, and every edit taken.
+const okGh = (args) => (args.includes('PATCH') ? '{}' : JSON.stringify([{ id: 2, body: `${SESSION_MARKER}\nDernier lancement`, user: { login: 'github-actions[bot]' } }]));
 
 test('the agent finds the same « Dernier lancement » comment as the relay', () => {
   assert.equal(SESSION_MARKER, RELAY_MARKER);
@@ -42,7 +44,8 @@ test('the hook beats at most every ten minutes, and only for a factory run', () 
   const journalFile = join(dir, 'j.jsonl');
   const session = `test-${process.pid}-${Date.now()}`;
   const launched = [];
-  const launch = (run, iso) => launched.push([run, iso]);
+  // The beat goes through: the detached process stamps its time.
+  const launch = (run, iso, stamp) => { launched.push([run, iso]); beatAndStamp({ ...run, iso, stamp }, okGh); };
   assert.equal(heartbeat({ session, journalFile, now: 0, launch }), false, 'no journal: no run');
   writeFileSync(journalFile, '{"kind":"run","stage":"build","issue":7,"pr":null,"repo":"phoibe/app"}\n');
   const t0 = Date.parse('2026-11-16T18:00:00Z');
@@ -50,6 +53,26 @@ test('the hook beats at most every ten minutes, and only for a factory run', () 
   assert.equal(heartbeat({ session, journalFile, now: t0 + 5 * MIN, launch }), false);
   assert.equal(heartbeat({ session, journalFile, now: t0 + 10 * MIN, launch }), true);
   assert.deepEqual(launched.map(([r, iso]) => [r.issue, iso]), [[7, '2026-11-16T18:00:00.000Z'], [7, '2026-11-16T18:10:00.000Z']]);
+});
+
+// Review of #754: a beat that failed is made again about 2 minutes later, not 10 (the guard would take the silent agent
+// for one that never started); one that went through waits ten minutes.
+test('a beat that failed is made again 2 minutes later; one that went through waits ten minutes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'alive-'));
+  const journalFile = join(dir, 'j.jsonl');
+  writeFileSync(journalFile, '{"kind":"run","stage":"fix-checks","issue":7,"pr":9,"repo":"phoibe/app"}\n');
+  const session = `test-fail-${process.pid}-${Date.now()}`;
+  const t0 = Date.parse('2026-11-16T18:00:00Z');
+  const down = () => { throw new Error('gh: 502'); };
+  const results = [];
+  const launch = (gh) => (run, iso, stamp) => results.push(beatAndStamp({ ...run, iso, stamp }, gh));
+  assert.equal(heartbeat({ session, journalFile, now: t0, launch: launch(down) }), true);
+  assert.deepEqual(results, [false], 'the beat failed');
+  assert.equal(heartbeat({ session, journalFile, now: t0 + MIN, launch: launch(okGh) }), false, 'not at once');
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 2 * MIN, launch: launch(okGh) }), true, 'made again 2 minutes later');
+  assert.deepEqual(results, [false, true]);
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 5 * MIN, launch: launch(okGh) }), false, 'then ten minutes from the one that went through');
+  assert.equal(heartbeat({ session, journalFile, now: t0 + 12 * MIN, launch: launch(okGh) }), true);
 });
 
 test('the beat edits the « Dernier lancement » comment of the issue and of the PR, and survives a GitHub failure', () => {
@@ -83,3 +106,24 @@ test("the beat edits the factory's comment, never a stranger's that carries the 
   assert.deepEqual(patched([stranger]), []);
   assert.deepEqual(patched([{ ...stranger, user: { login: 'Phoibe' } }]), ['repos/phoibe/app/issues/comments/3'], 'the owner counts');
 });
+
+// Re-review of #754: no beat can go through when the card has no « Dernier lancement » comment (the « GitHub Actions »
+// engine, the question chat, a session note that was not posted) or GitHub is down. The agent must not beat at every
+// tool call then: a beat that finds no comment counts as done, and a failed one is made again about 2 minutes later.
+for (const [what, gh, most] of [
+  ['the card has no « Dernier lancement » comment', (a) => (a.includes('PATCH') ? '{}' : '[]'), 1],
+  ['GitHub is down', () => { throw new Error('gh: 502'); }, 5],
+]) {
+  test(`no beat storm when ${what}`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alive-'));
+    const journalFile = join(dir, 'j.jsonl');
+    writeFileSync(journalFile, '{"kind":"run","stage":"build","issue":7,"pr":9,"repo":"phoibe/app"}\n');
+    const session = `storm-${process.pid}-${Math.random().toString(36).slice(2)}`;
+    let beats = 0;
+    const launch = (run, iso, stamp) => { beats++; beatAndStamp({ ...run, iso, stamp }, gh); };
+    const t0 = Date.parse('2026-11-16T18:00:00Z');
+    // 60 tool calls in 10 minutes, one every 10 seconds.
+    for (let i = 0; i < 60; i++) heartbeat({ session, journalFile, now: t0 + i * 10_000, launch });
+    assert.ok(beats <= most, `${beats} beats in 10 minutes`);
+  });
+}
