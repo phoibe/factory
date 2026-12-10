@@ -181,15 +181,28 @@ jusqu'à la relance des rouges comprise) garde le serveur pour lui seul du débu
 tient à la fois, tous projets confondus. Les autres attendent leur tour, dans l'ordre d'arrivée.
 
 - **Ce que montre la carte.** Tant que son passage attend, la carte d'une modification affiche « En attente de la
-  machine », avec, quand le panneau le sait, qui la tient (« En attente de la machine, tenue par la PR #629 de Pulsar
-  Wheel »). Au-delà d'une heure, elle le dit : « Attend la machine depuis 1 h 10, tenue par la PR #629 de Pulsar
-  Wheel ». Dès que le passage commence, elle affiche « Contrôles automatiques en cours », et son temps repart de zéro.
+  machine », avec, quand le panneau le sait, qui la tient (« En attente de la machine, tenue par la PR #629 de
+  Mon-site »). Au-delà d'une heure, elle le dit : « Attend la machine depuis 1 h 10, tenue par la PR #629 de
+  Mon-site ». Dès que le passage commence, elle affiche « Contrôles automatiques en cours », et son temps repart
+  de zéro.
 - **Attendre n'est jamais un échec.** Une modification qui attend la machine n'a pas de contrôle rouge, ne part pas
   en correction, et ce temps ne compte pas dans la « Durée maximale des contrôles ». Si l'attente dépasse 6 heures,
   le passage est arrêté puis relancé tout seul quelques minutes plus tard, sans rien vous demander.
-- **Les suites de branche.** Les tests qu'un projet lance lui-même sur `main` ou `preprod` passent, le jour, après les
-  modifications qui attendent. Une ligne discrète au-dessus des colonnes le dit : « La suite de main attend la machine
-  depuis 2 h 10 : les PR passent d'abord ».
+- **Les suites de branche.** Les suites que vos projets lancent eux-mêmes (sur `main`, `preprod` ou à heure fixe)
+  attendent leur tour, comme les modifications : le jour, elles passent après les modifications qui attendent. Une
+  ligne discrète au-dessus des colonnes le dit : « La suite de main attend la machine depuis 2 h 10 : les PR passent
+  d'abord ». Une suite qui attend n'échoue jamais à cause de l'attente. Si deux lancements de la même suite attendent,
+  seul le plus récent teste : l'ancien apparaît annulé, jamais réussi. Une suite déjà commencée n'est jamais arrêtée.
+- **La suite avant mise en ligne.** Les tests dont une mise en ligne attend le résultat passent, le jour, au même rang
+  que les modifications, dans l'ordre d'arrivée : la mise en ligne n'est pas repoussée à la nuit. La mise en ligne
+  elle-même, un aperçu ou la remise à jour d'un environnement de dev ne testent rien : ils partent aussitôt.
+- **Un projet dont les suites n'attendent pas encore leur tour.** Dans « Paramètres », section « Ce projet », une
+  ligne le dit pour chaque suite : « Les tests « Tests » de main de ce projet prennent le serveur sans attendre
+  leur tour ». Le bouton « Demander la correction » ouvre dans ce projet la demande « Faire attendre
+  leur tour aux suites de tests sur le serveur de dev », qui démarre seule, sans question ni spec à valider ; le lien
+  « Correction demandée : #<n> » la remplace ensuite. La factory ouvre d'ailleurs cette demande d'elle-même, une seule
+  fois, quand elle remarque une telle suite. Rien n'est jamais bloqué en attendant : l'avertissement disparaît quand
+  la suite suivante a attendu son tour.
 - **La nuit.** De 22 h à 7 h (heure de Paris), une suite de branche prend la machine à son tour, dans l'ordre
   d'arrivée, sans laisser passer les modifications. La plage se règle dans « Réglages généraux », section « Nuit des
   suites de branche », la même pour tous les projets.
@@ -394,7 +407,7 @@ même commande.
   relancé sur GitHub.
 - Réservation de la machine (issue #740, ADR 0048 à 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
   sous `.factory/scripts/machine-turn.mjs`. La machine est tenue par un `flock` sur `/run/lock/factory-machine.lock`
-  (le fichier de la factory, distinct de `/run/lock/pulsar-suites.lock` des Pulsars) ; l'état est dans le dossier
+  (le fichier de la factory, distinct de la réservation propre qu'un projet peut avoir) ; l'état est dans le dossier
   `/run/lock/factory-machine.lock.d` : `queue/` (un ticket par passage qui attend) et `holder/` (qui tient la
   machine). Chaque fichier est tenu par son propriétaire vivant : un fichier libre est mort et ignoré. Tout est vidé
   au redémarrage du serveur.
@@ -414,10 +427,52 @@ même commande.
   sans rouge ni compteur.
 - La nuit est le champ `night` de `settings.json` (`{ "from": 22, "to": 7 }`, heures de Paris) ;
   `FACTORY_MACHINE_NIGHT` (par exemple `22-7`) le remplace pour un essai.
-- Suite de branche d'un projet (`main`, `preprod`) : pour prendre son tour, sa tâche ajoute deux étapes. En premier,
-  une étape nommée exactement `Machine turn` qui lance
-  `node .factory/scripts/machine-turn.mjs reserve --kind branch --label "suite de <branche> de <projet>"` ; en
-  dernier, une étape toujours jouée (`if: always()`) qui lance `node .factory/scripts/machine-turn.mjs release`. Le
-  jour, elle passe après les modifications qui attendent ; la nuit, à son tour. Tant que Pulsar Wheel et Pulsar Novae
-  n'ont pas fait ce branchement (et ne sautent pas leur propre réservation quand `FACTORY_MACHINE_RESERVED=1`), leur
-  suite de `main` peut encore se glisser entre deux étapes d'un passage, comme avant.
+- Suite de branche d'un projet (issue #783, ADR 0061) : sur `main`, `preprod`, la branche par défaut ou à heure fixe,
+  la tâche qui teste sur le serveur prend son tour avec deux étapes, à recopier telles quelles :
+
+```yaml
+jobs:
+  tests:
+    runs-on: self-hosted
+    timeout-minutes: 2880 # l'attente du tour n'a pas de limite ; chaque étape de test garde la sienne
+    permissions:
+      contents: read
+      actions: write # pour annuler ce lancement si un plus récent de la même suite attend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Machine turn
+        id: turn
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        # Suite avant mise en ligne (les tests qu'une mise en ligne attend) : --kind deploy au lieu de --kind branch.
+        run: node .factory/scripts/machine-turn.mjs reserve --kind branch --label "suite de $GITHUB_REF_NAME"
+      - name: Tests
+        timeout-minutes: 60
+        run: npm test
+      - name: Give the machine back
+        if: always()
+        run: node .factory/scripts/machine-turn.mjs release
+```
+
+  - Rangs : `--kind deploy` passe le jour au rang des PR (dans l'ordre d'arrivée), `--kind branch` seulement quand
+    aucune PR ni suite avant mise en ligne n'attend ; la nuit, tout passe dans l'ordre d'arrivée. Ni l'un ni l'autre
+    n'a de limite d'attente (`--kind pr` garde ses 6 h).
+  - Lancement remplacé : de deux lancements qui attendent de la même suite (dépôt, fichier du workflow, tâche,
+    branche), le plus récent reprend la place de l'ancien, et l'ancien vérifie auprès de GitHub, avec le jeton de sa
+    tâche, que le plus récent existe bien dans ce dépôt, puis s'annule lui-même
+    (`POST …/actions/runs/$GITHUB_RUN_ID/cancel`) et écrit `superseded=true` ; à lire par la sortie de l'étape
+    (`steps.turn.outputs.superseded`), jamais dans le fichier brut, où GitHub garde la dernière valeur. Annulation
+    refusée (pas de `actions: write`) ou jamais faite : il reprend sa place et teste plus tard, jamais rouge ni vert
+    sans test. Une suite commencée n'est jamais arrêtée.
+  - Réglages lus dans la tâche : `"reserveMachine": false` dans `factory.config.json` (option `--config`) ou un
+    projet public (`repository.private` de `$GITHUB_EVENT_PATH`) : l'étape passe aussitôt sans rien réserver ; sur
+    les machines GitHub, rien n'est réservé.
+  - Héritage : une fois la machine prise, `FACTORY_MACHINE_RESERVED=1` est posée pour les étapes suivantes. Un projet
+    qui a sa propre réservation pour ses suites la garde comme garde-fou de mémoire mais n'y attend plus quand cette
+    variable vaut 1.
+  - Ce qui ne teste rien : un workflow de mise en ligne, d'aperçu ou de remise à jour d'un environnement de dev reste
+    tel quel, et son nom de fichier va dans `nonTestWorkflows` de `factory.config.json` (par exemple
+    `"nonTestWorkflows": ["deploy.yml"]`) : il n'attend pas et n'est jamais signalé.
+  - Une suite qui prend le serveur sans son étape `Machine turn` est signalée dans « Paramètres » et le relais ouvre
+    une fois dans le projet la demande d'alignement (repère `<!-- factory-machine-suites -->`), qui demande ces mêmes
+    étapes.
