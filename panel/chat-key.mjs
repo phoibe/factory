@@ -4,6 +4,7 @@
 // (only the deployment reads it). The first device that finds no key draws one, stores it twice, then redeploys.
 // Everything here is pure or gets its I/O from the caller, so Node can load it: no DOM, no token, no address.
 import { githubBusy } from './chat.mjs';
+import { tokenCreateUrl } from './lib.mjs';
 
 export const CHAT_KEY_NAME = 'FACTORY_CHAT_KEY';
 export const CHAT_KEY_ENV = 'github-pages';
@@ -40,13 +41,14 @@ export const keyAnswer = (status, headers, message = '') => {
   return 'down';
 };
 
-// The panel's token, as the login page has it made, plus the rights to read the key and write its secret.
+// The rights a token needs to read the key and write its secret (the login page's link asks for them too).
 export const TOKEN_RIGHTS = 'environments=write&secrets=write';
-const PANEL_RIGHTS = 'contents=write&issues=write&pull_requests=write&actions=write&workflows=write';
-export const panelTokenUrl = (name) => `https://github.com/settings/personal-access-tokens/new?name=${encodeURIComponent(name)}&expires_in=365&${PANEL_RIGHTS}&${TOKEN_RIGHTS}`;
 // A new name (GitHub refuses two tokens with the same name, and the old « factory panneau » still exists).
 const pad = (n) => String(n).padStart(2, '0');
 export const newTokenName = (now = new Date()) => `factory panneau ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+// The panel's token, made again as the login page has it made on this device: on a computer one year under a new
+// dated name; on a phone (issue #736) 90 days under the phone's dated name.
+export const panelTokenUrl = (phone, now = new Date()) => tokenCreateUrl(phone, now, phone ? undefined : newTokenName(now));
 
 export const KEY_OTHER_ACCOUNT = "Ce jeton est celui d'un autre compte GitHub : pour changer de compte, utilisez « Se déconnecter ».";
 export const KEY_NO_RIGHT = "Ce jeton n'a pas le droit de lire l'adresse du serveur : recréez-le avec le bouton ci-dessus.";

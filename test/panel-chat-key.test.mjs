@@ -4,6 +4,7 @@ import {
   CHAT_KEY_NAME, CHAT_KEY_ENV, isChatKey, drawChatKey, keyPaths, keyAnswer, TOKEN_RIGHTS, panelTokenUrl, newTokenName,
   KEY_OTHER_ACCOUNT, KEY_NO_RIGHT, KEY_TOKEN_REFUSED, KEY_GITHUB_DOWN, ensureChatKey, checkNewToken,
 } from '../panel/chat-key.mjs';
+import { tokenCreateUrl } from '../panel/lib.mjs';
 
 const REPO = 'phoibe/factory';
 const P = keyPaths(REPO);
@@ -398,11 +399,19 @@ test('panelTokenUrl carries the new rights and a new name', () => {
   assert.equal(TOKEN_RIGHTS, 'environments=write&secrets=write');
   assert.equal(newTokenName(new Date(2026, 11, 10)), 'factory panneau 2026-12-10');
   assert.equal(newTokenName(new Date(2027, 0, 5, 23, 59)), 'factory panneau 2027-01-05');
-  const url = new URL(panelTokenUrl(newTokenName(new Date(2026, 11, 10))));
+  const url = new URL(panelTokenUrl(false, new Date(2026, 11, 10, 12)));
   assert.equal(url.origin + url.pathname, 'https://github.com/settings/personal-access-tokens/new');
   const q = url.searchParams;
   assert.equal(q.get('name'), 'factory panneau 2026-12-10');
   for (const right of ['contents', 'issues', 'pull_requests', 'actions', 'workflows', 'environments', 'secrets']) assert.equal(q.get(right), 'write', right);
   assert.equal(q.get('expires_in'), '365');
-  assert.equal(new URL(panelTokenUrl('a&b=c d')).searchParams.get('name'), 'a&b=c d');
+});
+
+// Issue #736: a phone has its own token, valid 90 days under a dated phone name; the card's link keeps that flavour.
+test('on a phone the card asks for a 90-day phone token with the new rights', () => {
+  const today = new Date('2026-12-10T10:00:00Z');
+  const q = new URL(panelTokenUrl(true, today)).searchParams;
+  assert.equal(q.get('expires_in'), '90');
+  assert.equal(q.get('name'), new URL(tokenCreateUrl(true, today)).searchParams.get('name'));
+  for (const right of ['contents', 'issues', 'pull_requests', 'actions', 'workflows', 'environments', 'secrets']) assert.equal(q.get(right), 'write', right);
 });

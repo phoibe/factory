@@ -47,7 +47,8 @@ test('the token creation link: one year on a computer, 90 days and its own dated
   assert.ok(phone.searchParams.get('name').endsWith('2026-12-09'), phone.searchParams.get('name'));
   const rights = (u) => Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'name' && k !== 'expires_in'));
   assert.deepEqual(rights(phone), rights(computer));
-  assert.deepEqual(rights(computer), { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write' });
+  // Issue #737: the rights to read the chat server's key in the `github-pages` environment and write its secret.
+  assert.deepEqual(rights(computer), { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write', environments: 'write', secrets: 'write' });
 });
 
 test('logging out keeps the phone mark', () => {

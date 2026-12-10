@@ -6,8 +6,8 @@
 // the Agent tab then shows the card « Refaites votre jeton » above the conversations, where the owner pastes a new one.
 import { chatServerAddress, apiUrl, versioned } from './lib.mjs';
 import { sealSecret } from './seal.mjs';
-import { ensureChatKey, drawChatKey, checkNewToken, panelTokenUrl, newTokenName, KEY_GITHUB_DOWN } from './chat-key.mjs';
-import { FACTORY_REPO, TOKEN_KEY, $, app, store, loadScript, onReset, onView, shown, sessionExpired, provide, call, showRefusal } from './common.mjs';
+import { ensureChatKey, drawChatKey, checkNewToken, panelTokenUrl, KEY_GITHUB_DOWN } from './chat-key.mjs';
+import { FACTORY_REPO, TOKEN_KEY, $, app, isPhone, store, loadScript, onReset, onView, shown, sessionExpired, provide, call, showRefusal } from './common.mjs';
 
 const AGAIN_MS = 60_000; // GitHub down: read again; a deploy still running: chat-server.json read again
 
@@ -104,7 +104,7 @@ function drawCard() {
   const needed = configured && state === 'no-right';
   $('chat-key-card').hidden = !(needed && onAgent);
   $('chat-key-saved').hidden = !(saved && !needed && onAgent);
-  $('chat-key-link').href = panelTokenUrl(newTokenName());
+  $('chat-key-link').href = panelTokenUrl(isPhone());
 }
 onView((e) => { if (e.what === 'tab') drawCard(); });
 

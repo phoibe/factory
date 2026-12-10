@@ -219,6 +219,21 @@ test('le bouton de la carte ouvre GitHub avec un nom de jeton nouveau et le droi
   });
 });
 
+// Issue #736: a phone has its own token, valid 90 days; the card's button makes it again the same way.
+test('sur un téléphone, le bouton de la carte refait un jeton de téléphone valable 90 jours, avec le nouveau droit', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false } }, async ({ page, url, context }) => {
+    await context.addInitScript(() => localStorage.setItem('factory.phone', '1'));
+    await page.goto(url);
+    await agent(page);
+    await card(page).waitFor();
+    const href = new URL(await page.locator('#chat-key-link').getAttribute('href'));
+    assert.equal(href.searchParams.get('expires_in'), '90');
+    assert.match(href.searchParams.get('name'), /téléphone/);
+    assert.equal(href.searchParams.get('environments'), 'write');
+    assert.equal(href.searchParams.get('secrets'), 'write');
+  });
+});
+
 test('une fois le nouveau jeton collé, la carte disparaît, la ligne propose de supprimer l\'ancien jeton et les réponses reviennent en quelques secondes', async () => {
   await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false } }, async ({ page, url, writes, chatCalls }) => {
     await page.goto(url);

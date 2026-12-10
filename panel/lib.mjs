@@ -246,12 +246,12 @@ export function cleanLink(hash, search) {
 // The day as GitHub's token page shows it, so a renewed phone token never takes a name already used.
 export const day = (today) => today.toISOString().slice(0, 10);
 // GitHub's prefilled form for the panel's token: one year on a computer; on a phone 90 days, under a dated name.
-const PANEL_RIGHTS = { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write' };
-export function tokenCreateUrl(phone, today = new Date()) {
-  const params = new URLSearchParams(phone
-    ? { name: `factory panneau téléphone ${day(today)}`, expires_in: '90', ...PANEL_RIGHTS }
-    : { name: 'factory panneau', expires_in: '365', ...PANEL_RIGHTS });
-  return `https://github.com/settings/personal-access-tokens/new?${params}`;
+// `name` gives the token another name (a renewed token: GitHub refuses two tokens with the same name). Issue #737: the
+// panel's token also reads the chat server's key in the `github-pages` environment and writes its secret.
+const PANEL_RIGHTS = 'contents=write&issues=write&pull_requests=write&actions=write&workflows=write&environments=write&secrets=write';
+export function tokenCreateUrl(phone, today = new Date(), name = phone ? `factory panneau téléphone ${day(today)}` : 'factory panneau') {
+  const term = new URLSearchParams({ name, expires_in: phone ? '90' : '365' });
+  return `https://github.com/settings/personal-access-tokens/new?${term}&${PANEL_RIGHTS}`;
 }
 
 // Preview link of a PR, from its comments (oldest first): the Vercel bot's latest "[Preview](…)"
