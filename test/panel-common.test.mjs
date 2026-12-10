@@ -31,36 +31,55 @@ test('the session starts from what the browser kept', async () => {
   assert.deepEqual({ ...m.app }, { token: 't', readToken: 'r', catalog: undefined, defaults: undefined, projects: [], current: null });
 });
 
-test('a token in the address is kept and wiped from the address bar', async () => {
-  const { m, storage, replaced } = await load({ hash: '#jeton=abc&lecture=def', stored: { 'factory.chatToken': 'old' } });
-  assert.equal(m.app.token, 'abc');
-  assert.equal(m.app.readToken, 'def');
-  assert.equal(storage['factory.token'], 'abc');
+test('an old link is wiped from the address bar and connects nobody', async () => {
+  const { m, storage, replaced } = await load({ hash: '#jeton=abc&lecture=def' });
+  assert.equal(m.app.token, null);
+  assert.equal(m.app.readToken, null);
+  assert.equal(storage['factory.token'], undefined);
+  assert.equal(storage['factory.chatToken'], undefined);
   assert.deepEqual(replaced, [[null, '', '/panel/']]);
-  const alone = await load({ hash: '#jeton=abc', stored: { 'factory.chatToken': 'old' } });
-  assert.equal(alone.m.app.readToken, null, 'a link without the read token forgets the stored one');
+  assert.equal(m.oldLink, true);
+  assert.equal(storage['factory.phone'], undefined, 'an old link never marks the device as a phone');
 });
 
-test('a link with another token never replaces the stored one before the owner says yes (security pass #732)', async () => {
+test('an old link leaves a signed-in browser with its own tokens', async () => {
   const stored = { 'factory.token': 'mine', 'factory.chatToken': 'myread', 'factory.project': 'o/r' };
-  const { m, storage, replaced } = await load({ hash: '#jeton=other&lecture=otherread', stored });
-  assert.equal(m.app.token, 'mine');
-  assert.equal(m.app.readToken, 'myread');
-  assert.equal(storage['factory.token'], 'mine');
-  assert.equal(storage['factory.chatToken'], 'myread');
-  assert.deepEqual(replaced, [[null, '', '/panel/']], 'the link is wiped from the address bar all the same');
-  assert.deepEqual(m.otherLink, { token: 'other', read: 'otherread' }, 'the panel asks the owner first');
-  m.takeOtherLink();
-  assert.equal(m.app.token, 'other');
-  assert.equal(m.app.readToken, 'otherread');
-  assert.equal(storage['factory.token'], 'other');
-  assert.equal(storage['factory.project'], undefined, 'the other account starts without the previous account\'s project');
-  const same = await load({ hash: '#jeton=mine&lecture=newread', stored: { 'factory.token': 'mine', 'factory.chatToken': 'myread' } });
-  assert.equal(same.m.otherLink, null, 'the same token asks nothing');
-  assert.equal(same.m.app.readToken, 'newread');
-  const fresh = await load({ hash: '#jeton=abc' });
-  assert.equal(fresh.m.otherLink, null, 'nothing stored: the link is kept at once');
-  assert.equal(fresh.m.app.token, 'abc');
+  for (const hash of ['#jeton=other&lecture=otherread', '#jeton=mine']) {
+    const { m, storage, replaced } = await load({ hash, stored });
+    assert.equal(m.app.token, 'mine', hash);
+    assert.equal(m.app.readToken, 'myread', hash);
+    assert.equal(storage['factory.token'], 'mine', hash);
+    assert.equal(storage['factory.chatToken'], 'myread', hash);
+    assert.equal(storage['factory.project'], 'o/r', hash);
+    assert.deepEqual(replaced, [[null, '', '/panel/']], hash);
+    assert.equal(m.oldLink, true, hash);
+    assert.equal(m.otherLink, undefined);
+    assert.equal(m.takeOtherLink, undefined);
+  }
+});
+
+test('the phone mark is remembered, wiped from the address bar, and outlives a sign-out and a refused token', async () => {
+  const first = await load({ hash: '#telephone' });
+  assert.equal(first.storage['factory.phone'], '1');
+  assert.equal(first.m.isPhone(), true);
+  assert.deepEqual(first.replaced, [[null, '', '/panel/']]);
+  assert.equal(first.m.oldLink, false);
+  const { m, storage, replaced } = await load({ stored: { ...signedIn, 'factory.phone': '1' } });
+  assert.equal(m.isPhone(), true);
+  assert.deepEqual(replaced, []);
+  m.sessionExpired();
+  assert.equal(storage['factory.phone'], '1', 'a refused token keeps the mark');
+  m.resetSession({ forget: true });
+  assert.equal(storage['factory.phone'], '1', '« Se déconnecter » keeps the mark');
+});
+
+test('a browser that refuses to store still opens the phone link', async () => {
+  const p = page({ hash: '#telephone' });
+  Object.getPrototypeOf(p.storage).setItem = () => { throw new Error('QuotaExceededError'); };
+  const m = await import(`../panel/common.mjs?case=${++n}`);
+  m.openBoardGate();
+  assert.equal(p.replaced.length, 1);
+  assert.equal(m.isPhone(), false);
 });
 
 test('resetSession forgets the session first, then runs the reset every screen declared, in order', async () => {

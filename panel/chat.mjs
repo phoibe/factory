@@ -1,6 +1,7 @@
 // Pure helpers for the « Agent » tab (tested in test/panel-chat.test.mjs).
 // A conversation is a `factory:question` issue: its description is the first message, each comment the next.
 // The owner never sees GitHub: the panel shows it as a chat.
+import { day } from './lib.mjs';
 
 export const LABEL = 'factory:question';
 
@@ -410,6 +411,14 @@ export function defaultConversation(list, live) {
 // does the writes (conversation, issues) with the full token, which never leaves the browser.
 export const READ_TOKEN_KEY = 'factory.chatToken';
 export const READ_TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=factory+discussion+lecture&description=Lecture+seule+pour+la+discussion+avec+l%27agent&expires_in=365&contents=read';
+// On a phone (issue #736) the read token is created there too, under a dated name of its own: GitHub refuses a
+// second token with a name already taken (the computer's, or the phone's expired one, still listed).
+export function readTokenUrl(phone, today = new Date()) {
+  if (!phone) return READ_TOKEN_URL;
+  const u = new URL(READ_TOKEN_URL);
+  u.searchParams.set('name', `factory lecture téléphone ${day(today)}`);
+  return u.href;
+}
 export const WRITABLE_TOKEN = 'Ce jeton peut modifier vos projets : créez-en un en lecture seule avec le bouton ci-dessus.';
 // Only a fine-grained token can be limited to reading: any other type (classic `ghp_`, OAuth...) is refused (issue #558).
 export const CLASSIC_TOKEN = 'Ce type de jeton n\'est pas accepté : créez-en un avec le bouton ci-dessus.';
