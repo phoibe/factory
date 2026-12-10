@@ -2,7 +2,8 @@
 // The machine's turn (#740): on the dev server, a checks pass reserves the machine once, before its first step, and
 // keeps it until the job ends; one pass at a time for all projects and all unix accounts.
 //
-//   reserve --kind pr|branch --label <text> [--hold-min <n>]   wait for the machine (in line), then keep it
+//   reserve --kind pr|branch|deploy --label <text> [--hold-min <n>] [--config <path>]
+//                                                              wait for the machine (in line), then keep it
 //   release                                                    give back the machine this job holds
 //   status                                                     print { holder, queue } as JSON
 //   hold                                                       (internal) the detached process that keeps the machine
@@ -14,12 +15,18 @@
 // The projects learn that the machine is reserved from FACTORY_MACHINE_RESERVED=1 (GITHUB_ENV).
 // The label (which may name a private project) is never printed: it goes to the ticket and holder files only.
 // Nothing here may turn the checks red: without flock or a writable folder, the checks go on unreserved.
+// #783: a project's own suites wait too: `branch` (a branch suite) and `deploy` (a suite before going live, ranked with
+// the PRs by day). They have no wait limit. Of two waiting runs of the same suite (repository + workflow file + job +
+// branch), the newer takes the older's place in line and the older asks GitHub to cancel itself (`superseded=true`),
+// after checking with the job's token that the newer run is real; refused or never stopped, it waits again and tests
+// later. The token is never printed.
 // Only `node:` modules: this file is copied alone into the projects.
 import { spawn, spawnSync } from 'node:child_process';
 import {
   appendFileSync, chmodSync, closeSync, fchmodSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync,
   statSync, unlinkSync, writeSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +40,9 @@ const NIGHT_REFRESH_MS = 10 * 60_000;
 const SAY_WAITING_MS = 10 * 60_000;
 const RELEASE_WAIT_MS = 30_000;
 const STALE_TMP_MS = 60_000;
+const DEFAULT_CANCEL_GRACE_MS = 300_000;
+const RECHECK_MS = 60_000;
+const KINDS = new Set(['pr', 'branch', 'deploy']);
 
 // ---------- pure parts ----------
 
@@ -59,13 +69,59 @@ export function isNight(date, night) {
   return from < to ? h >= from && h < to : h >= from || h < to;
 }
 
-const byArrival = (a, b) => (a.at - b.at) || String(a.id).localeCompare(String(b.id));
+// The place in line: the inherited rank, else the arrival. Two runs of the same suite with the same place: the newer
+// first (the older one is on its way out, or tests after it).
+const place = (t) => (Number.isFinite(t.rank) ? t.rank : t.at);
+const byArrival = (a, b) => (place(a) - place(b))
+  || (a.key && a.key === b.key ? b.at - a.at : a.at - b.at)
+  || String(a.id).localeCompare(String(b.id));
 
-// Whose turn it is: by day, the PRs first (by arrival), a branch suite only when no PR waits; by night, by arrival.
+const prRank = (t) => t.kind === 'pr' || t.kind === 'deploy';
+
+// Whose turn it is: by day, the PRs and the suites before going live first (by place), a branch suite only when none
+// of them waits; by night, by place. A superseded ticket never counts.
 export function nextInLine(tickets, night) {
-  const line = [...(tickets || [])].sort(byArrival);
-  const first = night ? line[0] : (line.find((t) => t.kind === 'pr') || line[0]);
+  const line = [...(tickets || [])].filter((t) => !t.superseded).sort(byArrival);
+  const first = night ? line[0] : (line.find(prRank) || line[0]);
   return first ? first.id : null;
+}
+
+// A suite's key: repository, workflow file and branch (all in GITHUB_WORKFLOW_REF), and job.
+export function suiteKey(env) {
+  const ref = env?.GITHUB_WORKFLOW_REF;
+  if (!ref) return null;
+  return createHash('sha256').update(`${ref}|${env.GITHUB_JOB ?? ''}`).digest('hex').slice(0, 16);
+}
+
+// A new ticket's place: the best place of the live tickets of the same suite, or its own arrival.
+export function inheritedRank(tickets, key, at) {
+  let rank = at;
+  for (const t of tickets || []) if (key && t.key === key && place(t) < rank) rank = place(t);
+  return rank;
+}
+
+// How long a pass may wait: the PRs 6 h (the relay starts them again), the projects' suites without end.
+export function waitLimit(kind, env) {
+  const given = Number(env?.FACTORY_MACHINE_MAX_WAIT_MS);
+  if (env?.FACTORY_MACHINE_MAX_WAIT_MS && given > 0) return given;
+  return kind === 'pr' ? PR_MAX_WAIT_MS : Infinity;
+}
+
+// The workflow file of GITHUB_WORKFLOW_REF (owner/repo/<path>@<ref>), as GitHub writes a run's `path`.
+function workflowPath(ref) {
+  const at = ref.lastIndexOf('@');
+  return (at < 0 ? ref : ref.slice(0, at)).split('/').slice(2).join('/');
+}
+
+// Whether `run` (as GitHub gives it) is a newer, unfinished run of this very suite, in this repository.
+export function newerRun(own, run) {
+  if (!run || typeof run !== 'object' || !own?.GITHUB_WORKFLOW_REF || !own.GITHUB_REPOSITORY) return false;
+  const repo = String(run.repository?.full_name || '').toLowerCase();
+  return repo === String(own.GITHUB_REPOSITORY).toLowerCase()
+    && run.path === workflowPath(own.GITHUB_WORKFLOW_REF)
+    && Boolean(own.GITHUB_REF_NAME) && run.head_branch === own.GITHUB_REF_NAME
+    && Number.isInteger(run.run_number) && run.run_number > Number(own.GITHUB_RUN_NUMBER)
+    && run.status !== 'completed';
 }
 
 // ---------- the machine ----------
@@ -203,6 +259,44 @@ function goOn() {
   return 0;
 }
 
+// The project's settings for its own suites: its box unticked, or a public project, means no wait. Unreadable: wait.
+function noTurn(opts) {
+  try {
+    const config = JSON.parse(readFileSync(opts.config || 'factory.config.json', 'utf8'));
+    if (config?.reserveMachine === false) return 'The project does not reserve the machine: nothing to wait for.';
+  } catch { /* no readable settings: reserve */ }
+  try {
+    const event = process.env.GITHUB_EVENT_PATH && JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+    if (event?.repository?.private === false) return 'A public project: nothing to wait for.';
+  } catch { /* no readable event: reserve */ }
+  return null;
+}
+
+// Supersession: the calls to GitHub, with the job's own token (never printed).
+function github() {
+  const env = process.env;
+  const token = env.GITHUB_TOKEN;
+  const repo = env.GITHUB_REPOSITORY;
+  if (!token || !repo || !env.GITHUB_RUN_ID) return null;
+  const base = `${(env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '')}/repos/${repo}/actions/runs`;
+  const call = (path, method = 'GET') => fetch(`${base}/${path}`, {
+    method,
+    headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  return {
+    async isNewer(run) {
+      if (!/^\d+$/.test(String(run))) return false;
+      const res = await call(String(run));
+      return res.ok && newerRun(env, await res.json());
+    },
+    async cancelSelf() {
+      const res = await call(`${env.GITHUB_RUN_ID}/cancel`, 'POST');
+      return res.status >= 200 && res.status < 300;
+    },
+  };
+}
+
 function args(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -213,14 +307,18 @@ function args(argv) {
 
 async function reserve(opts) {
   const kind = opts.kind;
-  if (kind !== 'pr' && kind !== 'branch') { console.error('Usage: machine-turn.mjs reserve --kind pr|branch --label <text> [--hold-min <n>]'); return 2; }
+  if (!KINDS.has(kind)) { console.error('Usage: machine-turn.mjs reserve --kind pr|branch|deploy --label <text> [--hold-min <n>] [--config <path>]'); return 2; }
   if (process.env.RUNNER_ENVIRONMENT !== 'self-hosted') { say('Not on the dev server: nothing to reserve.'); return goOn(); }
   if (process.env.FACTORY_MACHINE_RESERVED === '1') { say('The machine is already reserved for this pass.'); return goOn(); }
+  if (kind !== 'pr') { const why = noTurn(opts); if (why) { say(why); return goOn(); } }
   if (!hasFlock()) { warn('flock is missing: the checks run without reserving the machine.'); return goOn(); }
   const holdMin = Number(opts['hold-min']) > 0 ? Number(opts['hold-min']) : DEFAULT_HOLD_MIN;
   const poll = Number(process.env.FACTORY_MACHINE_POLL_MS) > 0 ? Number(process.env.FACTORY_MACHINE_POLL_MS) : 3000;
-  const envWait = process.env.FACTORY_MACHINE_MAX_WAIT_MS;
-  const maxWait = envWait && Number(envWait) > 0 ? Number(envWait) : (kind === 'pr' ? PR_MAX_WAIT_MS : Infinity);
+  const maxWait = waitLimit(kind, process.env);
+  // Test only: time already waited, added to the measured wait (it can only make this process give up sooner).
+  const waited = Number(process.env.FACTORY_MACHINE_WAITED_MS) > 0 ? Number(process.env.FACTORY_MACHINE_WAITED_MS) : 0;
+  const grace = Number(process.env.FACTORY_MACHINE_CANCEL_GRACE_MS) > 0 ? Number(process.env.FACTORY_MACHINE_CANCEL_GRACE_MS) : DEFAULT_CANCEL_GRACE_MS;
+  const key = kind === 'pr' ? null : suiteKey(process.env);
   const p = paths(process.env.FACTORY_MACHINE_LOCK || DEFAULT_LOCK);
 
   let lockFd;
@@ -229,20 +327,78 @@ async function reserve(opts) {
   const id = `${at}-${process.pid}`;
   try {
     lockFd = prepare(p);
-    ticket = lockedFile(p.queue, id, { id, kind, label: String(opts.label ?? ''), at, since: new Date(at).toISOString() });
+    const data = { id, kind, label: String(opts.label ?? ''), at, since: new Date(at).toISOString() };
+    if (key) Object.assign(data, { key, run: String(process.env.GITHUB_RUN_ID || ''), rank: inheritedRank(tickets(p), key, at) });
+    ticket = { ...lockedFile(p.queue, id, data), data };
   } catch {
     warn('The machine cannot be reserved from this account (folder not writable): the checks run without reserving it.');
     return goOn();
   }
 
+  // Rewrites this ticket (marked superseded or not): a new locked file moved in place, then the old one let go.
+  const mark = (superseded) => {
+    const data = { ...ticket.data, superseded };
+    if (!superseded) delete data.superseded;
+    const next = lockedFile(p.queue, id, data);
+    closeSync(ticket.fd);
+    ticket = { ...next, data };
+  };
+
+  const gh = key ? github() : null;
+  const checked = new Map(); // ticket id -> { newer, at }
+  const asked = new Set(); // the newer tickets this run already asked GitHub about
+  let cancelledAt = 0;
+  // A newer, real run of this suite waits too: this one asks GitHub to stop it (once per newer run).
+  const supersede = async (line) => {
+    for (const t of line) {
+      if (t.key !== key || t.id === id || !(t.at > at) || t.superseded || asked.has(t.id)) continue;
+      const known = checked.get(t.id);
+      let newer = known?.newer;
+      if (!known || (!known.newer && Date.now() - known.at >= RECHECK_MS)) {
+        try { newer = await gh.isNewer(t.run); } catch { newer = false; }
+        checked.set(t.id, { newer, at: Date.now() });
+      }
+      if (!newer) continue;
+      asked.add(t.id);
+      // Said and marked before asking: GitHub may stop this process as soon as it accepts.
+      githubFile('GITHUB_OUTPUT', ['superseded=true']);
+      try { mark(true); } catch { /* the old ticket stays: the newer one is ahead of it anyway */ }
+      let ok = false;
+      try { ok = await gh.cancelSelf(); } catch { ok = false; }
+      if (ok) {
+        say('A newer run of this suite waits: this run steps aside and is being cancelled.');
+        cancelledAt = Date.now();
+        return;
+      }
+      githubFile('GITHUB_OUTPUT', ['superseded=false']);
+      say('A newer run of this suite waits, but this run could not be stopped: it stays in line and tests after it.');
+    }
+  };
+
   const night = nightReader();
   let saidAt = 0;
   for (;;) {
-    const line = tickets(p);
-    const mixed = line.some((t) => t.kind === 'branch') && line.some((t) => t.kind === 'pr');
+    let line = tickets(p);
+    if (gh && !cancelledAt) {
+      await supersede(line);
+      line = tickets(p);
+    }
+    if (cancelledAt) {
+      // Cancelled: never takes the machine, unless GitHub never stops it; then back in line, to test later.
+      if (Date.now() - cancelledAt < grace) { await sleep(poll); continue; }
+      cancelledAt = 0;
+      githubFile('GITHUB_OUTPUT', ['superseded=false']);
+      say('This run was not stopped: it goes back in line and tests later.');
+    }
+    if (ticket.data.superseded) {
+      // Back in line (tried again at each poll if the ticket could not be rewritten).
+      try { mark(false); } catch { await sleep(poll); continue; }
+      line = tickets(p);
+    }
+    const mixed = line.some((t) => t.kind === 'branch') && line.some(prRank);
     const isNow = mixed ? isNight(new Date(), await night()) : true;
-    if (nextInLine(line, isNow) === id && tryLock(lockFd)) break;
-    if (Date.now() - at > maxWait) {
+    if (nextInLine(line, isNow) === id && !ticket.data.superseded && tryLock(lockFd)) break;
+    if (Date.now() - at + waited > maxWait) {
       try { unlinkSync(ticket.file); } catch { /* gone */ }
       closeSync(ticket.fd);
       githubFile('GITHUB_OUTPUT', ['gaveup=true']);
@@ -252,7 +408,8 @@ async function reserve(opts) {
     if (Date.now() - saidAt >= SAY_WAITING_MS) {
       saidAt = Date.now();
       const holder = holderOf(p);
-      say(`Waiting for the machine (${line.length} in line${holder ? `, held by a ${holder.kind === 'pr' ? 'PR' : 'branch suite'}` : ''}).`);
+      const what = { pr: 'PR', deploy: 'suite before going live' }[holder?.kind] || 'branch suite';
+      say(`Waiting for the machine (${line.length} in line${holder ? `, held by a ${what}` : ''}).`);
     }
     await sleep(poll);
   }
@@ -329,7 +486,7 @@ async function release() {
 function status() {
   const p = paths(process.env.FACTORY_MACHINE_LOCK || DEFAULT_LOCK);
   const h = holderOf(p);
-  const queue = tickets(p).sort(byArrival).map(({ id, kind, label, since }) => ({ id, kind, label, since }));
+  const queue = tickets(p).sort(byArrival).map(({ id, kind, label, since, superseded }) => ({ id, kind, label, since, ...(superseded ? { superseded } : {}) }));
   console.log(JSON.stringify({ holder: h ? { id: h.id, kind: h.kind, label: h.label, since: h.since, pid: h.pid } : null, queue }));
   return 0;
 }
