@@ -36,3 +36,9 @@
 {"t":"2026-12-10T13:11:52.114Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 2","copy":true,"id":"toolu_01UVQCXFVJMvgMk94aoN7gWT"}
 {"t":"2026-12-10T13:12:01.785Z","kind":"skill","name":"test-driven-development","id":"toolu_01JGGZmAeDeZPufYGz6CFZRM"}
 {"t":"2026-12-10T13:12:20.322Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^not ok|^# (tests|pass|fail)\"; npm run lint 2>&1 | grep -iE \"error|warn\" | head -5; npm run typecheck 2>&1 | grep -iE \"error\" | head -5","ok":true,"id":"toolu_01Amg1fZNF6cjs5gFuFqvBMj"}
+{"t":"2026-12-10T13:14:05.421Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… { test } from 'node:test';\",\"import { describe, test } from 'node:test';\",1)\ns=…  measure, inventory, plan, removeAll, ownerDuplicates,\\n\",\"  measure, inventory, plan, re","ok":false,"id":"toolu_01XBp2d1aAAkHSRkFFc8CCLU"}
+{"t":"2026-12-10T13:14:59.861Z","kind":"test","cmd":"node --test test/server-cleanup.test.mjs 2>&1 | tail -30","ok":false,"id":"toolu_01GZVt6ATV54USwLhQTJtaER"}
+{"t":"2026-12-10T13:15:04.031Z","kind":"test","cmd":"cp scripts/server-cleanup.mjs /tmp/claude-0/-home-user-factory/ad2f3c58-6251-5d83-849b-180688a3763b/scratchpad/sc-orig.mjs && printf '\\nconst todo = () => { throw new Error(\"todo\"); };\\nexport const C","ok":false,"id":"toolu_018LsNDLRgUrzxsLsUvTJLJj"}
+{"t":"2026-12-10T13:17:11.760Z","kind":"test","cmd":"node --check scripts/server-cleanup.mjs && node --test test/server-cleanup.test.mjs 2>&1 | grep -E \"^# (pass|fail)|not ok|error:|expected|actual\" | head -40","ok":true,"id":"toolu_016cv5SVVEqLuXRowcqYmq5J"}
+{"t":"2026-12-10T13:20:43.695Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" | head -20","ok":true,"id":"toolu_01VANF9wTh1m38bRifCakai3"}
+{"t":"2026-12-10T13:21:20.787Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 2","id":"toolu_01XEXcdcn4C4UcCtgsxoHQGE"}
