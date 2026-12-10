@@ -44,8 +44,9 @@ function stub(dir, name, script) {
   chmodSync(join(dir, name), 0o755);
 }
 
-// Runs the « Chat server » step of the real workflow with fake pip, modal and python.
-function runChatServerStep(key, { deployFails = false } = {}) {
+// Runs the « Chat server » step of the real workflow with fake pip, modal and python. The fakes print the address on
+// stdout and on stderr (as a Modal error or a Python traceback would), so any output that reaches the log shows up.
+function runChatServerStep(key, { deployFails = false, pythonFails = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'chat-key-'));
   try {
     const bin = join(dir, 'bin');
@@ -57,11 +58,15 @@ function runChatServerStep(key, { deployFails = false } = {}) {
     stub(bin, 'pip', 'exit 0');
     stub(bin, 'modal', [
       `echo "$*" >> '${calls}'`,
+      // `modal secret create` runs before the key is used: only the commands that see the label print it.
+      `[ "$1" = secret ] || echo "modal: ${url}" >&2`,
       'if [ "$1" = deploy ]; then',
-      deployFails ? '  exit 1' : `  echo "Created web function web => ${url}"`,
+      deployFails ? `  echo "Error: invalid label chat-$FACTORY_CHAT_KEY" >&2; exit 1` : `  echo "Created web function web => ${url}"`,
       'fi',
     ].join('\n'));
-    stub(bin, 'python', `echo "${url}"`);
+    stub(bin, 'python', pythonFails
+      ? `echo "Traceback: no web function at ${url}" >&2; exit 1`
+      : `echo "warning: ${url}" >&2; echo "${url}"`);
     const script = join(dir, 'step.sh');
     writeFileSync(script, runBlock(read(PAGES), 'Chat server'));
     const r = spawnSync('bash', ['-e', script], {
@@ -113,6 +118,18 @@ test('without a key the step deploys no address', () => {
   assert.match(r.calls, /^app stop factory-chat$/m);
   assert.deepEqual(r.json, { template: null });
   assert.ok(!r.output.includes('modal.run'));
+});
+
+test('a failed keyed deploy stops the old server and publishes no address', () => {
+  for (const fails of [{ deployFails: true }, { pythonFails: true }]) {
+    const r = runChatServerStep(KEY, fails);
+    assert.notEqual(r.status, 0, `${JSON.stringify(fails)}: the step must fail`);
+    assert.match(r.output, /::error::/);
+    assert.ok(!r.output.includes(KEY), `${JSON.stringify(fails)}: the key is in the log`);
+    assert.ok(!r.output.includes('modal.run'), `${JSON.stringify(fails)}: the address is in the log`);
+    assert.match(r.calls, /^app stop factory-chat$/m);
+    assert.deepEqual(r.json, { template: null });
+  }
 });
 
 function runAddressCheck(json) {

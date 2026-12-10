@@ -56,20 +56,27 @@ jobs:
           pip install -q modal==1.6.3
           modal secret create factory-chat "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN" "OWNER=$OWNER" --force > /dev/null
           cd server/chat
-          # Modal prints the address it deploys: its output stays out of the log.
+          # Modal and Python may print the address (or the label « chat-<key> ») on stdout or stderr, cut or changed so
+          # that GitHub would not mask it: their output never reaches the log, a fixed sentence says what failed.
+          # A failed deploy stops the server, so an old address never stays up.
+          failed() {
+            modal app stop factory-chat > /dev/null 2>&1 || true
+            printf '{ "template": null }\n' > "$json"
+            echo "::error::$1"
+            exit 1
+          }
           if [ -z "${FACTORY_CHAT_KEY:-}" ]; then
             # Without a key the app has no web endpoint; if even that fails, stop the old one rather than leave it up.
-            modal deploy app.py > /dev/null || modal app stop factory-chat
+            modal deploy app.py > /dev/null 2>&1 || modal app stop factory-chat > /dev/null 2>&1
             printf '{ "template": null }\n' > "$json"
             exit 0
           fi
-          modal deploy app.py > /dev/null
-          url=$(python -c "import modal; print(modal.Function.from_name('factory-chat', 'web').get_web_url())")
+          modal deploy app.py > /dev/null 2>&1 || failed "La mise en ligne du serveur de discussion a échoué : il est arrêté."
+          url=$(python -c "import modal; print(modal.Function.from_name('factory-chat', 'web').get_web_url())" 2> /dev/null) \
+            || failed "L'adresse du serveur de discussion est illisible : il est arrêté."
           template="${url//$FACTORY_CHAT_KEY/\{key\}}"
           if [[ "$template" != *"{key}"* ]] || [[ "$template" == *"$FACTORY_CHAT_KEY"* ]]; then
-            printf '{ "template": null }\n' > "$json"
-            echo "::error::L'adresse du serveur de discussion ne contient pas sa clé : elle n'est pas publiée."
-            exit 1
+            failed "L'adresse du serveur de discussion ne contient pas sa clé : elle n'est pas publiée."
           fi
           printf '{ "template": "%s" }\n' "$template" > "$json"
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
