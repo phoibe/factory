@@ -68,3 +68,12 @@ test('l\'aide et la demande d\'alignement disent les mêmes étapes', () => {
   assert.doesNotMatch(guide, /peut encore se glisser/);
   assert.doesNotMatch(guide, /pulsar/i, 'no project named in the help');
 });
+
+test('le modèle de l\'aide et la demande d\'alignement ne laissent pas le jeton au code testé', () => {
+  const { steps: list } = steps(block);
+  const checkouts = list.filter((s) => /actions\/checkout@/.test(s));
+  assert.ok(checkouts.length, 'the block checks the code out');
+  for (const c of checkouts) assert.match(c, /persist-credentials: false/, 'the checkout keeps no token in .git/config');
+  const body = alignBody([{ name: 'Tests', file: 'tests.yml', branch: 'main' }]);
+  assert.ok(body.includes('persist-credentials: false'), 'the card asks for a checkout without the token');
+});

@@ -28,7 +28,7 @@ export function alignBody(suites) {
     '- The suite a deployment waits on (the tests that run before going live) uses `--kind deploy` instead of `--kind branch`.',
     '- A workflow that tests nothing (a deployment, a preview, a dev environment refresh) is left unchanged: add its file name to `nonTestWorkflows` in `factory.config.json` (for example `"nonTestWorkflows": ["deploy.yml"]`).',
     '- The job gets `timeout-minutes: 2880` (the wait for the turn has no limit); the test steps keep their own limits (`timeout-minutes` on the steps).',
-    '- The job gets `permissions: actions: write` (keeping the permissions it needs, `contents: read` at least), and `GITHUB_TOKEN: ${{ github.token }}` goes in the `env` of the `Machine turn` step only.',
+    '- The job gets `permissions: actions: write` (keeping the permissions it needs, `contents: read` at least), and `GITHUB_TOKEN: ${{ github.token }}` goes in the `env` of the `Machine turn` step only: never in the job\'s `env` nor in a test step, and the job\'s `actions/checkout` gets `with: persist-credentials: false`, so the tested code finds no token.',
     '- If this project has its own lock for its suites, keep it as a memory guard but skip waiting on it when `FACTORY_MACHINE_RESERVED=1`.',
     '- Acceptance: the next run of each suite shows the `Machine turn` step, and the warning in « Paramètres » is gone.'].join('\n');
 }

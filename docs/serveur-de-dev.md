@@ -440,6 +440,8 @@ jobs:
       actions: write # pour annuler ce lancement si un plus récent de la même suite attend
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false # le code testé ne trouve aucun jeton dans .git/config
       - name: Machine turn
         id: turn
         env:
@@ -470,6 +472,9 @@ jobs:
   - Héritage : une fois la machine prise, `FACTORY_MACHINE_RESERVED=1` est posée pour les étapes suivantes. Un projet
     qui a sa propre réservation pour ses suites la garde comme garde-fou de mémoire mais n'y attend plus quand cette
     variable vaut 1.
+  - Jeton : le jeton de la tâche (qui peut annuler des lancements) ne va qu'à l'étape `Machine turn`, jamais dans
+    l'`env` de la tâche ni dans une étape de test ; le checkout garde `persist-credentials: false`, et le gardien de
+    la machine, qui vit pendant les tests, ne reçoit aucune variable de jeton : le code testé n'en trouve aucun.
   - Ce qui ne teste rien : un workflow de mise en ligne, d'aperçu ou de remise à jour d'un environnement de dev reste
     tel quel, et son nom de fichier va dans `nonTestWorkflows` de `factory.config.json` (par exemple
     `"nonTestWorkflows": ["deploy.yml"]`) : il n'attend pas et n'est jamais signalé.

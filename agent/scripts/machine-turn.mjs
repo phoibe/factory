@@ -429,7 +429,7 @@ async function reserve(opts) {
     readable(holderFd);
     if (!tryLock(holderFd)) throw new Error('cannot lock the holder file');
     child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'hold', '--file', file, '--owner', String(owner || ''), '--hold-min', String(holdMin), '--poll', String(poll)], {
-      detached: true, stdio: ['ignore', 'ignore', 'ignore', lockFd, holderFd],
+      detached: true, stdio: ['ignore', 'ignore', 'ignore', lockFd, holderFd], env: holderEnv(process.env),
     });
     if (!child.pid) throw new Error('cannot start the holder');
     child.unref();
@@ -451,6 +451,12 @@ async function reserve(opts) {
   githubFile('GITHUB_ENV', ['FACTORY_MACHINE_RESERVED=1', `FACTORY_MACHINE_HOLDER=${holder}`]);
   say(`Machine reserved after ${Math.round((Date.now() - at) / 1000)} s.`);
   return 0;
+}
+
+// The holder outlives this step, as the same user as the tests: it gets no token (GITHUB_TOKEN, GH_TOKEN,
+// ACTIONS_RUNTIME_TOKEN…), nor any other secret-looking variable, that the project's code could read from /proc.
+export function holderEnv(env) {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/TOKEN|SECRET|PASSWORD|_KEY$|^GH_|^ACTIONS_/i.test(k)));
 }
 
 // The detached holder: it keeps the descriptors it was given (the machine lock, its holder file) until it ends.

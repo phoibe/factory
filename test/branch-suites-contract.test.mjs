@@ -409,3 +409,16 @@ test('case décochée, projet public : rien n\'attend', NEEDS_FLOCK, async () =>
   assert.ok(reserved(priv));
   await m.release(priv);
 });
+
+test('le gardien de la machine ne garde aucun jeton de la tâche', NEEDS_FLOCK, async () => {
+  const m = await machine();
+  const tokens = { GH_TOKEN: 'gh-token-secret', ACTIONS_RUNTIME_TOKEN: 'runtime-secret', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'oidc-secret', FACTORY_TOKEN: 'factory-secret' };
+  const r = await m.suite('branch', 20, tokens).done;
+  assert.ok(reserved(r));
+  assert.ok(r.holder, 'a holder pid');
+  // The holder lives the whole test step, as the same user: its environment must carry nothing to steal.
+  const environ = readFileSync(`/proc/${r.holder}/environ`, 'utf8');
+  for (const secret of ['job-token-secret', ...Object.values(tokens)]) assert.ok(!environ.includes(secret), `no ${secret} in the holder's environment`);
+  assert.doesNotMatch(environ, /(^|\0)[A-Z_]*TOKEN=/, 'no token variable at all');
+  await m.release(r);
+});
