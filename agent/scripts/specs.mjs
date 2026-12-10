@@ -31,6 +31,54 @@ export const trusted = (c, owner) => {
   return Boolean(login) && (login === String(owner).toLowerCase() || ['github-actions[bot]', 'claude[bot]'].includes(login)
     || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c?.author_association));
 };
+
+// Issue #738: on an organisation's project, a member or collaborator counts only when GitHub says they can write
+// (write, maintain, admin); read, triage, none or no answer never do. Same rule as scripts/lib/trust.mjs.
+export const READ_ONLY = 'READ_ONLY';
+const WRITE_ROLES = ['admin', 'maintain', 'write'];
+export const canWrite = (answer) => WRITE_ROLES.includes(answer?.permission) || WRITE_ROLES.includes(answer?.role_name);
+
+// The question « can this person write in the project? », asked of GitHub through `getJson(path)`. Lazy: nothing is read
+// before the first question. A personal project (owner of type User) asks nothing: everyone it lists can write. A failed
+// repository read counts as an organisation; a failed permission read (404: not a collaborator) never trusts. Answers are
+// kept for this check only (one script process = one pass).
+export function writerCheck(getJson, repo, { project } = {}) {
+  let personal = null;
+  const answers = new Map();
+  return (login) => {
+    if (personal === null) {
+      let info = project;
+      if (info === undefined) { try { info = getJson(`repos/${repo}`); } catch { info = null; } }
+      personal = info?.owner?.type === 'User';
+    }
+    if (personal) return true;
+    const key = String(login).toLowerCase();
+    if (!answers.has(key)) {
+      let ok = false;
+      try { ok = canWrite(getJson(`repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`)); } catch { ok = false; }
+      answers.set(key, ok);
+    }
+    return answers.get(key);
+  };
+}
+
+const isBotUser = (user) => user?.type === 'Bot' || /\[bot\]$/i.test(String(user?.login || ''));
+// An item (or a flat list of them) whose author is a member or collaborator who cannot write comes back as a copy with
+// `author_association: READ_ONLY`, so trusted() sees an outsider. The owner, bots and other associations are never asked
+// about. Never mutates: the same reference comes back when nothing changed.
+export function writersOnly(items, owner, isWriter) {
+  if (Array.isArray(items)) {
+    let changed = false;
+    const out = items.map((v) => { const c = writersOnly(v, owner, isWriter); if (c !== v) changed = true; return c; });
+    return changed ? out : items;
+  }
+  if (!items || typeof items !== 'object') return items;
+  const login = String(items.user?.login || '');
+  if (!login || !['MEMBER', 'COLLABORATOR'].includes(items.author_association)) return items;
+  if (login.toLowerCase() === String(owner).toLowerCase() || isBotUser(items.user)) return items;
+  return isWriter(login) ? items : { ...items, author_association: READ_ONLY };
+}
+
 export function latestSpec(comments, owner = null) {
   return [...(comments || [])].filter((c) => /^<!-- factory-spec -->\s*$/m.test(String(c.body || '')))
     .filter((c) => owner == null || trusted(c, owner)).at(-1) || null;
