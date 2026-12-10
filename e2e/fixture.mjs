@@ -61,7 +61,19 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // `names`: full name → the repository name GitHub gives in the list (the name the panel shows).
 // `chatServer.down` (read at each request): the chat server is unreachable, each `/chat` call is recorded in
 // `chatCalls` then refused. `chatServer.saveDelay`: ms GitHub takes to answer a write of the `factory-chat` branch.
-export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {} }, journey) {
+// `chatKey` (issue #737, used with `chatServer`, read at each request): the chat server's secret key, kept in the
+// `github-pages` environment of phoibe/factory. { value: the variable FACTORY_CHAT_KEY (null: none, GitHub answers 404),
+// deployed: the key the chat server was deployed with (default: `value`; null: chat-server.json has no template),
+// right: the token « test » may read and write it (default true), down: GitHub answers 502 to all of it,
+// conflict: another device's key, created first (the panel's creation gets a 409 and the variable becomes it),
+// secretStale: the secret is older than the variable }. chat-server.json is `{ template: '<chat server>/{key}' }`, or
+// `{ template: null }` while `deployed` is null; the chat server answers only under `/<deployed>/…` (any other path is
+// refused like an unknown Modal host). The variable, its list, the secrets' public key and metadata, the writes of
+// the variable and the secret, and pages.yml's dispatch answer 403 to any token but « test » and « github_pat_neuf »
+// (« test » too with `right: false`); writes go to `writes`. The journey gets `chatKey` (with its defaults) to change on
+// the way. `chatCalls[i].url`: the address each message was sent to (recorded even where it is refused).
+// « github_pat_autre » (account `x`) is also a full token of the panel: it signs in, and the key is not its to read.
+export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {} }, journey) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     try {
@@ -76,6 +88,14 @@ export async function withPanel({ root = null, issues = [], token = true, files 
   const reads = [];
   const probes = [];
   let chatHttp = null;
+  // Issue #737: the chat key, completed in place so the journey's object stays the one the fakes read.
+  const key = Object.assign(chatKey, { value: 'ab'.repeat(16), right: true, down: false, conflict: null, secretStale: false, ...chatKey });
+  if (!('deployed' in chatKey)) key.deployed = key.value;
+  const keyDates = { variable: new Date(Date.now() - 3_600_000).toISOString() };
+  // No secret yet without a variable (a first device, a key erased by hand).
+  keyDates.secret = key.value == null ? null : new Date(Date.parse(keyDates.variable) + (key.secretStale ? -60_000 : 60_000)).toISOString();
+  const chatFile = (CHAT) => (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ template: key.deployed == null ? null : `${CHAT}/{key}` }) });
+  const underKey = (path) => key.deployed != null && path.startsWith(`/${key.deployed}/`);
   try {
     const context = await browser.newContext(device); // e.g. { hasTouch: true, isMobile: true } for a phone
     if (token) await context.addInitScript(() => localStorage.setItem('factory.token', 'test'));
@@ -94,11 +114,13 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       // A real server: each step reaches the panel at its time.
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' };
       chatHttp = createServer(async (req, res) => {
-        if (req.method === 'OPTIONS' || !req.url.endsWith('/chat')) return res.writeHead(req.url.endsWith('/health') ? 200 : 204, cors).end();
+        const known = underKey(req.url);
+        if (req.method === 'OPTIONS' || !req.url.endsWith('/chat')) return known ? res.writeHead(req.url.endsWith('/health') ? 200 : 204, cors).end() : req.socket.destroy();
         let raw = '';
         for await (const chunk of req) raw += chunk;
         const { conversation, message, openRequests } = JSON.parse(raw);
-        chatCalls.push({ token: req.headers.authorization, message, openRequests });
+        chatCalls.push({ token: req.headers.authorization, message, openRequests, url: `http://localhost:${chatHttp.address().port}${req.url}` });
+        if (!known) return req.socket.destroy();
         if (chatServer.down) return req.socket.destroy();
         res.writeHead(200, { ...cors, 'content-type': 'application/x-ndjson' });
         for (const [ms, event] of chatServer.steps) {
@@ -110,16 +132,19 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       }).listen(0);
       await new Promise((r) => chatHttp.once('listening', r));
       const CHAT = `http://localhost:${chatHttp.address().port}`;
-      await page.route('**/chat-server.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ url: CHAT }) }));
+      await page.route('**/chat-server.json', chatFile(CHAT));
     } else if (chatServer) {
       const CHAT = 'http://localhost:7777';
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' };
-      await page.route('**/chat-server.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ url: CHAT }) }));
+      await page.route('**/chat-server.json', chatFile(CHAT));
       await page.route(`${CHAT}/**`, async (route) => {
         const req = route.request();
-        if (req.method() === 'OPTIONS' || !req.url().endsWith('/chat')) return route.fulfill({ status: 204, headers: cors });
+        const known = underKey(new URL(req.url()).pathname);
+        if (req.method() === 'OPTIONS' || !req.url().endsWith('/chat')) return known ? route.fulfill({ status: 204, headers: cors }) : route.abort('connectionrefused');
         const { conversation, message, openRequests } = req.postDataJSON();
-        chatCalls.push({ token: req.headers().authorization, message, openRequests });
+        chatCalls.push({ token: req.headers().authorization, message, openRequests, url: req.url() });
+        // An address the chat server was not deployed with: Modal knows no such host.
+        if (!known) return route.abort('connectionrefused');
         if (chatServer.down) return route.abort('connectionrefused');
         if (chatServer.refuse) return route.fulfill({ status: chatServer.refuse, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({ error: 'Jeton refusé par GitHub.', ...(chatServer.code ? { code: chatServer.code } : {}) }) });
         if (chatServer.delay) await new Promise((r) => setTimeout(r, chatServer.delay));
@@ -147,13 +172,39 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (req.method() === 'GET') reads.push(path);
       const auth = req.headers().authorization;
       if (path === '/user') {
-        const login = { 'Bearer test': 'o', 'Bearer github_pat_lecture': 'o', 'Bearer github_pat_ecriture': 'o', 'Bearer github_pat_actions': 'o', 'Bearer github_pat_scopes': 'o', 'Bearer github_pat_autre': 'x' }[auth];
+        const login = { 'Bearer test': 'o', 'Bearer github_pat_lecture': 'o', 'Bearer github_pat_ecriture': 'o', 'Bearer github_pat_actions': 'o', 'Bearer github_pat_scopes': 'o', 'Bearer github_pat_autre': 'x', 'Bearer github_pat_neuf': 'o' }[auth];
         const scope = scopes[String(auth).replace(/^Bearer /, '')];
         if (login && scope !== undefined) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-oauth-scopes': scope, 'access-control-expose-headers': 'X-OAuth-Scopes' }, body: JSON.stringify({ login }) });
         if (auth === 'Bearer github_pat_scopes') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-oauth-scopes': 'repo', 'access-control-expose-headers': 'X-OAuth-Scopes' }, body: JSON.stringify({ login }) });
         // As the real GitHub: a fine-grained token gets an empty X-OAuth-Scopes.
         if (auth === 'Bearer github_pat_lecture') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-oauth-scopes': '', 'access-control-expose-headers': 'X-OAuth-Scopes' }, body: JSON.stringify({ login }) });
         return login ? json({ login }) : json({ message: 'Bad credentials' }, 401);
+      }
+      // Issue #737: the chat key in the `github-pages` environment of the factory, and the redeploy it asks for.
+      const env = '/repos/phoibe/factory/environments/github-pages';
+      if (chatServer && (path.startsWith(`${env}/`) || path === '/repos/phoibe/factory/actions/workflows/pages.yml/dispatches')) {
+        const body = req.method() === 'GET' ? null : req.postDataJSON?.() ?? null;
+        if (body) writes.push({ method: req.method(), path, body });
+        if (key.down) return json({ message: 'Bad Gateway' }, 502);
+        const allowed = (auth === 'Bearer test' && key.right) || auth === 'Bearer github_pat_neuf';
+        if (!allowed) return route.fulfill({ status: 403, contentType: 'application/json', headers: { 'x-accepted-github-permissions': 'environments=write', 'access-control-expose-headers': 'X-Accepted-GitHub-Permissions' }, body: JSON.stringify({ message: 'Resource not accessible by personal access token' }) });
+        const variable = `${env}/variables/FACTORY_CHAT_KEY`, secret = `${env}/secrets/FACTORY_CHAT_KEY`;
+        const m = req.method();
+        if (m === 'GET' && path === variable) return key.value == null ? json({ message: 'Not Found' }, 404) : json({ name: 'FACTORY_CHAT_KEY', value: key.value, created_at: keyDates.variable, updated_at: keyDates.variable });
+        if (m === 'GET' && path === `${env}/variables`) return json({ total_count: key.value == null ? 0 : 1, variables: [] });
+        if (m === 'GET' && path === `${env}/secrets/public-key`) return json({ key_id: '3380204578043523366', key: 'E75P6uryBMf9M1j8nAByGIHRdCeBKCJ+xnTzf3/pe20=' });
+        if (m === 'GET' && path === secret) return keyDates.secret == null ? json({ message: 'Not Found' }, 404) : json({ name: 'FACTORY_CHAT_KEY', created_at: keyDates.secret, updated_at: keyDates.secret });
+        if (m === 'POST' && path === `${env}/variables`) {
+          if (key.value != null) return json({ message: 'Already exists' }, 409);
+          if (key.conflict) { key.value = key.conflict; return json({ message: 'Already exists' }, 409); }
+          key.value = body.value;
+          keyDates.variable = new Date().toISOString();
+          return route.fulfill({ status: 201, contentType: 'application/json', body: '{}' });
+        }
+        if (m === 'PATCH' && path === variable) { key.value = body.value; keyDates.variable = new Date().toISOString(); return route.fulfill({ status: 204 }); }
+        if (m === 'PUT' && path === secret) { keyDates.secret = new Date(Date.now() + 1000).toISOString(); return route.fulfill({ status: 201, contentType: 'application/json', body: '{}' }); }
+        if (m === 'POST' && path.endsWith('/dispatches')) return route.fulfill({ status: 204 });
+        return json({ message: 'Not Found' }, 404);
       }
       // The last commit of the project, as GitHub gives it with the `sha` media type (the commit-status probe uses it).
       if (req.method() === 'GET' && path === '/repos/o/r/commits/HEAD' && req.headers().accept === 'application/vnd.github.sha') {
@@ -169,7 +220,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         return json({ message: 'probe' }, writer ? 422 : 403);
       }
       // The panel reads with the read token only to check it can see the project.
-      if (chatServer && auth !== 'Bearer test') {
+      if (chatServer && !['Bearer test', 'Bearer github_pat_neuf', 'Bearer github_pat_autre'].includes(auth)) {
         if (req.method() === 'GET' && path === '/repos/o/r/contents/factory.config.json') return json({ content: Buffer.from(JSON.stringify(config)).toString('base64'), encoding: 'base64', sha: 's' });
         return json({ message: 'Resource not accessible by personal access token' }, 403);
       }
@@ -323,7 +374,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (/^\/repos\/[^/]+\/[^/]+\/contents\//.test(path)) return json({ message: 'Not Found' }, 404);
       return json([]);
     });
-    await journey({ page, writes, gaugeAsks, reads, probes, chatCalls, chatBranch, context, browser, url: `http://localhost:${server.address().port}/` });
+    await journey({ page, writes, gaugeAsks, reads, probes, chatCalls, chatBranch, chatKey: key, context, browser, url: `http://localhost:${server.address().port}/` });
   } finally {
     await browser.close();
     server.close();
