@@ -13,7 +13,7 @@ import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
 import { isTickRun } from './lib/tick.mjs';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -81,16 +81,19 @@ const parseLabels = (value) => { try { const l = JSON.parse(value); return Array
 
 // `keyApi`: null without the key, else { repos() -> { ok, status, repos, expires }, request(method, path, body) }.
 // `store`: the status branch ({ read(path), write(path, json) }). Returns { status, alerts }; status null when GitHub
-// did not answer (nothing is changed then: the next check tries again).
+// did not answer (nothing is changed then: the next check tries again). `disk`: the raw text of the FACTORY_DEV_DISK
+// variable (the dev server's free space), undefined when it is not set.
 // `stableScript`: reads scripts/dev-server.sh on the factory's stable branch (what the owner's install command
 // downloads; text, or null when missing). A project is « à sécuriser », and the one-time alert sent, only once that
 // script can install key runners: right after a merge it cannot yet. Any doubt (unreadable, missing) = not ready.
-export async function checkRunners({ keyApi, store, topic, stableScript = async () => null, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
+export async function checkRunners({ keyApi, store, topic, disk, stableScript = async () => null, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
   const settings = readSettings(await store.read('settings.json'));
   const prev = await store.read('status.json');
   const next = { checkedAt: new Date(now()).toISOString(), key: 'missing', general: settings.machine, labels: settings.labels, projects: {} };
   const names = {};
   const budget = { polls: 3 * STOP_POLLS };
+  // Decided before the projects, and also without the key: the owner hears about a full server either way.
+  next.disk = diskStep(prev?.disk, readDisk(disk, now()));
   if (keyApi) {
     const listed = await keyApi.repos();
     if (!listed.ok && ![401, 403].includes(listed.status)) {
@@ -135,13 +138,22 @@ export async function checkRunners({ keyApi, store, topic, stableScript = async 
           log(`${k}: runners unreadable (${code}), counted offline`);
         }
       }
-      const { machine, reason } = decideMachine({ isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok', online });
+      const { machine, reason } = decideMachine({ isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok', online, full: next.disk.full });
       const { onServer, toSecure } = decideKeys({
         isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok',
         codeRegistered: registeredRunners(runners, settings.labels), keysRegistered: registeredRunners(runners, [KEY_LABEL]), keysOnline: onlineRunners(runners, [KEY_LABEL]),
+        // Almost full: the key runners are on the same disk, so their jobs go to GitHub too.
+        ...(next.disk.full ? { keysOnline: 0 } : {}),
       });
+      // `keysFull`: the key runners are online and would take the key jobs, but the server is almost full. They finish
+      // what they hold, so nothing waiting on them is cancelled. (`reason` is full or offline exactly when the project
+      // wants the server, is private and the key works: decideKeys' own conditions.)
+      const keysFull = next.disk.full && ['full', 'offline'].includes(reason) && onlineRunners(runners, [KEY_LABEL]) > 0;
       const flagged = toSecure && (await canInstallKeys());
       const entry = { machine, reason, online, keys: onServer, ...(flagged ? { toSecure: true } : {}), since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
+      if (keysFull) entry.keysFull = true;
+      // Back from an outage but almost full: « de nouveau en ligne » waits until the jobs return (alertsFor).
+      if (reason === 'full' && (was.reason === 'offline' || was.outage)) entry.outage = true;
       let rerun = was.rerun || [];
       const moveStuck = async (labels, pick) => {
         const cancelled = await cancelStuck(api, r, labels, k, log, pick);
@@ -158,7 +170,15 @@ export async function checkRunners({ keyApi, store, topic, stableScript = async 
           // Also when the last check stopped halfway through the switch: the stuck runs are looked for again.
           if (current !== null) await api('DELETE', `/repos/${r}/actions/variables/${RUNS_ON_VAR}`);
           log(`${k}: now on GitHub's machines (${reason})`);
-          await moveStuck((current && parseLabels(current)) || settings.labels);
+          // Almost full: the server is fine and finishes what it holds, so nothing is cancelled.
+          if (reason !== 'full') {
+            await moveStuck((current && parseLabels(current)) || settings.labels);
+          }
+        } else if (was.reason === 'full' && reason !== 'full') {
+          // Almost full, then off (or set to GitHub): no variable is left, but the runs queued on the server before
+          // the switch to GitHub are stuck there now.
+          log(`${k}: now on GitHub's machines (${reason})`);
+          await moveStuck(settings.labels);
         }
         // The key runners: the jobs holding a key go to them only while they are online, whatever the code family does.
         const keysVar = (await api('GET', `/repos/${r}/actions/variables/${KEYS_VAR}`))?.value ?? null;
@@ -170,6 +190,13 @@ export async function checkRunners({ keyApi, store, topic, stableScript = async 
           // Also when the last check stopped halfway through: the runs waiting on the key runners are looked for again.
           if (keysVar !== null) await api('DELETE', `/repos/${r}/actions/variables/${KEYS_VAR}`);
           if (keysVar !== null || was.keys) log(`${k}: key jobs now on GitHub's machines`);
+          // Almost full: the key runners finish what they hold, so nothing waiting on them is cancelled.
+          if (!keysFull) {
+            await moveStuck([KEY_LABEL], (jobs) => labelStuckJobs(jobs, KEY_LABEL));
+          }
+        } else if (was.keysFull && !keysFull) {
+          // Almost full, then the key runners went off: no variable is left, but what was queued on them is stuck there.
+          log(`${k}: key jobs now on GitHub's machines`);
           await moveStuck([KEY_LABEL], (jobs) => labelStuckJobs(jobs, KEY_LABEL));
         }
         // The old light runners ran under the code account: their variable goes, and what waited on them is re-run.
@@ -202,7 +229,7 @@ export async function checkRunners({ keyApi, store, topic, stableScript = async 
     for (const [k, p] of Object.entries(prev?.projects || {})) if (p.machine === 'dev-server' || p.stale) next.projects[k] = { ...p, stale: true };
   }
   const named = { ...next, projects: Object.fromEntries(Object.entries(next.projects).map(([k, p]) => [k, { ...p, name: names[k] || 'un projet' }])) };
-  const alerts = alertsFor(prev, named, now());
+  const alerts = [...alertsFor(prev, named, now()), ...diskAlerts(prev?.disk, next.disk)];
   const expiryAlert = alerts.some((a) => a.startsWith(EXPIRY_ALERT));
   if (next.keyExpires && (expiryAlert || (prev?.expiryAlerted && prev.keyExpires === next.keyExpires))) next.expiryAlerted = true;
   for (const message of alerts) {
@@ -276,7 +303,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const file = await gh.getContent('scripts/dev-server.sh', 'stable');
     return file?.content ? Buffer.from(file.content, 'base64').toString('utf8') : null;
   };
-  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), stableScript, topic: (process.env.NTFY_TOPIC || '').trim() })
-    .then(({ status: s }) => console.log(s ? `key: ${s.key}; projects: ${Object.values(s.projects).map((p) => `${p.machine}/${p.reason}${p.keys ? '+keys' : ''}${p.toSecure ? '/to-secure' : ''}`).join(', ') || 'none'}` : 'not checked'))
+  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), stableScript, topic: (process.env.NTFY_TOPIC || '').trim(), disk: process.env.FACTORY_DEV_DISK })
+    .then(({ status: s }) => console.log(s ? `key: ${s.key}; projects: ${Object.values(s.projects).map((p) => `${p.machine}/${p.reason}${p.keys ? '+keys' : ''}${p.toSecure ? '/to-secure' : ''}`).join(', ') || 'none'}; disk: ${s.disk.free ?? 'unknown'}` : 'not checked'))
     .catch((e) => { console.error(e); process.exit(1); });
 }

@@ -1,7 +1,7 @@
 import { toggleSkill, setPath, toBase64, fromBase64, mergeConfig } from './lib.mjs';
 import { resolveConfig, parseRawConfig, effectiveProduction, MAX_EXTRA_CHECKS } from './config-core.mjs';
 import { errorText, saidError } from './errors.mjs';
-import { machineLine, installCommand, repoKey, forgottenProjects, runnerAlertText, RUNNER_KEYS_URL, RUNNER_KEYS_HELP, readRunnersFile } from './machine.mjs';
+import { machineLine, installCommand, repoKey, forgottenProjects, runnerAlertText, RUNNER_KEYS_URL, RUNNER_KEYS_HELP, readRunnersFile, diskBanner, diskCardNote } from './machine.mjs';
 import { TRIGGER_FILE, upgradeTrigger, knownTrigger, wakeErrorText, TRIGGER_REFUSED } from './trigger.mjs';
 import { advancedSummary, effectiveMachine, ADVANCED_KEY } from './settings.mjs';
 import { FACTORY_REPO, MACHINE_CHOICES, $, store, app, el, toast, copyButton, machineRadios, onReset, onUnsaved, selectTab, boardFirst, provide, call } from './common.mjs';
@@ -33,6 +33,12 @@ const CHECKS = [
 
 // Private projects the dev server's check did not see, and the timer of their banner (issue #504).
 let forgotten = new Set(), runnerTimer = null, runnerRound = 0;
+
+// The dev server's free space (issue #745): the check's status kept for the cards, the banner's text on screen, and the
+// card mention last drawn (with the project it was drawn for).
+let diskStatus = null, diskShown = '', diskNote = '';
+// The mention on this project's cards at the checks, only when the kept status was read for the project on screen.
+provide('diskCardNote', () => (app.current && machine.hash && machine.repo === app.current.repo.full_name ? diskCardNote(diskStatus, machine.hash) : null));
 
 // The projects whose trigger the panel checked this session, and those known up to date (issue #427, see updateTrigger).
 const triggers = { done: new Set(), fresh: new Set() };
@@ -68,6 +74,26 @@ export async function loadMachine(project) {
   const general = settings.json?.machine === 'github' ? 'github' : 'dev-server';
   Object.assign(machine, { settings: settings.json, sha: settings.sha, general, status: status.json, hash, repo: project.repo.full_name, held: null });
   renderRules();
+  if (!status.unreadable) showDisk(status.json);
+}
+
+// The banner of the dev server's free space, rebuilt only when its text changes (a screen reader does not hear it
+// again), and the cards redrawn when their mention changes. The same orange box as the other banner, one sentence.
+function showDisk(status) {
+  diskStatus = status;
+  const text = diskBanner(status) || '';
+  if (text !== diskShown) {
+    diskShown = text;
+    const box = $('disk-alert');
+    box.hidden = !text;
+    box.replaceChildren(...(text ? [el('div', { class: 'runner-alert' }, el('p', { class: 'runner-alert-text' }, text))] : []));
+  }
+  // Redrawn only when a mention appears, goes, or moves to another project: never for a project without one.
+  const mention = app.current && call('diskCardNote');
+  const note = mention ? `${app.current.repo.full_name}\n${mention}` : '';
+  if (note === diskNote) return;
+  diskNote = note;
+  if (app.current) call('renderBoard').catch(() => {});
 }
 
 // The « Machine des tâches » line for this project, with the dev server's state for it.
@@ -112,6 +138,7 @@ export async function refreshRunnerAlert() {
     if ($('rules').contains(document.activeElement)) machine.held = status.json;
     else showMachineStatus(status.json);
   }
+  if (!status.unreadable) showDisk(status.json);
   // Rebuilt only when the names change: a screen reader does not hear it again, a focused link keeps the focus.
   if (names.join('\n') === [...forgotten].join('\n')) return;
   forgotten = new Set(names);
@@ -386,6 +413,7 @@ export async function updateTrigger(repo) {
 onReset(() => {
   triggers.done.clear(); triggers.fresh.clear();
   forgotten = new Set(); clearTimeout(runnerTimer); $('runner-alert').hidden = true;
+  diskStatus = null; diskShown = ''; diskNote = ''; $('disk-alert').hidden = true; $('disk-alert').replaceChildren();
   Object.assign(machine, MACHINE_START); runnersReading = null;
 });
 onUnsaved('settings', () => app.current && JSON.stringify(app.current.config) !== app.current.saved);

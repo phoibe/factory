@@ -79,6 +79,17 @@ choisissez par numéro.
    votre connexion GitHub.
 3. Elle regarde les runners que le projet a déjà, et **ajoute seulement ce qui manque** pour arriver à 4 : 2 pour
    le code, sous le compte du code, et 2 pour les clés, sous le compte des clés.
+   - Si une installation précédente s'est arrêtée au milieu, elle vous dit quel runner elle retire, le retire
+     entièrement (son dossier, son démarrage automatique et son inscription chez GitHub), puis recommence. Elle ne
+     touche jamais un runner qui fonctionne, ni un runner occupé par une tâche, ni un runner installé à la main.
+   - Avant d'ajouter quoi que ce soit, elle vérifie qu'il y a la place pour **tous** les runners à ajouter (ceux du
+     code et ceux des clés), en gardant 5 % du disque libre. Sinon, elle s'arrête avec trois chiffres : la place
+     libre, la place nécessaire et ce qu'il manque. Aucun runner n'est écrit sur le serveur ni inscrit chez GitHub
+     (seul le relevé de la place, quelques petits fichiers, est mis en place, voir plus bas) : faites de la place,
+     puis relancez la commande.
+   - Elle met en place le relevé de la place libre du serveur (voir plus bas) et en envoie un premier tout de suite.
+     Elle le fait avant de vérifier la place, même quand l'ajout est ensuite refusé : le panneau montre ainsi la
+     place libre d'un serveur trop plein.
 4. Elle fait démarrer les runners tout seuls à chaque redémarrage du serveur.
 5. Elle vérifie elle-même que le compte du code ne peut pas entrer chez le compte des clés, et l'écrit :
    « Séparation vérifiée ». Si ce n'est pas le cas, elle s'arrête et dit pourquoi.
@@ -111,6 +122,40 @@ Au plus tard 15 minutes après, le panneau (onglet « Paramètres », « Avancé
 - Sans clé, clé expirée ou refusée : tout reste sur les machines GitHub, et le panneau affiche « clé d'accès
   manquante ». Une clé qui expire alors qu'un projet est sur le serveur ne peut plus le remettre sur GitHub : d'où
   l'alerte une semaine avant l'expiration.
+
+## La place libre du serveur
+
+Toutes les 5 minutes, le serveur relève lui-même la place libre du disque où sont installés ses runners, et
+l'envoie à la factory (un pourcentage, rien d'autre). Le panneau l'affiche dans « Paramètres », section « Machine
+des tâches ».
+
+**Pour l'activer, relancez une fois la commande d'installation sur le serveur** (celle d'un de vos projets privés,
+une seule fois suffit pour tout le serveur). D'ici là, le panneau affiche « place libre inconnue » et rien ne change.
+
+Ensuite :
+
+- **Sous 15 %** : vous recevez une notification, « Serveur de dev : il reste 12 % de place libre. », et un bandeau
+  s'affiche en haut du panneau avec le chiffre, tant que la place reste sous 15 %. Rien d'autre ne change : les
+  tâches continuent de tourner sur le serveur.
+- **Sous 5 %** (serveur de dev presque plein) : vous recevez une notification, « Serveur de dev presque plein (4 %
+  de place libre) : les tâches passent sur les machines GitHub. ». Les nouvelles tâches de vos projets privés partent
+  sur les machines GitHub, comme quand le serveur est éteint, celles qui utilisent vos clés comprises ; celles déjà
+  commencées sur le serveur vont au bout.
+  Les cartes des demandes concernées indiquent « serveur de dev presque plein : contrôles sur les machines GitHub ».
+  Pendant ce temps, ces tâches consomment votre quota GitHub.
+- **Retour au-dessus de 10 %** : les nouvelles tâches reviennent sur le serveur et la mention disparaît des cartes.
+  Entre 5 % et 10 %, rien ne bouge, pour éviter les allers-retours quand la place hésite autour de 5 %.
+- **Retour au-dessus de 15 %** : le bandeau disparaît et vous recevez « Serveur de dev : la place est revenue (22 %
+  de place libre). »
+
+Trois notifications au plus, jamais répétées tant que la place reste du même côté. Si la place tombe d'un coup
+sous 5 %, vous ne recevez que celle des 5 %. La factory n'efface jamais rien pour faire de la place : c'est à vous
+de faire le ménage sur le serveur.
+
+Le panneau affiche « place libre inconnue », et rien ne bascule à cause de la place, quand le serveur n'a pas encore
+été réglé, quand il est éteint ou déconnecté, ou quand son dernier relevé date de plus d'une demi-heure. Si le
+serveur était déjà presque plein à ce moment-là, les tâches restent sur les machines GitHub jusqu'à un nouveau
+relevé.
 
 ## Projets installés avant la séparation
 
@@ -167,9 +212,20 @@ protections. Seul le compte des clés est ajouté, avec ses 2 runners. Un compte
 GitHub, mais ne le compte pas : elle installe 4 runners sur le serveur. Vous pouvez le supprimer depuis la page des runners.
 
 **Les runners sont numérotés 2 et 3, ou un runner « hors ligne » de ce serveur traîne dans la liste ?** C'est la trace
-d'une installation interrompue. Relancez la commande : elle retire chez GitHub le runner hors ligne qui n'a plus de
+d'une installation interrompue. Relancez la commande : elle retire d'abord le runner resté à moitié installé (elle
+vous dit lequel), et chez GitHub le runner hors ligne qui n'a plus de
 dossier sur le serveur, puis remet les runners sous leurs numéros 1 et 2 (le nouveau est ajouté avant que l'ancien parte).
-Un runner occupé par une tâche n'est pas touché : relancez simplement la commande un peu plus tard.
+Si la place manque toujours, elle s'arrête avec les trois chiffres. Un runner occupé par une tâche n'est pas touché : relancez simplement la commande un peu
+plus tard.
+
+**Le panneau affiche « place libre inconnue ».** Relancez la commande d'installation sur le serveur : elle remet le
+relevé en place et en envoie un tout de suite. Si elle dit que la place libre n'a pas pu être envoyée, c'est que la
+connexion GitHub du serveur ne marche pas pour le relevé (expirée, ou valable seulement dans ce terminal) : tapez
+`gh auth login` sur le serveur, connectez-vous comme la première fois, puis relancez la commande.
+
+**La commande refuse d'ajouter un runner par manque de place, et c'est mon premier projet sur ce serveur.** Aucun
+runner n'a été écrit ni inscrit, mais le relevé de la place est déjà en place : le panneau montre la place libre du
+serveur dans les minutes qui suivent. Faites de la place, puis relancez la commande.
 
 **Je ne sais plus si je l'ai déjà lancée.** Relancez-la sans crainte : elle ne change rien si tout est déjà en place,
 et le dit (« Rien à ajouter »).
@@ -202,6 +258,36 @@ même commande.
   ce qui fait afficher l'avertissement « À sécuriser » dans le panneau.
 - La règle (une tâche à clés ne tourne jamais sur un runner du code, une tâche du code ne porte jamais de clé) est
   dans « Pièges connus » de `CLAUDE.md`, et tenue par le test `test/job-families.test.mjs`.
+- La place libre : le serveur écrit la variable Actions `FACTORY_DEV_DISK` de la factory (`phoibe/factory`),
+  `{"free":12,"at":1796846400}` (`free` = 100 − le `Use%` de `df -P` du disque des runners, `at` = `date +%s`), avec
+  la connexion `gh` du compte qui a lancé la commande. Le script `disk-report.sh` et son réglage `disk-report.conf`
+  sont dans `/usr/local/lib/factory-dev-server` (propriété de root, réécrits à chaque relance) ; le service
+  `factory-dev-disk.service` (oneshot, `TimeoutStartSec=2min`) est lancé toutes les 5 minutes par
+  `factory-dev-disk.timer`, et une première fois par la commande elle-même. Le script n'envoie que ces deux nombres
+  et n'efface rien.
+- La vérification du quart d'heure en tire `disk` dans `status.json` (`{ free, low, full }`, `free: null` si
+  inconnue). Un relevé illisible, de plus de 30 minutes ou daté du futur compte comme inconnu : `low` et `full`
+  gardent leur valeur précédente. Un projet privé qui devrait être sur le serveur passe sur GitHub avec
+  `reason: "full"` tant que `full` est vrai (`"offline"` l'emporte). Un seul serveur de dev : un second qui ferait
+  le relevé écraserait la même variable.
+- Une installation en cours pose dans le dossier des runners un repère `.installing-<dossier du runner>` qui
+  contient le projet et le nom du runner, retiré à la fin. À la relance, un repère restant de ce projet désigne le
+  runner à moitié installé que la commande retire (jamais un runner en ligne chez GitHub, occupé, installé à la main,
+  hors de ce dossier ou d'un autre projet, même si son dossier porte le même nom, comme « X » et « X-leger ») ; si le
+  runner est en fait en ligne, seul le repère est retiré. Ce ménage, et celui des dossiers laissés par une version
+  plus ancienne, passent avant la mesure de la place : la place qu'ils libèrent est comptée. Le relevé de la place
+  est installé avant ce contrôle, même quand l'ajout est ensuite refusé (il n'écrit que de petits fichiers de
+  l'administrateur, aucun runner). Le nombre de runners à ajouter que ce contrôle compte vient du plan même que
+  la commande suit ensuite (`plan_runners` : runners hors ligne sans dossier retirés chez GitHub, numéros libres,
+  runners en trop, runners des clés), si bien que le contrôle et l'installation ne peuvent pas compter autrement.
+  La place mesurée est celle du disque du dossier des runners du code ; les runners des clés (dans le dossier du
+  compte `factory-cles`) sont comptés sur ce même disque. Seuls les runners du code reçoivent un repère : un dossier
+  de runner des clés laissé par une installation coupée est retiré par la commande avant de réinstaller ce runner,
+  et le repère d'un dossier `…-cles` n'est jamais suivi.
+- Presque plein (`full`), les tâches à clés passent aussi sur GitHub : `FACTORY_RUNS_ON_KEYS` est retirée sans
+  rien annuler (les runners des clés finissent ce qu'ils tiennent), et `keysFull: true` dans `status.json` dit que
+  ces runners sont en ligne mais tenus à l'écart ; s'ils s'éteignent ensuite, ce qui les attendait est annulé puis
+  relancé sur GitHub.
 - Réservation de la machine (issue #740, ADR 0048 à 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
   sous `.factory/scripts/machine-turn.mjs`. La machine est tenue par un `flock` sur `/run/lock/factory-machine.lock`
   (le fichier de la factory, distinct de `/run/lock/pulsar-suites.lock` des Pulsars) ; l'état est dans le dossier
