@@ -22,6 +22,11 @@ l'affiche dès maintenant.
    comme spec (`.factory/stages/spec.md`, sans redécouper), et elle démarre seule sauf si elle est sensible. Un
    sous-agent du rôle `plan` la relit quand même et te la rend dans un fichier, et la spec publiée se termine aussi
    par la ligne de `node .factory/scripts/upstream.mjs <n> <fichier>`.
+   **Demande déjà décidée ?** Si la description contient `<!-- factory-decided -->` (une demande ouverte par la
+   factory, comme l'alignement des suites de tests sur le serveur de dev), tout est déjà décidé : aucune question.
+   Passe directement à `.factory/stages/spec.md` dans ce même run : une spec courte tirée de la description, publiée
+   pour information et jamais à valider (même si l'étape « validation de chaque spec » est active, même si elle te
+   semble sensible), puis les labels `factory:spec-review` et `factory:auto-go` : la construction démarre seule.
 0 bis. **Sujet purement technique ?** Si la demande ne change rien à ce que l'utilisateur voit ou fait (tests, robustesse,
    nettoyage du code, performances invisibles, outillage) et dit déjà ce qu'il faut faire, ne pose aucune question :
    passe directement à `.factory/stages/spec.md` dans ce même run. Une telle spec n'est pas sensible, sauf si elle

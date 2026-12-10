@@ -18,6 +18,8 @@ import { etags, api, cachedGet, mapLimit } from './github.mjs';
 provide('renderBoard', renderBoard);
 provide('board', boardInfo);
 provide('stopLive', stopLive);
+// Issue #783: the open requests of the project on screen (« Paramètres » looks for the suites' correction card), or null.
+provide('openIssues', () => (app.current && live.repo === app.current.repo.full_name ? live.issues : null));
 
 // ---- Live board -------------------------------------------------------------------------------
 // The board polls GitHub every 8 s while the owner is active (30 s after 2 minutes of calm). Requests carry the last ETag, so an unchanged
@@ -122,6 +124,7 @@ async function refresh() {
     mergeEvents(ev.data); // even unchanged: a board left before its first load kept no events
     live.issues = issues.data.map((i) => ({ ...i, labels: i.labels.map((l) => l.name) }));
     $('issues-link').textContent = issuesLinkText(openIssueCount(live.issues));
+    call('openIssuesRead'); // issue #783: « Paramètres » follows the suites' correction card
     // The cards show now; « Terminé » and their details (preview, session, estimate) come in below, in their place.
     if (!live.drawn || !live.synced || issues.changed || ev.changed) drawBoard();
     live.synced = true;

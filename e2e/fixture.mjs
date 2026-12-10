@@ -8,7 +8,7 @@ import { launchBrowser } from '../a11y/browser.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PANEL = join(ROOT, 'panel');
-const EXTRA = { '/config-core.mjs': 'scripts/lib/config-core.mjs', '/ratelimit.mjs': 'scripts/lib/ratelimit.mjs', '/answer.mjs': 'scripts/lib/answer.mjs', '/waits.mjs': 'scripts/lib/waits.mjs', '/trust.mjs': 'scripts/lib/trust.mjs', '/models.mjs': 'scripts/lib/models.mjs', '/prices.mjs': 'scripts/lib/prices.mjs', '/catalog.json': 'packs/catalog.json', '/factory.config.json': 'defaults/factory.config.json' };
+const EXTRA = { '/config-core.mjs': 'scripts/lib/config-core.mjs', '/ratelimit.mjs': 'scripts/lib/ratelimit.mjs', '/answer.mjs': 'scripts/lib/answer.mjs', '/waits.mjs': 'scripts/lib/waits.mjs', '/trust.mjs': 'scripts/lib/trust.mjs', '/models.mjs': 'scripts/lib/models.mjs', '/prices.mjs': 'scripts/lib/prices.mjs', '/machine-suites.mjs': 'scripts/lib/machine-suites.mjs', '/catalog.json': 'packs/catalog.json', '/factory.config.json': 'defaults/factory.config.json' };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 
 export const issue = (number, title, labels, extra = {}) => ({ number, title, state: 'open', labels: labels.map((name) => ({ name })), comments: 0, html_url: `https://github.com/o/r/issues/${number}`, created_at: new Date(Date.now() - 300000).toISOString(), updated_at: new Date().toISOString(), user: { login: 'o' }, author_association: 'OWNER', body: '', ...extra });
@@ -57,7 +57,9 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // `gaugeAsks` (issue #651): the body of each request to start the top gauges' reading (gauges.yml), kept out of `writes`;
 // their file is `factoryFiles['gauges.json']`, read at each request (a journey may change it on the way).
 // `actions` (issue #740, read at each request): full name → { runs: [...], jobs: { <runId>: [...] } }, the project's
-// in-progress runs (`/actions/runs?status=in_progress…`) and each run's jobs; without it, empty lists.
+// runs (`/actions/runs`, filtered by `status=` as GitHub does) and each run's jobs; without it, empty lists. Its
+// workflows (`/actions/workflows`) are the runs' files, numbered from 1 in the order they first show, and their runs
+// (`/actions/workflows/<n>/runs`) are filtered by `branch=`, `event=` and `status=`.
 // `names`: full name → the repository name GitHub gives in the list (the name the panel shows).
 // `chatServer.down` (read at each request): the chat server is unreachable, each `/chat` call is recorded in
 // `chatCalls` then refused. `chatServer.saveDelay`: ms GitHub takes to answer a write of the `factory-chat` branch.
@@ -306,7 +308,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         if (offline && offline.has(path)) return route.abort('internetdisconnected');
         return failing && failing.has(path) ? json({ message: 'Server Error' }, 500) : json({});
       }
-      if (path === '/user/repos') return json(repos.map((full, i) => ({ id: i + 1, full_name: full, name: names[full] || full.split('/')[1], owner: { login: full.split('/')[0] }, private: !publicRepos.includes(full), html_url: `https://github.com/${full}`, homepage: homepages[full] || '', created_at: created[full] || '2026-01-01T00:00:00Z', ...(pushed[full] ? { pushed_at: pushed[full] } : {}) })));
+      if (path === '/user/repos') return json(repos.map((full, i) => ({ id: i + 1, full_name: full, name: names[full] || full.split('/')[1], owner: { login: full.split('/')[0] }, default_branch: 'main', private: !publicRepos.includes(full), html_url: `https://github.com/${full}`, homepage: homepages[full] || '', created_at: created[full] || '2026-01-01T00:00:00Z', ...(pushed[full] ? { pushed_at: pushed[full] } : {}) })));
       // The factory's own branch files (dev server status and general setting, issue #271).
       const own = /^\/repos\/phoibe\/factory\/contents\/(.+)$/.exec(path)?.[1];
       // A file given as a string is served as it is (to test a file that is not valid JSON); `failing` makes its read fail.
@@ -325,8 +327,26 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (path.endsWith('/contents/factory.config.json')) return json({ content: Buffer.from(JSON.stringify(config)).toString('base64'), encoding: 'base64', sha: configMeta.sha });
       if (path.endsWith('/contents/PRODUCT.md')) return framedRepos.some((r) => path === `/repos/${r}/contents/PRODUCT.md`) ? json({ content: '', encoding: 'base64', sha: 'p' }) : json({}, 404);
       if (failing && failing.has(path)) return json({ message: 'Server Error' }, 500);
+      const workflowsOf = (full) => [...new Set((actions[full]?.runs || []).map((r) => r.path))].map((p, i) => ({ id: i + 1, path: p, state: 'active' }));
+      const listOf = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows$/.exec(path)?.[1];
+      if (listOf) {
+        const all = workflowsOf(listOf);
+        return json({ total_count: all.length, workflows: Number(new URL(req.url()).searchParams.get('page') || 1) === 1 ? all : [] });
+      }
+      const ranOf = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/(\d+)\/runs$/.exec(path);
+      if (ranOf) {
+        const q = new URL(req.url()).searchParams;
+        const file = workflowsOf(ranOf[1]).find((w) => w.id === Number(ranOf[2]))?.path;
+        const runs = (actions[ranOf[1]]?.runs || []).filter((r) => r.path === file && ['branch', 'event', 'status'].every((k) => !q.get(k) || r[k === 'branch' ? 'head_branch' : k] === q.get(k)));
+        return json({ total_count: runs.length, workflow_runs: runs });
+      }
       const runsOf = /^\/repos\/([^/]+\/[^/]+)\/actions\/runs$/.exec(path)?.[1];
-      if (runsOf) return json({ total_count: (actions[runsOf]?.runs || []).length, workflow_runs: actions[runsOf]?.runs || [] });
+      if (runsOf) {
+        // As GitHub: `status=` keeps the runs in that state (the board reads the runs under way, issue #783 the finished ones).
+        const wanted = new URL(req.url()).searchParams.get('status');
+        const runs = (actions[runsOf]?.runs || []).filter((r) => !wanted || r.status === wanted);
+        return json({ total_count: runs.length, workflow_runs: runs });
+      }
       const jobsOf = /^\/repos\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)\/jobs$/.exec(path);
       if (jobsOf) return json({ total_count: (actions[jobsOf[1]]?.jobs?.[jobsOf[2]] || []).length, jobs: actions[jobsOf[1]]?.jobs?.[jobsOf[2]] || [] });
       const file = /^\/repos\/o\/r\/contents\/(.+)$/.exec(path)?.[1];
