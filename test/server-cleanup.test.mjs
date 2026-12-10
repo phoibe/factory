@@ -285,6 +285,70 @@ test('a candidate swapped for a link before removal is not followed', () => {
   assert.ok(!existsSync(list[1].path));
 });
 
+// A fake /proc: each pid gets exe and cwd links (a missing one is left out).
+function fakeProc(base, procs) {
+  const proc = join(base, 'proc');
+  for (const [pid, { exe, cwd }] of Object.entries(procs)) {
+    mkdirSync(join(proc, pid), { recursive: true });
+    if (exe) symlinkSync(exe, join(proc, pid, 'exe'));
+    if (cwd) symlinkSync(cwd, join(proc, pid, 'cwd'));
+  }
+  return proc;
+}
+
+test('a unit a process of the account still runs from or works in is left whole', () => {
+  const { base, runner, conf } = server();
+  for (const v of ['1.0.0', '2.0.0', '3.0.0', '4.0.0']) put(join(runner, `_work/_tool/node/${v}/bin/node`));
+  const tool = (v) => join(runner, `_work/_tool/node/${v}`);
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  assert.equal(list.length, 4);
+  const procDir = fakeProc(base, {
+    10: { exe: `${tool('1.0.0')}/bin/node (deleted)`, cwd: '/' },
+    11: { exe: '/usr/bin/bash', cwd: join(tool('2.0.0'), 'bin') },
+    12: { exe: `${tool('3.0.0')}0/bin/node` },
+  });
+  mkdirSync(join(procDir, 'self'));
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, mountPoints: [], procDir });
+  assert.deepEqual(out.removed.map((r) => r.path).sort(), [tool('3.0.0'), tool('4.0.0')]);
+  for (const v of ['1.0.0', '2.0.0']) {
+    assert.ok(existsSync(join(tool(v), 'bin/node')), v);
+    assert.ok(out.errors.some((e) => e.path === tool(v) && e.code === 'EBUSY'), v);
+  }
+});
+
+test("another account's process does not keep a unit, and an unreadable list of processes keeps everything", () => {
+  const { base, runner, conf } = server();
+  put(join(runner, '_work/_tool/node/1.0.0/bin/node'));
+  const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+  const procDir = fakeProc(base, { 20: { exe: join(runner, '_work/_tool/node/1.0.0/bin/node') } });
+  const other = { ...realFs, lstatSync: (p, o) => (p === join(procDir, '20') ? { ...realFs.lstatSync(p, o), uid: uid + 1 } : realFs.lstatSync(p, o)) };
+  const none = removeAll(list, { fs: realFs, uid, isBusy: () => false, mountPoints: [], procDir: join(base, 'missing') });
+  assert.deepEqual(none.removed, []);
+  assert.ok(none.errors.length > 0);
+  const out = removeAll(list, { fs: other, uid, isBusy: () => false, mountPoints: [], procDir });
+  assert.deepEqual(out.removed.map((r) => r.path), [join(runner, '_work/_tool/node/1.0.0')]);
+});
+
+test('a real process started from a unit keeps it', async () => {
+  const { runner, conf } = server();
+  const bin = join(runner, '_work/_tool/node/18.0.0/x64/bin');
+  mkdirSync(bin, { recursive: true });
+  realFs.copyFileSync(process.execPath, join(bin, 'node'));
+  realFs.chmodSync(join(bin, 'node'), 0o755);
+  const child = spawn(join(bin, 'node'), ['-e', 'process.stdout.write("up"); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    await new Promise((resolve) => child.stdout.once('data', resolve));
+    for (const p of [join(bin, 'node'), bin]) utimesSync(p, sec(OLD), sec(OLD));
+    const list = plan({ ...plain, candidates: scan(conf).candidates }).remove;
+    assert.equal(list.length, 1);
+    const out = removeAll(list, { fs: realFs, uid, isBusy: () => false, mountPoints: [] });
+    assert.deepEqual(out.removed, []);
+    assert.ok(existsSync(join(bin, 'node')));
+  } finally {
+    child.kill();
+  }
+});
+
 test('a candidate whose parent became a link is not removed', () => {
   const { base, runner, conf } = server();
   put(join(runner, '_work/_tool/node/1.0.0/bin/node'));

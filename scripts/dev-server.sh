@@ -48,7 +48,7 @@ DISK_VAR=FACTORY_DEV_DISK
 # The cleanup of the server (issue #749): one module of the factory, taken from its stable branch and installed by root
 # only when its bytes have this hash (a module that moved on stable waits for the dev-server.sh of the same commit).
 CLEANUP_URL=${DEV_SERVER_CLEANUP_URL:-https://raw.githubusercontent.com/phoibe/factory/stable/scripts/server-cleanup.mjs}
-CLEANUP_SHA256=c049dee62f47a4a39b75be80ae709db90af7a562f9c6d4f6e439d1beea994ae6
+CLEANUP_SHA256=260879702a3ed665032c89834bc0f3ede4e2fcf7ac8375ec52e51c61596262df
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1

@@ -241,6 +241,25 @@ function recheck(fs, c, uid) {
 
 const codeOf = (err) => (typeof err?.code === 'string' ? err.code : 'EUNKNOWN');
 
+// The programs and working folders of the running account's processes (/proc/<pid>/exe and cwd, ` (deleted)` cut),
+// or null when the list of processes cannot be read. Another account's processes are passed over, and so is a link
+// that cannot be read (the process gone, or one of another namespace the system hides even from its own account).
+function liveFolders(fs, procDir, uid) {
+  let pids;
+  try { pids = fs.readdirSync(procDir); } catch { return null; }
+  const out = [];
+  for (const pid of pids) {
+    if (!/^\d+$/.test(pid)) continue;
+    let mine;
+    try { mine = fs.lstatSync(join(procDir, pid)).uid === uid; } catch { continue; }
+    if (!mine) continue;
+    for (const link of ['exe', 'cwd']) {
+      try { out.push(fs.readlinkSync(join(procDir, pid, link)).replace(/ \(deleted\)$/, '')); } catch { /* see above */ }
+    }
+  }
+  return out;
+}
+
 // Removes one unit bottom-up, by hand rather than with rmSync: each entry is read with lstat and never followed (a
 // link is unlinked as itself), and an entry on another device than the unit (a disk mounted inside) is noted EXDEV
 // and left in place with its parents. Returns the bytes really freed (a file's blocks count only when its last link
@@ -273,12 +292,13 @@ function removeTree(fs, path, dev, errors) {
 
 // Removes the planned units, each checked again right before. A runner that took a job since the plan keeps all its
 // units (isBusy is asked once, before its first one); likewise the account's browsers and bases (isAccountBusy,
-// asked once). A unit holding a mount point (mountPoints: the machine's mount paths) is left whole (EBUSY). Safe by
-// default: without an answer a runner and the account count as busy, and without the list of mount points nothing
-// is removed (EMOUNTS). An error is noted and the pass goes on, never retried; a unit notes at most ERRORS_PER_UNIT
+// asked once). A unit holding a mount point (mountPoints: the machine's mount paths), or the program or working folder
+// of a process of the running account (procDir, read once per pass), is left whole (EBUSY). Safe by
+// default: without an answer a runner and the account count as busy, without the list of mount points nothing
+// is removed (EMOUNTS), and without the list of processes every unit is left (EBUSY). An error is noted and the pass goes on, never retried; a unit notes at most ERRORS_PER_UNIT
 // errors, then one EMORE entry with the count of the rest. A unit only partly removed is reported with
 // `partial: true`; bytes are always the room really freed.
-export function removeAll(items, { fs = nodeFs, uid = process.getuid(), isBusy = () => true, isAccountBusy = () => true, mountPoints } = {}) {
+export function removeAll(items, { fs = nodeFs, uid = process.getuid(), isBusy = () => true, isAccountBusy = () => true, mountPoints, procDir = '/proc' } = {}) {
   const removed = [];
   const errors = [];
   const skipped = [];
@@ -292,6 +312,7 @@ export function removeAll(items, { fs = nodeFs, uid = process.getuid(), isBusy =
     return answers.get(key);
   };
   const noted = new Set();
+  let live;
   for (const c of items) {
     const busy = c.runner ? ask(`runner:${c.root}`, isBusy, c.root) : ask('account', isAccountBusy);
     if (busy) {
@@ -310,6 +331,11 @@ export function removeAll(items, { fs = nodeFs, uid = process.getuid(), isBusy =
       continue;
     }
     if (mountPoints.some((m) => typeof m === 'string' && (m === c.path || m.startsWith(`${c.path}/`)))) {
+      errors.push({ path: c.path, code: 'EBUSY' });
+      continue;
+    }
+    if (live === undefined) live = liveFolders(fs, procDir, uid);
+    if (live === null || live.some((p) => p === c.path || p.startsWith(`${c.path}/`))) {
       errors.push({ path: c.path, code: 'EBUSY' });
       continue;
     }
@@ -552,6 +578,7 @@ function tick(conf, { fs, uid, now, hour, today, spawnSync, statfs }) {
       isBusy: (root) => busyRunners(s.procDir, [root], { fs, uid }).has(root),
       isAccountBusy: () => busyRunners(s.procDir, s.dirs, { fs, uid }).size > 0,
       mountPoints: s.mountPoints,
+      procDir: s.procDir,
     });
     const freed = out.removed.reduce((n, r) => n + r.bytes, 0);
     line = { at, kind: d.run, removed: out.removed, freed, errors: out.errors, skipped: [...s.skipped, ...out.skipped] };
