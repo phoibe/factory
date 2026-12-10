@@ -504,7 +504,9 @@ jobs:
         env:
           PR: ${{ needs.decide.outputs.pr }}
           HOLD: ${{ needs.decide.outputs.checksJobMinutes || '70' }}
-        run: node .factory-src/agent/scripts/machine-turn.mjs reserve --kind pr --label "PR #$PR de ${GITHUB_REPOSITORY#*/}" --hold-min "$HOLD"
+        # Block scalar: in a plain scalar, « #» starts a YAML comment and cut the line in the middle of its quotes.
+        run: |
+          node .factory-src/agent/scripts/machine-turn.mjs reserve --kind pr --label "PR #$PR de ${GITHUB_REPOSITORY#*/}" --hold-min "$HOLD"
       # First pass: what could be re-run is saved, and the step ends green so that the re-run below takes its turn.
       - id: run
         timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
