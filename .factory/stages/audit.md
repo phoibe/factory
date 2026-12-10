@@ -7,8 +7,8 @@ La chasse vient avec sa passe de sécurité. Pas de spec à valider.
 1. **Branche** `claude/issue-<n>-review` depuis `main`. Lis `PRODUCT.md` et `DESIGN.md`.
 1 bis. **Estimation de durée** : après avoir listé les écrans et parcouru le code, publie sur l'issue une estimation
    du temps restant, au même format que l'étape 0 de `build.md` (taille `large`, marqueur `factory-estimate`). Le
-   tableau l'affiche à la place d'une durée de feature, qui serait bien trop courte. Si tu dépasses le haut de ta
-   fourchette, publie une nouvelle estimation pour ce qu'il reste. Compte aussi la chasse aux erreurs répétées
+   tableau l'affiche à la place d'une durée de feature, qui serait bien trop courte, puis tient seul le temps restant.
+   Compte aussi la chasse aux erreurs répétées
    (étape 3 quater) : la lecture de l'historique (bien plus la première fois : 100 modifications) et jusqu'à 5
    protections avec leur preuve allongent nettement la review. Compte aussi la passe de sécurité qui la suit (relecture
    de tout le code sous l'angle sécurité, puis une correction et une protection par trouvaille).

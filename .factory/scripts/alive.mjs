@@ -35,6 +35,38 @@ export function markAlive(body, iso) {
   return ALIVE.test(text) ? text.replace(ALIVE, note) : `${text}\n${note}`;
 }
 
+// Issue #770: where the agent stands in its build, for the board's estimate and step line (« Construction ·
+// relecture »). Derived from the journal (the [kind:…] of the sub-agents it launches, the fast lane, the screenshots):
+// nothing for the agent to publish. Only for a build run; the board ignores a note older than the card's current run.
+export const PHASE_OF_TASK = { plan: 'plan', build: 'ecriture', bug: 'ecriture', 'task-review': 'ecriture', 'final-review': 'relecture', 'review-round': 'relecture', 'review-fix': 'relecture', 'short-check': 'relecture', 'scope-check': 'relecture', security: 'relecture', 'design-critique': 'relecture' };
+const PHASE_STAGES = ['build', 'bugfix'];
+const PHASE = /<!-- factory-phase \S+ \S+ -->/;
+
+// The phase of the journal's latest run ({ phase, at } with `at` the time of the entry where it last changed), or null.
+export function phaseOf(journalText) {
+  const entries = [];
+  for (const l of String(journalText || '').split('\n')) {
+    try { const e = JSON.parse(l); if (e && typeof e === 'object') entries.push(e); } catch { /* not a line */ }
+  }
+  const start = entries.findLastIndex((e) => e.kind === 'run');
+  if (start < 0 || !PHASE_STAGES.includes(entries[start].stage)) return null;
+  let found = null;
+  for (const e of entries.slice(start + 1)) {
+    const phase = e.kind === 'agent' && Object.hasOwn(PHASE_OF_TASK, e.task ?? '') ? PHASE_OF_TASK[e.task]
+      : e.kind === 'lane' && e.lane === 'fast' ? 'ecriture'
+        : e.kind === 'shots' ? 'captures' : null;
+    if (phase && phase !== found?.phase && typeof e.t === 'string') found = { phase, at: e.t };
+  }
+  return found;
+}
+
+// The comment's text with the phase note set (one note, replaced in place, like markAlive).
+export function markPhase(body, phase, iso) {
+  const text = String(body || '');
+  const note = `<!-- factory-phase ${phase} ${iso} -->`;
+  return PHASE.test(text) ? text.replace(PHASE, note) : `${text}\n${note}`;
+}
+
 // The run this session works on ({repo, issue, pr}), from the first `run` entry of its journal, or null.
 export function runOf(journalText) {
   for (const line of String(journalText || '').split('\n')) {
@@ -59,16 +91,22 @@ export function heartbeat({ session, journalFile, now = Date.now(), launch = det
   const stamp = join(dir, `${String(session || 'session').replace(/[^\w-]/g, '').slice(0, 36)}.alive`);
   let last = null;
   try { last = Number(readFileSync(stamp, 'utf8')) || null; } catch { /* first beat */ }
-  if (!beatDue(last, now)) return false;
+  let journal = '';
+  try { journal = readFileSync(journalFile, 'utf8'); } catch { /* no journal yet */ }
+  // Issue #770: a new phase of the build is told at once, not at the next beat.
+  const phase = phaseOf(journal);
+  let told = null;
+  try { told = readFileSync(`${stamp}.phase`, 'utf8') || null; } catch { /* none told yet */ }
+  const newPhase = phase !== null && phase.phase !== told;
+  if (!beatDue(last, now) && !newPhase) return false;
   let pending = null;
   try { pending = Number(readFileSync(`${stamp}.pending`, 'utf8')) || null; } catch { /* none on its way */ }
   if (pending !== null && now >= pending && now - pending < PENDING_MS) return false;
-  let run = null;
-  try { run = runOf(readFileSync(journalFile, 'utf8')); } catch { /* no journal yet */ }
+  const run = runOf(journal);
   if (!run) return false;
   mkdirSync(dir, { recursive: true });
   writeFileSync(`${stamp}.pending`, String(now));
-  launch(run, new Date(now).toISOString(), stamp);
+  launch(phase ? { ...run, phase: phase.phase, phaseAt: phase.at } : run, new Date(now).toISOString(), stamp);
   return true;
 }
 
@@ -90,16 +128,20 @@ export function beatAndStamp({ stamp, ...run }, gh) {
     const at = Date.parse(run.iso);
     const last = result === 'failed' ? at - (BEAT_MINUTES - RETRY_MINUTES) * 60_000 : at;
     try { if (stamp && Number.isFinite(at)) writeFileSync(stamp, String(last)); } catch { /* silent */ }
+    // The phase counts as told whatever happened: a failed beat is made again RETRY_MINUTES later, phase included, and
+    // a card without the comment has nowhere to show it (never a beat at every tool call, issue #770).
+    try { if (stamp && run.phase) writeFileSync(`${stamp}.phase`, String(run.phase)); } catch { /* silent */ }
     try { if (stamp) rmSync(`${stamp}.pending`, { force: true }); } catch { /* silent */ }
   }
   return result === 'edited';
 }
 
-// The GitHub part: the « Dernier lancement » comment of the issue and of the PR gets the new time. `gh` is the
+// The GitHub part: the « Dernier lancement » comment of the issue and of the PR gets the new time (and the build's
+// phase, issue #770). `gh` is the
 // agent's own GitHub access (REST only, see AGENT.md).
 // 'edited' when at least one comment got the new time, 'none' when GitHub answered and no comment was there to edit,
 // 'failed' when a GitHub call failed and nothing was edited.
-export function beat({ repo, issue, pr, iso }, gh = (args) => execFileSync('gh', args, { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'ignore'] })) {
+export function beat({ repo, issue, pr, iso, phase = null, phaseAt = null }, gh = (args) => execFileSync('gh', args, { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'ignore'] })) {
   const owner = String(repo || '').split('/')[0];
   let done = false;
   let failed = false;
@@ -110,7 +152,7 @@ export function beat({ repo, issue, pr, iso }, gh = (args) => execFileSync('gh',
       // an organisation's project a member who can only read is an outsider (issue #738).
       const seen = writersOnly(comments, owner, writerCheck(argsJson(gh), repo));
       const mine = seen.find((c) => String(c.body || '').includes(SESSION_MARKER) && trusted(c, owner));
-      if (mine) { gh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${mine.id}`, '-f', `body=${markAlive(mine.body, iso)}`]); done = true; }
+      if (mine) { gh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${mine.id}`, '-f', `body=${phase && phaseAt ? markPhase(markAlive(mine.body, iso), phase, phaseAt) : markAlive(mine.body, iso)}`]); done = true; }
     } catch { failed = true; /* silent: the factory keeps its time limit */ }
   }
   return done ? 'edited' : failed ? 'failed' : 'none';
