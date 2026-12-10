@@ -1,0 +1,20 @@
+{
+ "id": "20261210-074901-phr1s",
+ "title": "Rappelle-moi le principe des nuits de suite de branches.",
+ "state": "open",
+ "created": "2026-12-10T07:49:33Z",
+ "updated": "2026-12-10T07:49:33Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Rappelle-moi le principe des nuits de suite de branches.",
+   "images": [],
+   "at": "2026-12-10T07:49:33Z"
+  },
+  {
+   "who": "agent",
+   "text": "Il s'agit sans doute de « la nuit des suites de branche ». Voici le principe, tel que je le lis dans la documentation du serveur de dev.\n\nUne « suite de branche » est la série de contrôles qu'un projet lance sur une branche principale (par exemple `main` ou `preprod`). Elle utilise la même machine que les contrôles des modifications (les PR).\n\n- **Le jour**, les modifications passent avant. Une suite de branche ne prend la machine que si aucune modification n'attend. Elle peut donc patienter toute une journée chargée.\n- **La nuit**, de 22 h à 7 h (heure de Paris), il n'y a plus de priorité. La suite de branche prend son tour dans l'ordre d'arrivée, comme tout le monde.\n- Ces heures sont les mêmes pour tous les projets. Vous pouvez les changer dans les Réglages généraux, section « Nuit des suites de branche ».\n\nVous avez écarté l'idée de donner la machine d'office à une suite de branche après environ deux heures d'attente. Cela ferait attendre une modification, ce qui irait contre la règle « les modifications d'abord ».\n\nCertitude : c'est écrit dans la documentation du serveur de dev, dans la décision prise avec vous (#740) et dans la fiche correspondante. Je n'ai pas vérifié le code ni les tests.\n\nSi vous pensiez à autre chose avec « nuits de suite », comme un nombre de nuits consécutives, dites-le-moi. Je n'ai rien trouvé de tel.",
+   "at": "2026-12-10T07:49:33Z"
+  }
+ ]
+}
