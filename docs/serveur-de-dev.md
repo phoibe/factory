@@ -172,8 +172,8 @@ la place ne file pas. Il ne s'occupe que de ce que les runners ont laissé, et s
   depuis 30 jours ;
 - les anciennes bases de vulnérabilités, dans les mêmes conditions (une plus récente est là, 30 jours sans servir).
 
-**Ce qu'il ne touche jamais** : votre propre compte (le vôtre, celui avec lequel vous lancez la commande), tout ce
-qui fait tourner Pulsar Wheel, les dossiers de travail des projets installés sur le serveur, et tout ce qui n'est
+**Ce qu'il ne touche jamais** : votre propre compte (celui avec lequel vous lancez la commande), vos propres
+applications, qui tournent sous votre compte, les dossiers de travail des projets installés sur le serveur, et tout ce qui n'est
 pas dans la liste ci-dessus. Il ne travaille pas en administrateur : il n'a que les droits des comptes des runners,
 et ne peut donc enlever que ce qui leur appartient. Il n'enlève rien à un runner occupé par une tâche, et attend
 quand un passage de contrôles tient la machine.
@@ -186,8 +186,9 @@ ou pas de réponse, le laisse arrêté et rien n'est enlevé. Si une version plu
 la liste, la commande vous repose la question en marquant le nouveau lieu ; sans « oui », le ménage continue avec la
 liste que vous aviez acceptée.
 
-**Quand il passe.** Une fois par jour, chaque nuit (à partir de 2 h du matin, heure du serveur), et une fois de plus
-dès que la place libre passe sous 15 %.
+**Quand il passe.** Une fois par jour, chaque nuit (à partir de 2 h du matin, heure du serveur) ; si le serveur était
+éteint cette nuit-là, le passage se fait plus tard dans la journée, dès qu'il est rallumé. Et une fois de plus dès que
+la place libre passe sous 15 %.
 
 **Où le voir.** Le panneau montre le dernier ménage à côté de la place libre (« Paramètres », section « Machine des
 tâches », et le bandeau quand la place manque) : « Dernier ménage le 9 décembre : 1,2 Go libérés. ». Le détail de
@@ -200,7 +201,7 @@ technique ».
 bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) --sans-menage
 ```
 
-Le ménage s'arrête tout de suite et n'enlève plus rien. Pour le remettre, relancez la commande d'un projet sans
+Le ménage s'arrête tout de suite, même s'il était en train de passer, et n'enlève plus rien. Pour le remettre, relancez la commande d'un projet sans
 `--sans-menage` : elle refait l'essai à blanc et vous repose la question.
 
 ## Projets installés avant la séparation
@@ -429,7 +430,8 @@ même commande.
   `FACTORY_DEV_DISK` `"cleanup":{"at":…,"freed":…}` : `at` est le dernier passage des deux comptes, `freed` la somme
   de ceux de l'heure qui le précède ; des nombres seulement, jamais un chemin ni un nom de projet. Le chemin de la
   trace est passé au relevé par la ligne `TRACE=` de `disk-report.conf`.
-- `--sans-menage` remet l'accord à `0` (fichier `cleanup-approved` et réglages) et arrête les deux timers.
+- `--sans-menage` remet l'accord à `0` (fichier `cleanup-approved` et réglages), arrête les deux timers et un
+  passage en cours (`systemctl stop factory-dev-cleanup-<code|keys>.service`).
 - La vérification du quart d'heure en tire `disk` dans `status.json` (`{ free, low, full }`, `free: null` si
   inconnue). Un relevé illisible, de plus de 30 minutes ou daté du futur compte comme inconnu : `low` et `full`
   gardent leur valeur précédente. Un projet privé qui devrait être sur le serveur passe sur GitHub avec

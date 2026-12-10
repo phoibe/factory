@@ -1223,6 +1223,21 @@ describe('dev-server.sh', { concurrency: true }, () => {
     }
   });
 
+  test('a pipe or a link to a pipe in place of the last cleanup never holds the reading', async () => {
+    for (const link of [false, true]) {
+      const first = await run(['phoibe/prive']);
+      disk(100 * GB, 12 * GB, first.fake);
+      const dir = join(first.fake, 'trace', 'code');
+      mkdirSync(dir, { recursive: true });
+      const pipe = join(link ? first.fake : dir, link ? 'pipe' : 'last.json');
+      execFileSync('mkfifo', [pipe]);
+      if (link) symlinkSync(pipe, join(dir, 'last.json'));
+      const r = await runReporter(first.fake);
+      assert.equal(r.code, 0, r.out);
+      assert.deepEqual(Object.keys(reported(r.log)).sort(), ['at', 'free'], String(link));
+    }
+  });
+
   test('one broken trace leaves the other account\'s cleanup reported', async () => {
     const r = await traced('{"at":"x"}', JSON.stringify({ at: A, freed: 7 }));
     assert.equal(r.code, 0, r.out);
@@ -2069,7 +2084,12 @@ test('the French guide tells the machine is reserved for one pass at a time, and
 test('the French guide explains the cleanup in plain words', () => {
   const guide = readFileSync('docs/serveur-de-dev.md', 'utf8');
   const [owner, tech = ''] = guide.split('## Pour la technique');
-  for (const words of [/ménage automatique/i, /passage à blanc/, /« oui »/, /chaque nuit/, /15 %/, /--sans-menage/, /7 jours/, /30 jours/, /Pulsar Wheel/]) assert.match(owner, words);
+  for (const words of [/ménage automatique/i, /passage à blanc/, /« oui »/, /chaque nuit/, /15 %/, /--sans-menage/, /7 jours/, /30 jours/, /chaque nuit[^.]*plus tard/s]) assert.match(owner, words);
+  // The new section names no project of the owner.
+  const at = owner.indexOf('## Le ménage automatique');
+  assert.ok(at > 0);
+  const section = owner.slice(at, owner.indexOf('\n## ', at + 1));
+  assert.doesNotMatch(section, /Pulsar|phoibe\/(?!factory\/)/i);
   assert.doesNotMatch(owner, /systemd|atime|jsonl|timer/i);
   for (const words of [/factory-dev-cleanup/, /server-cleanup\.mjs/, /cleanup-approved/, /trace\.jsonl/, /sudo cat/]) assert.match(tech, words);
 });
@@ -2319,6 +2339,8 @@ describe('cleanup (#749)', { concurrency: true }, () => {
     assert.equal(approvedOf(fake), '0');
     for (const a of ['code', 'keys']) {
       assert.match(r.log, new RegExp(`^sudo systemctl disable --now factory-dev-cleanup-${a}\\.timer$`, 'm'));
+      // A pass running at that moment is stopped too.
+      assert.match(r.log, new RegExp(`^sudo systemctl stop factory-dev-cleanup-${a}\\.service$`, 'm'));
       assert.equal(JSON.parse(readFileSync(join(fake, 'lib', `cleanup-${a}.json`), 'utf8')).approved, 0);
     }
     assert.doesNotMatch(r.log, /gh api repos\//);

@@ -990,14 +990,17 @@ used=$((10#$used))
 free=$((100 - used)); now=$(date +%s)
 body="{\"free\":$free,\"at\":$now}"
 # The last cleanup: the latest pass of the two accounts, with what every pass of the hour before it freed. A missing
-# or broken trace only leaves it out: the free space is sent all the same.
+# or broken trace only leaves it out: the free space is sent all the same. The trace folders are the accounts' own:
+# only a plain file is read, a few KB at most and for a few seconds (never a pipe, a link or a huge file a job left).
 last_cleanup() {
-  local acct
+  local acct f
   for acct in code keys; do
-    jq -sce 'if length == 1 then .[0] else empty end | select(type == "object")
+    f="$TRACE/$acct/last.json"
+    if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
+    timeout 5 head -c 4096 -- "$f" 2>/dev/null | timeout 5 jq -sce 'if length == 1 then .[0] else empty end | select(type == "object")
       | select((.at | type) == "number" and (.freed | type) == "number")
       | select(.at == (.at | floor) and .freed == (.freed | floor) and .at >= 0 and .freed >= 0) | {at, freed}' \
-      "$TRACE/$acct/last.json" 2>/dev/null || true
+      2>/dev/null || true
   done | jq -sce 'if length == 0 then empty else (map(.at) | max) as $m
     | {at: $m, freed: (map(select(.at >= $m - 3600) | .freed) | add)} end' 2>/dev/null
 }
@@ -1372,7 +1375,7 @@ setup_cleanup() {
 }
 
 # The off switch (--sans-menage): the approval back to 0 in root's file and in each settings file, both timers
-# stopped. Nothing is removed, no runner touched.
+# and any running pass stopped. Nothing is removed, no runner touched.
 cleanup_off() {
   local sub f json group
   say "Arrêt du ménage automatique"
@@ -1382,6 +1385,8 @@ cleanup_off() {
   fi
   for sub in code keys; do
     root systemctl disable --now "factory-dev-cleanup-$sub.timer" >/dev/null 2>&1 || true
+    # A pass running at this moment stops too.
+    root systemctl stop "factory-dev-cleanup-$sub.service" >/dev/null 2>&1 || true
     f="$LIB_DIR/cleanup-$sub.json"
     if command -v jq >/dev/null 2>&1 && root test -f "$f"; then
       json=$(root cat "$f" 2>/dev/null | jq -c '.approved = 0' 2>/dev/null) || json=""
