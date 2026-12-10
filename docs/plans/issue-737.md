@@ -26,7 +26,7 @@
 - Run tests with `npm test` (or `node --test test/<file>.test.mjs`, `node --test e2e/<file>.e2e.mjs`), never a bare `node --test`.
 - Exact copy (French, from the spec):
   - card title: `Refaites votre jeton pour retrouver la discussion rapide`
-  - card sentence: `Votre jeton actuel ne permet pas de lire l'adresse du serveur de discussion, devenue secrète. En attendant, vos messages partent par le chemin lent (une minute ou plus).`
+  - card sentence: `Votre jeton actuel ne permet pas de lire l'adresse du serveur de discussion, devenue secrète ; en attendant, vos messages partent par le chemin lent (une minute ou plus).`
   - card button: `Créer le nouveau jeton sur GitHub` (+ ` ↗` aria-hidden, like the read-token link); field label `Nouveau jeton`; submit `Enregistrer` (`Vérification…` while checking)
   - other account: `Ce jeton est celui d'un autre compte GitHub : pour changer de compte, utilisez « Se déconnecter ».`
   - missing right: `Ce jeton n'a pas le droit de lire l'adresse du serveur : recréez-le avec le bouton ci-dessus.`

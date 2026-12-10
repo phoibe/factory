@@ -75,16 +75,18 @@
       <div id="board" role="tabpanel" aria-labelledby="tab-board"></div>
       <section id="chat-key-card" class="card chat-key-card" aria-labelledby="chat-key-title" hidden>
         <h2 id="chat-key-title">Refaites votre jeton pour retrouver la discussion rapide</h2>
-        <p>Votre jeton actuel ne permet pas de lire l'adresse du serveur de discussion, devenue secrète. En attendant, vos messages partent par le chemin lent (une minute ou plus).</p>
-        <p><a id="chat-key-link" class="button secondary" target="_blank" rel="noopener">Créer le nouveau jeton sur GitHub<span aria-hidden="true"> ↗</span></a></p>
-        <form id="chat-key-form">
-          <label for="chat-key-token">Nouveau jeton</label>
-          <input id="chat-key-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" aria-describedby="chat-key-error" required>
-          <p id="chat-key-error" class="error" role="alert"></p>
-          <button id="chat-key-save" type="submit">Enregistrer</button>
-        </form>
+        <p>Votre jeton actuel ne permet pas de lire l'adresse du serveur de discussion, devenue secrète ; en attendant, vos messages partent par le chemin lent (une minute ou plus).</p>
+        <div class="chat-key-row">
+          <p><a id="chat-key-link" class="button secondary" target="_blank" rel="noopener">Créer le nouveau jeton sur GitHub<span aria-hidden="true"> ↗</span></a></p>
+          <form id="chat-key-form">
+            <label for="chat-key-token">Nouveau jeton</label>
+            <input id="chat-key-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" aria-describedby="chat-key-error" required>
+            <p id="chat-key-error" class="error" role="alert"></p>
+            <button id="chat-key-save" type="submit">Enregistrer</button>
+          </form>
+        </div>
       </section>
-      <p id="chat-key-saved" class="chat-key-saved" role="status" hidden>Nouveau jeton enregistré. Vous pouvez supprimer l'ancien <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">sur GitHub</a>.</p>
+      <p id="chat-key-saved" class="chat-key-saved" role="status" tabindex="-1" hidden>Nouveau jeton enregistré. Vous pouvez supprimer l'ancien <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">sur GitHub</a>.</p>
       <div id="chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
         <section id="chat-setup" class="card narrow chat-setup" aria-labelledby="chat-setup-title" hidden>
           <h2 id="chat-setup-title">Un jeton de lecture pour discuter</h2>

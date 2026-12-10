@@ -154,6 +154,7 @@ $('chat-key-form').addEventListener('submit', async (e) => {
   const form = $('chat-key-form');
   const fail = (message) => { showRefusal($('chat-key-error'), message); field.setAttribute('aria-invalid', 'true'); field.focus(); };
   btn.disabled = true;
+  field.readOnly = true;
   btn.textContent = 'Vérification…';
   form.setAttribute('aria-busy', 'true');
   $('chat-key-error').textContent = '';
@@ -171,11 +172,14 @@ $('chat-key-form').addEventListener('submit', async (e) => {
     field.value = '';
     saved = true;
     takeToken(value);
+    // On a touch screen the keyboard stays closed: the focus goes to the line that confirms the save.
     if (matchMedia('(pointer: fine)').matches) $('chat-input').focus({ preventScroll: true });
+    else $('chat-key-saved').focus({ preventScroll: true });
   } catch {
     if (app.token === session) fail(KEY_GITHUB_DOWN);
   } finally {
     btn.disabled = false;
+    field.readOnly = false;
     btn.textContent = 'Enregistrer';
     form.removeAttribute('aria-busy');
   }

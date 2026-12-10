@@ -166,3 +166,11 @@
 {"t":"2026-12-10T10:17:40.102Z","kind":"skill","name":"impeccable","id":"toolu_01G4rvMD7Te4g2JMAvYVyBmA"}
 {"t":"2026-12-10T10:17:57.393Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"design-critique","label":"Évaluation A","id":"toolu_01VjPY6qfWNr8T44q712LGTm"}
 {"t":"2026-12-10T10:18:03.410Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"design-critique","label":"Évaluation B","id":"toolu_0136WtaMBPUA1axtGa8Q8L2i"}
+{"t":"2026-12-10T10:18:52.010Z","kind":"test","cmd":"npm test > /tmp/claude-0/-home-user-factory/2c66046f-271c-59c1-b803-ec4c7cc1c50c/scratchpad/npmtest.log 2>&1; echo exit=… >> /tmp/claude-0/-home-user-factory/2c66046f-271c-59c1-b803-ec4c7cc1c50c/scrat","ok":true,"id":"toolu_01NKPU2KL8ajCPJz9PjUBDs5"}
+{"t":"2026-12-10T10:22:30.924Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"design-critique","label":"Corrections design","id":"toolu_01MSPhUWi68ZEtQqAcQAQ15r"}
+{"t":"2026-12-10T10:22:32.103Z","kind":"skill","name":"impeccable","id":"toolu_01SnEFV19mFpxchoJ8Re35Yk"}
+{"t":"2026-12-10T10:22:40.165Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 600 node --test --test-name-pattern=\"Refaites\" e2e/phone-widths.e2e.mjs 2>&1 | grep -E \"^# (pass|fail)|not ok|ok \" | head","ok":true,"id":"toolu_01ALGppxjmQeK5xvSSvnE7m8"}
+{"t":"2026-12-10T10:22:55.515Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"    assert.equal(await page.locator('#chat-key-save').isDisabled(), true);\n    await page.locator('#chat-key-error', { hasText: 'refuse' }).waitFor();\"\"\"\nnew=…\"    asse","ok":false,"id":"toolu_01FVsfVmfmtL6nSqxqvEogBC"}
+{"t":"2026-12-10T10:23:08.058Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 600 node --test e2e/phone-widths.e2e.mjs 2>&1 | grep -E \"^# (pass|fail|tests)|^not ok|^ok\" | head","ok":true,"id":"toolu_013J7J7LFmCLTYS2aMUJjdww"}
+{"t":"2026-12-10T10:26:09.391Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test e2e/chat-key.e2e.mjs e2e/phone-widths.e2e.mjs 2>&1 | grep -E \"^not ok|^# (tests|pass|fail)|AssertionError\" | head -20","ok":true,"id":"toolu_01MGjcsXQqm55thFGt1aAaZa"}
+{"t":"2026-12-10T10:28:10.764Z","kind":"test","cmd":"timeout 590 npm test 2>&1 | grep -E \"^not ok|^# (tests|pass|fail|skipped)\" | head -20","ok":true,"id":"toolu_01ACEu738rferdNLj46buJqh"}

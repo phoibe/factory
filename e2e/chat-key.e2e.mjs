@@ -268,6 +268,20 @@ test('une fois le nouveau jeton collé, la carte disparaît, la ligne propose de
   });
 });
 
+// On a touch screen the keyboard is not reopened: the focus goes to the line that confirms the save, not to the page.
+test('sur un écran tactile, une fois le nouveau jeton enregistré, la ligne qui le confirme reçoit le focus', async () => {
+  await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false }, device: { hasTouch: true, isMobile: true, viewport: { width: 375, height: 740 } } }, async ({ page, url }) => {
+    await page.goto(url);
+    await agent(page);
+    await card(page).waitFor();
+    await paste(page, 'github_pat_neuf');
+    const saved = page.locator('#chat-key-saved');
+    await saved.waitFor();
+    assert.equal(await saved.getAttribute('tabindex'), '-1');
+    await page.waitForFunction(() => document.activeElement?.id === 'chat-key-saved');
+  });
+});
+
 test('un jeton d\'un autre compte collé dans la carte est refusé avec le message prévu', async () => {
   await withPanel({ chatServer: { answer: 'Bien reçu.' }, chatKey: { right: false } }, async ({ page, url }) => {
     await page.goto(url);
@@ -327,7 +341,11 @@ test('un jeton que GitHub refuse est refusé avec le message prévu, après « V
     await paste(page, 'github_pat_inconnu');
     await page.locator('#chat-key-save', { hasText: 'Vérification…' }).waitFor();
     assert.equal(await page.locator('#chat-key-save').isDisabled(), true);
+    // The check is shown as such: the button greyed, the field not editable until the answer.
+    assert.equal(await page.locator('#chat-key-save').evaluate((b) => getComputedStyle(b).opacity), '0.6');
+    assert.equal(await page.locator('#chat-key-token').evaluate((f) => f.readOnly), true);
     await page.locator('#chat-key-error', { hasText: 'refuse' }).waitFor();
+    assert.equal(await page.locator('#chat-key-token').evaluate((f) => f.readOnly), false);
     assert.equal((await page.locator('#chat-key-error').textContent()).trim(), 'GitHub refuse ce jeton : copiez-le de nouveau depuis GitHub.');
     assert.equal((await page.locator('#chat-key-save').textContent()).trim(), 'Enregistrer');
     assert.equal(await page.evaluate(() => localStorage.getItem('factory.token')), 'test');
