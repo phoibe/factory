@@ -2131,6 +2131,31 @@ describe('cleanup (#749)', { concurrency: true }, () => {
     assert.equal(approvedOf(fake), '2', yes.out);
   });
 
+  test('a runner found twice (its folder is also under a scanned folder) is listed once', async () => {
+    const { fake } = await server();
+    const r = await again(fake, ['non'], { DEV_SERVER_SCAN: fake });
+    assert.equal(r.code, 0, r.out);
+    for (const [a, n] of [['code', 2], ['keys', 2]]) {
+      const dirs = JSON.parse(readFileSync(join(fake, 'lib', `cleanup-${a}.json`), 'utf8')).runners.map((x) => x.dir);
+      assert.equal(dirs.length, n, dirs.join('\n'));
+      assert.equal(new Set(dirs).size, n);
+    }
+  });
+
+  test('a runner added by the run is in the settings files at its end', async () => {
+    const { fake } = await server();
+    rmSync(join(fake, 'runners', 'phoibe-prive-2'), { recursive: true });
+    rmSync(join(fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-2.service'));
+    writeFileSync(join(fake, 'runners.txt'), readFileSync(join(fake, 'runners.txt'), 'utf8').split('\n').filter((l) => !/ devbox-prive-2 /.test(l)).join('\n'));
+    const r = await again(fake, ['oui']);
+    assert.equal(r.code, 0, r.out);
+    assert.ok(existsSync(join(fake, 'runners', 'phoibe-prive-2', '.runner')), r.out);
+    const code = JSON.parse(readFileSync(join(fake, 'lib', 'cleanup-code.json'), 'utf8'));
+    assert.deepEqual(code.runners.map((x) => x.dir).sort(), [join(fake, 'runners', 'phoibe-prive-1'), join(fake, 'runners', 'phoibe-prive-2')]);
+    assert.equal(code.approved, 1);
+    assert.ok(readFileSync(join(fake, 'systemd', 'factory-dev-cleanup-code.service'), 'utf8').includes(join(fake, 'runners', 'phoibe-prive-2')));
+  });
+
   test('the cleanup runs as the code and key accounts only', async () => {
     const { fake } = await server();
     const r = await again(fake, ['oui']);
@@ -2141,6 +2166,15 @@ describe('cleanup (#749)', { concurrency: true }, () => {
       assert.doesNotMatch(service, /User=(root|pierre)\b|sudo|runuser|ExecStart=[+!]/);
       assert.match(service, /^NoNewPrivileges=yes$/m);
       assert.match(service, /^ExecStart=.*server-cleanup\.mjs" tick ".*cleanup-(code|keys)\.json"$/m);
+      // Sandboxed by the system: read-only everywhere but the account's own folders, no rights to gain.
+      for (const line of ['ProtectSystem=strict', 'ProtectHome=read-only', 'PrivateTmp=yes', 'CapabilityBoundingSet=', 'RestrictSUIDSGID=yes', 'ProtectKernelTunables=yes', 'ProtectKernelModules=yes', 'LockPersonality=yes']) {
+        assert.ok(service.split('\n').includes(line), `${line}\n${service}`);
+      }
+      assert.doesNotMatch(service, /ProtectProc=invisible/);
+      const writable = service.split('\n').filter((l) => l.startsWith('ReadWritePaths=')).flatMap((l) => l.slice('ReadWritePaths='.length).split(' ')).map((w) => w.replace(/^-/, ''));
+      const conf = JSON.parse(readFileSync(join(fake, 'lib', `cleanup-${a}.json`), 'utf8'));
+      for (const dir of [conf.home, join(fake, 'trace', a), ...conf.runners.map((x) => x.dir)]) assert.ok(writable.includes(dir), `${dir}\n${service}`);
+      assert.ok(!writable.includes(join(fake, 'trace', a === 'code' ? 'keys' : 'code')), service);
       const timer = readFileSync(join(fake, 'systemd', `factory-dev-cleanup-${a}.timer`), 'utf8');
       assert.match(timer, /^OnUnitActiveSec=15min$/m);
       assert.match(r.log, new RegExp(`^sudo -u ${user} \\S+ \\S*server-cleanup\\.mjs dry-run \\S*cleanup-${a}\\.json$`, 'm'));
@@ -2173,9 +2207,14 @@ describe('cleanup (#749)', { concurrency: true }, () => {
     }
     assert.equal(code.traceDir, join(fake, 'trace', 'code'));
     assert.equal(keys.traceDir, join(fake, 'trace', 'keys'));
-    assert.match(r.log, /^sudo chown root:factory-runner \S*\/lib\/cleanup-code\.json$/m);
-    assert.match(r.log, /^sudo chown root:factory-cles \S*\/lib\/cleanup-keys\.json$/m);
-    assert.match(r.log, /^sudo chmod 640 \S*\/lib\/cleanup-code\.json$/m);
+    // Written beside the target, already closed (640, root and the account's group), then renamed onto it.
+    assert.match(r.log, /^sudo chown root:factory-runner \S*\/lib\/cleanup-code\.json\.tmp$/m);
+    assert.match(r.log, /^sudo chown root:factory-cles \S*\/lib\/cleanup-keys\.json\.tmp$/m);
+    assert.doesNotMatch(r.log, /tee \S*\/lib\/cleanup-(code|keys)\.json$/m);
+    for (const a of ['code', 'keys']) {
+      assert.equal(statSync(join(fake, 'lib', `cleanup-${a}.json`)).mode & 0o777, 0o640);
+      assert.ok(!existsSync(join(fake, 'lib', `cleanup-${a}.json.tmp`)));
+    }
     assert.match(r.log, /^sudo install -m 644 -o root -g root \S+ \S*\/lib\/server-cleanup\.mjs$/m);
   });
 

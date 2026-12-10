@@ -63,6 +63,15 @@ test('the closed list is version 1 with five places', () => {
   assert.equal(CACHE_IDLE_DAYS, 30);
 });
 
+test('a runner listed twice in the settings is looked at once', () => {
+  const { runner, conf } = server();
+  put(join(runner, '_work/_tool/node/18.0.0/x64/bin/node'), { atime: NOW - 8 * DAY });
+  const twice = { ...conf, runners: [conf.runners[0], { dir: runner, repo: 'prive' }, { dir: `${runner}/`, repo: 'prive' }] };
+  const found = scan(twice).candidates;
+  assert.equal(found.length, 1, JSON.stringify(found));
+  assert.deepEqual(removePaths(twice), [join(runner, '_work/_tool/node/18.0.0')]);
+});
+
 test('a tool unused for 8 days goes, one used 2 days ago stays', () => {
   const { runner, conf } = server();
   put(join(runner, '_work/_tool/node/18.0.0/x64/bin/node'), { atime: NOW - 8 * DAY });
@@ -720,6 +729,20 @@ describe('tick', () => {
     assert.equal(await main(['tick', b.confPath], b.deps()), 0);
     assert.ok(existsSync(tool));
     assert.ok(lines(b.traceDir).at(-1).errors.some((e) => e.path === unitDir && e.code === 'EBUSY'));
+  });
+
+  test('the mounts of the service sandbox above the units (home, runner folder) keep nothing', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    const opts = 'rw,nosuid,nodev,relatime';
+    writeFileSync(join(b.base, 'mounts'), `/dev/sda1 / ext4 ro,relatime 0 0\n/dev/sda1 ${dirname(b.home)} ext4 ro,${opts.slice(3)} 0 0\n/dev/sda1 ${b.home} ext4 ${opts} 0 0\n/dev/sda1 ${b.runner} ext4 ${opts} 0 0\ntmpfs /tmp tmpfs rw,nosuid,nodev 0 0\n`);
+    assert.equal(await main(['tick', b.confPath], b.deps()), 0);
+    assert.ok(!existsSync(tool));
+    const last = lines(b.traceDir).at(-1);
+    assert.deepEqual(last.errors, []);
+    assert.ok(!last.skipped.some((x) => x.reason === 'noatime'), JSON.stringify(last.skipped));
+    assert.ok(last.removed.some((r) => r.path === join(b.runner, '_work/_tool/node/18.0.0')));
   });
 
   test('an unreadable mount list removes nothing', async () => {

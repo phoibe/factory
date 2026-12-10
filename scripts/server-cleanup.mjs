@@ -142,9 +142,13 @@ export function inventory(conf, { fs = nodeFs, uid = process.getuid() } = {}) {
   const candidates = [];
   const skipped = [];
   const installed = Array.isArray(conf.installedRepos) ? conf.installedRepos.filter((r) => typeof r === 'string').map((r) => r.toLowerCase()) : [];
+  // A runner listed twice (found under two scanned folders) is looked at once: its units would be counted twice.
+  const seen = new Set();
   for (const runner of Array.isArray(conf.runners) ? conf.runners : []) {
     const dir = anchored(fs, runner?.dir);
-    const rst = dir && realDir(fs, dir, uid);
+    if (!dir || seen.has(dir)) continue;
+    seen.add(dir);
+    const rst = realDir(fs, dir, uid);
     if (!rst) continue;
     const work = join(dir, '_work');
     const wst = realDir(fs, work, uid, rst.dev);

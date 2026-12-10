@@ -48,7 +48,7 @@ DISK_VAR=FACTORY_DEV_DISK
 # The cleanup of the server (issue #749): one module of the factory, taken from its stable branch and installed by root
 # only when its bytes have this hash (a module that moved on stable waits for the dev-server.sh of the same commit).
 CLEANUP_URL=${DEV_SERVER_CLEANUP_URL:-https://raw.githubusercontent.com/phoibe/factory/stable/scripts/server-cleanup.mjs}
-CLEANUP_SHA256=eb349609152db249ee3f11eb989dd53fbb0aeb99953e8cde7efea0bb2c6a2abe
+CLEANUP_SHA256=5d875d83b65c656df17a6c870f3a1cb24557bccc009e0902f8d4d917deaf6b31
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1
@@ -1034,6 +1034,8 @@ CLEANUP_DONE=""
 CLEANUP_SUBS=""
 CLEANUP_VERSION=0
 CLEANUP_APPROVED=0
+# 1 once this run wrote the settings files and the units (they are written again at its end, with the runners it added).
+CLEANUP_OK=0
 # The question, word for word as the owner is told to expect it.
 CLEANUP_QUESTION="Activer le ménage automatique ?"
 # The runners found on the server (« <dir> TAB <owner> TAB <repo> » lines) and the repo names of all of them.
@@ -1119,12 +1121,16 @@ cleanup_trace_dir() {
 # everything); a forged « .runner » can only add a name, so keep more.
 find_cleanup_runners() {
   local f d url repo owner
+  # A runner's folder is found once per scanned folder above it (its runner home is under /home): listed once.
+  local -A seen=()
   CLEANUP_RUNNERS=""
   CLEANUP_REPOS=""
   # shellcheck disable=SC2086
   while IFS= read -r -d '' f; do
     case "$f" in *$'\n'*|*$'\t'*|"${SHARED_DIR%/}"/*) continue ;; esac
     d=${f%/.runner}
+    [ -z "${seen[$d]:-}" ] || continue
+    seen[$d]=1
     url=$(runner_field "$d" gitHubUrl)
     repo=${url##*/}
     [[ "$repo" =~ ^[A-Za-z0-9._-]+$ ]] || continue
@@ -1132,6 +1138,23 @@ find_cleanup_runners() {
     CLEANUP_RUNNERS+="$d"$'\t'"$owner"$'\t'"$repo"$'\n'
     CLEANUP_REPOS+="$repo"$'\n'
   done < <(root find "$RUNNER_HOME" "$KEY_HOME" $SCAN_DIRS -maxdepth 6 -name .runner -type f -print0 2>/dev/null || true)
+}
+
+# The home of account $1 (/home/<account> when the system does not say).
+cleanup_home() {
+  local home
+  home=$(getent passwd "$1" 2>/dev/null | cut -d: -f6) || home=""
+  case "$home" in /*) printf '%s' "$home" ;; *) printf '/home/%s' "$1" ;; esac
+}
+
+# The runner folders of account $1 found by find_cleanup_runners, one per line.
+cleanup_runner_dirs() { printf '%s' "$CLEANUP_RUNNERS" | awk -F'\t' -v a="$1" 'NF == 3 && $2 == a { print $1 }'; }
+
+# Writes stdin to settings file $1 of group $2: a temporary file beside it, made by root already closed to everyone,
+# then given to root and the group (640), then renamed onto the target. The file is never readable by others.
+write_conf_file() {
+  root rm -f "$1.tmp" && root bash -c 'umask 077 && cat > "$1"' _ "$1.tmp" && root chown root:"$2" "$1.tmp" \
+    && root chmod 640 "$1.tmp" && root_rename "$1.tmp" "$1"
 }
 
 # Writes the settings file of each account in CLEANUP_SUBS, with approved list version $1: root's, readable by the
@@ -1142,28 +1165,44 @@ write_cleanup_confs() {
   for sub in $CLEANUP_SUBS; do
     acct=$(cleanup_account "$sub")
     group=$(id -gn "$acct" 2>/dev/null) || group=$acct
-    home=$(getent passwd "$acct" 2>/dev/null | cut -d: -f6) || home=""
-    case "$home" in /*) ;; *) home=/home/$acct ;; esac
+    home=$(cleanup_home "$acct")
     if [ "$sub" = code ]; then disk=$(nearest "$RUNNER_HOME"); else disk=$(nearest "$KEY_HOME"); fi
     runners=$(printf '%s' "$CLEANUP_RUNNERS" | jq -Rn --arg acct "$acct" \
-      '[inputs | split("\t") | select(length == 3 and .[1] == $acct) | { dir: .[0], repo: .[2] }]') || return 1
+      '[inputs | split("\t") | select(length == 3 and .[1] == $acct) | { dir: .[0], repo: .[2] }] | unique_by(.dir)') || return 1
     json=$(jq -n --arg account "$acct" --argjson approved "$1" --arg home "$home" --argjson runners "$runners" \
       --argjson installedRepos "$repos" --arg traceDir "$TRACE_DIR/$sub" --arg disk "$disk" --arg machineLock "$MACHINE_LOCK" \
       --arg procDir "$PROC_DIR" \
       '{ $account, $approved, $home, $runners, $installedRepos, $traceDir, $disk, $machineLock, $procDir, mounts: "/proc/self/mounts" }') || return 1
     f="$LIB_DIR/cleanup-$sub.json"
-    printf '%s\n' "$json" | root tee "$f" >/dev/null && root chown root:"$group" "$f" && root chmod 640 "$f" || return 1
+    printf '%s\n' "$json" | write_conf_file "$f" "$group" || return 1
   done
 }
 
-# The two units of account « $1 »: a oneshot service that runs one tick of the module as that account (never root, no
-# way to gain rights), and its timer, every 15 minutes.
+# The folders the cleanup of account $1 (« $2 »: code or keys) may write in: its home, its trace folder and its runner
+# folders outside its home, one « ReadWritePaths=-<path> » line each (« - »: a folder gone since is no error). A path
+# systemd would read otherwise (spaces, quotes, « % ») is left read-only: the cleanup then only notes errors there.
+cleanup_writable() {
+  local home p
+  home=$(cleanup_home "$1")
+  { printf '%s\n%s\n' "$home" "$TRACE_DIR/$2"; cleanup_runner_dirs "$1" | awk -v h="$home/" 'index($0, h) != 1'; } \
+    | while IFS= read -r p; do
+      if [[ "$p" =~ ^/[A-Za-z0-9._/@+-]+$ ]]; then printf 'ReadWritePaths=-%s\n' "$p"; fi
+    done
+}
+
+# The two units of each account in CLEANUP_SUBS: a oneshot service that runs one tick of the module as that account
+# (never root), sandboxed by the system (read-only everywhere but the account's own folders, no right to gain, no
+# capability), and its timer, every 15 minutes. No ProtectProc=invisible: the module reads /proc for its own jobs.
 cleanup_units() {
-  local sub acct
+  local sub acct writable
   for sub in $CLEANUP_SUBS; do
     acct=$(cleanup_account "$sub")
-    printf '[Unit]\nDescription=Software factory: cleanup of the dev server (%s)\n\n[Service]\nType=oneshot\nUser=%s\nExecStart="%s" "%s/server-cleanup.mjs" tick "%s/cleanup-%s.json"\nTimeoutStartSec=2h\nNice=19\nIOSchedulingClass=idle\nNoNewPrivileges=yes\n' \
-      "$sub" "$acct" "$NODE_BIN" "$LIB_DIR" "$LIB_DIR" "$sub" | root tee "$SYSTEMD_DIR/factory-dev-cleanup-$sub.service" >/dev/null || return 1
+    writable=$(cleanup_writable "$acct" "$sub") || return 1
+    { printf '[Unit]\nDescription=Software factory: cleanup of the dev server (%s)\n\n[Service]\nType=oneshot\nUser=%s\nExecStart="%s" "%s/server-cleanup.mjs" tick "%s/cleanup-%s.json"\nTimeoutStartSec=2h\nNice=19\nIOSchedulingClass=idle\nNoNewPrivileges=yes\n' \
+        "$sub" "$acct" "$NODE_BIN" "$LIB_DIR" "$LIB_DIR" "$sub"
+      printf 'ProtectSystem=strict\nProtectHome=read-only\nPrivateTmp=yes\nCapabilityBoundingSet=\nRestrictSUIDSGID=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\nLockPersonality=yes\n'
+      printf '%s\n' "$writable"
+    } | root tee "$SYSTEMD_DIR/factory-dev-cleanup-$sub.service" >/dev/null || return 1
     printf '[Unit]\nDescription=Software factory: cleanup of the dev server (%s), every 15 minutes\n\n[Timer]\nOnBootSec=5min\nOnUnitActiveSec=15min\n\n[Install]\nWantedBy=timers.target\n' \
       "$sub" | root tee "$SYSTEMD_DIR/factory-dev-cleanup-$sub.timer" >/dev/null || return 1
     root chmod 644 "$SYSTEMD_DIR/factory-dev-cleanup-$sub.service" "$SYSTEMD_DIR/factory-dev-cleanup-$sub.timer" || return 1
@@ -1262,7 +1301,7 @@ EOF
     fi
     CLEANUP_APPROVED=$CLEANUP_VERSION
     cleanup_timers on
-    ok "Ménage automatique activé"
+    ok "Ménage automatique activé : un premier passage peut démarrer tout de suite, mais il n'enlève rien en dehors de la nuit ou d'une place libre sous 15 %"
   elif [ "$CLEANUP_APPROVED" = 0 ]; then
     cleanup_timers off
     ok "Le ménage automatique reste arrêté : rien ne sera enlevé"
@@ -1276,7 +1315,16 @@ EOF
 # last chance of this run, which says why it could not be done. Never stops the command.
 setup_cleanup() {
   local sub acct
-  [ -z "$CLEANUP_DONE" ] || return 0
+  if [ -n "$CLEANUP_DONE" ]; then
+    # The runners this run added (after the setup) join the settings files and the units' writable folders.
+    if [ "${1:-}" = last ] && [ "$CLEANUP_OK" = 1 ]; then
+      find_cleanup_runners
+      if ! { write_cleanup_confs "$CLEANUP_APPROVED" && cleanup_units; }; then
+        warn "Les runners ajoutés n'ont pas pu être ajoutés au ménage automatique : ils le seront à la prochaine relance de la commande."
+      fi
+    fi
+    return 0
+  fi
   if ! cleanup_ready; then
     if [ "${1:-}" = last ]; then warn "Le ménage automatique n'a pas pu être préparé sur ce serveur. Relancez la commande plus tard."; fi
     return 0
@@ -1300,13 +1348,14 @@ setup_cleanup() {
     warn "Le ménage automatique n'a pas pu être préparé : il reste comme avant. Relancez la commande plus tard."
     return 0
   fi
+  CLEANUP_OK=1
   cleanup_dry_run_and_ask
 }
 
 # The off switch (--sans-menage): the approval back to 0 in root's file and in each settings file, both timers
 # stopped. Nothing is removed, no runner touched.
 cleanup_off() {
-  local sub f json
+  local sub f json group
   say "Arrêt du ménage automatique"
   if ! { root mkdir -p "$LIB_DIR" && printf '0\n' | root tee "$LIB_DIR/cleanup-approved" >/dev/null \
     && root chown root:root "$LIB_DIR/cleanup-approved" && root chmod 644 "$LIB_DIR/cleanup-approved"; }; then
@@ -1317,7 +1366,8 @@ cleanup_off() {
     f="$LIB_DIR/cleanup-$sub.json"
     if command -v jq >/dev/null 2>&1 && root test -f "$f"; then
       json=$(root cat "$f" 2>/dev/null | jq -c '.approved = 0' 2>/dev/null) || json=""
-      if [ -n "$json" ]; then printf '%s\n' "$json" | root tee "$f" >/dev/null || true; fi
+      group=$(root stat -c %G "$f" 2>/dev/null) || group=root
+      if [ -n "$json" ]; then printf '%s\n' "$json" | write_conf_file "$f" "$group" || true; fi
     fi
   done
   ok "Le ménage automatique est arrêté : rien ne sera plus enlevé. Pour le remettre, relancez la commande avec le nom d'un projet et répondez « oui »."
