@@ -33,16 +33,13 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
     let previewCheck = null;
     let prodCheck = null;
     let checksFor = null;
-    let pushed = null;
-    let alignSuites = false;
+    let pushed = null; let alignSuites = false;
     try { ({ replay = null, tick = false, previewCheck = null, prodCheck = null, checksFor = null, pushed = null, alignSuites = false } = JSON.parse(payload) || {}); } catch {}
     // Sent by the panel when the number of parallel features goes up, so the new place is used at once.
     if (tick === true) return { ...base, kind: 'tick', number: null, labels: [], fromOwner: false };
     // Sent by the factory itself: open a preview before the recette, or the live site after a merge (see smoke.mjs).
     if (previewCheck?.pr) return { ...base, kind: 'preview-check', check: previewCheck, number: null, labels: [] };
-    if (prodCheck?.pr) return { ...base, kind: 'prod-check', check: prodCheck, number: null, labels: [] };
-    // Sent by the panel's « Demander la correction » (issue #783): open the alignment card of the project's suites.
-    if (alignSuites === true) return { ...base, kind: 'align-suites', number: null, labels: [] };
+    if (prodCheck?.pr) return { ...base, kind: 'prod-check', check: prodCheck, number: null, labels: [] }; if (alignSuites === true) return { ...base, kind: 'align-suites', number: null, labels: [] }; // the panel's « Demander la correction » (#783)
     // A PR the factory opened itself (its token starts no workflow): its checks are asked for this way.
     if (checksFor) return { ...base, kind: 'pr', event: 'pull_request', action: 'labeled', addedLabel: L.checks, number: Number(checksFor), labels: [L.checks], fromOwner: true };
     // A push the agent of the « GitHub Actions » engine made with the workflow's token (issue #735, see release).
@@ -110,7 +107,7 @@ export const strangerMessage = (ev) => (['issue_comment', 'pull_request_review']
 export const GUARD_EVERY_MS = 5 * 60_000;
 
 export function eventsPart(ctx) {
-  const { gh, repo, config, now, log, sleep, outputs } = ctx;
+  const { gh, repo, config, now, log, sleep, outputs } = ctx; const part = ctx; // `ctx` is shadowed in handleEvent
   const liveLabels = (...a) => ctx.liveLabels(...a);
   const noteWatch = (...a) => ctx.noteWatch(...a);
   const postedCaptures = (...a) => ctx.postedCaptures(...a);
@@ -128,7 +125,6 @@ export function eventsPart(ctx) {
   const dropCard = (...a) => ctx.dropCard(...a);
   const reopenCard = (...a) => ctx.reopenCard(...a);
   const heal = (...a) => ctx.heal(...a);
-  const ensureSuitesCard = (...a) => ctx.ensureSuitesCard(...a);
   const syncIfBehind = (...a) => ctx.syncIfBehind(...a);
   const outageBlockedPr = (...a) => ctx.outageBlockedPr(...a);
   const clearFrozen = (...a) => ctx.clearFrozen(...a);
@@ -362,10 +358,7 @@ export function eventsPart(ctx) {
       outputs.heads = await cardHeads(ev.payload);
       return { action: { type: 'agent' }, outputs };
     }
-    if (ev.kind === 'align-suites') {
-      await ensureSuitesCard({ asked: true });
-      return { action: { type: 'align-suites' }, outputs };
-    }
+    if (ev.kind === 'align-suites') { await part.ensureSuitesCard({ asked: true }); return { action: { type: 'align-suites' }, outputs }; }
     if (ev.kind === 'preview-check' || ev.kind === 'prod-check') {
       const which = ev.kind === 'preview-check' ? 'preview' : 'production';
       outputs[which] = toJobOutput(JSON.stringify(ev.check));
