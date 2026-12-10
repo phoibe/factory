@@ -110,3 +110,12 @@ test('a finding already fixed in review step 3 is proven on the commit before it
   for (const s of ["déjà corrigée à l'étape 3", 'rejoue la protection', 'commit qui précède sa correction', 'point 5 de la chasse'])
     assert.ok(three.includes(s), `missing: ${s}`);
 });
+
+test('the summary cites only the discarded findings this pass found again, not every one ever discarded (issue #755)', () => {
+  const six = pass.slice(pass.indexOf('6. **Résumé « Sécurité »'));
+  assert.ok(six.includes('celles retrouvées par cette passe que le propriétaire a jetées, « non corrigée, écartée par vous »'),
+    'point 6 limits the discarded ones to those found again');
+  const four = huntStage.slice(huntStage.indexOf('4. **Rien de livré**'), huntStage.indexOf('5. **Vérifie**'));
+  assert.ok(four.includes('celles retrouvées par cette passe que le propriétaire a jetées, « non corrigée, écartée par vous »'),
+    'the hunt without PR limits them the same way');
+});

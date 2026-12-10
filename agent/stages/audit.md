@@ -238,8 +238,8 @@ règles sont les mêmes.
 6. **Résumé « Sécurité »** (dans la PR, étape 6, ou étape « PR » de `.factory/stages/hunt.md`), en français simple,
    après « Erreurs répétées ». Pour chaque trouvaille : la faille en une phrase simple, la correction, la protection
    posée. Puis les trouvailles « non corrigée ici », avec le lien de leur demande (pour une trouvaille déjà ouverte, le
-   lien de celle qui attend), et en une ligne chacune celles que le propriétaire a jetées, « non corrigée, écartée par
-   vous », avec le lien de la demande fermée. Rien trouvé : une seule phrase
+   lien de celle qui attend), et en une ligne chacune celles retrouvées par cette passe que le propriétaire a jetées,
+   « non corrigée, écartée par vous », avec le lien de la demande fermée. Rien trouvé : une seule phrase
    (« Aucune faille trouvée par la passe de sécurité. »). Pour une trouvaille pas encore corrigée, dis ce qui est exposé
    en une phrase simple, jamais où ni comment : jamais le détail qui permettrait de l'exploiter, ni dans le résumé de la
    PR, ni dans l'issue ouverte pour elle, ni dans un message de commit.

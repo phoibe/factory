@@ -10,3 +10,15 @@
 {"t":"2026-12-10T00:05:19.794Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (tests|pass|fail)\"; git add .factory/journal agent/stages/audit.md agent/stages/hunt.md test/security-pass.test.mjs docs/adr/0057-une-faille-trop-grosse-pour-la-chasse-atte","ok":true,"id":"toolu_01G1xJ6E8qAb3D1F9obL2aPa"}
 {"t":"2026-12-10T00:05:48.028Z","kind":"agent","model":"opus","effort":"high","role":"review","task":"scope-check","label":"Vérification de portée","id":"toolu_01BrHDc2ZgnF14ko232w5s1Q"}
 {"t":"2026-12-10T00:05:54.530Z","kind":"agent","model":"opus","effort":"medium","role":"review","task":"final-review","label":"Relecture finale","id":"toolu_01K6UirJabUvPeFMC7vmUV8p"}
+{"t":"2026-12-10T00:06:00.780Z","kind":"gate","event":"Stop"}
+{"t":"2026-12-10T00:06:02.647Z","kind":"upstream","doc":"spec","status":"proved","by":[{"model":"fable","role":"plan"}]}
+{"t":"2026-12-10T00:07:38.780Z","kind":"test","cmd":"npm test 2>&1 | tail -15; cat test/agent-item-fields.test.mjs | head -80","ok":true,"id":"toolu_01VwU1FDbWSpVEi8sDyDhq4v"}
+{"t":"2026-12-10T00:07:45.260Z","kind":"test","cmd":"node --test test/security-finding-idea.test.mjs 2>&1 | tail -30","ok":true,"id":"toolu_01K2iegYPAPAb2NtR319f4cK"}
+{"t":"2026-12-10T00:07:51.189Z","kind":"test","cmd":"node --test test/security-finding-idea.test.mjs 2>&1 | grep -E \"^(ok|not ok)|# (pass|fail)|Error|expected|actual\" | head; git stash list | head -2","ok":true,"id":"toolu_01HtiDw7UrmRAVpqfg4PpGM9"}
+{"t":"2026-12-10T00:09:32.186Z","kind":"test","cmd":"grep -n '\"test\"' package.json; timeout 580 npm test > /tmp/claude-0/-home-user-factory/3a5e18d6-146d-5708-8dbe-209f8ee0d509/scratchpad/npmtest.log 2>&1; echo exit=… grep -E \"^# (tests|pass|fail)\" /tmp","ok":true,"id":"toolu_01Auk1phE2G1L86eXHueCQhz"}
+{"t":"2026-12-10T00:11:14.581Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"review-fix","label":"Précision du résumé","id":"toolu_01EkjEm36B4vB1x4fagVXGpW"}
+{"t":"2026-12-10T00:11:15.392Z","kind":"skill","name":"receiving-code-review","id":"toolu_018Jtoik7uUjjSvcmgZ8y7Fv"}
+{"t":"2026-12-10T00:11:16.401Z","kind":"skill","name":"test-driven-development","id":"toolu_015KPBG8VvVFMGrEGB8XjbwV"}
+{"t":"2026-12-10T00:11:25.415Z","kind":"test","cmd":"cd /home/user/factory; cat >> test/security-pass.test.mjs <<'EOF'\n\ntest('the summary cites only the discarded findings this pass found again, not every one ever discarded (issue #755)', () => {\n  cons","ok":false,"id":"toolu_01HZvu9uL59bt32zh1LgwgVY"}
+{"t":"2026-12-10T00:11:30.201Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'EOF'\nimport re\np=…; s=…\nold=…\"   lien de celle qui attend), et en une ligne chacune celles que le propriétaire a jetées, « non corrigée, écartée par\n   vous », avec","ok":true,"id":"toolu_01KhBaWQWjqKwEKoVVFp2g6n"}
+{"t":"2026-12-10T00:14:39.720Z","kind":"test","cmd":"cd /home/user/factory; npm test 2>&1 | tail -12; npm test 2>&1 | grep -E \"^not ok\" | head","ok":true,"id":"toolu_01MbWmFxg9C79mJSwKfaQtFU"}
