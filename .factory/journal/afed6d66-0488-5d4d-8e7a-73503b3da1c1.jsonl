@@ -110,3 +110,6 @@
 {"t":"2026-12-10T16:28:13.290Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Relecture tâche 5","id":"toolu_01Me8wtvYw6hbcjms2kfHCnv"}
 {"t":"2026-12-10T16:29:13.135Z","kind":"agent","model":"opus","effort":"high","role":"review","task":"scope-check","label":"Vérification de portée","id":"toolu_01UTvAvQPd3s15Lx88ftP7WV"}
 {"t":"2026-12-10T16:29:19.080Z","kind":"agent","model":"opus","effort":"high","role":"review","task":"security","label":"Sécurité","id":"toolu_01FK99bRwBFW25wo7dTgZTio"}
+{"t":"2026-12-10T16:30:28.871Z","kind":"test","cmd":"S=… mkdir -p $S; npm test > $S/npmtest.txt 2>&1; echo exit $?; grep -E \"^# (tests|pass|fail)\" $S/npmtest.txt","ok":true,"id":"toolu_01S2VAUCGjbYPnrunCtnxAuF"}
+{"t":"2026-12-10T16:33:43.369Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"review-fix","label":"Sécurité : jeton, commentaires, notes","id":"toolu_019TDreAv3mcc9rGrgxE9m1y"}
+{"t":"2026-12-10T16:33:45.792Z","kind":"skill","name":"test-driven-development","id":"toolu_011Wh2ZihWhGExqiWPF6hha7"}
