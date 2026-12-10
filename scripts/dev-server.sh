@@ -48,7 +48,7 @@ DISK_VAR=FACTORY_DEV_DISK
 # The cleanup of the server (issue #749): one module of the factory, taken from its stable branch and installed by root
 # only when its bytes have this hash (a module that moved on stable waits for the dev-server.sh of the same commit).
 CLEANUP_URL=${DEV_SERVER_CLEANUP_URL:-https://raw.githubusercontent.com/phoibe/factory/stable/scripts/server-cleanup.mjs}
-CLEANUP_SHA256=5d875d83b65c656df17a6c870f3a1cb24557bccc009e0902f8d4d917deaf6b31
+CLEANUP_SHA256=4795944872e03c4e4f0609ae31457d089a03e4c824142b22e25b8dda13457002
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=1
@@ -974,19 +974,38 @@ disk_reporter() {
   cat <<'REPORTER'
 #!/usr/bin/env bash
 # Written by dev-server.sh of the software factory (issue #745). Sends the free space of the disk that holds the
-# runners to the factory, as {"free":<percent>,"at":<epoch seconds>}: two numbers, nothing else leaves the server.
+# runners to the factory, as {"free":<percent>,"at":<epoch seconds>}, plus "cleanup":{"at":<epoch s>,"freed":<bytes>}
+# when the automatic cleanup (issue #749) has run: numbers only, nothing else leaves the server.
 # Run every 5 minutes by factory-dev-disk.timer, under the account logged in with gh. Takes no argument.
 set -euo pipefail
-MOUNT=""; REPO=""; VAR=""
+MOUNT=""; REPO=""; VAR=""; TRACE=""
 # The settings are read line by line, never run.
 while IFS='=' read -r key value; do
-  case "$key" in MOUNT) MOUNT=$value ;; REPO) REPO=$value ;; VAR) VAR=$value ;; esac
+  case "$key" in MOUNT) MOUNT=$value ;; REPO) REPO=$value ;; VAR) VAR=$value ;; TRACE) TRACE=$value ;; esac
 done < "$(dirname "$0")/disk-report.conf"
 used=$(df -Pk "$MOUNT" 2>/dev/null | awk 'NR==2 { sub(/%$/, "", $5); print $5 }') || used=""
 case "$used" in ''|*[!0-9]*) exit 1 ;; esac
 used=$((10#$used))
 [ "$used" -le 100 ] || exit 1
-gh variable set "$VAR" --repo "$REPO" --body "{\"free\":$((100 - used)),\"at\":$(date +%s)}" >/dev/null
+free=$((100 - used)); now=$(date +%s)
+body="{\"free\":$free,\"at\":$now}"
+# The last cleanup: the latest pass of the two accounts, with what every pass of the hour before it freed. A missing
+# or broken trace only leaves it out: the free space is sent all the same.
+last_cleanup() {
+  local acct
+  for acct in code keys; do
+    jq -sce 'if length == 1 then .[0] else empty end | select(type == "object")
+      | select((.at | type) == "number" and (.freed | type) == "number")
+      | select(.at == (.at | floor) and .freed == (.freed | floor) and .at >= 0 and .freed >= 0) | {at, freed}' \
+      "$TRACE/$acct/last.json" 2>/dev/null || true
+  done | jq -sce 'if length == 0 then empty else (map(.at) | max) as $m
+    | {at: $m, freed: (map(select(.at >= $m - 3600) | .freed) | add)} end' 2>/dev/null
+}
+if [ -n "$TRACE" ] && cleanup=$(last_cleanup) \
+  && full=$(jq -nc --argjson free "$free" --argjson at "$now" --argjson cleanup "$cleanup" '{free: $free, at: $at, cleanup: $cleanup}' 2>/dev/null); then
+  body=$full
+fi
+gh variable set "$VAR" --repo "$REPO" --body "$body" >/dev/null
 REPORTER
 }
 
@@ -1001,7 +1020,7 @@ install_disk_report() {
   case "$mount" in /*) ;; *) warn "Je n'arrive pas à trouver le disque des runners : le panneau affichera « place libre inconnue »."; return 0 ;; esac
   if ! { root mkdir -p "$LIB_DIR" && root chown root:root "$LIB_DIR" && root chmod 755 "$LIB_DIR" \
     && disk_reporter | root tee "$LIB_DIR/disk-report.sh" >/dev/null && root chmod 755 "$LIB_DIR/disk-report.sh" \
-    && printf 'MOUNT=%s\nREPO=%s\nVAR=%s\n' "$mount" "$FACTORY_REPO" "$DISK_VAR" | root tee "$LIB_DIR/disk-report.conf" >/dev/null \
+    && printf 'MOUNT=%s\nREPO=%s\nVAR=%s\nTRACE=%s\n' "$mount" "$FACTORY_REPO" "$DISK_VAR" "$TRACE_DIR" | root tee "$LIB_DIR/disk-report.conf" >/dev/null \
     && root chmod 644 "$LIB_DIR/disk-report.conf" \
     && printf '[Unit]\nDescription=Software factory: free space of the dev server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nTimeoutStartSec=2min\nUser=%s\nExecStart="%s/disk-report.sh"\n' \
       "$me" "$LIB_DIR" | root tee "$SYSTEMD_DIR/$service.service" >/dev/null \

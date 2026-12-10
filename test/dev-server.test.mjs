@@ -1185,6 +1185,50 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.ok(Number.isInteger(body.at));
   });
 
+  // A server whose reporter finds the given last.json texts in the trace folders (null: no file).
+  async function traced(code, keys) {
+    const first = await run(['phoibe/prive']);
+    disk(100 * GB, 12 * GB, first.fake);
+    for (const [acct, text] of [['code', code], ['keys', keys]]) {
+      if (text === null) continue;
+      mkdirSync(join(first.fake, 'trace', acct), { recursive: true });
+      writeFileSync(join(first.fake, 'trace', acct, 'last.json'), text);
+    }
+    return runReporter(first.fake);
+  }
+  const A = Math.floor(Date.now() / 1000) - 3000;
+
+  test('the reporter adds the last cleanup, numbers only', async () => {
+    const r = await traced(JSON.stringify({ at: A, freed: 1000 }), JSON.stringify({ at: A - 600, freed: 24 }));
+    assert.equal(r.code, 0, r.out);
+    const body = reported(r.log);
+    assert.deepEqual(body.cleanup, { at: A, freed: 1024 });
+    assert.deepEqual(Object.keys(body).sort(), ['at', 'cleanup', 'free']);
+    assert.equal(body.free, 12);
+  });
+
+  test('a cleanup pass more than an hour older than the last is not added', async () => {
+    const r = await traced(JSON.stringify({ at: A - 7200, freed: 24 }), JSON.stringify({ at: A, freed: 1000 }));
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(reported(r.log).cleanup, { at: A, freed: 1000 });
+  });
+
+  test('a broken or missing cleanup trace never stops the reading', async () => {
+    for (const [code, keys] of [['{"at":"x"}', null], [null, null], ['not json', JSON.stringify({ at: A, freed: -5 })], [JSON.stringify({ at: A, freed: 1.5 }), '[]']]) {
+      const r = await traced(code, keys);
+      assert.equal(r.code, 0, r.out);
+      const body = reported(r.log);
+      assert.deepEqual(Object.keys(body).sort(), ['at', 'free'], JSON.stringify([code, keys]));
+      assert.equal(body.free, 12);
+    }
+  });
+
+  test('one broken trace leaves the other account\'s cleanup reported', async () => {
+    const r = await traced('{"at":"x"}', JSON.stringify({ at: A, freed: 7 }));
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(reported(r.log).cleanup, { at: A, freed: 7 });
+  });
+
   test('a reading the reporter cannot understand is never published', async () => {
     const first = await run(['phoibe/prive']);
     assert.ok(existsSync(join(first.fake, 'lib', 'disk-report.sh')), 'the reporter was written');
@@ -2020,6 +2064,14 @@ test('the French guide tells the machine is reserved for one pass at a time, and
   assert.match(tech, /Machine turn/);
   assert.match(tech, /machine-turn\.mjs reserve --kind branch/);
   assert.match(tech, /machine-turn\.mjs release/);
+});
+
+test('the French guide explains the cleanup in plain words', () => {
+  const guide = readFileSync('docs/serveur-de-dev.md', 'utf8');
+  const [owner, tech = ''] = guide.split('## Pour la technique');
+  for (const words of [/ménage automatique/i, /passage à blanc/, /« oui »/, /chaque nuit/, /15 %/, /--sans-menage/, /7 jours/, /30 jours/, /Pulsar Wheel/]) assert.match(owner, words);
+  assert.doesNotMatch(owner, /systemd|atime|jsonl|timer/i);
+  for (const words of [/factory-dev-cleanup/, /server-cleanup\.mjs/, /cleanup-approved/, /trace\.jsonl/, /sudo cat/]) assert.match(tech, words);
 });
 
 describe('cleanup (#749)', { concurrency: true }, () => {

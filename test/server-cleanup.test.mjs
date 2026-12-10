@@ -549,6 +549,12 @@ describe('tick', () => {
     assert.equal(machineHeld(join(base, 'missing'), { spawnSync: () => ({ status: 1 }), fs: realFs }), false);
   });
 
+  test('only a busy lock counts as held: any other flock failure is not a check pass', () => {
+    const lock = put(join(fresh(), 'lock'));
+    // 66 is what flock answers for a file it cannot open; a killed flock has no status.
+    for (const status of [66, 64, null]) assert.equal(machineHeld(lock, { spawnSync: () => ({ status }), fs: realFs }), false, String(status));
+  });
+
   test('noatime mounts are found, escapes decoded', () => {
     const text = '/dev/sda1 / ext4 rw,relatime 0 0\n/dev/sdb1 /data ext4 rw,noatime 0 0\n/dev/sdc1 /mnt/my\\040disk ext4 rw,noatime 0 0\n';
     assert.deepEqual(noatimeMounts(text), ['/data', '/mnt/my disk']);

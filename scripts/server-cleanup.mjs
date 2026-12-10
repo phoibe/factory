@@ -400,15 +400,15 @@ export function busyRunners(procDir, dirs, { fs = nodeFs, uid = process.getuid()
   return busy;
 }
 
-// Whether a check pass holds the machine (issue #740): `flock -n <lock> true` fails. A missing lock file or a missing
-// flock means no check pass. The cleanup never keeps that lock.
+// Whether a check pass holds the machine (issue #740): `flock -n <lock> true` answers 1, the lock being busy. A missing
+// lock file, a missing flock or any other failure of flock means no check pass. The cleanup never keeps that lock.
 export function machineHeld(lockPath, { spawnSync = nodeSpawnSync, fs = nodeFs } = {}) {
   if (typeof lockPath !== 'string' || !isAbsolute(lockPath)) return false;
   try { fs.lstatSync(lockPath); } catch { return false; }
   let r;
   try { r = spawnSync('flock', ['-n', lockPath, 'true'], { stdio: 'ignore', timeout: 60_000 }); } catch { return false; }
   if (!r || r.error) return false;
-  return r.status !== 0;
+  return r.status === 1;
 }
 
 // Mount table lines (/proc/self/mounts): the mount path with its octal escapes (\040 space, \011 tab, \012 newline,

@@ -74,3 +74,6 @@
 {"t":"2026-12-10T14:08:24.726Z","kind":"test","cmd":"cd /home/user/factory; git diff 25363db dadc861 --stat -- test/; timeout 600 node --test test/dev-server.test.mjs test/server-cleanup.test.mjs 2>&1 | grep -E \"^# (tests|pass|fail)\"; bash -n scripts/de","ok":true,"id":"toolu_01Y4QvaWK1PdbAaYFAbGVUX3"}
 {"t":"2026-12-10T14:08:49.070Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 5","id":"toolu_01U3rPi5i7DyvA4cVREnRZbK"}
 {"t":"2026-12-10T14:08:50.152Z","kind":"skill","name":"test-driven-development","id":"toolu_01AMg3L63oZx3C177VoDucF4"}
+{"t":"2026-12-10T14:09:38.939Z","kind":"test","cmd":"sed -i \"/assert.doesNotMatch(guide, \\/phoibe\\\\\\\\\\/(?!factory)\\/);/d\" test/dev-server.test.mjs && grep -n \"phoibe\\\\\\\\/(?!\" test/dev-server.test.mjs; node --test --test-name-pattern=\"cleanup|flock|Frenc","ok":false,"id":"toolu_0162YLMha5ZpiuJmV8Er2FyP"}
+{"t":"2026-12-10T14:10:29.417Z","kind":"test","cmd":"sed -n 115,130p scripts/dev-server.sh; node --test --test-name-pattern=\"cleanup|flock|French guide explains|reporter\" test/dev-server.test.mjs test/server-cleanup.test.mjs 2>&1 | grep -E \"^\\s*not ok|^","ok":false,"id":"toolu_019H42iDHYZiTTXCuiTREG8E"}
+{"t":"2026-12-10T14:13:05.013Z","kind":"test","cmd":"npm test 2>&1 | tail -15","ok":true,"id":"toolu_01EyDbZNHqaampQ7EonNzyZG"}

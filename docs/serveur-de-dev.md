@@ -152,13 +152,56 @@ Ensuite :
   de place libre). »
 
 Trois notifications au plus, jamais répétées tant que la place reste du même côté. Si la place tombe d'un coup
-sous 5 %, vous ne recevez que celle des 5 %. La factory n'efface jamais rien pour faire de la place : c'est à vous
-de faire le ménage sur le serveur.
+sous 5 %, vous ne recevez que celle des 5 %. En dehors du ménage automatique ci-dessous (et seulement si vous l'avez
+accepté), la factory n'efface rien pour faire de la place.
 
 Le panneau affiche « place libre inconnue », et rien ne bascule à cause de la place, quand le serveur n'a pas encore
 été réglé, quand il est éteint ou déconnecté, ou quand son dernier relevé date de plus d'une demi-heure. Si le
 serveur était déjà presque plein à ce moment-là, les tâches restent sur les machines GitHub jusqu'à un nouveau
 relevé.
+
+## Le ménage automatique
+
+Les tâches laissent des fichiers derrière elles sur le serveur. Le ménage automatique les enlève tout seul, pour que
+la place ne file pas. Il ne s'occupe que de ce que les runners ont laissé, et seulement de cette liste fermée :
+
+- les fichiers temporaires des runners, laissés par une tâche finie depuis plus d'une heure ;
+- les outils téléchargés par les runners qui n'ont pas servi depuis 7 jours ;
+- les dossiers de travail d'un projet qui n'est plus installé sur le serveur ;
+- les anciennes versions des navigateurs de test, quand une plus récente est là et que l'ancienne n'a pas servi
+  depuis 30 jours ;
+- les anciennes bases de vulnérabilités, dans les mêmes conditions (une plus récente est là, 30 jours sans servir).
+
+**Ce qu'il ne touche jamais** : votre propre compte (le vôtre, celui avec lequel vous lancez la commande), tout ce
+qui fait tourner Pulsar Wheel, les dossiers de travail des projets installés sur le serveur, et tout ce qui n'est
+pas dans la liste ci-dessus. Il ne travaille pas en administrateur : il n'a que les droits des comptes des runners,
+et ne peut donc enlever que ce qui leur appartient. Il n'enlève rien à un runner occupé par une tâche, et attend
+quand un passage de contrôles tient la machine.
+
+**L'essai à blanc, puis votre « oui ».** La première fois, la commande d'installation fait un passage à blanc : elle
+montre, lieu par lieu, ce que le ménage enlèverait aujourd'hui et la place que ça libérerait, sans rien enlever.
+Elle vous dit aussi si d'anciennes versions traînent dans votre propre compte (le ménage n'y touchera pas : c'est à
+vous de voir). Puis elle demande « Activer le ménage automatique ? ». Seul « oui » l'active ; toute autre réponse,
+ou pas de réponse, le laisse arrêté et rien n'est enlevé. Si une version plus récente de la factory ajoute un lieu à
+la liste, la commande vous repose la question en marquant le nouveau lieu ; sans « oui », le ménage continue avec la
+liste que vous aviez acceptée.
+
+**Quand il passe.** Une fois par jour, chaque nuit (à partir de 2 h du matin, heure du serveur), et une fois de plus
+dès que la place libre passe sous 15 %.
+
+**Où le voir.** Le panneau montre le dernier ménage à côté de la place libre (« Paramètres », section « Machine des
+tâches », et le bandeau quand la place manque) : « Dernier ménage le 9 décembre : 1,2 Go libérés. ». Le détail de
+chaque passage (ce qui a été enlevé, ce qui a été laissé et pourquoi) est gardé sur le serveur : voir « Pour la
+technique ».
+
+**L'arrêter.** Relancez la commande d'installation en ajoutant `--sans-menage` :
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) --sans-menage
+```
+
+Le ménage s'arrête tout de suite et n'enlève plus rien. Pour le remettre, relancez la commande d'un projet sans
+`--sans-menage` : elle refait l'essai à blanc et vous repose la question.
 
 ## Projets installés avant la séparation
 
@@ -369,6 +412,24 @@ même commande.
   `factory-dev-disk.service` (oneshot, `TimeoutStartSec=2min`) est lancé toutes les 5 minutes par
   `factory-dev-disk.timer`, et une première fois par la commande elle-même. Le script n'envoie que ces deux nombres
   et n'efface rien.
+- Ménage automatique (issue #749) : le programme `server-cleanup.mjs` (dans `/usr/local/lib/factory-dev-server`,
+  propriété de root, son empreinte sha256 épinglée dans `dev-server.sh` par `CLEANUP_SHA256`) est lancé toutes les
+  15 minutes par `factory-dev-cleanup-code.timer` et `factory-dev-cleanup-keys.timer`, sous le compte du code et
+  sous celui des clés (jamais root ni le propriétaire, `NoNewPrivileges=yes`, `Nice=19`, `IOSchedulingClass=idle`,
+  écriture limitée par `ReadWritePaths`). À chaque tour, il décide seul : un passage de nuit par jour à partir de
+  2 h, un passage dès que la place libre passe sous 15 % (un seul par baisse). Les réglages de chaque compte sont
+  `cleanup-code.json` et `cleanup-keys.json` (root, `640`), l'accord du propriétaire `cleanup-approved` (root, `644`,
+  le numéro de version de la liste acceptée ; `0` ou absent : rien n'est enlevé). Le dernier usage d'un outil, d'un
+  navigateur ou d'une base est la date de dernière lecture de ses fichiers : sur un disque monté `noatime`, ces lieux
+  sont sautés.
+- La trace du ménage est dans `/var/lib/factory-dev-cleanup/code/` et `/var/lib/factory-dev-cleanup/keys/` :
+  `trace.jsonl` (une ligne par passage, à blanc compris, avec chaque dossier enlevé, sa taille, les erreurs et ce qui
+  a été sauté ; lisible par son seul compte : `sudo cat /var/lib/factory-dev-cleanup/code/trace.jsonl`),
+  `last.json` (`{"at":…,"freed":…}`, le dernier vrai passage) et `state.json`. Le relevé de la place ajoute à
+  `FACTORY_DEV_DISK` `"cleanup":{"at":…,"freed":…}` : `at` est le dernier passage des deux comptes, `freed` la somme
+  de ceux de l'heure qui le précède ; des nombres seulement, jamais un chemin ni un nom de projet. Le chemin de la
+  trace est passé au relevé par la ligne `TRACE=` de `disk-report.conf`.
+- `--sans-menage` remet l'accord à `0` (fichier `cleanup-approved` et réglages) et arrête les deux timers.
 - La vérification du quart d'heure en tire `disk` dans `status.json` (`{ free, low, full }`, `free: null` si
   inconnue). Un relevé illisible, de plus de 30 minutes ou daté du futur compte comme inconnu : `low` et `full`
   gardent leur valeur précédente. Un projet privé qui devrait être sur le serveur passe sur GitHub avec
