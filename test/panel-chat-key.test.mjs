@@ -210,20 +210,45 @@ test('a secret as fresh as the variable is left alone', async () => {
   assert.deepEqual(writes(io), []);
 });
 
-test('a secret that cannot be read is not a problem', async (t) => {
+test('a secret GitHub cannot show right now is not a problem', async (t) => {
   quiet(t);
-  for (const secret of [answer(403, { message: 'Resource not accessible by personal access token' }), answer(502), answer(0)]) {
+  for (const secret of [answer(502), answer(0)]) {
     const io = fakeIo({ [`GET ${P.variable}`]: VARIABLE(OLD), [`GET ${P.secret}`]: secret });
     assert.deepEqual(await ensureChatKey(io, REPO), { state: 'ready', key: OLD });
     assert.deepEqual(writes(io), []);
   }
 });
 
+// A token without the secrets right could never repair a stale secret: the card asks for a new token instead.
+test('a token that may not see or write the secret gets no-right', async (t) => {
+  quiet(t);
+  const refused = answer(403, { message: 'Resource not accessible by personal access token' });
+  const cases = [
+    { [`GET ${P.secret}`]: refused },
+    { [`GET ${P.secret}`]: answer(404), [`GET ${P.publicKey}`]: refused },
+    { [`GET ${P.secret}`]: answer(404), [`GET ${P.publicKey}`]: { status: 200, data: PUBLIC }, [`PUT ${P.secret}`]: refused },
+    { [`GET ${P.secret}`]: SECRET('2026-11-30T09:00:00Z'), [`GET ${P.publicKey}`]: { status: 200, data: PUBLIC }, [`PUT ${P.secret}`]: refused },
+  ];
+  for (const routes of cases) {
+    const io = fakeIo({ [`GET ${P.variable}`]: VARIABLE(OLD, '2026-12-01T10:00:00Z'), ...routes });
+    assert.deepEqual(await ensureChatKey(io, REPO), { state: 'no-right' }, JSON.stringify(Object.keys(routes)));
+    assert.ok(!io.calls.some(([m, p]) => m === 'POST' && p === P.dispatch), 'no dispatch');
+  }
+  // the first device: the variable is created, the secret refused
+  const io = fakeIo({
+    [`GET ${P.variables}`]: answer(200, { total_count: 0, variables: [] }),
+    [`GET ${P.publicKey}`]: { status: 200, data: PUBLIC },
+    [`POST ${P.create}`]: answer(201),
+    [`PUT ${P.secret}`]: refused,
+  });
+  assert.deepEqual(await ensureChatKey(io, REPO), { state: 'no-right' });
+  assert.ok(!io.calls.some(([m, p]) => m === 'POST' && p === P.dispatch), 'no dispatch');
+});
+
 test('a failed repair still gives the key, and never dispatches without the secret', async (t) => {
   quiet(t);
   const fails = [
     { [`GET ${P.publicKey}`]: answer(502) },
-    { [`GET ${P.publicKey}`]: { status: 200, data: PUBLIC }, [`PUT ${P.secret}`]: answer(403, { message: 'no' }) },
     { [`GET ${P.publicKey}`]: { status: 200, data: PUBLIC }, [`PUT ${P.secret}`]: answer(500) },
   ];
   for (const routes of fails) {

@@ -97,20 +97,22 @@ export async function ensureChatKey(io, repo) {
   };
 
   // Writes the secret, then redeploys: never the dispatch without the secret. A failure here still gives the key
-  // (the variable holds it): the next session sees the secret missing or stale and writes it again.
+  // (the variable holds it): the next session sees the secret missing or stale and writes it again. A token without
+  // the secrets right never could: no-right, so the card asks for a new token.
+  const unwritten = (answer, key) => (answer === 'no-right' ? { state: 'no-right' } : { state: 'ready', key });
   const store = async (key, publicKey) => {
     let pk = publicKey;
     if (!pk) {
       const r = await go('GET', p.publicKey);
       if (!r) return STOPPED;
-      if (r.answer !== 'ok') return { state: 'ready', key };
+      if (r.answer !== 'ok') return unwritten(r.answer, key);
       pk = r.data;
     }
     const encrypted = await io.seal(pk.key, key);
     if (!io.alive()) return STOPPED;
     const put = await go('PUT', p.secret, { encrypted_value: encrypted, key_id: pk.key_id });
     if (!put) return STOPPED;
-    if (put.answer !== 'ok') return { state: 'ready', key };
+    if (put.answer !== 'ok') return unwritten(put.answer, key);
     const sent = await go('POST', p.dispatch, { ref: 'main' });
     if (!sent) return STOPPED;
     return { state: 'ready', key };
@@ -123,6 +125,7 @@ export async function ensureChatKey(io, repo) {
     const key = read.data.value;
     const secret = await go('GET', p.secret);
     if (!secret) return STOPPED;
+    if (secret.answer === 'no-right') return { state: 'no-right' }; // it could never repair a stale secret
     const stale = secret.answer === 'missing'
       || (secret.answer === 'ok' && Date.parse(secret.data?.updated_at) < Date.parse(read.data.updated_at));
     if (!stale) return { state: 'ready', key };

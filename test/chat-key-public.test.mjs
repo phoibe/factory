@@ -46,8 +46,10 @@ function stub(dir, name, script) {
 
 // Runs the « Chat server » step of the real workflow with fake pip, modal and python. The fakes print the address on
 // stdout and on stderr (as a Modal error or a Python traceback would), so any output that reaches the log shows up.
-// `wakeToken`: the #754 wake-up's key (FACTORY_WAKE_TOKEN); `wakeFails`: its deploy fails.
-function runChatServerStep(key, { deployFails = false, pythonFails = false, wakeToken = '', wakeFails = false } = {}) {
+// `wakeToken`: the #754 wake-up's key (FACTORY_WAKE_TOKEN); `wakeFails`: its deploy fails. Like Modal 1.6.3 without a
+// terminal, `app stop` without --yes/-y asks for confirmation, aborts (exit 1) and stops nothing; `stopFails`: even
+// a confirmed stop fails.
+function runChatServerStep(key, { deployFails = false, pythonFails = false, wakeToken = '', wakeFails = false, stopFails = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'chat-key-'));
   try {
     const bin = join(dir, 'bin');
@@ -61,6 +63,12 @@ function runChatServerStep(key, { deployFails = false, pythonFails = false, wake
       `echo "$*" >> '${calls}'`,
       // `modal secret create` runs before the key is used: only the commands that see the label print it.
       `[ "$1" = secret ] || echo "modal: ${url}" >&2`,
+      'if [ "$1 $2" = "app stop" ]; then',
+      '  if [[ " $* " != *" --yes "* && " $* " != *" -y "* ]]; then',
+      '    echo "Aborted: no interactive terminal detected. Rerun with --yes (-y) to skip confirmation." >&2; exit 1',
+      '  fi',
+      stopFails ? '  echo "Error: could not stop the app" >&2; exit 1' : `  echo "stopped $*" >> '${calls}.stopped'`,
+      'fi',
       'if [ "$1 $2" = "deploy wake.py" ]; then',
       wakeFails ? `  echo "Error: wake-up at ${url}" >&2; exit 1` : `  echo "Created scheduled function wake (next to ${url})"`,
       'elif [ "$1" = deploy ]; then',
@@ -94,6 +102,7 @@ function runChatServerStep(key, { deployFails = false, pythonFails = false, wake
       output: `${r.stdout}${r.stderr}`,
       json: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined,
       calls: existsSync(calls) ? readFileSync(calls, 'utf8') : '',
+      stopped: existsSync(`${calls}.stopped`) ? readFileSync(`${calls}.stopped`, 'utf8') : '',
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -120,9 +129,16 @@ test('without a key the step deploys no address', () => {
   }
   const r = runChatServerStep('', { deployFails: true });
   assert.equal(r.status, 0, r.output);
-  assert.match(r.calls, /^app stop factory-chat$/m);
+  assert.match(r.stopped, /^stopped app stop (--yes|-y) factory-chat$/m, 'the old server is not stopped');
   assert.deepEqual(r.json, { template: null });
   assert.ok(!r.output.includes('modal.run'));
+});
+
+test('without a key, a failed deploy whose stop fails too still publishes no address', () => {
+  const r = runChatServerStep('', { deployFails: true, stopFails: true });
+  assert.deepEqual(r.json, { template: null }, r.output);
+  assert.ok(!r.output.includes('modal.run'), 'the address is in the log');
+  if (r.status !== 0) assert.match(r.output, /::error::/);
 });
 
 test('a failed keyed deploy stops the old server and publishes no address', () => {
@@ -132,7 +148,7 @@ test('a failed keyed deploy stops the old server and publishes no address', () =
     assert.match(r.output, /::error::/);
     assert.ok(!r.output.includes(KEY), `${JSON.stringify(fails)}: the key is in the log`);
     assert.ok(!r.output.includes('modal.run'), `${JSON.stringify(fails)}: the address is in the log`);
-    assert.match(r.calls, /^app stop factory-chat$/m);
+    assert.match(r.stopped, /^stopped app stop (--yes|-y) factory-chat$/m, `${JSON.stringify(fails)}: the old server is not stopped`);
     assert.deepEqual(r.json, { template: null });
   }
 });
