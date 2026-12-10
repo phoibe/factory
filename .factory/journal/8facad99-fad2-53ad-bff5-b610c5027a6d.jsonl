@@ -2,3 +2,9 @@
 {"t":"2026-12-10T13:33:32.508Z","kind":"design","scope":"retouche","id":"toolu_01QvQan4mXUeGH99ZTsxngs1"}
 {"t":"2026-12-10T13:33:52.588Z","kind":"agent","model":"opus","effort":"high","role":"plan","task":"plan","label":"Plan","id":"toolu_01Eyhkxa2vqwwwctXwmQkrwy"}
 {"t":"2026-12-10T13:33:53.692Z","kind":"skill","name":"writing-plans","id":"toolu_01P4xGdAMw5s1S7CRLwAC1Pc"}
+{"t":"2026-12-10T13:41:29.477Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Construction #779","id":"toolu_01H6EKbUMDuHUaJSUAdrfnYE"}
+{"t":"2026-12-10T13:41:30.625Z","kind":"skill","name":"executing-plans","id":"toolu_01RFM6PvE9Y2wjAuNAjR5RVN"}
+{"t":"2026-12-10T13:41:31.656Z","kind":"skill","name":"test-driven-development","id":"toolu_017oZhzEsghK98GwTUoJPSAu"}
+{"t":"2026-12-10T13:41:50.830Z","kind":"test","cmd":"cat >> test/config.test.mjs <<'EOF'\n\nimport { wholeProjectLine, noEffectPath, noEffectProblem, noEffectSettings } from '../scripts/lib/config-core.mjs';\n\ntest('a line covering the whole project is ref","ok":false,"id":"toolu_013yQA2H4xNJe5AHU58o4neA"}
+{"t":"2026-12-10T13:42:00.425Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nhelpers=…'\n// Files without effect on the checks (issue #779): when the target branch of a green PR moved only in these files\n// since its checks, the PR is merged on its gre","ok":true,"id":"toolu_01En7hEi7YMWnsBVoCWWzdnH"}
+{"t":"2026-12-10T13:42:06.386Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nanchor=…\nadd=…'    \"noEffectPaths\": {\n      \"type\": \"array\",\n      \"description\": \"Dossiers ou fichiers sans effet sur les contrôles, un par entrée : si seuls eux ont changé ","ok":true,"id":"toolu_01Mz4p2GDotLFYaMbZG57vtS"}

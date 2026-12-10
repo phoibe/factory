@@ -42,6 +42,44 @@ export function parseExtraChecks(input, warnings = []) {
   return out;
 }
 
+// Files without effect on the checks (issue #779): when the target branch of a green PR moved only in these files
+// since its checks, the PR is merged on its green checks. A project adds folders or files, one per line; a line
+// covering the whole project (only dots, slashes, stars) is refused.
+export const wholeProjectLine = (line) => {
+  const t = String(line ?? '').trim();
+  return t !== '' && /^[\s./*]+$/.test(t);
+};
+export function noEffectPath(line) {
+  let p = String(line ?? '').trim();
+  for (let prev = null; prev !== p;) {
+    prev = p;
+    p = p.replace(/^\.\//, '').replace(/^\/+/, '').replace(/\/\*\*$/, '').replace(/\/\*$/, '').replace(/\/+$/, '');
+  }
+  return p;
+}
+export function noEffectProblem(lines) {
+  const bad = (lines || []).find((l) => wholeProjectLine(l));
+  return bad === undefined ? null : `« ${String(bad).trim()} » couvre tout le projet : indiquez un dossier ou un fichier précis. Rien n'est enregistré tant que cette ligne reste.`;
+}
+export function parseNoEffectPaths(input, warnings = []) {
+  if (input === undefined) return [];
+  if (!Array.isArray(input)) { warnings.push('noEffectPaths invalide (une liste est attendue), ignoré'); return []; }
+  const out = [];
+  for (const x of input) {
+    if (typeof x !== 'string') { warnings.push(`fichier sans effet invalide (${JSON.stringify(x)?.slice(0, 80)}), ignoré`); continue; }
+    const line = x.trim();
+    if (!line) continue;
+    if (wholeProjectLine(line)) { warnings.push(`fichier sans effet « ${line} » couvre tout le projet, ignoré`); continue; }
+    if (!out.includes(line)) out.push(line);
+  }
+  return out;
+}
+// The two settings, from a raw factory.config.json (the relay reads them at the tested commit).
+export function noEffectSettings(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  return { paths: parseNoEffectPaths(input.noEffectPaths, []), checksReadDocs: input.checksReadDocs === true };
+}
+
 function boolMap(defaults, raw = {}) {
   const out = {};
   for (const k of Object.keys(defaults)) out[k] = typeof raw[k] === 'boolean' ? raw[k] : defaults[k];
@@ -86,6 +124,12 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
   }
   const extra = parseExtraChecks(input.extraChecks, warnings);
   if (extra.length) config.extraChecks = extra;
+  const noEffect = parseNoEffectPaths(input.noEffectPaths, warnings);
+  if (noEffect.length) config.noEffectPaths = noEffect;
+  if (input.checksReadDocs !== undefined) {
+    if (input.checksReadDocs === true) config.checksReadDocs = true;
+    else if (typeof input.checksReadDocs !== 'boolean') warnings.push(`checksReadDocs invalide (${JSON.stringify(input.checksReadDocs)}), ignoré`);
+  }
   if (input.maxParallel !== undefined) {
     if (isPosInt(input.maxParallel)) config.maxParallel = input.maxParallel;
     else warnings.push(`maxParallel invalide (${JSON.stringify(input.maxParallel)}), ${DEFAULTS.maxParallel} utilisé`);
