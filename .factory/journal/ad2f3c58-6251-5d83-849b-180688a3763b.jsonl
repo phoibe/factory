@@ -42,3 +42,4 @@
 {"t":"2026-12-10T13:17:11.760Z","kind":"test","cmd":"node --check scripts/server-cleanup.mjs && node --test test/server-cleanup.test.mjs 2>&1 | grep -E \"^# (pass|fail)|not ok|error:|expected|actual\" | head -40","ok":true,"id":"toolu_016cv5SVVEqLuXRowcqYmq5J"}
 {"t":"2026-12-10T13:20:43.695Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" | head -20","ok":true,"id":"toolu_01VANF9wTh1m38bRifCakai3"}
 {"t":"2026-12-10T13:21:20.787Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"task-review","label":"Tâche 2","id":"toolu_01XEXcdcn4C4UcCtgsxoHQGE"}
+{"t":"2026-12-10T13:22:40.351Z","kind":"test","cmd":"cd /home/user/factory/.claude/worktrees/agent-a53e035f9eeea958b; node --test test/server-cleanup.test.mjs 2>&1 | tail -8; node -e \"\nimport('./scripts/server-cleanup.mjs').then(m=…\nconsole.log(JSON.str","ok":true,"id":"toolu_01SohZfWZ3UspZo9vGGR7c8f"}
