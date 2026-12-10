@@ -3,7 +3,7 @@
  "title": "Rappelle-moi le principe des nuits de suite de branches.",
  "state": "open",
  "created": "2026-12-10T07:49:33Z",
- "updated": "2026-12-10T07:49:33Z",
+ "updated": "2026-12-10T07:50:36Z",
  "messages": [
   {
    "who": "me",
@@ -15,6 +15,17 @@
    "who": "agent",
    "text": "Il s'agit sans doute de « la nuit des suites de branche ». Voici le principe, tel que je le lis dans la documentation du serveur de dev.\n\nUne « suite de branche » est la série de contrôles qu'un projet lance sur une branche principale (par exemple `main` ou `preprod`). Elle utilise la même machine que les contrôles des modifications (les PR).\n\n- **Le jour**, les modifications passent avant. Une suite de branche ne prend la machine que si aucune modification n'attend. Elle peut donc patienter toute une journée chargée.\n- **La nuit**, de 22 h à 7 h (heure de Paris), il n'y a plus de priorité. La suite de branche prend son tour dans l'ordre d'arrivée, comme tout le monde.\n- Ces heures sont les mêmes pour tous les projets. Vous pouvez les changer dans les Réglages généraux, section « Nuit des suites de branche ».\n\nVous avez écarté l'idée de donner la machine d'office à une suite de branche après environ deux heures d'attente. Cela ferait attendre une modification, ce qui irait contre la règle « les modifications d'abord ».\n\nCertitude : c'est écrit dans la documentation du serveur de dev, dans la décision prise avec vous (#740) et dans la fiche correspondante. Je n'ai pas vérifié le code ni les tests.\n\nSi vous pensiez à autre chose avec « nuits de suite », comme un nombre de nuits consécutives, dites-le-moi. Je n'ai rien trouvé de tel.",
    "at": "2026-12-10T07:49:33Z"
+  },
+  {
+   "who": "me",
+   "text": "Et à quel moment une suite de branches est-elle censée passer ? Ça veut dire qu'avant, elle passait pour chaque demande ?",
+   "images": [],
+   "at": "2026-12-10T07:50:36Z"
+  },
+  {
+   "who": "agent",
+   "text": "Une suite de branche passe quand une modification (PR) est fusionnée dans la branche principale, par exemple `main` ou `preprod`. C'est le projet qui la lance lui-même, une fois la modification intégrée. Elle ne passe donc pas pour chaque demande en cours. Les contrôles des modifications, eux, passent sur chaque modification.\n\nAvant, c'était le même principe de déclenchement. Ce qui a changé, c'est l'ordre de passage sur la machine. Avant, une suite de branche pouvait prendre la machine devant une modification qui attendait ses contrôles. Maintenant, le jour, elle attend que plus aucune modification ne soit en file. La nuit, de 22 h à 7 h, elle passe à son tour, dans l'ordre d'arrivée.\n\nLes modifications passent donc d'abord. Pendant la journée, la suite de `main` peut patienter longtemps et ne se lancer qu'à la nuit. Le tableau du projet l'indique alors par une ligne grise : « La suite de main attend la machine depuis 2 h 10 : les PR passent d'abord ».\n\n⚠️ Un projet doit avoir branché ses suites de branche sur ce système d'attente pour que la règle s'applique. Sinon, sa suite de `main` peut encore passer devant une modification qui attend. Elle ne s'intercalera plus jamais au milieu d'un passage en cours.\n\nCertitude : c'est écrit dans la documentation du serveur de dev et dans la décision prise avec vous. Je n'ai pas vérifié le code ni les tests. Je n'ai pas vérifié non plus ce que fait chaque projet de son côté.",
+   "at": "2026-12-10T07:50:36Z"
   }
  ]
 }
