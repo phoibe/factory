@@ -177,3 +177,11 @@
 {"t":"2026-12-10T22:09:10.126Z","kind":"test","cmd":"cat >> test/error-hunt.test.mjs <<'EOF'\n\n// Review I1 of #788: a modification with a note is not read by the slices, so its note's lines reach the families too.\ntest('the errors of the notes already w","ok":true,"id":"toolu_01JCyVzc7CHpSz4or65ytgq7"}
 {"t":"2026-12-10T22:09:13.452Z","kind":"test","cmd":"cp agent/stages/audit.md /tmp/claude-0/-home-user-factory/6eeac300-5b9b-509c-ab25-d3371b75ea41/scratchpad/audit.bak && git show HEAD:agent/stages/audit.md > agent/stages/audit.md && node --test test/e","ok":false,"id":"toolu_01UQDAebRp9Y9Ye9YimnUK9X"}
 {"t":"2026-12-10T22:12:55.649Z","kind":"test","cmd":"npm test > /tmp/claude-0/-home-user-factory/6eeac300-5b9b-509c-ab25-d3371b75ea41/scratchpad/npm-test.txt 2>&1; F=… grep -E \"^# (tests|pass|fail)\" $F; grep -n \"^not ok\" $F | head","ok":true,"id":"toolu_01JUf57dSoG4vvTNageZS6jH"}
+{"t":"2026-12-10T22:13:35.643Z","kind":"skill","name":"requesting-code-review","id":"toolu_01PH7E2D7EgQwqzWXXRHKBSt"}
+{"t":"2026-12-10T22:13:49.219Z","kind":"agent","model":"opus","effort":"high","role":"review","task":"final-review","label":"Relecture finale","id":"toolu_01RW6fH93ZNykiHdeFUbsSfg"}
+{"t":"2026-12-10T22:13:59.346Z","kind":"test","cmd":"cd /tmp/review-788 && ln -s /home/user/factory/node_modules node_modules 2>/dev/null; npm test > /tmp/claude-0/-home-user-factory/6eeac300-5b9b-509c-ab25-d3371b75ea41/scratchpad/npmtest.txt 2>&1; echo","ok":true,"id":"toolu_016SwUP9S2NuYShSByJAWu5z"}
+{"t":"2026-12-10T22:14:01.465Z","kind":"skill","name":"impeccable","id":"toolu_011YpTNG474SLbkrDrdAgrbq"}
+{"t":"2026-12-10T22:14:12.730Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"design-critique","label":"Évaluation A","id":"toolu_01Jqa5vNR739Lv2xYXGkLkMY"}
+{"t":"2026-12-10T22:14:18.636Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"design-critique","label":"Évaluation B","id":"toolu_01X2HDMLRZWDwCQ87C3Mq6jW"}
+{"t":"2026-12-10T22:14:19.659Z","kind":"skill","name":"impeccable","id":"toolu_016DCmvpFH6GAaS4wcMyZ47a"}
+{"t":"2026-12-10T22:14:19.742Z","kind":"skill","name":"impeccable","id":"toolu_01W5P1811xx5PA5t8hLMu3vM"}
