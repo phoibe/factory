@@ -46,3 +46,6 @@
 {"t":"2026-12-10T13:23:58.560Z","kind":"test","cmd":"node --test test/server-cleanup.test.mjs 2>&1 | grep -E \"^# (pass|fail)|^ *not ok\"","ok":false,"id":"toolu_017nUP85mFECHAFHfyxb99S6"}
 {"t":"2026-12-10T13:24:26.924Z","kind":"test","cmd":"node --check scripts/server-cleanup.mjs && node --test test/server-cleanup.test.mjs 2>&1 | grep -E \"^# (pass|fail)|^ *not ok|error:|expected|actual\" | head","ok":true,"id":"toolu_016mn1hPntAAZd6j7REYrPYV"}
 {"t":"2026-12-10T13:28:26.176Z","kind":"test","cmd":"npm test 2>&1 | grep -E \"^# (tests|pass|fail)|^not ok\" | head; npm run lint 2>&1 | tail -3; npm run typecheck 2>&1 | tail -3","ok":true,"id":"toolu_01UxsYLCfvLh7EmsoSWoLCwS"}
+{"t":"2026-12-10T13:28:56.701Z","kind":"test","cmd":"cd /home/user/factory/.claude/worktrees/agent-a53e035f9eeea958b; S=… node $S/busy.mjs $PWD/scripts/server-cleanup.mjs; node $S/loop.mjs $PWD/scripts/server-cleanup.mjs; node --test test/server-cleanup","ok":true,"id":"toolu_01WYiDzzuJ7iRRWhL8foDfuW"}
+{"t":"2026-12-10T13:29:22.712Z","kind":"agent","model":"opus","effort":"medium","role":"code","task":"build","label":"Tâche 4","id":"toolu_01N5dAe3kT8pv6JRP1NossGM"}
+{"t":"2026-12-10T13:29:28.146Z","kind":"skill","name":"test-driven-development","id":"toolu_01ELPzsLmfk8KKMpGSf3ViM4"}
