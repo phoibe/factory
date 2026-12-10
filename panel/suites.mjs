@@ -1,6 +1,6 @@
 // Issue #783: the project's own test suites that take the dev server without waiting their turn, named in an orange
 // warning of « Paramètres » › « Ce projet », with the button that asks the factory for the correction card (or its link).
-import { unqueuedSuites, suiteWarning, alignCard, ALIGN_PAYLOAD } from './machine-suites.mjs';
+import { unqueuedSuites, suiteRuns, suiteWarning, alignCard, ALIGN_PAYLOAD } from './machine-suites.mjs';
 import { effectiveMachine } from './settings.mjs';
 import { errorText } from './errors.mjs';
 import { $, app, el, toast, onReset, onView, shown, provide, call } from './common.mjs';
@@ -65,9 +65,10 @@ export async function refreshSuites(project) {
   const c = project.config || {};
   let found = null;
   try {
-    const runs = (await api(`/repos/${full}/actions/runs?exclude_pull_requests=true&per_page=100`))?.workflow_runs || []; // one page: the 100 newest runs hold the newest run of every suite of main, preprod and the default branch
+    const where = { defaultBranch: project.repo.default_branch, nonTest: Array.isArray(c.nonTestWorkflows) ? c.nonTestWorkflows : [] };
+    const runs = await suiteRuns((path) => api(`/repos/${full}/${path}`), where);
     found = await unqueuedSuites(runs, async (id) => (await api(`/repos/${full}/actions/runs/${id}/jobs?per_page=100`))?.jobs || [], // one page: a suite's run has a handful of jobs
-      { defaultBranch: project.repo.default_branch, nonTest: Array.isArray(c.nonTestWorkflows) ? c.nonTestWorkflows : [] });
+      where);
   } catch { found = null; }
   if (mine !== round) return; // signed out meanwhile
   const was = JSON.stringify(seen.get(full)?.suites ?? null);

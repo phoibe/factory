@@ -57,7 +57,9 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // `gaugeAsks` (issue #651): the body of each request to start the top gauges' reading (gauges.yml), kept out of `writes`;
 // their file is `factoryFiles['gauges.json']`, read at each request (a journey may change it on the way).
 // `actions` (issue #740, read at each request): full name → { runs: [...], jobs: { <runId>: [...] } }, the project's
-// runs (`/actions/runs`, filtered by `status=` as GitHub does) and each run's jobs; without it, empty lists.
+// runs (`/actions/runs`, filtered by `status=` as GitHub does) and each run's jobs; without it, empty lists. Its
+// workflows (`/actions/workflows`) are the runs' files, numbered from 1 in the order they first show, and their runs
+// (`/actions/workflows/<n>/runs`) are filtered by `branch=`, `event=` and `status=`.
 // `names`: full name → the repository name GitHub gives in the list (the name the panel shows).
 // `chatServer.down` (read at each request): the chat server is unreachable, each `/chat` call is recorded in
 // `chatCalls` then refused. `chatServer.saveDelay`: ms GitHub takes to answer a write of the `factory-chat` branch.
@@ -325,6 +327,19 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       if (path.endsWith('/contents/factory.config.json')) return json({ content: Buffer.from(JSON.stringify(config)).toString('base64'), encoding: 'base64', sha: configMeta.sha });
       if (path.endsWith('/contents/PRODUCT.md')) return framedRepos.some((r) => path === `/repos/${r}/contents/PRODUCT.md`) ? json({ content: '', encoding: 'base64', sha: 'p' }) : json({}, 404);
       if (failing && failing.has(path)) return json({ message: 'Server Error' }, 500);
+      const workflowsOf = (full) => [...new Set((actions[full]?.runs || []).map((r) => r.path))].map((p, i) => ({ id: i + 1, path: p, state: 'active' }));
+      const listOf = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows$/.exec(path)?.[1];
+      if (listOf) {
+        const all = workflowsOf(listOf);
+        return json({ total_count: all.length, workflows: Number(new URL(req.url()).searchParams.get('page') || 1) === 1 ? all : [] });
+      }
+      const ranOf = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/(\d+)\/runs$/.exec(path);
+      if (ranOf) {
+        const q = new URL(req.url()).searchParams;
+        const file = workflowsOf(ranOf[1]).find((w) => w.id === Number(ranOf[2]))?.path;
+        const runs = (actions[ranOf[1]]?.runs || []).filter((r) => r.path === file && ['branch', 'event', 'status'].every((k) => !q.get(k) || r[k === 'branch' ? 'head_branch' : k] === q.get(k)));
+        return json({ total_count: runs.length, workflow_runs: runs });
+      }
       const runsOf = /^\/repos\/([^/]+\/[^/]+)\/actions\/runs$/.exec(path)?.[1];
       if (runsOf) {
         // As GitHub: `status=` keeps the runs in that state (the board reads the runs under way, issue #783 the finished ones).

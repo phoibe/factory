@@ -115,3 +115,44 @@ test('les constantes restent celles du panneau et du serveur', () => {
 test('le module part avec le panneau', () => {
   assert.ok(SHARED.includes('scripts/lib/machine-suites.mjs'));
 });
+
+// Remark of the #783 review: the factory's own runs (factory.yml on main every 5 minutes, and on each event) fill the
+// newest 100 runs of the project; a suite of main or a nightly one must still be seen. Read per workflow and filter.
+test('une suite de main ou de nuit reste vue quand les passages de la factory remplissent les 100 derniers lancements', async () => {
+  const { github } = await import('../scripts/lib/github.mjs');
+  const workflows = [
+    { id: 1, path: '.github/workflows/factory.yml', state: 'active' },
+    { id: 2, path: '.github/workflows/tests.yml', state: 'active' },
+    { id: 3, path: '.github/workflows/nightly.yml', state: 'active' },
+    { id: 4, path: '.github/workflows/deploy.yml', state: 'active' },
+    { id: 5, path: '.github/workflows/old.yml', state: 'disabled_manually' },
+  ];
+  const all = [
+    { id: 10, workflow_id: 3, name: 'Nightly', path: '.github/workflows/nightly.yml', event: 'schedule', head_branch: 'main' },
+    { id: 11, workflow_id: 2, name: 'Tests', path: '.github/workflows/tests.yml', event: 'push', head_branch: 'main' },
+    ...Array.from({ length: 150 }, (_, i) => ({ id: 100 + i, workflow_id: 1, name: 'Factory', path: '.github/workflows/factory.yml', event: i % 2 ? 'schedule' : 'issues', head_branch: 'main' })),
+  ].sort((a, b) => b.id - a.id);
+  const urls = [];
+  const answer = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body), headers: new Map() });
+  const fetchImpl = async (raw) => {
+    urls.push(raw);
+    const url = new URL(raw);
+    const q = url.searchParams;
+    const per = Number(q.get('per_page') || 30);
+    const page = Number(q.get('page') || 1);
+    if (url.pathname === '/repos/o/r/actions/workflows') return answer({ total_count: workflows.length, workflows: workflows.slice((page - 1) * per, page * per) });
+    const of = /^\/repos\/o\/r\/actions\/workflows\/(\d+)\/runs$/.exec(url.pathname);
+    if (of || url.pathname === '/repos/o/r/actions/runs') {
+      const runs = all.filter((r) => (!of || r.workflow_id === Number(of[1])) && (!q.get('branch') || r.head_branch === q.get('branch')) && (!q.get('event') || r.event === q.get('event')));
+      return answer({ total_count: runs.length, workflow_runs: runs.slice((page - 1) * per, page * per) });
+    }
+    return { ok: false, status: 404, json: async () => ({}), text: async () => '', headers: new Map() };
+  };
+  const gh = github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl });
+  const runs = await gh.recentRuns({ defaultBranch: 'main', nonTest: ['deploy.yml'] });
+  const jobs = new Map([[10, [onServer()]], [11, [onServer()]]]);
+  const found = await unqueuedSuites(runs, jobsFrom(jobs), { defaultBranch: 'main', nonTest: ['deploy.yml'] });
+  assert.deepEqual(found.map((s) => s.file).sort(), ['nightly.yml', 'tests.yml']);
+  // Neither the factory's runs, nor a workflow that tests nothing, nor a disabled one are read.
+  for (const id of [1, 4, 5]) assert.ok(!urls.some((u) => u.includes(`/actions/workflows/${id}/runs`)), `workflow ${id}`);
+});

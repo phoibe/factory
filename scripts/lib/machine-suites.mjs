@@ -18,6 +18,8 @@ const WORKFLOWS_DIR = '.github/workflows/';
 const FACTORY_FILES = ['factory.yml', 'factory-sync.yml'];
 // Runs read per workflow and branch, newest first, before giving up on a suite (runs on GitHub's machines decide nothing).
 const READ_PER_SUITE = 3;
+// Runs asked per workflow and filter: a few more than READ_PER_SUITE, for the runs of other events on the same branch.
+const RUNS_PER_READ = 20;
 
 // `.github/workflows/tests.yml` (GitHub may add `@ref`) → `tests.yml`, or null for anything outside the folder.
 function fileOf(path) {
@@ -45,6 +47,36 @@ export function jobVerdict(job) {
   const steps = Array.isArray(job.steps) ? job.steps : [];
   const took = steps.some((s) => typeof s?.name === 'string' && s.name.startsWith(TURN_STEP) && s.conclusion !== 'skipped');
   return took ? 'turn' : 'no-turn';
+}
+
+// The runs that can show a suite, newest first, each once. `get(path)` reads `/repos/<project>/<path>` (the relay's
+// client or the panel's api). Read per workflow of the project that may test, and per branch (main, preprod, the
+// default one) and schedule: the factory's own frequent runs (factory.yml on main every 5 minutes and on each event)
+// fill the project's newest runs and would push a suite's out of them. The workflows are read until an empty page.
+export async function suiteRuns(get, { defaultBranch, nonTest = [] } = {}) {
+  const workflows = [];
+  let total = null;
+  for (let page = 1; ; page++) {
+    const data = await get(`actions/workflows?per_page=100&page=${page}`);
+    if (Number.isFinite(data?.total_count)) total = data.total_count;
+    const list = Array.isArray(data?.workflows) ? data.workflows : [];
+    if (!list.length) break;
+    workflows.push(...list);
+  }
+  if (total !== null && workflows.length < total) throw new Error(`workflows: ${workflows.length} of ${total} read`);
+  const runs = new Map();
+  const filters = [...new Set(['main', 'preprod', defaultBranch].filter(Boolean))].map((b) => `branch=${encodeURIComponent(b)}`).concat('event=schedule');
+  for (const w of workflows) {
+    const file = fileOf(w?.path);
+    if (!file || FACTORY_FILES.includes(file) || nonTest.includes(file) || !Number.isInteger(w.id)) continue;
+    if (w.state && w.state !== 'active') continue; // a disabled workflow takes the server no more
+    for (const filter of filters) {
+      const data = await get(`actions/workflows/${w.id}/runs?${filter}&exclude_pull_requests=true&per_page=${RUNS_PER_READ}`); // one page: only the newest READ_PER_SUITE runs of a suite on a branch count
+      for (const r of Array.isArray(data?.workflow_runs) ? data.workflow_runs : []) if (r?.id != null) runs.set(r.id, r);
+    }
+  }
+  const at = (r) => Date.parse(r.created_at || '') || 0;
+  return [...runs.values()].sort((a, b) => (at(b) - at(a)) || (Number(b.id) - Number(a.id)));
 }
 
 // The suites whose newest run on the server had a job without its turn: [{ name, file, branch }], in the order of the

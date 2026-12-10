@@ -37,7 +37,7 @@ const recorder = (page) => {
   page.on('request', (r) => urls.push(r.url()));
   return urls;
 };
-const suiteReads = (urls, full) => urls.filter((u) => u.includes(`/repos/${full}/actions/runs?`) && u.includes('exclude_pull_requests=true'));
+const suiteReads = (urls, full) => urls.filter((u) => u.includes(`/repos/${full}/actions/workflows?`) || (u.includes(`/repos/${full}/actions/workflows/`) && u.includes('/runs?')));
 async function openRules(page, url) {
   await page.goto(url);
   await page.getByRole('tab', { name: 'Paramètres' }).click();
@@ -161,7 +161,7 @@ test('aucun avertissement pour un projet public, case décochée, sur les machin
 test('changer de projet pendant la lecture n\'affiche rien sur l\'autre projet', async () => {
   const actions = { 'o/r': suites(21, 'Tests r', 'tests.yml'), 'o/b': suites(41, 'Tests b', 'ci.yml') };
   const factoryFiles = { 'settings.json': SETTINGS, 'status.json': status({ [R]: onServer, [B]: onServer }) };
-  const slowReads = [[/\/repos\/o\/r\/actions\/runs\?.*exclude_pull_requests=true/, 3000]];
+  const slowReads = [[/\/repos\/o\/r\/actions\/workflows\/\d+\/runs\?/, 3000]];
   await withPanel({ repos: ['o/r', 'o/b'], actions, factoryFiles, slowReads }, async ({ page, url }) => {
     const urls = recorder(page);
     await page.addInitScript(() => localStorage.setItem('factory.project', 'o/r'));
