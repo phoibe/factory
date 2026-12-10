@@ -131,10 +131,19 @@ export function frozenPart(ctx) {
     const issue = prIssue(pr);
     const sha = pr.head?.sha;
     // A block whose writes did not all go through (a GitHub call failed): finished from what GitHub shows.
-    const noted = readFrozen(pr.body);
+    let noted = readFrozen(pr.body);
     if (noted?.blocked && noted.sha === sha && !noted.told) return finishBlock(pr, issue, noted, pass);
     const labels = await liveLabels(n);
     if (!labels.includes(L.checks)) return;
+    // A « réessaie » whose last write (the note) did not go through: the card is no longer blocked, its stage waits on
+    // its checks again. The note goes, and the stage gets 3 fresh tries (events.mjs, frozen-retry).
+    if (noted?.blocked && noted.told && noted.sha === sha && !labels.includes(L.blocked) && !(issue && (await liveLabels(issue)).includes(L.blocked))) {
+      pr.body = writeFrozen(pr.body, null);
+      await gh.updateIssue(n, { body: pr.body });
+      pass.notes?.delete(n);
+      log(`guard: checks of #${n} no longer blocked: its frozen note cleared`);
+      noted = null;
+    }
     const held = [L.running, L.relaunch, L.blocked];
     if (held.some((l) => labels.includes(l))) return;
     if (issue && (await liveLabels(issue)).some((l) => held.includes(l))) return;

@@ -553,10 +553,14 @@ export function eventsPart(ctx) {
       case 'frozen-retry': {
         const pr = await gh.getPr(action.pr);
         if (!pr) { log(`frozen retry: PR #${action.pr} no longer exists`); break; }
-        for (const k of new Set([n, action.pr, action.issue].filter(Boolean))) await gh.removeLabel(k, L.blocked);
-        await gh.updateIssue(action.pr, { body: writeFrozen(pr.body, null) }); // 3 tries again
+        // The card's blocked label goes last: until then, a decision stopped by GitHub and re-run by the tick still sees
+        // a blocked card and makes this same retry (never an agent for the message). Each write before it is harmless
+        // to make twice. Past it, the writes are tried again in place; a note left blocked on a card no longer blocked
+        // is cleared by the guard (frozen.mjs), which then starts the stage with 3 fresh tries.
         await gh.addLabels(action.pr, [L.checks]);
-        await gh.comment(n, say("C'est noté : je relance l'étape, avec de nouveau 3 essais."));
+        for (const k of new Set([action.pr, n, action.issue].filter(Boolean))) await gh.removeLabel(k, L.blocked);
+        await inPlace({ sleep, log }, `frozen note of #${action.pr}`, () => gh.updateIssue(action.pr, { body: writeFrozen(pr.body, null) })); // 3 tries again
+        await inPlace({ sleep, log }, `#${n} frozen retry told`, () => gh.comment(n, say("C'est noté : je relance l'étape, avec de nouveau 3 essais.")));
         outputs.checks = 'true';
         outputs.pr = String(action.pr);
         break;

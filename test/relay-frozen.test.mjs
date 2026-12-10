@@ -7,6 +7,7 @@ import { createWorld, OWNER } from './sim/world.mjs';
 import { L, CHECKS_FAILED_MARKER } from '../scripts/lib/labels.mjs';
 import { readFrozen, writeFrozen, frozenLine, FROZEN_BLOCKED_MARKER, FROZEN_CAUSES } from '../scripts/lib/frozen.mjs';
 import { writeOutage } from '../scripts/lib/outage.mjs';
+import { markGitHubDown } from '../scripts/lib/ratelimit.mjs';
 
 const base = {
   runner: 'claude-cloud', maxParallel: 2, autoPick: false,
@@ -411,3 +412,63 @@ test('an unreadable PR list does not ring the same outage again', async () => {
   assert.equal(w.alerts.length, 1, JSON.stringify(w.alerts));
   assert.equal(seen.dispatched.length, 3);
 });
+
+// « réessaie » on a frozen-blocked card survives one GitHub call that fails (CLAUDE.md, relay steps): the decision
+// stopped by GitHub is re-run by the tick (chaos world), or the guard finishes from what GitHub shows. Either way the
+// stage starts again exactly once, with 3 fresh tries, and no agent is sent for the message.
+for (const [what, fails, times = 1] of [
+  ['nothing', () => false],
+  ['the checks label', (m, a) => m === 'addLabels' && a[1]?.includes(L.checks)],
+  ["the PR's blocked label", (m, a, pr) => m === 'removeLabel' && a[0] === pr && a[1] === L.blocked],
+  ["the card's blocked label", (m, a, pr, n) => m === 'removeLabel' && a[0] === n && a[1] === L.blocked],
+  ['the message', (m, a) => m === 'comment' && String(a[1]).includes(RETRY_TOLD)],
+  ['the note', (m, a) => m === 'updateIssue' && a[1]?.body !== undefined && readFrozen(a[1].body) === null && /factory-frozen/.test(String(a.prev || ''))],
+  // Every try of that run (in place too): the guard finishes from what GitHub shows.
+  ['the note, on every try of the run', (m, a) => m === 'updateIssue' && a[1]?.body !== undefined && readFrozen(a[1].body) === null && /factory-frozen/.test(String(a.prev || '')), 3],
+]) {
+  test(`réessaie whose write of ${what} fails once starts the stage once, with 3 fresh tries`, async () => {
+    const { seen, spy } = spying();
+    const state = { how: 'no-run', passes: 0, failed: 0, armed: false, n: null, pr: null };
+    const flaky = (gh) => {
+      const g = spy(gh);
+      return new Proxy(g, { get(t, k) {
+        const fn = t[k];
+        if (typeof fn !== 'function') return fn;
+        return (...a) => {
+          // The note write: the one that takes a frozen note away.
+          const prev = k === 'updateIssue' ? state.w?.get(a[0])?.body : null;
+          if (state.armed && state.failed < times && fails(String(k), Object.assign([...a], { prev }), state.pr, state.n)) {
+            state.failed++;
+            return Promise.reject(markGitHubDown(Object.assign(new Error(`${String(k)} -> 502 Bad Gateway (injected)`), { status: 502 })));
+          }
+          return fn(...a);
+        };
+      } });
+    };
+    const w = createWorld({ config: base, spy: flaky, ntfy: true, chaos: {}, lost: () => { state.passes++; return state.how; } });
+    state.w = w;
+    const n = await w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] });
+    const pr = w.prOf(n);
+    Object.assign(state, { n, pr });
+    await w.wait(60);
+    assertBlocked(w, n, pr, seen, 'not-started');
+    const stages = w.stages().length;
+    const passes = state.passes;
+    state.armed = true;
+    await w.owner.say(n, 'réessaie');
+    await w.wait(5);
+    if (what !== 'nothing') assert.equal(state.failed, times, 'the write failed');
+    if (times > 1) assert.ok(w.log.some((l) => /guard: checks of #\d+ no longer blocked: its frozen note cleared/.test(l)), 'the guard cleared the note');
+    const log = () => w.log.slice(-30).join('\n');
+    assert.equal(state.passes - passes, 1, `the stage started again exactly once\n${log()}`);
+    assert.deepEqual(w.stages().slice(stages), [], `no agent for « réessaie »\n${log()}`);
+    assert.ok(!w.labels(n).includes(L.blocked) && !w.labels(pr).includes(L.blocked), log());
+    assert.ok(w.labels(pr).includes(L.checks), log());
+    assert.ok(!readFrozen(w.get(pr).body)?.blocked, log());
+    // Three fresh tries, then blocked again.
+    await w.wait(60);
+    assert.equal(dispatchesOf(seen, pr), 6, log());
+    assert.ok(w.labels(n).includes(L.blocked), log());
+    assert.equal(blockComments(w, n).length, 2);
+  });
+}
