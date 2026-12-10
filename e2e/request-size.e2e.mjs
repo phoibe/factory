@@ -23,6 +23,6 @@ test('quand la taille est corrigée en « grosse demande », la carte affiche la
   const asking = issue(6, 'Refaire le tableau', ['factory:feature', 'factory:grilling'], { comments: 2 });
   await withPanel({ issues: [asking], comments: { 6: [estimate('small'), later] } }, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('.ticket[data-number="6"] .kind', { hasText: 'grande demande #6' }).waitFor({ timeout: 10_000 });
+    await page.locator('.ticket[data-number="6"] .kind', { hasText: 'grosse demande #6' }).waitFor({ timeout: 10_000 });
   });
 });

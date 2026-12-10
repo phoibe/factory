@@ -16,3 +16,11 @@ body:
     attributes:
       label: Pourquoi (facultatif)
       description: À quoi ça vous servira, pour aider l'agent à faire les bons choix.
+  - type: checkboxes
+    id: explore
+    attributes:
+      label: Questions
+      description: "Par défaut, l'agent pose au plus 3 questions si l'idée n'est pas claire. Cochez pour explorer l'idée avec lui : autant de tours de questions qu'il faut, puis un résumé qui attend votre « go »."
+      options:
+        - label: Je veux explorer
+          required: false

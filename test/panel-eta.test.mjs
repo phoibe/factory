@@ -25,14 +25,27 @@ test('defaults match the measured durations', () => {
   assert.equal(DEFAULT_MINUTES.spec, 1);
   assert.equal(DEFAULT_MINUTES.checks, 5);
   assert.equal(DEFAULT_MINUTES.visual, 9);
-  assert.equal(BUILD_DEFAULTS.medium, 25);
-  assert.ok(BUILD_DEFAULTS.small < BUILD_DEFAULTS.medium && BUILD_DEFAULTS.medium < BUILD_DEFAULTS.large);
+  assert.equal(DEFAULT_MINUTES.building, 25);
 });
 
-test('no history: a medium build announces about 25 min, questions about 2, checks about 5', () => {
+// Issue #788: two sizes only.
+test('the build defaults know two sizes, small then large', () => {
+  assert.deepEqual(BUILD_DEFAULTS, { small: 20, large: 45 });
+});
+
+test('no history: a large build announces about 45 min, a small one about 20', () => {
   const evs = [ev(3, 'labeled', 'factory:building', 0), ev(3, 'labeled', 'factory:running', 0)];
-  const e = estimate(buildCard(3), evs, NONE, T0, { size: 'medium', min: 20, max: 40, at: T0 });
-  assert.ok(e.next >= 20 && e.next <= 30, String(e.next));
+  const big = estimate(buildCard(3), evs, NONE, T0, { size: 'large', min: 40, max: 80, at: T0 });
+  assert.equal(big.next, BUILD_DEFAULTS.large);
+  const small = estimate(buildCard(3), evs, NONE, T0, { size: 'small', min: 20, max: 40, at: T0 });
+  assert.equal(small.next, BUILD_DEFAULTS.small);
+  // An old « medium » estimate is read as a large one.
+  const old = estimate(buildCard(3), evs, NONE, T0, { size: 'medium', min: 40, max: 80, at: T0 });
+  assert.equal(old.next, BUILD_DEFAULTS.large);
+});
+
+test('no history and no size: a build announces about 25 min, questions about 2, checks about 5', () => {
+  const evs = [ev(3, 'labeled', 'factory:building', 0), ev(3, 'labeled', 'factory:running', 0)];
   const plain = estimate(buildCard(3), evs, NONE, T0, null, {});
   assert.ok(plain.next >= 20 && plain.next <= 30, String(plain.next));
   const q = estimate({ number: 4, labels: ['factory:feature', 'factory:grilling', 'factory:running'], column: 'grilling' },
@@ -117,7 +130,7 @@ test('a build past its typical time does not sit on one minute left', () => {
   const states = [];
   for (let m = 0; m <= 60; m++) {
     const evs = [ev(5, 'labeled', 'factory:building', -m), ev(5, 'labeled', 'factory:running', -m)];
-    states.push(estimate(buildCard(5), evs, NONE, T0, { size: 'medium', min: 20, max: 40, at: T0 - m * 60_000 }));
+    states.push(estimate(buildCard(5), evs, NONE, T0, { size: 'large', min: 20, max: 40, at: T0 - m * 60_000 }));
   }
   assert.ok(states.filter((e) => !e.overrun && e.next <= 1).length <= 2, states.map((e) => `${e.overrun ? '+' : ''}${e.next}`).join(' '));
   const first = states.findIndex((e) => e.overrun);
@@ -148,21 +161,21 @@ test('groupOf sets general reviews, hunts, UI polish and stack sheets apart', ()
 test('a review is only compared with reviews', () => {
   const evs = [...stay(1, 'factory:building', 0, 10), ...stay(2, 'factory:building', 0, 10),
     ...stay(3, 'factory:building', 0, 90), ...stay(4, 'factory:building', 0, 90)];
-  const h = history(evs, T0 + 500 * 60_000, { sizes: { 1: 'medium', 2: 'medium' }, groups: { 3: 'audit', 4: 'audit' } });
+  const h = history(evs, T0 + 500 * 60_000, { sizes: { 1: 'large', 2: 'large' }, groups: { 3: 'audit', 4: 'audit' } });
   assert.equal(typicalOf(h, 'audit', 'building').minutes, 90);
-  assert.equal(typicalOf(h, 'request', 'building', 'medium').minutes, 10);
+  assert.equal(typicalOf(h, 'request', 'building', 'large').minutes, 10);
   assert.equal(typicalOf(h, 'request', 'building').minutes, 10); // unknown size: every size of its own group
   // An audit with no history of its own and an agent range of 60 to 120: its own range, not the build defaults.
   const audit = { number: 9, labels: ['factory:audit', 'factory:building', 'factory:running'], column: 'building' };
   const e = estimate(audit, [ev(9, 'labeled', 'factory:building', 0), ev(9, 'labeled', 'factory:running', 0)], NONE, T0, { size: 'large', min: 60, max: 120, at: T0 });
   assert.equal(e.next, 90);
-  // Without any range, never the features' history: the medium default.
+  // Without any range, never the features' history: the default without a size.
   const own = estimate(audit, [ev(9, 'labeled', 'factory:building', 0), ev(9, 'labeled', 'factory:running', 0)], h, T0);
   assert.equal(own.next, 90);
-  assert.equal(typicalOf(new Map(), 'hunt', 'building').minutes, BUILD_DEFAULTS.medium);
+  assert.equal(typicalOf(new Map(), 'hunt', 'building').minutes, DEFAULT_MINUTES.building);
   const hunt = estimate({ ...audit, labels: ['factory:hunt', 'factory:building', 'factory:running'] },
     [ev(9, 'labeled', 'factory:building', 0), ev(9, 'labeled', 'factory:running', 0)], h, T0);
-  assert.equal(hunt.next, BUILD_DEFAULTS.medium);
+  assert.equal(hunt.next, DEFAULT_MINUTES.building);
 });
 
 // Review of #770: the size an own-kind agent posts (a general review says « large ») must not hide its past work,
@@ -229,10 +242,11 @@ test('finishedCount counts closed requests, not changes', () => {
 });
 
 // Criterion 7.
-test('a « spec » card waiting for the owner, medium, no history: about 40 min after it', () => {
-  const e = estimate({ number: 4, labels: ['factory:feature', 'factory:spec'], column: 'spec' }, [ev(4, 'labeled', 'factory:spec', 0)], NONE, T0 + 5 * 60_000, { size: 'medium', min: 20, max: 40, at: T0 });
+test('a « spec » card waiting for the owner, large, no history: about 60 min after it', () => {
+  const e = estimate({ number: 4, labels: ['factory:feature', 'factory:spec'], column: 'spec' }, [ev(4, 'labeled', 'factory:spec', 0)], NONE, T0 + 5 * 60_000, { size: 'large', min: 40, max: 80, at: T0 });
   assert.equal(e.status, 'yours');
-  assert.ok(e.total >= 38 && e.total <= 44, String(e.total));
+  const ahead = BUILD_DEFAULTS.large + DEFAULT_MINUTES.visual + DEFAULT_MINUTES.checks + DEFAULT_MINUTES.acceptance;
+  assert.ok(e.total >= ahead - 2 && e.total <= ahead + 4, String(e.total));
 });
 
 test('an item waiting for the owner never guesses the owner time', () => {
@@ -265,7 +279,7 @@ test('a running build estimates its remaining time and the whole remaining flow'
   const e = estimate(buildCard(3), evs, NONE, T0 + 5 * 60_000);
   assert.equal(e.status, 'working');
   assert.equal(e.since, 5);
-  assert.equal(e.next, BUILD_DEFAULTS.medium - 5);
+  assert.equal(e.next, DEFAULT_MINUTES.building - 5);
   assert.ok(e.nextLow < e.next && e.nextHigh > e.next && e.nextHigh <= 2 * e.nextLow);
   const ahead = DEFAULT_MINUTES.visual + DEFAULT_MINUTES.checks + DEFAULT_MINUTES.acceptance;
   assert.equal(e.total, e.next + ahead);
@@ -308,9 +322,9 @@ test('parseEstimate keeps the latest valid estimate, ignores junk, fixes inverte
   assert.equal(parseEstimate([c('<!-- factory-estimate size=huge min=1 max=2 -->', 0)]), null);
   const latest = parseEstimate([c(tag('small', 10, 20), 0), c(tag('large', 60, 90), 30), c('merci', 40)]);
   assert.deepEqual([latest.size, latest.min, latest.max, latest.at], ['large', 60, 90, T0 + 30 * 60_000]);
-  const swapped = parseEstimate([c(tag('medium', 40, 20), 0)]);
+  const swapped = parseEstimate([c(tag('large', 40, 20), 0)]);
   assert.deepEqual([swapped.min, swapped.max], [20, 40]);
-  const wide = parseEstimate([c(tag('medium', 5, 180), 0)]);
+  const wide = parseEstimate([c(tag('large', 5, 180), 0)]);
   assert.equal(wide.max, 10);
   assert.equal(parseEstimate([c(tag('small', 0, 0), 0)]).min, 1);
 });
@@ -320,7 +334,7 @@ test('the agent range is the starting point, brought down by the measured histor
   // No history: a feature's range is capped by the default of its size.
   const e = estimate(buildCard(7), evs, NONE, T0, { size: 'small', min: 20, max: 40, at: T0 });
   assert.equal(e.next, BUILD_DEFAULTS.small);
-  const low = estimate(buildCard(7), evs, NONE, T0, { size: 'medium', min: 10, max: 14, at: T0 });
+  const low = estimate(buildCard(7), evs, NONE, T0, { size: 'large', min: 10, max: 14, at: T0 });
   assert.equal(low.next, 12);
   // Builds of this size really take about 15 min; the agent announced 30 to 70.
   const h = history([...stay(1, 'factory:building', 0, 14), ...stay(2, 'factory:building', 0, 16)], T0, { sizes: { 1: 'small', 2: 'small' } });
@@ -330,9 +344,10 @@ test('the agent range is the starting point, brought down by the measured histor
 
 test('an estimate older than the current build is ignored', () => {
   const evs = [ev(9, 'labeled', 'factory:building', 10), ev(9, 'labeled', 'factory:running', 10)];
-  const stale = estimate(buildCard(9), evs, NONE, T0 + 12 * 60_000, { size: 'medium', min: 1, max: 2, at: T0 });
-  const none = estimate(buildCard(9), evs, NONE, T0 + 12 * 60_000);
-  assert.deepEqual([stale.nextLow, stale.nextHigh], [none.nextLow, none.nextHigh]);
+  // Its size still picks the comparable builds, its range counts for nothing.
+  const stale = estimate(buildCard(9), evs, NONE, T0 + 12 * 60_000, { size: 'large', min: 1, max: 2, at: T0 });
+  const other = estimate(buildCard(9), evs, NONE, T0 + 12 * 60_000, { size: 'large', min: 200, max: 400, at: T0 });
+  assert.deepEqual([stale.nextLow, stale.nextHigh], [other.nextLow, other.nextHigh]);
 });
 
 test('with no label history the elapsed time comes from the estimate date, never NaN', () => {
@@ -350,7 +365,7 @@ test('a build paused and resumed counts every run of its current stay', () => {
   const evs = [ev(9, 'labeled', 'factory:building', 0), ev(9, 'labeled', 'factory:running', 0), ev(9, 'unlabeled', 'factory:running', 10),
     ev(9, 'labeled', 'factory:running', 100)];
   const e = estimate(buildCard(9), evs, NONE, T0 + 105 * 60_000);
-  assert.equal(e.next, BUILD_DEFAULTS.medium - 15);
+  assert.equal(e.next, DEFAULT_MINUTES.building - 15);
 });
 
 test('checks do not count the wait for the machine as work', () => {
@@ -401,10 +416,19 @@ test('the build history counts the run that started just before the building lab
 });
 
 // Issue #381: the card names the request's size as soon as the agent has estimated it.
+// Issue #788: two sizes; a card estimated before keeps a word.
+test('kindText says grosse demande for large and for an old medium', () => {
+  assert.equal(kindText('Bug', false, 12, 'large'), 'Bug · grosse demande #12');
+  assert.equal(kindText('Fonctionnalité', false, 12, 'medium'), 'Fonctionnalité · grosse demande #12');
+  assert.deepEqual(kindParts('Fonctionnalité', false, 12, 'medium'), ['Fonctionnalité · ', { size: 'grosse demande' }, ' #12']);
+});
+
+test('an old « medium » estimate is read as large', () => {
+  assert.equal(parseEstimate([c(tag('medium', 20, 40), 0)]).size, 'large');
+});
+
 test('kindText names the size of a request, never of a PR', () => {
   assert.equal(kindText('Fonctionnalité', false, 12, 'small'), 'Fonctionnalité · petite demande #12');
-  assert.equal(kindText('Fonctionnalité', false, 12, 'medium'), 'Fonctionnalité · demande moyenne #12');
-  assert.equal(kindText('Bug', false, 12, 'large'), 'Bug · grande demande #12');
   assert.equal(kindText('Fonctionnalité', false, 12, undefined), 'Fonctionnalité · demande #12');
   assert.equal(kindText('Fonctionnalité', false, 12, 'huge'), 'Fonctionnalité · demande #12');
   assert.equal(kindText('Fonctionnalité', true, 13, 'small'), 'Fonctionnalité · modification #13');
@@ -542,9 +566,9 @@ test('the time of a card in checks restarts when its pass starts', () => {
 test('an agent range shorter than the history is the starting point, and the time still goes down', () => {
   const evs = [];
   for (const [n, len] of [[1, 50], [2, 60], [3, 70], [4, 65]]) evs.push(...stay(n, 'factory:building', 0, len));
-  const h = history(evs, T0 + 100 * 60_000, { sizes: { 1: 'medium', 2: 'medium', 3: 'medium', 4: 'medium' } });
+  const h = history(evs, T0 + 100 * 60_000, { sizes: { 1: 'large', 2: 'large', 3: 'large', 4: 'large' } });
   const card = [ev(7, 'labeled', 'factory:building', 200), ev(7, 'labeled', 'factory:running', 200)];
-  const plan = { size: 'medium', min: 20, max: 40, at: T0 + 200 * 60_000 };
+  const plan = { size: 'large', min: 20, max: 40, at: T0 + 200 * 60_000 };
   const at = (m) => estimate(buildCard(7), card, h, T0 + (200 + m) * 60_000, plan);
   assert.ok(at(0).next >= 25 && at(0).next <= 35, String(at(0).next));
   assert.ok(at(10).next < at(0).next && at(20).next < at(10).next, `${at(0).next} ${at(10).next} ${at(20).next}`);
