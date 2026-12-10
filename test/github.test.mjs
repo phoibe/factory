@@ -563,3 +563,48 @@ for (const [what, first] of [['a 5xx', () => answer(502)], ['a rate limit', () =
     assert.deepEqual(sent, ['PUT']);
   });
 }
+
+// Issue #754: the Actions API reads of the frozen-stage guard.
+const listed = (body, link = null) => ({ ok: true, status: 200, json: async () => body, text: async () => 'x', headers: new Map(link ? [['link', link]] : []) });
+const recording = (answers, urls) => github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl: async (url) => { urls.push(url); return answers.shift(); } });
+
+test('openRuns reads every open status on all its pages and keeps each run once', async () => {
+  const urls = [];
+  const gh = recording([
+    listed({ total_count: 2, workflow_runs: [{ id: 1 }] }, '<https://api.github.com/next>; rel="next"'), listed({ total_count: 2, workflow_runs: [{ id: 2 }] }),
+    listed({ total_count: 1, workflow_runs: [{ id: 2 }] }), listed({ total_count: 0, workflow_runs: [] }),
+    listed({ total_count: 0, workflow_runs: [] }), listed({ total_count: 1, workflow_runs: [{ id: 3 }] }),
+  ], urls);
+  assert.deepEqual((await gh.openRuns('factory.yml')).map((r) => r.id), [1, 2, 3]);
+  for (const s of ['queued', 'in_progress', 'requested', 'waiting', 'pending']) assert.ok(urls.some((u) => u.includes(`status=${s}`)), s);
+});
+
+test('a run list shorter than GitHub announced is an error, not the whole list', async () => {
+  const gh = recording([listed({ total_count: 5, workflow_runs: [{ id: 1 }] })], []);
+  await assert.rejects(gh.commitJobs('abc'), /1 of 5/);
+});
+
+test('commitJobs flattens the jobs of every run of the commit', async () => {
+  const urls = [];
+  const gh = recording([
+    listed({ total_count: 2, workflow_runs: [{ id: 7 }, { id: 8 }] }),
+    listed({ total_count: 1, jobs: [{ id: 70, name: 'checks' }] }), listed({ total_count: 2, jobs: [{ id: 80, name: 'decide' }, { id: 81, name: 'report' }] }),
+  ], urls);
+  assert.deepEqual((await gh.commitJobs('abc')).map((j) => j.id), [70, 80, 81]);
+  assert.ok(urls[0].includes('/actions/runs?head_sha=abc'));
+  assert.ok(urls[1].includes('/actions/runs/7/jobs'));
+});
+
+test("jobAnnotations reads a job's annotations", async () => {
+  const urls = [];
+  const gh = recording([listed([{ message: 'No space left on device' }])], urls);
+  assert.equal((await gh.jobAnnotations(70))[0].message, 'No space left on device');
+  assert.ok(urls[0].includes('/check-runs/70/annotations'));
+});
+
+test('runsSince reads the ended runs of a workflow created since a time, on all their pages', async () => {
+  const urls = [];
+  const gh = recording([listed({ total_count: 2, workflow_runs: [{ id: 4 }] }, '<https://api.github.com/next>; rel="next"'), listed({ total_count: 2, workflow_runs: [{ id: 5 }] })], urls);
+  assert.deepEqual((await gh.runsSince('factory.yml', '2026-12-09T20:00:00.000Z')).map((r) => r.id), [4, 5]);
+  assert.ok(urls[0].includes('/actions/workflows/factory.yml/runs?status=completed&created=%3E%3D2026-12-09T20%3A00%3A00.000Z'), urls[0]);
+});

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readWatch, writeWatch, watchStep, WATCH_LOST_MS, WATCH_MAX_TRIES } from '../scripts/lib/watch.mjs';
+import { readWatch, writeWatch, watchStep } from '../scripts/lib/watch.mjs';
+import { FROZEN_MS, FROZEN_MAX_TRIES } from '../scripts/lib/frozen.mjs';
 import { readOutage, writeOutage } from '../scripts/lib/outage.mjs';
 
 test('the note round-trips and leaves the rest of the description as it was', () => {
@@ -27,11 +28,41 @@ test('the watch and outage notes live side by side on one PR', () => {
   assert.equal(readWatch(writeOutage(both, null)).sha, 'a');
 });
 
-test('wait, then retry, then give up', () => {
-  const at = 0;
-  assert.equal(watchStep({ kind: 'preview', at, tries: 0 }, WATCH_LOST_MS.preview - 1), 'wait');
-  assert.equal(watchStep({ kind: 'preview', at, tries: 0 }, WATCH_LOST_MS.preview), 'retry');
-  assert.equal(watchStep({ kind: 'production', at, tries: WATCH_MAX_TRIES - 1 }, WATCH_LOST_MS.production), 'retry');
-  assert.equal(watchStep({ kind: 'production', at, tries: WATCH_MAX_TRIES }, WATCH_LOST_MS.production), 'give-up');
-  assert.equal(watchStep({ kind: 'other', at, tries: 0 }, 1e12), 'wait');
+// Issue #754: a preview or live-site check follows the frozen rule: 10 minutes with nothing running nor moving, then
+// 3 relaunches for the same commit, then the card is blocked.
+const MIN = 60_000;
+test('a check with nothing running waits 10 minutes, then starts again (note written before the dispatch)', () => {
+  const st = { kind: 'preview', sha: 'abc', at: 0, tries: 0 };
+  assert.equal(watchStep(st, { now: FROZEN_MS - 1, running: false, lastEventAt: 0 }).action, 'wait');
+  const { action, state } = watchStep(st, { now: FROZEN_MS, running: false, lastEventAt: 0 });
+  assert.equal(action, 'retry');
+  assert.deepEqual(state, { kind: 'preview', sha: 'abc', at: FROZEN_MS, tries: 1, started: false });
+});
+
+test('a check still running, or a card that moved less than 10 minutes ago, waits', () => {
+  const st = { kind: 'preview', sha: 'abc', at: 0, tries: 0 };
+  assert.equal(watchStep(st, { now: 90 * MIN, running: true, lastEventAt: 0 }).action, 'wait');
+  assert.equal(watchStep(st, { now: 90 * MIN, running: false, lastEventAt: 85 * MIN }).action, 'wait');
+});
+
+test('a live-site check counts on the sha of its delivery and keeps its check', () => {
+  const check = { pr: 11, sha: 'a2', release: { issue: 50 } };
+  const { action, state } = watchStep({ kind: 'production', check, at: 0, tries: 1 }, { now: FROZEN_MS, running: false, lastEventAt: 0 });
+  assert.equal(action, 'retry');
+  assert.deepEqual(state.check, check);
+  assert.equal(state.tries, 2);
+});
+
+test('after 3 tries the check is blocked; a blocked note stays blocked', () => {
+  const st = { kind: 'production', check: { sha: 'a2' }, at: 0, tries: FROZEN_MAX_TRIES };
+  const step = watchStep(st, { now: FROZEN_MS, running: false, lastEventAt: 0 });
+  assert.equal(step.action, 'block');
+  assert.equal(step.state.blocked, true);
+  assert.equal(watchStep(step.state, { now: 10 * FROZEN_MS, running: false, lastEventAt: 0 }).action, 'blocked');
+});
+
+test('a relaunch not confirmed is made again without a try more, and confirmed once it runs', () => {
+  const st = { kind: 'preview', sha: 'abc', at: 0, tries: 2, started: false };
+  assert.deepEqual(watchStep(st, { now: 1, running: false, lastEventAt: 0 }), { action: 'redo', state: st });
+  assert.deepEqual(watchStep(st, { now: 1, running: true, lastEventAt: 0 }), { action: 'confirm', state: { ...st, started: true } });
 });

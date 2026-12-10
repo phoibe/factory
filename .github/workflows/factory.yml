@@ -1,5 +1,8 @@
 # The software factory. All the logic lives in phoibe/factory; this file only forwards events to it.
 name: Factory
+# A tick dispatched by the factory's wake-ups is named so (scripts/lib/tick.mjs): a stopped one is not re-run. Any other
+# run keeps the name GitHub gives its event (whitespace only).
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.payload == '{"tick":true}' && 'Factory tick' || ' ' }}
 on:
   issues:
     types: [opened, labeled, unlabeled, closed, reopened]

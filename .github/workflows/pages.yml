@@ -39,6 +39,8 @@ jobs:
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           OWNER: ${{ github.repository_owner }}
+          # Issue #754: the regular wake-up's own key, kept in its own Modal secret, never in the chat server's.
+          FACTORY_WAKE_TOKEN: ${{ secrets.FACTORY_WAKE_TOKEN }}
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ] || [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             echo "::notice::Chat server not deployed: MODAL_TOKEN_ID, MODAL_TOKEN_SECRET or CLAUDE_CODE_OAUTH_TOKEN is missing."
@@ -51,6 +53,12 @@ jobs:
           url=$(python -c "import modal; print(modal.Function.from_name('factory-chat', 'web').get_web_url())")
           printf '{ "url": "%s" }\n' "$url" > "$GITHUB_WORKSPACE/_site/chat-server.json"
           echo "Chat server: $url"
+          if [ -n "$FACTORY_WAKE_TOKEN" ]; then
+            modal secret create factory-wake "FACTORY_WAKE_TOKEN=$FACTORY_WAKE_TOKEN" "FACTORY_REPO=$GITHUB_REPOSITORY" --force > /dev/null && modal deploy wake.py
+          else
+            modal app stop --yes factory-wake || true
+            echo "::notice::Regular wake-up not deployed: FACTORY_WAKE_TOKEN is missing."
+          fi
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
       - id: deployment

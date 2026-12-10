@@ -523,3 +523,11 @@ _À éviter_ : mode serveur, réponse instantanée, chat rapide
 **Chemin lent** :
 Le secours de la discussion quand la discussion en direct ne répond pas : chaque message lance un agent à neuf, qui répond en une à deux minutes environ. Une conversation passée par là reste lisible, mais se poursuit dans une nouvelle conversation.
 _À éviter_ : mode de secours, réponse par l'agent, mode routine
+
+**Adresse secrète** :
+L'adresse du serveur de discussion, dont une longue partie est tirée au hasard et que seuls les appareils du propriétaire connaissent : elle n'est écrite sur aucune page publique ni dans aucun journal public. Un appel à une autre adresse, même à l'ancienne, ne réveille pas le serveur.
+_À éviter_ : URL privée, lien secret, code secret, adresse cachée
+
+**Carte « Refaites votre jeton »** :
+La carte de l'onglet « Agent » sur un appareil dont le jeton complet ne peut pas encore lire l'adresse secrète. Elle propose le bouton de création du nouveau jeton, déjà rempli ; en attendant, les messages partent par le chemin lent.
+_À éviter_ : carte du jeton (qui est celle du jeton de lecture), alerte de jeton, jeton expiré

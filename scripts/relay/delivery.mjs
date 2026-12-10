@@ -5,6 +5,7 @@ import { effectiveProduction, workBranch, PREPROD_BRANCH } from '../lib/config-c
 import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
+import { readFrozen, writeFrozen } from '../lib/frozen.mjs';
 import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { deliveryOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
 import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
@@ -128,6 +129,8 @@ export function deliveryPart(ctx) {
     }
     // Merged: the end of the delivery never ends the run on a replay (see inPlace), a report is not replayed after it.
     const done = (what, write) => inPlace(ctx, `#${prNumber} merged, ${what}`, write);
+    // The frozen checks' count kept through the report (issue #754) has no use once merged.
+    if (readFrozen(pr?.body)?.reported) await done('frozen count dropped', () => gh.updateIssue(prNumber, { body: writeFrozen(pr.body, null) }));
     for (const l of [L.acceptance, L.checks, L.fixing, L.running, L.blocked]) await done(`label ${l} off`, () => gh.removeLabel(prNumber, l));
     await done('after merge', () => afterMerge(prNumber, { held }));
     if (manual) {
@@ -380,7 +383,10 @@ export function deliveryPart(ctx) {
     await gh.comment(issueNumber, say(`${text}\n\n${releaseNote(note)}`));
     // Ended by the factory: its live-check note goes, so a late report of that check is known as late (issue #396).
     const body = (await gh.getIssue(issueNumber).catch(() => null))?.body;
-    if (readWatch(body)) await gh.updateIssue(issueNumber, { body: writeWatch(body, null) }).catch((e) => log(`release watch: ${e.message}`));
+    const watch = readWatch(body);
+    if (watch) await gh.updateIssue(issueNumber, { body: writeWatch(body, null) }).catch((e) => log(`release watch: ${e.message}`));
+    // A late report of a live-site check blocked after 3 tries (issue #754) ends it: the request is no longer blocked.
+    if (watch?.blocked) await gh.removeLabel(issueNumber, L.blocked).catch((e) => log(`release watch: ${e.message}`));
     if (checking) await gh.removeLabel(issueNumber, L.releaseChecking).catch(() => {});
     await gh.closeIssue(issueNumber).catch(() => {});
   }

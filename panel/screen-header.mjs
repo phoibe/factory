@@ -392,7 +392,7 @@ function loadScript(src) {
 }
 
 async function openPhone() {
-  const link = phoneLink(location.href, app.token, app.readToken);
+  const link = phoneLink(location.href);
   // The build is read where app.mjs reads it (its version watcher): the meta tag stamped at publish.
   const build = document.querySelector('meta[name="build"]')?.content || '';
   if (!window.qrcode) await loadScript(versioned('vendor/qrcode.js', build));

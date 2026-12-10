@@ -73,7 +73,11 @@ test('the counted reads of each typical passage stay within their measured budge
   // carrying factory:running, looked at once at the end of each event.
   // #706 (checks on the mix) then added 2 reads to « go »: the green report notes on the PR which target commit was
   // checked, so the PR's later reads in that run are no longer the same answer.
+  // #754: the fake world now has the factory's states (lib/github.mjs getState) like every real project: the sync
+  // check's read of its state ('sync'), always made on GitHub, is now counted: 2 reads more for the idle tick. And
+  // every event reads the guard's last pass ('guard', events.mjs wakeGuard) to wake it: with the sync state's reads,
+  // 4 reads more for « go ».
   // A change that reads more must raise these on purpose, with its reason.
-  const budget = { idle: 6, message: 76, waiting: 6 };
+  const budget = { idle: 8, message: 80, waiting: 6 };
   for (const [name, max] of Object.entries(budget)) assert.ok(p[name].counted <= max, `${name}: ${p[name].counted} counted reads, budget ${max} (${p[name].calls} calls)`);
 });
