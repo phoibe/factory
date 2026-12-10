@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withPanel, issue } from './fixture.mjs';
 import { writeChecked } from '../panel/checked.mjs';
+import { noEffectHint } from '../scripts/lib/config-core.mjs';
 
 // Same widths as e2e/phone-widths.e2e.mjs (WIDTHS), not imported: importing that file would run its journeys here.
 const WIDTHS = [320, 360, 375, 390];
@@ -30,7 +31,20 @@ test('le champ des fichiers sans effet est vide et la case des tests du glossair
     await page.getByText('Fichiers sans effet sur les contrôles', { exact: true }).waitFor();
     assert.equal(await page.locator('#no-effect-paths').inputValue(), '');
     assert.equal(await page.getByLabel('Mes tests lisent le glossaire et les décisions').isChecked(), false);
-    await page.getByText('Un dossier ou un fichier par ligne. Si seuls ces fichiers ont changé sur la version du projet, une modification déjà verte est intégrée sans relancer ses contrôles. Déjà compris : les fichiers de la factory, le glossaire et les décisions.', { exact: true }).waitFor();
+    assert.equal((await page.locator('#no-effect-hint').textContent()).trim(), noEffectHint(false));
+  });
+});
+
+test('l\'aide suit la case des tests du glossaire', async () => {
+  await withPanel({}, async ({ page, url }) => {
+    await page.goto(url);
+    await openAdvanced(page);
+    const hint = page.locator('#no-effect-hint');
+    await page.getByLabel('Mes tests lisent le glossaire et les décisions').check();
+    await page.locator('#no-effect-hint', { hasText: noEffectHint(true) }).waitFor();
+    await page.getByLabel('Mes tests lisent le glossaire et les décisions').uncheck();
+    await page.locator('#no-effect-hint', { hasText: noEffectHint(false) }).waitFor();
+    assert.equal((await hint.textContent()).trim(), noEffectHint(false));
   });
 });
 

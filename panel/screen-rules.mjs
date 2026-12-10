@@ -1,5 +1,5 @@
 import { toggleSkill, setPath, toBase64, fromBase64, mergeConfig } from './lib.mjs';
-import { resolveConfig, parseRawConfig, effectiveProduction, MAX_EXTRA_CHECKS, noEffectProblem } from './config-core.mjs';
+import { resolveConfig, parseRawConfig, effectiveProduction, MAX_EXTRA_CHECKS, noEffectProblem, noEffectHint } from './config-core.mjs';
 import { errorText, saidError } from './errors.mjs';
 import { machineLine, installCommand, repoKey, forgottenProjects, runnerAlertText, RUNNER_KEYS_URL, RUNNER_KEYS_HELP, readRunnersFile, diskBanner, diskCardNote } from './machine.mjs';
 import { TRIGGER_FILE, upgradeTrigger, knownTrigger, wakeErrorText, TRIGGER_REFUSED } from './trigger.mjs';
@@ -330,7 +330,7 @@ function noEffectFieldset(c, update) {
   };
   const error = problem ? el('p', { id: 'no-effect-error', class: 'error field-error', role: 'alert' }, problem) : null;
   return el('fieldset', {}, el('legend', { id: 'no-effect-legend' }, 'Fichiers sans effet sur les contrôles'),
-    el('p', { id: 'no-effect-hint', class: 'muted small' }, 'Un dossier ou un fichier par ligne. Si seuls ces fichiers ont changé sur la version du projet, une modification déjà verte est intégrée sans relancer ses contrôles. Déjà compris : les fichiers de la factory, le glossaire et les décisions.'),
+    el('p', { id: 'no-effect-hint', class: 'muted small' }, noEffectHint(c.checksReadDocs === true)),
     el('textarea', { id: 'no-effect-paths', 'aria-labelledby': 'no-effect-legend', rows: '3', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', class: 'mono no-effect-paths',
       'aria-describedby': problem ? 'no-effect-hint no-effect-error' : 'no-effect-hint', 'aria-invalid': problem ? 'true' : null,
       onchange: (e) => {

@@ -725,8 +725,15 @@ export function eventsPart(ctx) {
       pr = { ...pr, body: writeWatch(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
-    // The checks the merge sent back have reported: the reason shown on the card (issue #779) is dropped, whatever
-    // they say. A green report writes its own note below, without it.
+    const timedOut = result === 'cancelled' || (result === 'failure' && hitLimit);
+    if (timedOut) result = 'failure';
+    // An outage only delays the same checks: they are retried and the pass goes on, the reason stays on the card.
+    if (!conflict && result === 'failure' && transient && !timedOut) {
+      const waitedMs = started && queued && started > queued ? (started - queued) * 1000 : 0;
+      return onOutage(pr, nowMs, transient, { fromTick, waitedMs });
+    }
+    // The checks the merge sent back have ended (green, red or conflict): the reason shown on the card (issue #779)
+    // is dropped. A green report writes its own note below, without it.
     const checkedNote = readChecked(pr.body);
     if (checkedNote?.why) {
       const { why, ...rest } = checkedNote;
@@ -738,12 +745,6 @@ export function eventsPart(ctx) {
       log(`checks: PR #${prNumber} is in conflict with its target branch, its branch is updated`);
       await unstickConflicts();
       return;
-    }
-    const timedOut = result === 'cancelled' || (result === 'failure' && hitLimit);
-    if (timedOut) result = 'failure';
-    if (result === 'failure' && transient && !timedOut) {
-      const waitedMs = started && queued && started > queued ? (started - queued) * 1000 : 0;
-      return onOutage(pr, nowMs, transient, { fromTick, waitedMs });
     }
     // Any other result ends the outage: a later one starts a new schedule. And the stage gave a result: not frozen
     // any more (issue #754), the card's « Relancée automatiquement » line goes.

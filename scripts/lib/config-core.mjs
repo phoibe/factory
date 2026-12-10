@@ -61,6 +61,14 @@ export function noEffectProblem(lines) {
   const bad = (lines || []).find((l) => wholeProjectLine(l));
   return bad === undefined ? null : `« ${String(bad).trim()} » couvre tout le projet : indiquez un dossier ou un fichier précis. Rien n'est enregistré tant que cette ligne reste.`;
 }
+// Issue #779: the hint under « Fichiers sans effet sur les contrôles ». The glossary and decisions are counted as
+// without effect only while the owner's tests do not read them (the box « Mes tests lisent… »).
+export function noEffectHint(checksReadDocs) {
+  const known = checksReadDocs
+    ? 'Déjà compris : les fichiers de la factory. Le glossaire et les décisions comptent, puisque vos tests les lisent.'
+    : 'Déjà compris : les fichiers de la factory, le glossaire et les décisions.';
+  return `Un dossier ou un fichier par ligne, avec son chemin tel quel (par exemple notes/ ou docs/guide.md), pas un modèle comme *.md. Si seuls ces fichiers ont changé sur la version du projet, une modification déjà verte est intégrée sans relancer ses contrôles. ${known}`;
+}
 export function parseNoEffectPaths(input, warnings = []) {
   if (input === undefined) return [];
   if (!Array.isArray(input)) { warnings.push('noEffectPaths invalide (une liste est attendue), ignoré'); return []; }

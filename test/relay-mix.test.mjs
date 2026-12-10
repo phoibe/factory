@@ -383,3 +383,12 @@ test('the checks report drops the reason, green or red', async () => {
   await make(fakeGh(green)).relay.report({ result: 'success', pr: 10, sha: 'abc', base: 'm1', preview: passed });
   assert.equal(readChecked(green.prs[0].body)?.why, undefined);
 });
+
+test('the reason stays on the card while the checks wait out an outage', async () => {
+  const note = { sha: 'abc', base: 'm1', merging: true, why: { kind: 'requests', prs: [12] } };
+  for (const transient of [true, 'machine']) {
+    const outage = world({ note, tips: { main: 'm1' } });
+    await make(fakeGh(outage)).relay.report({ result: 'failure', transient, pr: 10, sha: 'abc', base: 'm1' });
+    assert.deepEqual(readChecked(outage.prs[0].body)?.why, note.why);
+  }
+});
