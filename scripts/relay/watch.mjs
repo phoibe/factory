@@ -9,6 +9,8 @@ import { syncFingerprint } from '../lib/fingerprint.mjs';
 import { WAIT_LABELS, waitingCards, alertText, sendAlert, NOTIFIED_MARKER, notifiedKeys, notifiedComment } from '../lib/notify.mjs';
 import { readOutage, writeOutage, syncStep, OUTAGE_GIVE_UP_MS } from '../lib/outage.mjs';
 import { waitedFor } from '../lib/waits.mjs';
+import { trustedAuthor } from '../lib/trust.mjs';
+import { frozenCause, FROZEN_BLOCKED_MARKER } from '../lib/frozen.mjs';
 import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue } from './shared.mjs';
 
 // The factory's files never change while it runs: their fingerprint is read from disk once per process.
@@ -381,6 +383,14 @@ export function watchPart(ctx) {
     const turn = (job?.steps || []).find((st) => String(st.name || '').startsWith(TURN_STEP));
     return Boolean(turn?.conclusion) && !['success', 'skipped'].includes(turn.conclusion);
   }
+  // Why a checks job failed, from its steps (an Actions job: a check run has none) and its annotations: frozenCause.
+  async function serverCause(jobId) {
+    if (!jobId || !gh.getJob) return null;
+    const job = await gh.getJob(jobId).catch(() => null);
+    if (!job) return null;
+    const annotations = (await gh.jobAnnotations?.(jobId).catch(() => null)) || [];
+    return frozenCause({ jobs: [job], annotations });
+  }
   async function reportLost() {
     const waiting = ((await gh.listIssues({ labels: L.checks })) || []).filter((i) => i.pull_request);
     for (const item of waiting) {
@@ -403,6 +413,13 @@ export function watchPart(ctx) {
       // waiting), so it is a wait, never a red. An Actions check run's id is its job's id.
       if (checks.conclusion === 'failure' && await neverGotMachine(checks.id)) {
         await report({ result: 'failure', pr: item.number, sha: pr.head.sha, transient: 'machine', fromTick: true });
+        continue;
+      }
+      // Issue #754 (the 09/12 case): checks that failed on the dev server's full disk or on a lost dev server ran no
+      // test: never red, no agent sent to fix the code. Left to the frozen stage's rule (frozen.mjs), which starts them
+      // again and blocks the card with its cause.
+      if (checks.conclusion === 'failure' && ['disk', 'server'].includes(await serverCause(checks.id))) {
+        log(`guard: checks of #${item.number} failed on the dev server, not on the code: left to the frozen stage's rule`);
         continue;
       }
       const transient = checks.conclusion === 'failure' && followed?.sha === pr.head.sha && !followed.machine && now() - followed.since < OUTAGE_GIVE_UP_MS;
@@ -528,6 +545,14 @@ export function watchPart(ctx) {
     return all.length ? all.map((m) => m.body).join('\n\n') : null;
   }
 
+  // Whether the latest factory message of a card (by a trusted author, the alert's own note left aside) is the block of
+  // a frozen stage.
+  function frozenBlockedCard(comments, owner) {
+    const said = (comments || []).filter((c) => trustedAuthor(c, owner) && (c.body || '').includes(AGENT_MARKER) && !(c.body || '').includes(NOTIFIED_MARKER));
+    const last = said.reduce((a, c) => (!a || Date.parse(c.created_at || 0) >= Date.parse(a.created_at || 0) ? c : a), null);
+    return Boolean(last && last.body.includes(FROZEN_BLOCKED_MARKER));
+  }
+
   // Phone alert (ntfy) for each card that starts waiting for the owner. One per wait, no reminder: the wait is
   // identified by the label's latest « labeled » event, kept in a hidden comment on the card. Without
   // NTFY_TOPIC in the project, nothing happens. Never throws.
@@ -538,6 +563,7 @@ export function watchPart(ctx) {
       const items = [];
       for (const label of WAIT_LABELS) items.push(...((await gh.listIssues({ labels: label })) || []));
       const project = repo.split('/')[1] || repo;
+      const owner = repo.split('/')[0];
       const cards = waitingCards(items);
       // The latest label events of the whole repository in one read; a card whose wait began earlier reads its own.
       const recent = cards.length && gh.listRepoEvents ? ((await gh.listRepoEvents().catch((e) => { if (isRateLimited(e)) throw e; return null; })) || []) : [];
@@ -547,6 +573,8 @@ export function watchPart(ctx) {
           // A card that only waits for another request's merge needs nothing from the owner (issue #298). If that
           // request is abandoned the link is used up, and this same wait is announced then.
           if (card.label === L.blocked && waitedFor(await cardComments(card)).length) continue;
+          // A card blocked by a frozen stage (issue #754): its alert is its outage's, one for all the cards it froze.
+          if (card.label === L.blocked && frozenBlockedCard(await cardComments(card), owner)) continue;
           const newest = (list) => list.reduce((a, e) => (!a || Number(e.id) > Number(a.id) ? e : a), null);
           const wait = newest(recent.filter((e) => e.issue?.number === card.number && isWait(card)(e)))
             || newest(((await gh.listEvents(card.number)) || []).filter(isWait(card)));
@@ -571,5 +599,5 @@ export function watchPart(ctx) {
   }
 
 
-  return { unstickConflicts, dropCard, closeAsked, reopenCard, heal, retryRateLimited, releaseOver, noteWatch, retryLostChecks, isChecksJob, checksRunning, neverGotMachine, retryOutages, syncIfBehind, versionWaiting, outageBlockedPr, reportLost, KNOWN, meant, repairLabels, closeMerged, relaunchIdle, releaseStaleLocks, deferredMessage, notifyWaiting };
+  return { unstickConflicts, dropCard, closeAsked, reopenCard, heal, retryRateLimited, releaseOver, noteWatch, retryLostChecks, isChecksJob, checksRunning, neverGotMachine, retryOutages, syncIfBehind, versionWaiting, outageBlockedPr, reportLost, KNOWN, meant, repairLabels, closeMerged, relaunchIdle, releaseStaleLocks, deferredMessage, notifyWaiting, serverCause, frozenBlockedCard };
 }

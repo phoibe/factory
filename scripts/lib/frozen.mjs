@@ -36,7 +36,8 @@ export function frozenCause({ jobs, annotations = [], dispatchStatus = null }) {
   const list = Array.isArray(jobs) ? jobs : [];
   const notes = (annotations || []).map((a) => String(a?.message || ''));
   const noted = (re) => notes.some((m) => re.test(m));
-  if (dispatchStatus === 403 || noted(/Resource not accessible|refus|permission/i)) return 'denied';
+  // « refus » only at the start of a word: « ECONNREFUSED » is a network failure, not a right GitHub refused.
+  if (dispatchStatus === 403 || noted(/Resource not accessible|\brefus|permission/i)) return 'denied';
   if (list.some((j) => (j.steps || []).some((st) => st.name === DISK_STEP && st.conclusion === 'failure'))
     || noted(/No space left on device|ENOSPC/)) return 'disk';
   if (!list.length) return 'not-started';

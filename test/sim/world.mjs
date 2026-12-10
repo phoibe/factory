@@ -7,7 +7,8 @@ import { markGitHubDown, isGitHubDown } from '../../scripts/lib/ratelimit.mjs';
 import { L, AGENT_MARKER } from '../../scripts/lib/labels.mjs';
 import { fromJobOutput } from '../../scripts/lib/job-output.mjs';
 import { syncFingerprint } from '../../scripts/lib/fingerprint.mjs';
-import { ROOT } from '../../scripts/relay/shared.mjs';
+import { ROOT, turnStepName } from '../../scripts/relay/shared.mjs';
+import { DISK_STEP } from '../../scripts/lib/frozen.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,7 +41,9 @@ function passes(eventName, p) {
 // the factory's states (lib/github.mjs getState) and the hunt counter starts at `hunt.count`.
 // `lost(pr, attempt)` (issue #754): how GitHub loses the `attempt`-th checks pass a decision asked for on a PR: null
 // (not lost), 'no-run' (no job at all, no report), 'vanished' (a checks job cancelled on the dev server before any
-// step, no report) or 'queued' (a checks job still queued for a runner, no step yet, in a run that stays open).
+// step, no report), 'queued' (a checks job still queued for a runner, no step yet, in a run that stays open) or
+// 'report-failed' (the checks job failed on its disk step, the dev server's disk being full, and the report job failed
+// too: nothing reported).
 // `ntfy`: the project has a phone-alert topic (NTFY_TOPIC); the alerts sent land in `alerts`. Off by default: the
 // alerts for waiting cards read more and write a comment on each card.
 export function createWorld({ config, agent = {}, previews = false, spy = (gh) => gh, checks = () => 'success', previewResult = { result: 'passed', detail: 'ok' }, chaos = null, hunt = null, lost = () => null, ntfy = false } = {}) {
@@ -198,6 +201,13 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     commitJobs: async (sha) => jobRuns.get(sha) || [],
     runsSince: async (wf, since) => runs.filter((r) => !isOpen(r) && Date.parse(r.created_at || 0) >= Date.parse(since)).map(({ id, status, conclusion, event, head_sha, created_at }) => ({ id, status: status || 'completed', conclusion, event, head_sha, created_at })),
     jobAnnotations: async () => [],
+    getJob: async (id) => [...jobRuns.values()].flat().find((j) => j.id === id) || null,
+    checkRuns: async (sha) => jobRuns.get(sha) || [],
+    // The factory's states (lib/github.mjs getState), here for the phone alerts of a common outage (issue #754).
+    ...(ntfy ? {
+      getState: async (name) => refs[name] ?? null,
+      setState: async (name, value) => { if (value) refs[name] = value; else delete refs[name]; },
+    } : {}),
     ...(chaos ? {
       failedRuns: async () => runs.filter((r) => r.conclusion === 'failure').map(({ id, event, created_at, updated_at, run_attempt }) => ({ id, event, created_at, updated_at, run_attempt })),
       // Re-runs the run's failed jobs: its decision plays again on the very same event.
@@ -208,7 +218,6 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
         run.updated_at = iso();
         events.push({ ...run.event_, run });
       },
-      checkRuns: async (sha) => jobRuns.get(sha) || [],
     } : {}),
     ...(hunt ? {
       getState: async (name) => refs[name] ?? null,
@@ -309,6 +318,13 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       if (gone === 'vanished') {
         const lostJob = jobRun(onCommit, { name: 'checks', conclusion: 'cancelled', labels: ['self-hosted'], steps: [] });
         runs.push({ id: runs.length + 1, status: 'completed', conclusion: 'cancelled', event: name, head_sha: onCommit, created_at: iso(), jobs: [lostJob] });
+      }
+      if (gone === 'report-failed') {
+        // Every step of a job is listed, the skipped ones too: the PR's « Machine turn » step after the disk step.
+        const steps = [{ name: 'Set up job', conclusion: 'success' }, { name: DISK_STEP, conclusion: 'failure' }, { name: turnStepName(pr.number), conclusion: 'skipped' }];
+        const failed = jobRun(onCommit, { name: 'checks', conclusion: 'failure', labels: ['self-hosted'], steps });
+        const report = jobRun(onCommit, { name: 'report', conclusion: 'failure', steps: [{ name: 'Set up job', conclusion: 'success' }, { name: 'Run actions/checkout@v4', conclusion: 'failure' }] });
+        runs.push({ id: runs.length + 1, status: 'completed', conclusion: 'failure', event: name, head_sha: onCommit, created_at: iso(), jobs: [failed, report] });
       }
       if (gone === 'queued') runs.push({ id: runs.length + 1, status: 'queued', head_sha: tipSha(), jobs: [{ id: ++seq, name: 'checks', status: 'queued', conclusion: null, labels: ['self-hosted'], steps: [] }] });
       const result = pr.dirty || gone ? null : checks(pr); // GitHub starts no checks on a conflicted PR

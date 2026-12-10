@@ -6,6 +6,7 @@ import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
 import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
 import { CATCH_UP, FABRICATION_MARKER, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
+import { writeFrozen } from '../lib/frozen.mjs';
 import { readOutage, writeOutage, outageStep, isRetry, OUTAGE_TOLD, SERVER_TOLD } from '../lib/outage.mjs';
 import { toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
@@ -122,6 +123,7 @@ export function eventsPart(ctx) {
   const syncIfBehind = (...a) => ctx.syncIfBehind(...a);
   const outageBlockedPr = (...a) => ctx.outageBlockedPr(...a);
   const clearFrozen = (...a) => ctx.clearFrozen(...a);
+  const frozenBlocked = (...a) => ctx.frozenBlocked(...a);
   const repairLabels = (...a) => ctx.repairLabels(...a);
   const releaseStaleLocks = (...a) => ctx.releaseStaleLocks(...a);
   const closeMerged = (...a) => ctx.closeMerged(...a);
@@ -444,6 +446,9 @@ export function eventsPart(ctx) {
     if (resuming && isRetry(said)) {
       const blockedPr = await outageBlockedPr(ev);
       if (blockedPr) action = { type: 'outage-retry', pr: blockedPr, reason: 'panne passée : on relance les contrôles' };
+      // A stage the guard gave up on after 3 relaunches (issue #754): started again, with 3 tries again.
+      const frozen = blockedPr ? null : await frozenBlocked(ev);
+      if (frozen) action = { type: 'frozen-retry', ...frozen, reason: "étape figée : on la relance avec 3 essais" };
     }
     // A finished card (merged, closed) never starts over: a message written during its last run, or afterwards,
     // would otherwise send a closed issue back to grilling.
@@ -541,6 +546,21 @@ export function eventsPart(ctx) {
         await gh.updateIssue(action.pr, { body: writeOutage(pr.body, null) }); // a fresh schedule if it fails again
         await gh.addLabels(action.pr, [L.checks]);
         await gh.comment(n, say("C'est noté : je relance les contrôles automatiques."));
+        outputs.checks = 'true';
+        outputs.pr = String(action.pr);
+        break;
+      }
+      case 'frozen-retry': {
+        const pr = await gh.getPr(action.pr);
+        if (!pr) { log(`frozen retry: PR #${action.pr} no longer exists`); break; }
+        // The card's blocked label goes last: until then, a decision stopped by GitHub and re-run by the tick still sees
+        // a blocked card and makes this same retry (never an agent for the message). Each write before it is harmless
+        // to make twice. Past it, the writes are tried again in place; a note left blocked on a card no longer blocked
+        // is cleared by the guard (frozen.mjs), which then starts the stage with 3 fresh tries.
+        await gh.addLabels(action.pr, [L.checks]);
+        for (const k of new Set([action.pr, n, action.issue].filter(Boolean))) await gh.removeLabel(k, L.blocked);
+        await inPlace({ sleep, log }, `frozen note of #${action.pr}`, () => gh.updateIssue(action.pr, { body: writeFrozen(pr.body, null) })); // 3 tries again
+        await inPlace({ sleep, log }, `#${n} frozen retry told`, () => gh.comment(n, say("C'est noté : je relance l'étape, avec de nouveau 3 essais.")));
         outputs.checks = 'true';
         outputs.pr = String(action.pr);
         break;
