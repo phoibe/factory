@@ -15,7 +15,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { trusted } from './specs.mjs';
+import { argsJson, trusted, writerCheck, writersOnly } from './specs.mjs';
 
 export const SESSION_MARKER = '<!-- factory-session -->';
 export const BEAT_MINUTES = 10;
@@ -106,8 +106,10 @@ export function beat({ repo, issue, pr, iso }, gh = (args) => execFileSync('gh',
   for (const n of [issue, pr].filter(Boolean)) {
     try {
       const comments = JSON.parse(gh(['api', `repos/${repo}/issues/${n}/comments?per_page=100`]) || '[]'); // one page: the relay posts this comment at the card's first launch, so it is among the first 100
-      // Only the factory's own comment, as the relay reads it: on a public project anyone can post the marker.
-      const mine = comments.find((c) => String(c.body || '').includes(SESSION_MARKER) && trusted(c, owner));
+      // Only the factory's own comment, as the relay reads it: on a public project anyone can post the marker, and on
+      // an organisation's project a member who can only read is an outsider (issue #738).
+      const seen = writersOnly(comments, owner, writerCheck(argsJson(gh), repo));
+      const mine = seen.find((c) => String(c.body || '').includes(SESSION_MARKER) && trusted(c, owner));
       if (mine) { gh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${mine.id}`, '-f', `body=${markAlive(mine.body, iso)}`]); done = true; }
     } catch { failed = true; /* silent: the factory keeps its time limit */ }
   }

@@ -7,7 +7,7 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATCH_UP, LANE_EXITS, expectations, planned, laneCheck, laneOf, missingSkills, parseJournal, redThenGreen, smallChange, uiChanged, upstreamCheck } from './fabrication.mjs';
 import { TEXT_PROOF, bugProof, latestRun, subagentRecord, upstreamEntry } from './upstream.mjs';
-import { defaultGh, repoFromRemote } from './specs.mjs';
+import { defaultGh, repoFromRemote, writerCheck, writersOnly } from './specs.mjs';
 import { importTranscript } from './transcript.mjs';
 
 const HOW = {
@@ -200,6 +200,12 @@ export function report(files, readFile, stages, opts) {
   return ['Journal : ces étapes ne sont pas encore faites, fais-les maintenant puis relance ce contrôle :', ...list.map((l) => `- ${l}`)].join('\n');
 }
 
+// The request's comments as the upstream proof reads them: a read-only member of an organisation's project comes back
+// as an outsider (issue #738), so his marker is not the factory's.
+export function trustedComments(repo, n, gh = defaultGh) {
+  return writersOnly(gh(`repos/${repo}/issues/${n}/comments`), String(repo).split('/')[0], writerCheck(gh, repo));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Run from the project's folder (node .factory/scripts/journal-check.mjs), which is the right clone even
   // when the routine serves several projects.
@@ -226,7 +232,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const quiet = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const since = upstreamSince(quiet);
     const textSince = upstreamSince(quiet, { file: '.factory/scripts/upstream.mjs', needle: TEXT_PROOF });
-    const up = upstreamUpdate(files, read, { repo, since, textSince, comments: (r, n) => defaultGh(`repos/${r}/issues/${n}/comments`) });
+    const up = upstreamUpdate(files, read, { repo, since, textSince, comments: (r, n) => trustedComments(r, n) });
     const bug = bugUpdate(files, read, { record: (s, a) => subagentRecord(s, a.id) });
     for (const u of [up, bug].filter(Boolean)) {
       appendFileSync(join(root, u.file), JSON.stringify({ t: new Date().toISOString(), ...u.entry }) + '\n');

@@ -99,7 +99,7 @@ les 50 demandes livrées (`.factory/stages/hunt.md`). Les règles sont les même
    les 100 dernières. Projet de moins de 50 modifications : toutes. `<date>` est la date de fusion de la plus ancienne
    modification gardée. Relève aussi les bugs ouverts depuis cette date par le propriétaire, par quelqu'un qui a le
    droit d'écrire dans le projet ou par la factory :
-   `gh api --paginate "R/issues?labels=factory:bug&state=all&since=<date>&per_page=100" --jq '.[] | select(.pull_request == null and .created_at >= "<date>" and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "#\(.number) \(.created_at) \(.title)"'`.
+   `gh api --paginate "R/issues?labels=factory:bug&state=all&since=<date>&per_page=100" --jq '.[] | select(.pull_request == null and .created_at >= "<date>" and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "\(.user.login) #\(.number) \(.created_at) \(.title)" | gsub("[\r\n\u2028\u2029]"; " ")' | node .factory/scripts/writers.mjs`.
    Un bug ouvert par une personne extérieure au projet ne compte pas. Relève aussi les retours en arrière : si le clone
    est partiel (`git rev-parse --is-shallow-repository` répond `true`), complète d'abord l'historique avec
    `git fetch --shallow-since=<date> origin main`, puis `git log origin/main --since=<date> --grep='^Revert'`.
@@ -166,7 +166,7 @@ les 50 demandes livrées (`.factory/stages/hunt.md`). Les règles sont les même
    d'office) : titre et texte en français simple, l'erreur en une phrase, d'où elle vient dans les consignes, avec les
    liens des cas ; le texte commence par `<!-- factory-agent -->` puis `<!-- factory-hunt-idea -->` (seul label :
    `factory:feature`). Avant, liste les idées déjà ouvertes ainsi, ouvertes ou fermées :
-   `gh api --paginate "repos/<factory>/issues?labels=factory:feature&state=all&per_page=100" --jq '.[] | select((.body // "" | contains("<!-- factory-hunt-idea -->")) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "#\(.number) \(.state) \(.state_reason) \(.title)"'`.
+   `gh api --paginate "repos/<factory>/issues?labels=factory:feature&state=all&per_page=100" --jq '.[] | select((.body // "" | contains("<!-- factory-hunt-idea -->")) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "\(.user.login) #\(.number) \(.state) \(.state_reason) \(.title)" | gsub("[\r\n\u2028\u2029]"; " ")' | node .factory/scripts/writers.mjs --repo <factory>`.
    Une idée ne s'ouvre jamais deux fois pour la même erreur (si elle y est déjà, ouverte ou fermée, n'en ouvre pas
    d'autre), et jamais une idée déjà refusée (fermée `not_planned`). Si GitHub refuse la création, dis-le dans le résumé et continue. Sauf
    pour la factory elle-même (`repo` et `factory` du payload sont le même dépôt) : corrige alors la source dans
@@ -224,7 +224,7 @@ règles sont les mêmes.
    sans `factory:kept` : elle ne se lance pas toute seule, elle attend dans « Idées à trier », où le propriétaire la
    garde ou la jette d'un clic (décision 0057). Son titre commence toujours par « Sécurité : ». Elle s'ouvre même si
    elle ressemble à une idée refusée. Avant de l'ouvrir, cherche celles déjà ouvertes par une passe de sécurité
-   (`gh api --paginate "R/issues?state=all&per_page=100" --jq '.[] | select(.pull_request == null and (.title | startswith("Sécurité : ")) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "#\(.number) \(.state) \(.state_reason // "") \([.labels[].name] | join(",")) \(.title)"'`,
+   (`gh api --paginate "R/issues?state=all&per_page=100" --jq '.[] | select(.pull_request == null and (.title | startswith("Sécurité : ")) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "\(.user.login) #\(.number) \(.state) \(.state_reason // "") \([.labels[].name] | join(",")) \(.title)" | gsub("[\r\n\u2028\u2029]"; " ")' | node .factory/scripts/writers.mjs`,
    puis le fil de celles qui ressemblent à ta trouvaille, avec `node .factory/scripts/thread.mjs <numéro>`) :
    - encore ouverte (qu'elle attende dans « Idées à trier » ou qu'il l'ait déjà gardée) : elle n'est pas ouverte une
      deuxième fois, le résumé renvoie à celle qui attend ;
