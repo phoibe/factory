@@ -363,19 +363,35 @@ export function decideRun({ hour, today, state, free, approved }) {
 }
 
 // The runner folders among `dirs` that run a job now: a process named Runner.Worker whose program lies inside the
-// folder (same rule as job_running in dev-server.sh). Unreadable entries are passed over.
-export function busyRunners(procDir, dirs, { fs = nodeFs } = {}) {
+// folder or inside the folder its `bin` leads to (since #748 a link to the shared copy of the runner software, which
+// /proc shows resolved), same rule as job_running in dev-server.sh. Every runner on one shared copy is thus busy while
+// any job runs on it. A Runner.Worker of the running account whose program cannot be read (other than gone) makes
+// every runner busy; another account's is passed over.
+export function busyRunners(procDir, dirs, { fs = nodeFs, uid = process.getuid() } = {}) {
   const busy = new Set();
+  const roots = dirs.filter((d) => typeof d === 'string' && d !== '').map((d) => {
+    let bin;
+    try { bin = fs.realpathSync(join(d, 'bin')); } catch { bin = join(d, 'bin'); }
+    return { d, prefixes: [`${d}/`, `${bin}/`] };
+  });
   let pids = [];
   try { pids = fs.readdirSync(procDir); } catch { return busy; }
   for (const pid of pids) {
     if (!/^\d+$/.test(pid)) continue;
-    let exe;
     try {
       if (fs.readFileSync(join(procDir, pid, 'comm'), 'utf8').trim() !== 'Runner.Worker') continue;
-      exe = fs.readlinkSync(join(procDir, pid, 'exe')).replace(/ \(deleted\)$/, '');
     } catch { continue; }
-    for (const d of dirs) if (typeof d === 'string' && d !== '' && exe.startsWith(`${d}/`)) busy.add(d);
+    let exe;
+    try {
+      exe = fs.readlinkSync(join(procDir, pid, 'exe')).replace(/ \(deleted\)$/, '');
+    } catch (err) {
+      if (err?.code === 'ENOENT') continue;
+      let mine = false;
+      try { mine = fs.lstatSync(join(procDir, pid)).uid === uid; } catch { mine = false; }
+      if (mine) for (const r of roots) busy.add(r.d);
+      continue;
+    }
+    for (const r of roots) if (r.prefixes.some((p) => exe.startsWith(p))) busy.add(r.d);
   }
   return busy;
 }
@@ -431,15 +447,27 @@ function writeWhole(fs, dir, name, data, mode) {
   fs.renameSync(tmp, join(dir, name));
 }
 
-function appendTrace(fs, dir, line) {
+// The trace, opened for appending (never through a link). Throws when it cannot be written.
+function openTrace(fs, dir) {
   const fd = fs.openSync(join(dir, 'trace.jsonl'), O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600);
   try {
     fs.fchmodSync(fd, 0o600);
+  } catch (err) {
+    fs.closeSync(fd);
+    throw err;
+  }
+  return fd;
+}
+
+function writeTrace(fs, fd, line) {
+  try {
     fs.writeSync(fd, `${JSON.stringify(line)}\n`);
   } finally {
     fs.closeSync(fd);
   }
 }
+
+const appendTrace = (fs, dir, line) => writeTrace(fs, openTrace(fs, dir), line);
 
 // The settings file written by root: JSON only, with the account and an absolute trace folder; throws otherwise.
 function readConf(fs, path) {
@@ -465,7 +493,7 @@ function survey(conf, { fs, uid, now, approved }) {
     mountPoints = mountPaths(text);
     noatime = noatimeMounts(text);
   } catch { /* unknown: see above */ }
-  const busy = busyRunners(procDir, dirs, { fs });
+  const busy = busyRunners(procDir, dirs, { fs, uid });
   const found = inventory(conf, { fs, uid });
   const planned = plan({ candidates: found.candidates, now, approved, busy, accountBusy: busy.size > 0, noatime });
   return { procDir, dirs, mountPoints, remove: planned.remove, skipped: [...found.skipped, ...planned.skipped] };
@@ -477,27 +505,44 @@ function tick(conf, { fs, uid, now, hour, today, spawnSync, statfs }) {
   let free = null;
   try { free = freePercent(statfs(conf.disk)); } catch { free = null; }
   const d = decideRun({ now, hour, today, state: old, free, approved: conf.approved });
+  const at = Math.floor(now / 1000);
+  let deferredOn = typeof old.deferredOn === 'string' ? old.deferredOn : null;
   const keep = (state) => {
-    if (JSON.stringify(state) !== JSON.stringify(old)) writeWhole(fs, dir, 'state.json', JSON.stringify(state), 0o600);
+    const next = deferredOn ? { ...state, deferredOn } : state;
+    if (JSON.stringify(next) !== JSON.stringify(old)) writeWhole(fs, dir, 'state.json', JSON.stringify(next), 0o600);
   };
   if (d.run === null) { keep(d.state); return 0; }
-  if (d.run === 'nightly' && machineHeld(conf.machineLock, { spawnSync, fs })) {
-    keep({ ...d.state, lastNightly: typeof old.lastNightly === 'string' ? old.lastNightly : null });
+  // A check pass holds the machine: nothing is decided, the pass is asked again on the next tick (noted once a day).
+  if (machineHeld(conf.machineLock, { spawnSync, fs })) {
+    if (deferredOn !== today) {
+      appendTrace(fs, dir, { at, kind: 'deferred', pass: d.run, removed: [], freed: 0, errors: [], skipped: [] });
+      deferredOn = today;
+    }
+    keep({ lastNightly: typeof old.lastNightly === 'string' ? old.lastNightly : null, lowDone: old.lowDone === true });
     return 0;
   }
-  const s = survey(conf, { fs, uid, now, approved: conf.approved });
-  const out = removeAll(s.remove, {
-    fs,
-    uid,
-    isBusy: (root) => busyRunners(s.procDir, [root], { fs }).has(root),
-    isAccountBusy: () => busyRunners(s.procDir, s.dirs, { fs }).size > 0,
-    mountPoints: s.mountPoints,
-  });
-  const at = Math.floor(now / 1000);
-  const freed = out.removed.reduce((n, r) => n + r.bytes, 0);
-  appendTrace(fs, dir, { at, kind: d.run, removed: out.removed, freed, errors: out.errors, skipped: [...s.skipped, ...out.skipped] });
-  writeWhole(fs, dir, 'last.json', JSON.stringify({ at, freed }), 0o644);
+  // The pass is recorded as done and its trace opened before anything goes: a failure here removes nothing, and a
+  // pass that removed files is never run again on every tick.
   keep(d.state);
+  const fd = openTrace(fs, dir);
+  let line;
+  try {
+    const s = survey(conf, { fs, uid, now, approved: conf.approved });
+    const out = removeAll(s.remove, {
+      fs,
+      uid,
+      isBusy: (root) => busyRunners(s.procDir, [root], { fs, uid }).has(root),
+      isAccountBusy: () => busyRunners(s.procDir, s.dirs, { fs, uid }).size > 0,
+      mountPoints: s.mountPoints,
+    });
+    const freed = out.removed.reduce((n, r) => n + r.bytes, 0);
+    line = { at, kind: d.run, removed: out.removed, freed, errors: out.errors, skipped: [...s.skipped, ...out.skipped] };
+  } catch (err) {
+    writeTrace(fs, fd, { at, kind: d.run, removed: [], freed: 0, errors: [{ path: dir, code: codeOf(err) }], skipped: [] });
+    throw err;
+  }
+  writeTrace(fs, fd, line);
+  writeWhole(fs, dir, 'last.json', JSON.stringify({ at, freed: line.freed }), 0o644);
   return 0;
 }
 
@@ -509,8 +554,8 @@ function dryRun(conf, { fs, uid, now, stdout }) {
     return { id: l.id, label: l.label, since: l.since, count: units.length, bytes: units.reduce((n, c) => n + c.bytes, 0), items: units.map((c) => c.name) };
   });
   const total = locations.reduce((n, l) => n + l.bytes, 0);
-  appendTrace(fs, conf.traceDir, { at: Math.floor(now / 1000), kind: 'dry', removed: [], freed: 0, errors: [], skipped: s.skipped });
   stdout.write(`${JSON.stringify({ locations, total, skipped: s.skipped })}\n`);
+  appendTrace(fs, conf.traceDir, { at: Math.floor(now / 1000), kind: 'dry', removed: [], freed: 0, errors: [], skipped: s.skipped });
   return 0;
 }
 

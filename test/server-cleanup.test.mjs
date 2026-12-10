@@ -500,6 +500,35 @@ describe('tick', () => {
     assert.deepEqual([...busyRunners(join(base, 'none'), [a, b], { fs: realFs })], []);
   });
 
+  test('a job running on the shared runner software makes the runner busy', () => {
+    const base = fresh();
+    const proc = join(base, 'proc');
+    const soft = join(base, 'software/2.330.0/bin');
+    mkdirSync(soft, { recursive: true });
+    const a = join(base, 'runner-a');
+    const c = join(base, 'runner-c');
+    mkdirSync(a);
+    mkdirSync(c);
+    symlinkSync(soft, join(a, 'bin'));
+    mkdirSync(join(proc, '200'), { recursive: true });
+    writeFileSync(join(proc, '200/comm'), 'Runner.Worker\n');
+    symlinkSync(join(soft, 'Runner.Worker'), join(proc, '200/exe'));
+    assert.deepEqual([...busyRunners(proc, [a, c], { fs: realFs, uid })], [a]);
+  });
+
+  test('an unreadable program of our own Runner.Worker counts every runner busy, a vanished one or another account\'s does not', () => {
+    const base = fresh();
+    const proc = join(base, 'proc');
+    const a = join(base, 'r/a');
+    const b = join(base, 'r/b');
+    mkdirSync(join(proc, '300'), { recursive: true });
+    writeFileSync(join(proc, '300/comm'), 'Runner.Worker\n');
+    const failing = (code) => ({ ...realFs, readlinkSync: (p) => { if (p === join(proc, '300/exe')) throw Object.assign(new Error('x'), { code }); return realFs.readlinkSync(p); } });
+    assert.deepEqual([...busyRunners(proc, [a, b], { fs: failing('EACCES'), uid })].sort(), [a, b]);
+    assert.deepEqual([...busyRunners(proc, [a, b], { fs: failing('EACCES'), uid: uid + 1 })], []);
+    assert.deepEqual([...busyRunners(proc, [a, b], { fs: failing('ENOENT'), uid })], []);
+  });
+
   test('the machine is held only when flock says so', () => {
     const base = fresh();
     const lock = put(join(base, 'lock'));
@@ -602,6 +631,65 @@ describe('tick', () => {
     assert.equal(JSON.parse(realFs.readFileSync(join(b.traceDir, 'last.json'), 'utf8')).freed, 0);
     assert.equal(lstatSync(join(b.traceDir, 'trace.jsonl')).mode & 0o777, 0o600);
     assert.equal(lstatSync(join(b.traceDir, 'last.json')).mode & 0o777, 0o644);
+  });
+
+  test('a low pass also waits for a check pass to end', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    const statfs = () => ({ blocks: 1000, bfree: 50, bavail: 50 });
+    const held = (cmd) => ({ status: cmd === 'flock' ? 1 : 0 });
+    assert.equal(await main(['tick', b.confPath], b.deps({ hour: 1, statfs, spawnSync: held })), 0);
+    assert.ok(existsSync(tool));
+    const st = existsSync(join(b.traceDir, 'state.json')) ? JSON.parse(realFs.readFileSync(join(b.traceDir, 'state.json'), 'utf8')) : {};
+    assert.notEqual(st.lowDone, true);
+    assert.equal(await main(['tick', b.confPath], b.deps({ hour: 1, statfs })), 0);
+    assert.ok(!existsSync(tool));
+    assert.equal(lines(b.traceDir).at(-1).kind, 'low');
+  });
+
+  test('a night pass put off by a check pass is noted once a day', async () => {
+    const b = bench();
+    oldTool(b.runner);
+    own(b.base);
+    const held = (cmd) => ({ status: cmd === 'flock' ? 1 : 0 });
+    for (let i = 0; i < 3; i += 1) assert.equal(await main(['tick', b.confPath], b.deps({ spawnSync: held })), 0);
+    const noted = lines(b.traceDir);
+    assert.equal(noted.length, 1);
+    assert.equal(noted[0].kind, 'deferred');
+    assert.deepEqual(noted[0].removed, []);
+    assert.ok(!existsSync(join(b.traceDir, 'last.json')));
+    assert.equal(await main(['tick', b.confPath], b.deps({ spawnSync: held, today: '2026-12-11', now: NOW + DAY })), 0);
+    assert.equal(lines(b.traceDir).length, 2);
+  });
+
+  test('a trace that cannot be written stops the pass before anything goes', async () => {
+    const b = bench();
+    const tool = oldTool(b.runner);
+    own(b.base);
+    realFs.rmSync(b.traceDir, { recursive: true });
+    assert.notEqual(await main(['tick', b.confPath], b.deps()), 0);
+    assert.ok(existsSync(tool));
+
+    const c = bench();
+    const tool2 = oldTool(c.runner);
+    symlinkSync(join(c.base, 'elsewhere'), join(c.traceDir, 'trace.jsonl'));
+    own(c.base);
+    assert.notEqual(await main(['tick', c.confPath], c.deps()), 0);
+    assert.ok(existsSync(tool2));
+    assert.ok(!existsSync(join(c.base, 'elsewhere')));
+    // The decided pass was saved first: the next tick does not run it again.
+    assert.equal(await main(['tick', c.confPath], c.deps()), 0);
+    assert.ok(existsSync(tool2));
+  });
+
+  test('the dry run prints its result even when its trace fails', async () => {
+    const b = bench();
+    oldTool(b.runner);
+    own(b.base);
+    realFs.rmSync(b.traceDir, { recursive: true });
+    assert.notEqual(await main(['dry-run', b.confPath], b.deps()), 0);
+    assert.equal(JSON.parse(b.out.join('')).locations.find((l) => l.id === 'tools').count, 1);
   });
 
   test('a tick with nothing due writes no pass', async () => {
