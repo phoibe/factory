@@ -124,6 +124,8 @@ export function eventsPart(ctx) {
   const outageBlockedPr = (...a) => ctx.outageBlockedPr(...a);
   const clearFrozen = (...a) => ctx.clearFrozen(...a);
   const frozenBlocked = (...a) => ctx.frozenBlocked(...a);
+  const watchRetry = (...a) => ctx.watchRetry(...a);
+  const launchRetry = (...a) => ctx.launchRetry(...a);
   const repairLabels = (...a) => ctx.repairLabels(...a);
   const releaseStaleLocks = (...a) => ctx.releaseStaleLocks(...a);
   const closeMerged = (...a) => ctx.closeMerged(...a);
@@ -551,6 +553,8 @@ export function eventsPart(ctx) {
         break;
       }
       case 'frozen-retry': {
+        if (action.kind === 'preview' || action.kind === 'production') { await watchRetry(action, n); break; }
+        if (action.kind === 'launch') { await launchRetry(action, n); break; }
         const pr = await gh.getPr(action.pr);
         if (!pr) { log(`frozen retry: PR #${action.pr} no longer exists`); break; }
         // The card's blocked label goes last: until then, a decision stopped by GitHub and re-run by the tick still sees
@@ -683,6 +687,8 @@ export function eventsPart(ctx) {
     // A preview report for a PR no longer waiting for it (closed, or past its checks with no check noted) comes late:
     // the slow first run of a check the tick started again, or a duplicate. It must not move the card twice (#396).
     if (preview && (pr.state === 'closed' || (!readWatch(pr.body) && !live.includes(L.checks)))) return log('stale preview report: the PR no longer waits for it');
+    // Its check blocked after 3 tries (issue #754): the owner's « réessaie » starts it again.
+    if (preview && readWatch(pr.body)?.blocked) return log('stale preview report: its check is blocked, waiting for « réessaie »');
     // A report answers the preview check the PR waited for, or starts its cycle again: the note is cleared (issue #396).
     // The preview's own report clears it once done (see report).
     if (preview && readWatch(pr.body)) call.answers = true;

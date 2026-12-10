@@ -380,7 +380,10 @@ export function deliveryPart(ctx) {
     await gh.comment(issueNumber, say(`${text}\n\n${releaseNote(note)}`));
     // Ended by the factory: its live-check note goes, so a late report of that check is known as late (issue #396).
     const body = (await gh.getIssue(issueNumber).catch(() => null))?.body;
-    if (readWatch(body)) await gh.updateIssue(issueNumber, { body: writeWatch(body, null) }).catch((e) => log(`release watch: ${e.message}`));
+    const watch = readWatch(body);
+    if (watch) await gh.updateIssue(issueNumber, { body: writeWatch(body, null) }).catch((e) => log(`release watch: ${e.message}`));
+    // A late report of a live-site check blocked after 3 tries (issue #754) ends it: the request is no longer blocked.
+    if (watch?.blocked) await gh.removeLabel(issueNumber, L.blocked).catch((e) => log(`release watch: ${e.message}`));
     if (checking) await gh.removeLabel(issueNumber, L.releaseChecking).catch(() => {});
     await gh.closeIssue(issueNumber).catch(() => {});
   }

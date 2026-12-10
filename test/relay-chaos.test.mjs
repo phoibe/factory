@@ -16,8 +16,8 @@ const base = {
   review: { maxLoops: 3 },
 };
 // Between two owner steps, one tick passes. After the last one, the « following passage »: a few ticks (a decision
-// re-run, a lost report made again), then the time after which a preview check that never reported starts again
-// (lib/watch.mjs WATCH_LOST_MS), then a few ticks more.
+// re-run, a lost report made again), then a wait long past the 10 minutes after which a preview check that never
+// reported starts again (lib/frozen.mjs FROZEN_MS), then a few ticks more.
 const STEP_MINUTES = 5;
 async function followingPassage(w) {
   await w.wait(10);

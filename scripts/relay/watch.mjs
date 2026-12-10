@@ -4,12 +4,13 @@ import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, UPDATE_BRANCH_MARKER, buil
 import { PREPROD_BRANCH } from '../lib/config-core.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
 import { isLostTurn } from '../lib/lock.mjs';
-import { readWatch, writeWatch, watchStep } from '../lib/watch.mjs';
+import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { syncFingerprint } from '../lib/fingerprint.mjs';
 import { WAIT_LABELS, waitingCards, alertText, sendAlert, NOTIFIED_MARKER, notifiedKeys, notifiedComment } from '../lib/notify.mjs';
 import { readOutage, writeOutage, syncStep, OUTAGE_GIVE_UP_MS } from '../lib/outage.mjs';
 import { waitedFor } from '../lib/waits.mjs';
-import { trustedAuthor } from '../lib/trust.mjs';
+import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
+import { PREVIEW_STEPS } from './frozen.mjs';
 import { frozenCause, FROZEN_BLOCKED_MARKER } from '../lib/frozen.mjs';
 import { ROOT, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, IDLE_MINUTES, HEAL_MARKER, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, OUTAGE_LOST_MS, TURN_STEP, turnStepName, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue } from './shared.mjs';
 
@@ -48,9 +49,9 @@ export function watchPart(ctx) {
   const lastRunningAt = (...a) => ctx.lastRunningAt(...a);
   const handle = (...a) => ctx.handle(...a);
   const report = (...a) => ctx.report(...a);
-  const previewUrl = (...a) => ctx.previewUrl(...a);
-  const prodReport = (...a) => ctx.prodReport(...a);
   const frozenStages = (...a) => ctx.frozenStages(...a);
+  const frozenWatch = (...a) => ctx.frozenWatch(...a);
+  const finishWatchBlock = (...a) => ctx.finishWatchBlock(...a);
 
   // GitHub runs no pull_request workflow for a PR in conflict with main: a PR waiting for its checks would
   // wait forever. Checked right after every merge (that is when a PR falls into conflict) and on every event.
@@ -226,8 +227,9 @@ export function watchPart(ctx) {
 
   // Issue #396: a preview or live-site check started by the factory whose report never came (its run stopped on a
   // GitHub limit, a time limit, a lost runner) left the card « en contrôle » until the owner wrote. The tick starts it
-  // again, a few times, then goes on without it: the recette with whatever preview is known, or a release that ends as
-  // live but unchecked. Never while an agent works on the PR, once it is blocked or in recette, nor on changed code.
+  // again under the frozen rule (issue #754, frozen.mjs frozenWatch): nothing running for it and nothing moved for 10
+  // minutes, 3 tries for its commit, then the card is blocked with the cause until the owner's « réessaie ». Re-checking
+  // the live site never deploys again. Never while an agent works on the PR, once it is in recette, nor on changed code.
   // Ended by the factory: closed, and its live-check note cleared by endRelease.
   async function releaseOver(n) {
     const issue = await gh.getIssue(n).catch(() => null);
@@ -240,46 +242,57 @@ export function watchPart(ctx) {
   }
   async function retryLostChecks() {
     // One card that fails every time must not stop the rest of the guard: logged, tried again at the next tick.
-    const each = async (n, fn) => { try { await fn(); } catch (e) { if (isRateLimited(e)) throw e; log(`guard: lost check of #${n}: ${e.message}`); } };
+    const each = async (n, fn) => { try { await fn(); } catch (e) { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`guard: lost check of #${n}: ${e.message}`); } };
+    const owner = String(repo || '').split('/')[0];
+    const pass = {};
     for (const p of (await gh.listPulls?.().catch(() => null)) || []) await each(p.number, async () => {
       // A fork PR's description is written by its author: its notes are never the factory's.
-      if (fromFork(p)) return;
-      const st = readWatch(p.body);
+      if (fromFork(p) || !trustedCard(p, owner)) return;
+      let st = readWatch(p.body);
       if (st?.kind !== 'preview') return;
-      const step = watchStep(st, now());
-      if (step === 'wait') return;
+      const pr = await gh.getPr(p.number);
+      if (pr?.state === 'closed' || pr?.head?.sha !== st.sha) return;
+      const issue = prIssue(pr);
+      const target = issue || p.number;
+      if (st.blocked) {
+        // A block whose writes did not all go through: finished from what GitHub shows.
+        if (!st.told) return finishWatchBlock(pr, st, { target, pr: p.number });
+        // Still blocked: the owner's « réessaie » starts it. Else a « réessaie » whose note did not go through.
+        if ((await liveLabels(target)).includes(L.blocked) || (await liveLabels(p.number)).includes(L.blocked)) return;
+        st = { kind: 'preview', sha: st.sha, at: 0, tries: 0, started: false };
+        pr.body = writeWatch(pr.body, st);
+        await gh.updateIssue(p.number, { body: pr.body });
+        log(`guard: preview check of #${p.number} no longer blocked: 3 fresh tries`);
+      }
       // Still waiting for its preview: in its checks, or with no label at all after « ok » on the captures (the report
       // is then made without factory:checks). Not while an agent works, nor once blocked or in recette.
       const labels = await liveLabels(p.number);
       if ([L.running, L.blocked, L.acceptance].some((l) => labels.includes(l)) || (labels.includes(L.fixing) && !labels.includes(L.checks))) return;
-      const pr = await gh.getPr(p.number);
-      if (pr?.state === 'closed' || pr?.head?.sha !== st.sha) return;
-      if (step === 'retry') {
-        const ref = (await gh.getRepo())?.default_branch || 'main';
-        await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ previewCheck: { pr: p.number, sha: st.sha } }) });
-        await noteWatch(p.number, { ...st, at: now(), tries: (st.tries || 0) + 1 }, pr.body);
-        log(`guard: preview check of #${p.number} never reported, started again (try ${(st.tries || 0) + 1})`);
-        return;
-      }
-      log(`guard: preview check of #${p.number} never reported after ${st.tries} tries: the recette goes on without it`);
-      const url = await previewUrl(st.sha, p.number, { attempts: 1 });
-      await report({ result: 'success', pr: p.number, sha: st.sha, preview: { result: 'skipped', detail: "la vérification de la preview n'a pas pu aller au bout", url } });
+      await frozenWatch({
+        item: pr, st, target, pr: p.number, steps: PREVIEW_STEPS.filter((l) => labels.includes(l)),
+        payload: { previewCheck: { pr: p.number, sha: st.sha } }, running: { pr: p.number, sha: st.sha },
+      }, pass);
     });
     for (const issue of (await gh.listIssues({ labels: L.production }).catch(() => null)) || []) await each(issue.number, async () => {
-      if (issue.pull_request) return;
-      const st = readWatch(issue.body);
+      if (issue.pull_request || !trustedCard(issue, owner)) return;
+      let st = readWatch(issue.body);
       if (st?.kind !== 'production' || !st.check?.release) return;
-      const step = watchStep(st, now());
-      if (step === 'wait') return;
-      if (step === 'retry') {
-        const ref = (await gh.getRepo())?.default_branch || 'main';
-        await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ prodCheck: st.check }) });
-        await noteWatch(issue.number, { ...st, at: now(), tries: (st.tries || 0) + 1 }, issue.body);
-        log(`guard: live check of release #${issue.number} never reported, started again (try ${(st.tries || 0) + 1})`);
-        return;
+      const n = issue.number;
+      if (st.blocked) {
+        if (!st.told) return finishWatchBlock(issue, st, { target: n, pr: null });
+        if ((await liveLabels(n)).includes(L.blocked)) return;
+        const { blocked, told, cause, blockedAt, labels, started, ...rest } = st;
+        st = { ...rest, tries: 0, at: 0, started: false };
+        issue.body = writeWatch(issue.body, st);
+        await gh.updateIssue(n, { body: issue.body });
+        log(`guard: live check of release #${n} no longer blocked: 3 fresh tries`);
       }
-      log(`guard: live check of release #${issue.number} never reported after ${st.tries} tries: ended as unchecked`);
-      await prodReport({ pr: st.check.pr, sha: st.check.sha, result: 'skipped', detail: "la vérification du site en ligne n'a pas pu aller au bout", release: st.check.release });
+      if ((await liveLabels(n)).includes(L.blocked)) return;
+      // Checked again, never deployed again: only the check is dispatched.
+      await frozenWatch({
+        item: issue, st, target: n, pr: null,
+        payload: { prodCheck: st.check }, running: { pr: st.check.pr, sha: st.check.sha },
+      }, pass);
     });
   }
 
