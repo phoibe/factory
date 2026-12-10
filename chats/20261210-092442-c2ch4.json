@@ -21,7 +21,8 @@
      "kind": "feature",
      "title": "Estimations de temps recalculées en continu, sans fourchette fantaisiste ni « nouvelle estimation en cours » qui n'arrive jamais",
      "body": "Demande du propriétaire : la Factory est mauvaise pour les estimations de temps. Il voudrait que les estimations soient mises à jour de temps en temps, pour éviter des fourchettes trop larges ou des temps totalement fantaisistes. En fin de tâche, la Factory admet que ça prend plus de temps que prévu et il se retrouve sans nouvelle estimation.\n\nContexte trouvé :\n- L'agent publie une fourchette au début de la construction. Le tableau la plafonne avec l'historique des demandes de même taille (médiane à partir de 2 demandes terminées), sinon il utilise des valeurs par défaut fixes (par exemple 45 min de construction).\n- Les fourchettes autour des durées typiques sont des marges fixes (−30 % / +40 %), sans lien avec la fiabilité réelle de l'estimation.\n- Quand le haut de la fourchette est dépassé, la carte affiche « Plus long que prévu · nouvelle estimation en cours », mais rien ne produit cette nouvelle estimation. Seule une consigne demande à l'agent d'en republier une. Le message reste donc affiché jusqu'à la fin.\n- Attendu : le tableau recalcule seul l'estimation du temps restant (temps déjà écoulé, historique, étape en cours), resserre la fourchette à l'approche de la fin, et après un dépassement affiche un nouveau « encore environ X min » au lieu d'un message sans chiffre. Il faut aussi réviser les valeurs par défaut des étapes à venir pour qu'elles collent aux durées réellement observées.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/770"
     }
    ]
   }
