@@ -20,6 +20,8 @@ export function effectiveProduction(config, delivery) {
 }
 
 const isPosInt = (v) => Number.isInteger(v) && v >= 1;
+// A workflow file name of the project (`deploy.yml`), as listed in nonTestWorkflows.
+export const WORKFLOW_FILE = /^[\w.-]+\.ya?ml$/;
 
 // A project's own checks (issue: Pulsar alignment), set from the panel: a name, the command run in the project after
 // the usual checks, and a switch. Empty for every project that declares none, and then left out of the settings.
@@ -61,6 +63,7 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
     maxQuestions: DEFAULTS.maxQuestions,
     checksMinutes: DEFAULTS.checksMinutes ?? 30,
     reserveMachine: DEFAULTS.reserveMachine !== false,
+    nonTestWorkflows: /** @type {string[]} */ ([]),
     stack: typeof input.stack === 'string' && input.stack.trim() ? input.stack : DEFAULTS.stack,
     stages: boolMap(DEFAULTS.stages, input.stages),
     review: { maxLoops: DEFAULTS.review.maxLoops },
@@ -108,6 +111,16 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
   if (input.reserveMachine !== undefined) {
     if (typeof input.reserveMachine === 'boolean') config.reserveMachine = input.reserveMachine;
     else warnings.push(`reserveMachine invalide (${JSON.stringify(input.reserveMachine)}), ${config.reserveMachine ? 'activé' : 'désactivé'}`);
+  }
+  // The project's workflows that test nothing (issue #783), never flagged for taking the dev server without its turn.
+  if (input.nonTestWorkflows !== undefined) {
+    if (!Array.isArray(input.nonTestWorkflows)) warnings.push('nonTestWorkflows invalide (une liste est attendue), ignoré');
+    else {
+      for (const f of input.nonTestWorkflows) {
+        if (typeof f === 'string' && WORKFLOW_FILE.test(f)) config.nonTestWorkflows.push(f);
+        else warnings.push(`nonTestWorkflows : ${JSON.stringify(f)?.slice(0, 80)} n'est pas un nom de workflow, ignoré`);
+      }
+    }
   }
   const loops = input.review?.maxLoops;
   if (loops !== undefined) {
