@@ -418,6 +418,12 @@ jobs:
       base: ${{ steps.mix.outputs.base }}
       conflict: ${{ steps.mix.outputs.conflict }}
     steps:
+      # Issue #754: a full disk on the dev server used to fail the checks as red, and an agent was sent to fix code that
+      # had nothing wrong. This step fails first with less than 1 GB free in the workspace: the relay reads it by its
+      # name (DISK_STEP in scripts/lib/frozen.mjs) as « le disque du serveur de dev est plein ».
+      - name: Disk space (dev server)
+        if: runner.environment == 'self-hosted'
+        run: df -Pk . | awk 'NR==2 { exit ($4 < 1048576) }'
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/pull/${{ needs.decide.outputs.pr }}/head

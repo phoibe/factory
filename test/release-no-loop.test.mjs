@@ -66,8 +66,9 @@ test('on the fallback engine, the end of a run whose agent did nothing asks for 
   // The launch: one run description, sent by fireAgent.
   assert.equal(kindOf(sent[0]), 'dispatch');
   assert.equal(JSON.parse(sent[0]).stage, 'bugfix');
-  // Then the release job of that run, and every run it starts, until nothing moves.
-  const after = sent.slice(1);
+  // Then the release job of that run, and every run it starts, until nothing moves. The guard's wake-up (a tick each
+  // event may dispatch, issue #754) starts no agent and is not the release's.
+  const after = sent.slice(1).filter((p) => kindOf(p) !== 'tick');
   assert.deepEqual(after.map((p) => JSON.parse(p)), [{ replay: n }]);
   assert.deepEqual(after.map(kindOf), ['replay']);
   assert.ok(!world.labels(n).includes(L.running), 'the lock is off');

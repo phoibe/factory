@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
+import { isTickRun } from './lib/tick.mjs';
 import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
@@ -33,14 +34,15 @@ async function cancelStuck(api, repo, labels, tag, log, pick = (jobs) => stuckJo
       const jobs = (await api('GET', `/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`))?.jobs || []; // one page: a factory run has a handful of jobs
       if (!pick(jobs).length) continue;
       await api('POST', `/repos/${repo}/actions/runs/${run.id}/cancel`);
-      found.set(run.id, { id: run.id, event: run.event });
+      found.set(run.id, { id: run.id, event: run.event, ...(isTickRun(run) ? { tick: true } : {}) });
       log(`${tag}: run ${run.id} cancelled (stuck on the dev server)`);
     }
   }
   return [...found.values()];
 }
 
-// Re-runs the cancelled runs that have stopped. A cancelled scheduled tick is not re-run: the next tick does its work.
+// Re-runs the cancelled runs that have stopped. A cancelled tick (scheduled, or dispatched by a wake-up: `tick`) is not
+// re-run: the next tick does its work.
 // `budget.polls`: the 10-second waits left for this whole check (shared by every project, so the job ends in time).
 // Returns those that have not stopped yet, for the next check.
 async function rerunStopped(api, repo, pending, { sleep, now, log, budget, tag }) {
@@ -62,10 +64,10 @@ async function rerunStopped(api, repo, pending, { sleep, now, log, budget, tag }
     if (!run) continue;
     if (run.status !== 'completed') {
       const since = p.since || now();
-      if (now() - since < RERUN_GIVE_UP_MS) left.push({ id: p.id, event: p.event, since });
+      if (now() - since < RERUN_GIVE_UP_MS) left.push({ id: p.id, event: p.event, ...(p.tick ? { tick: true } : {}), since });
       continue;
     }
-    if (p.event === 'schedule') continue;
+    if (p.tick || p.event === 'schedule') continue;
     try {
       await api('POST', `/repos/${repo}/actions/runs/${p.id}/rerun-failed-jobs`, {});
       log(`${tag}: run ${p.id} re-run`);
@@ -221,7 +223,7 @@ export async function checkRunners({ keyApi, store, topic, stableScript = async 
 }
 
 // The owner's key: lists the repositories it can see, and reads its expiry date from GitHub's answer.
-function keyClient(token, fetchImpl = fetch) {
+export function keyClient(token, fetchImpl = fetch) {
   const gh = github({ token, repo: '' });
   const request = (method, path, body) => gh.request(method, path, body);
   async function repos() {
