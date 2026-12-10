@@ -13,7 +13,7 @@ if [ -n "$list" ]; then
 fi
 for v in ACTIONS_RUNNER_INPUT_TOKEN RUNNER_ALLOW_RUNASROOT; do [[ "$keep" == *",$v,"* ]] || unset "$v"; done
 export FAKE_AS=${user:-root}
-. "$(dirname "$0")/key-access.bash"
+. "${0%/*}/key-access.bash"
 note_token_holder
 if keys_closed_to "$user" "$@"; then exit 1; fi
 exec "$@"

@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -9,14 +9,46 @@ const SCRIPT = resolve('scripts/dev-server.sh');
 const STUBS = resolve('test/fixtures/fake-dev-server');
 
 // Runs the dev-server script against a fake GitHub (runner list in runners.txt) and a fake server (stubs on PATH).
-function run(args, { runners = '', fake, answers = [], env = {} } = {}) {
+// The first install of « phoibe/prive » on an empty server, which most tests start from, is made once and copied.
+function run(args, options = {}) {
+  if (args.length === 1 && args[0] === 'phoibe/prive' && Object.keys(options).length === 0) return freshInstall();
+  return runScript(args, options);
+}
+
+// The first install of « phoibe/prive » on an empty fake server, made once for the whole file: each call gets its own
+// copy (hard links between its files kept, its own folder named in every file that named the original's), with the
+// result the script gave.
+let template;
+async function freshInstall() {
+  template ??= runScript(['phoibe/prive']);
+  const first = await template;
+  const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+  execFileSync('cp', ['-a', `${first.fake}/.`, fake]);
+  let named = [];
+  try {
+    named = execFileSync('grep', ['-rlZF', '--', first.fake, fake], { encoding: 'utf8' }).split('\0').filter(Boolean);
+  } catch (err) {
+    if (err.status !== 1) throw err; // 1: no file names it
+  }
+  for (const f of named) writeFileSync(f, readFileSync(f, 'utf8').replaceAll(first.fake, fake));
+  const links = execFileSync('find', [fake, '-type', 'l', '-lname', `${first.fake}*`, '-print0'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+  for (const l of links) {
+    const to = readlinkSync(l).replace(first.fake, fake);
+    rmSync(l);
+    symlinkSync(to, l);
+  }
+  const moved = (text) => text.replaceAll(first.fake, fake);
+  return { ...first, out: moved(first.out), log: moved(first.log), runners: readFileSync(join(fake, 'runners.txt'), 'utf8'), fake };
+}
+
+function runScript(args, { runners = '', fake, answers = [], env = {} } = {}) {
   fake ??= mkdtempSync(join(tmpdir(), 'dev-server-'));
   if (!existsSync(join(fake, 'runners.txt'))) writeFileSync(join(fake, 'runners.txt'), runners);
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), ...env };
   mkdirSync(join(fake, 'systemd'), { recursive: true });
   return new Promise((done) => {
-    const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
+    const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 240_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), runners: readFileSync(join(fake, 'runners.txt'), 'utf8'), fake });
     });
     // A script that stops before reading its input (a refusal) closes it: that is not an error of the test.
@@ -44,11 +76,21 @@ function isolatedRunner(name, repo, { groups = 'gh-runner' } = {}) {
   writeFileSync(join(dir, '.runner'), `{\n  "agentName": "${name}",\n  "gitHubUrl": "https://github.com/${repo}"\n}\n`);
   writeFileSync(join(dir, '.owner'), 'gh-runner\n');
   writeFileSync(join(dir, 'svc.sh'), '#!/usr/bin/env bash\necho "svc.sh $* in $(basename "$PWD")" >> "$FAKE/log"\nexit 0\n', { mode: 0o755 });
+  // Its own private copy of the runner software, as the runner's installer left it (files of the account).
+  mkdirSync(join(dir, 'bin'));
+  mkdirSync(join(dir, 'externals', 'node24', 'bin'), { recursive: true });
+  writeFileSync(join(dir, 'bin', 'Runner.Listener'), 'listener of its own\n');
+  writeFileSync(join(dir, 'bin', 'runsvc.sh'), '#!/usr/bin/env bash\n');
+  writeFileSync(join(dir, 'externals', 'node24', 'bin', 'node'), '#!/usr/bin/env bash\n');
+  writeFileSync(join(dir, 'run.sh'), '#!/usr/bin/env bash\n');
+  writeFileSync(join(dir, 'runsvc.sh'), '#!/usr/bin/env bash\n# node20\n');
+  mkdirSync(join(dir, '_work'));
+  writeFileSync(join(dir, '_work', 'keep'), 'job');
   mkdirSync(join(fake, 'users'));
   writeFileSync(join(fake, 'users', 'gh-runner'), `${groups}\n`);
   mkdirSync(join(fake, 'systemd'), { recursive: true });
   writeFileSync(join(fake, 'systemd', `actions.runner.${repo.replace('/', '-')}.${name}.service`), `[Service]\nExecStart=${dir}/runsvc.sh\nUser=gh-runner\nWorkingDirectory=${dir}\n`);
-  return { fake, env: { DEV_SERVER_SYSTEMD: join(fake, 'systemd'), FAKE_RUNNER_USER: groups.includes('docker') ? 'factory-runner' : 'gh-runner' } };
+  return { fake, env: { DEV_SERVER_SYSTEMD: join(fake, 'systemd'), FAKE_RUNNER_USER: /\b(docker|sudo)\b/.test(groups) ? 'factory-runner' : 'gh-runner' } };
 }
 
 // Three runners made by this command (1, 2 and 3), as left by an install that went wrong once: runner 3 is a copy of
@@ -69,8 +111,9 @@ function disk(totalKb, availKb, fake = mkdtempSync(join(tmpdir(), 'dev-server-')
   writeFileSync(join(fake, 'df'), `${totalKb} ${availKb}\n`);
   return fake;
 }
-// What the script must keep free to add n runners (archive not cached yet): n × 700 MB + 250 MB + 5 % of the disk.
-const required = (n, totalKb) => n * 700 * 1024 + 250 * 1024 + Math.ceil((totalKb * 5) / 100);
+// What the script must keep free to add n runners: the shared copy of the runner software (700 MB) and its archive
+// (250 MB) when they are not there yet, n × 50 MB (a runner's own folder), and 5 % of the disk.
+const required = (n, totalKb, { shared = false } = {}) => (shared ? 0 : 700 * 1024 + 250 * 1024) + n * 50 * 1024 + Math.ceil((totalKb * 5) / 100);
 // The sizes in Go of the refusal message, in order (free, needed, missing).
 const sizes = (out) => [...out.matchAll(/(\d+),(\d) Go/g)].map((m) => Number(`${m[1]}.${m[2]}`));
 const markers = (fake) => (existsSync(join(fake, 'runners')) ? readdirSync(join(fake, 'runners')).filter((f) => f.startsWith('.installing-')) : []);
@@ -80,9 +123,9 @@ const lineOf = (runners, name) => runners.split('\n').find((l) => l.split(' ')[1
 function sourced(code, env = {}) {
   const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_TEST: '1', ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_TEST: '1', ...env };
   return new Promise((done) => {
-    execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 120_000 }, (err, out, stderr) => {
+    execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 240_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), fake });
     });
   });
@@ -127,6 +170,101 @@ function lightRunners(fake, { busy = false } = {}) {
     list += `${400 + i} devbox-prive-${suffix} factory-leger online${busy && i === 1 ? ' true' : ''}\n`;
   }
   writeFileSync(join(fake, 'runners.txt'), list);
+}
+
+// The folder only root can enter (shared/.stage, or cache/stage) that holds path, empty when none does.
+const stageOf = (fake, path) => [join(fake, 'shared', '.stage'), join(fake, 'cache', 'stage')].find((s) => path.startsWith(`${s}/`)) ?? '';
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+// The version folders of the shared copy of the runner software.
+const versions = (fake) => (existsSync(join(fake, 'shared')) ? readdirSync(join(fake, 'shared')).filter((n) => /^\d+\.\d+\.\d+$/.test(n)) : []);
+// The folders of a project's runners on the fake server: its 2 code runners and its 2 key runners.
+const runnerDirs = (fake, slug) => [join(fake, 'runners', `${slug}-1`), join(fake, 'runners', `${slug}-2`), join(fake, 'key-runners', `${slug}-cles`), join(fake, 'key-runners', `${slug}-cles-2`)];
+// Every entry under dir with its inode, in order: a folder left exactly as it was gives the same list.
+function tree(dir) {
+  const out = [];
+  const walk = (d, rel) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const s = lstatSync(p);
+      out.push(`${rel}${name} ${s.ino}`);
+      if (s.isDirectory()) walk(p, `${rel}${name}/`);
+    }
+  };
+  walk(dir, '');
+  return out;
+}
+
+// A server as an install from before the shared copy left it: the project's 4 runners, each with its own private
+// copy of the runner software (bin and externals of their own, the account's), a « .runner » without disableUpdate,
+// and a file of a job in « _work ». `before` keeps what must not change.
+async function fourPrivate() {
+  const first = await run(['phoibe/prive']);
+  assert.equal(first.code, 0, first.out);
+  const fake = first.fake;
+  const dotRunner = {};
+  for (const dir of runnerDirs(fake, 'phoibe-prive')) {
+    privateCopy(fake, dir);
+    mkdirSync(join(dir, '_work'), { recursive: true });
+    writeFileSync(join(dir, '_work', 'keep'), 'job');
+    dotRunner[dir] = readFileSync(join(dir, '.runner'), 'utf8');
+  }
+  const lines = first.runners.trim().split('\n').map((l) => l.split(' ').slice(1, 4).join(' ')).sort();
+  return { fake, before: { dotRunner, lines, units: units(fake) } };
+}
+
+// Replaces the « bin » and « externals » of runner folder dir by plain copies of their own (new files, the account's),
+// and takes disableUpdate out of its « .runner », as an install from before this version left them.
+function privateCopy(fake, dir) {
+  const owner = existsSync(join(dir, '.owner')) ? readFileSync(join(dir, '.owner'), 'utf8').trim() : 'factory-runner';
+  for (const part of ['bin', 'externals']) {
+    const copy = join(fake, `copy-${part}`);
+    cpSync(join(dir, part), copy, { recursive: true });
+    rmSync(join(dir, part), { recursive: true });
+    cpSync(copy, join(dir, part), { recursive: true });
+    rmSync(copy, { recursive: true });
+    writeFileSync(join(dir, part, '.owner'), `${owner}\n`);
+  }
+  writeFileSync(join(dir, '.runner'), readFileSync(join(dir, '.runner'), 'utf8').replace(/\s*"disableUpdate": true,/, ''));
+}
+
+// A job process of the runner of folder dir runs on the fake server (pid in the fake process table, DEV_SERVER_PROC):
+// « Runner.Worker » started from that folder's software, as the runner's listener starts it for each job.
+function jobRunning(fake, dir, pid = 4242) {
+  const p = join(fake, 'proc', String(pid));
+  mkdirSync(p, { recursive: true });
+  writeFileSync(join(p, 'comm'), 'Runner.Worker\n');
+  symlinkSync(join(dir, 'bin', 'Runner.Worker'), join(p, 'exe'));
+}
+
+// The runner of folder dir runs the shared copy of version v.
+const onShared = (fake, dir, v = '2.329.0') => statSync(join(dir, 'bin', 'Runner.Listener')).ino === statSync(join(fake, 'shared', v, 'bin', 'Runner.Listener')).ino;
+// Every unit file of the fake server, with its content.
+const units = (fake) => Object.fromEntries(readdirSync(join(fake, 'systemd')).sort().map((f) => [f, readFileSync(join(fake, 'systemd', f), 'utf8')]));
+// The switch state files left in the state folder.
+const switchStates = (fake) => (existsSync(join(fake, 'state')) ? readdirSync(join(fake, 'state')).filter((f) => f.startsWith('switch-')) : []);
+const logLines = (log) => log.split('\n');
+const isListRead = (line) => /^gh api repos\/phoibe\/prive\/actions\/runners --paginate/.test(line);
+// The log line numbers of each runner's switch steps: labels removed, stopped, started, labels given back.
+function runnerSteps(log, runners) {
+  const lines = logLines(log);
+  const steps = {};
+  for (const l of runners.trim().split('\n')) {
+    const [id, name] = l.split(' ');
+    const at = (re) => lines.findIndex((x) => re.test(x));
+    steps[name] = {
+      drain: at(new RegExp(`^gh api -X DELETE repos/phoibe/prive/actions/runners/${id}/labels$`)),
+      stop: at(new RegExp(`^systemctl stop actions\\.runner\\.phoibe-prive\\.${name}\\.service$`)),
+      start: at(new RegExp(`^systemctl start actions\\.runner\\.phoibe-prive\\.${name}\\.service$`)),
+      labels: at(new RegExp(`^gh api -X PUT repos/phoibe/prive/actions/runners/${id}/labels `)),
+    };
+  }
+  return steps;
+}
+// How many times GitHub's list was read between the removal of runner name's labels and its stop.
+function readsBeforeStop(log, runners, name) {
+  const s = runnerSteps(log, runners)[name];
+  assert.ok(s.drain >= 0 && s.stop > s.drain, `${name}: ${JSON.stringify(s)}\n${log}`);
+  return logLines(log).slice(s.drain, s.stop).filter(isListRead).length;
 }
 
 const factoryDev = (runners) => runners.trim().split('\n').filter((l) => l && l.split(' ')[2].split(',').includes('factory-dev') && l.endsWith(' online'));
@@ -272,7 +410,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   test('a server with its own isolated account keeps it for the code, and only gains the key account', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre');
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
     const r = await run(['phoibe/prive'], { fake, env });
     assert.equal(r.code, 0, r.out);
     assert.doesNotMatch(r.log, /useradd .*factory-runner/);
@@ -356,7 +494,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   test('an isolated account allowed to run commands as administrator is not taken for the code', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre');
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
     mkdirSync(join(fake, 'sudoers'));
     writeFileSync(join(fake, 'sudoers', 'gh-runner'), '');
     const r = await run(['phoibe/prive'], { fake, env: { ...env, FAKE_RUNNER_USER: 'factory-runner' } });
@@ -564,18 +702,18 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   test('a runner with its own hand-written service keeps it: the administrator never runs svc.sh from its folder', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-prive', 'phoibe/prive');
-    const r = await run(['phoibe/prive'], { fake, env, runners: '91 pulsar-dev-prive self-hosted,pulsar-dev online\n' });
+    const { fake, env } = isolatedRunner('main-dev-prive', 'phoibe/prive');
+    const r = await run(['phoibe/prive'], { fake, env, runners: '91 main-dev-prive self-hosted,main-dev online\n' });
     assert.equal(r.code, 0, r.out);
     assert.doesNotMatch(r.log, /svc\.sh (install|start) in appli/);
-    assert.match(r.log, /systemctl enable --now actions\.runner\.phoibe-prive\.pulsar-dev-prive\.service/);
+    assert.match(r.log, /systemctl enable --now actions\.runner\.phoibe-prive\.main-dev-prive\.service/);
     assert.match(r.out, /garde son démarrage automatique/);
-    assert.match(r.runners, /^91 pulsar-dev-prive self-hosted,pulsar-dev,factory-dev online$/m);
+    assert.match(r.runners, /^91 main-dev-prive self-hosted,main-dev,factory-dev online$/m);
     assert.equal(codeConfigs(r.log), 1);
   });
 
   test('new runners join the isolated account already used on the server, not a second account', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre');
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
     const r = await run(['phoibe/prive'], { fake, env });
     assert.equal(r.code, 0, r.out);
     assert.doesNotMatch(r.log, /useradd .*factory-runner/);
@@ -586,7 +724,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   });
 
   test('an existing account that can reach the administrator or Docker is not reused', async () => {
-    const { fake, env } = isolatedRunner('pulsar-dev-autre', 'phoibe/autre', { groups: 'gh-runner docker' });
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre', { groups: 'gh-runner docker' });
     const r = await run(['phoibe/prive'], { fake, env });
     assert.equal(r.code, 0, r.out);
     assert.match(r.log, /useradd .*factory-runner/);
@@ -680,7 +818,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const first = await run(['phoibe/prive']);
     const fake = first.fake;
     writeFileSync(join(fake, 'log'), '');
-    const env = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib') };
+    const env = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0' };
     // A pseudo-terminal 47 rows high: bash then rewrites LINES after every command.
     const out = await new Promise((done) => execFile('script', ['-qec', `stty rows 47 cols 120; bash ${SCRIPT} phoibe/prive </dev/null`, '/dev/null'], { env, encoding: 'utf8', timeout: 120_000 }, (err, o) => done(o)));
     assert.match(out, /devbox-prive-1 déjà là/, out);
@@ -716,7 +854,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
   test('several runners to add are checked all at once, key runners included: none is added when the room is short for the set', async () => {
     const total = 72 * GB;
     // Room for the 2 code runners, not for the 2 key runners a first install adds too.
-    const avail = required(2, total) + 100 * 1024;
+    const avail = required(2, total) + 40 * 1024;
     assert.ok(avail < required(4, total));
     const r = await run(['phoibe/prive'], { fake: disk(total, avail) });
     assert.notEqual(r.code, 0, r.out);
@@ -738,8 +876,8 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const first = await run(['phoibe/prive']);
     rmSync(join(first.fake, 'key-runners'), { recursive: true });
     writeFileSync(join(first.fake, 'runners.txt'), first.runners.replace(/^(\d+ devbox-prive-cles\S* factory-cles) online$/gm, '$1 offline'));
-    // 72 GB, archive cached: two runners need 1.4 GB + 3.6 GB kept free = 5.0 GB; 4.0 GB free.
-    disk(72 * GB, 4 * GB, first.fake);
+    // 72 GB, shared copy already there: two runners need 100 MB + 3.6 GB kept free = 3.7 GB; 3.6 GB free.
+    disk(72 * GB, Math.floor(3.6 * GB), first.fake);
     const r = await run(['phoibe/prive'], { fake: first.fake });
     assert.notEqual(r.code, 0, r.out);
     assert.match(r.out, /Pas assez de place sur le serveur pour ajouter 2 runners/);
@@ -1141,11 +1279,15 @@ describe('dev-server.sh', { concurrency: true }, () => {
   test('the runner is unpacked and registered outside the temporary folder, in a folder only root can enter', async () => {
     const r = await run(['phoibe/prive'], { env: { TMPDIR: '/nonexistent-tmp' } });
     assert.equal(r.code, 0, r.out);
-    const stage = join(r.fake, 'cache', 'stage');
     const extracts = [...r.log.matchAll(/^tar -xzf \S+ -C (\S+)$/gm)].map((m) => m[1]);
+    const registrations = [...r.log.matchAll(/^config-in (\S+)$/gm)].map((m) => m[1]);
     assert.ok(extracts.length > 0, r.log);
-    for (const dest of extracts) assert.ok(dest.startsWith(`${stage}/`), dest);
-    assert.match(r.log, new RegExp(`^sudo chmod 700 ${stage.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`, 'm'));
+    assert.equal(registrations.length, 4, r.log);
+    for (const dest of [...extracts, ...registrations]) {
+      const stage = stageOf(r.fake, dest);
+      assert.ok(stage, dest);
+      assert.match(r.log, new RegExp(`^sudo chmod 700 ${escape(stage)}$`, 'm'));
+    }
   });
 
   // Review of #734: when a key runner of the same name lives on another machine, it is not counted here.
@@ -1155,6 +1297,677 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(keyRunners(r.runners).length, 2, r.runners);
     assert.doesNotMatch(r.out, /\b4 runners\b/);
     assert.match(r.out, /\b3 runners\b/);
+  });
+
+  // Issue #748: one copy of the runner software, root's, that every runner of the server shares.
+  test('new runners share one copy of the runner software, and never update themselves', async () => {
+    const r = await run(['phoibe/prive']);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(versions(r.fake), ['2.329.0']);
+    const shared = join(r.fake, 'shared', '2.329.0');
+    for (const file of ['bin/Runner.Listener', 'externals/node24/bin/node']) {
+      const original = statSync(join(shared, file));
+      assert.ok(original.nlink >= 5, `${file}: ${original.nlink} links`);
+      for (const dir of runnerDirs(r.fake, 'phoibe-prive')) assert.equal(statSync(join(dir, file)).ino, original.ino, `${dir}/${file}`);
+    }
+    for (const dir of runnerDirs(r.fake, 'phoibe-prive')) assert.match(readFileSync(join(dir, '.runner'), 'utf8'), /"disableUpdate": *true/, dir);
+    assert.equal((r.log.match(/^config\.sh .*--disableupdate/gm) || []).length, 4, r.log);
+  });
+
+  test('the shared copy is unpacked once, even for two projects', async () => {
+    const first = await run(['phoibe/prive']);
+    assert.equal(first.code, 0, first.out);
+    writeFileSync(join(first.fake, 'runners.txt'), '');
+    const second = await run(['phoibe/prive-web'], { fake: first.fake });
+    assert.equal(second.code, 0, second.out);
+    assert.deepEqual(versions(first.fake), ['2.329.0']);
+    const unpacks = (log) => [...log.matchAll(/^tar -xzf \S+ -C (\S+)$/gm)].filter((m) => m[1].startsWith(`${join(first.fake, 'shared', '.stage')}/`)).length;
+    assert.equal(unpacks(first.log) + unpacks(second.log), 1, `${first.log}\n${second.log}`);
+    const listener = statSync(join(first.fake, 'shared', '2.329.0', 'bin', 'Runner.Listener')).ino;
+    for (const dir of runnerDirs(first.fake, 'phoibe-prive-web')) assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, listener, dir);
+  });
+
+  test('a new version of the runner software replaces the shared copy, the runners of another project keep every file', async () => {
+    const other = await run(['phoibe/prive-web']);
+    assert.equal(other.code, 0, other.out);
+    assert.deepEqual(versions(other.fake), ['2.329.0']);
+    const before = runnerDirs(other.fake, 'phoibe-prive-web').map(tree);
+    writeFileSync(join(other.fake, 'runners.txt'), '');
+    const r = await run(['phoibe/prive'], { fake: other.fake, env: { FAKE_RUNNER_VERSION: '2.330.0' } });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(versions(r.fake), ['2.330.0']);
+    const listener = statSync(join(r.fake, 'shared', '2.330.0', 'bin', 'Runner.Listener')).ino;
+    for (const dir of runnerDirs(r.fake, 'phoibe-prive')) assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, listener, dir);
+    const dirs = runnerDirs(r.fake, 'phoibe-prive-web');
+    assert.deepEqual(dirs.map(tree), before);
+    for (const dir of dirs) {
+      for (const line of tree(dir)) {
+        const path = join(dir, line.split(' ')[0]);
+        if (lstatSync(path).isFile()) readFileSync(path);
+      }
+    }
+  });
+
+  test('with nothing to add and the shared copy up to date, nothing is downloaded, unpacked nor linked', async () => {
+    const first = await run(['phoibe/prive']);
+    const again = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(again.code, 0, again.out);
+    assert.doesNotMatch(again.log, /\btar -xzf|\bcp -al\b|\bcurl\b/);
+  });
+
+  test('with the shared copy already there, one runner more only needs its own folder', async () => {
+    const first = await run(['phoibe/prive']);
+    const fake = first.fake;
+    rmSync(join(fake, 'runners', 'phoibe-prive-2'), { recursive: true });
+    rmSync(join(fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-2.service'));
+    writeFileSync(join(fake, 'runners.txt'), first.runners.split('\n').filter((l) => !/ devbox-prive-2 /.test(l)).join('\n'));
+    const total = 72 * GB;
+    const short = await run(['phoibe/prive'], { fake: disk(total, required(1, total, { shared: true }) - 1024, fake) });
+    assert.notEqual(short.code, 0, short.out);
+    assert.equal(sizes(short.out).length, 3, short.out);
+    assert.doesNotMatch(short.log, /config\.sh/);
+    const fit = await run(['phoibe/prive'], { fake: disk(total, required(1, total, { shared: true }), fake) });
+    assert.equal(fit.code, 0, fit.out);
+    assert.equal(factoryDev(fit.runners).length, 2);
+  });
+
+  test('a runner whose folder is on another disk than the shared copy gets its own copy, still the administrator\'s', async () => {
+    const other = await run(['phoibe/prive-web']);
+    const fake = other.fake;
+    writeFileSync(join(fake, 'runners.txt'), '');
+    writeFileSync(join(fake, 'other-disk'), join(fake, 'runners'));
+    const total = 72 * GB;
+    // 2 code runners on the other disk, a full copy each; 2 key runners linked to the shared copy.
+    const need = 2 * 700 * 1024 + 2 * 50 * 1024 + Math.ceil((total * 5) / 100);
+    const short = await run(['phoibe/prive'], { fake: disk(total, need - 1024, fake) });
+    assert.notEqual(short.code, 0, short.out);
+    assert.doesNotMatch(short.log, /config\.sh/);
+    const r = await run(['phoibe/prive'], { fake: disk(total, need, fake) });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /autre disque/);
+    // Root's own copy is made in a folder only root can write while it fills it, never by a move turned into a copy.
+    assert.doesNotMatch(r.log, /^mv-copied /m);
+    const listener = statSync(join(fake, 'shared', '2.329.0', 'bin', 'Runner.Listener')).ino;
+    const [code1, code2, key1, key2] = runnerDirs(fake, 'phoibe-prive');
+    for (const dir of [code1, code2]) {
+      assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).nlink, 1, dir);
+      assert.equal(readFileSync(join(dir, 'bin', '.owner'), 'utf8').trim(), 'root', dir);
+    }
+    for (const dir of [key1, key2]) assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, listener, dir);
+  });
+
+  // Review of #748: the runner's folder is given to its account with « chown -R »; reaching the files linked to the
+  // shared copy would give the program every runner of the server runs to that account.
+  for (const [who, env] of [['through sudo', {}], ['as root', { FAKE_UID: '0', FAKE_USER: 'root' }]]) {
+    test(`${who}, giving a new runner to its account never gives it a file of the shared copy`, async () => {
+      const r = await run(['phoibe/prive'], { env });
+      assert.equal(r.code, 0, r.out);
+      // Control: the fake chown does walk the folders it is given (the root-only stage is made root's, once).
+      assert.match(r.log, /^chown -R factory-runner: /m);
+      assert.match(r.log, /^chown -R factory-cles: /m);
+      assert.doesNotMatch(r.log, /^chown-reached-shared (?!root )/m);
+    });
+  }
+
+  test('a stage left by a cut run is cleaned before the next addition', async () => {
+    const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+    for (const left of [join(fake, 'shared', '.stage', 'tmp.cut', 'runner'), join(fake, 'cache', 'stage', 'tmp.old', 'runner')]) {
+      mkdirSync(left, { recursive: true });
+      writeFileSync(join(left, '.credentials'), 'x');
+    }
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(!existsSync(join(fake, 'shared', '.stage', 'tmp.cut')), 'the cut stage goes');
+    assert.ok(!existsSync(join(fake, 'cache', 'stage')), 'the stage of earlier versions goes');
+    assert.equal(factoryDev(r.runners).length, 2);
+  });
+
+  test('a job that could change the shared copy stops the command without « C\'est prêt »', async () => {
+    const ok = await run(['phoibe/prive']);
+    assert.equal(ok.code, 0, ok.out);
+    assert.match(ok.out, /Séparation vérifiée/);
+    const r = await run(['phoibe/prive'], { env: { FAKE_SHARED_OPEN: '1' } });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /copie partagée/);
+    assert.doesNotMatch(r.out, /C'est prêt/);
+  });
+
+  // Issue #748, task 2: the project's runners installed before the shared copy move to it, one at a time.
+  test('the project\'s factory runners move to the shared copy one at a time, keeping their work, labels and services', async () => {
+    const { fake, before } = await fourPrivate();
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    const listener = statSync(join(fake, 'shared', '2.329.0', 'bin', 'Runner.Listener')).ino;
+    for (const dir of runnerDirs(fake, 'phoibe-prive')) {
+      assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, listener, dir);
+      assert.equal(statSync(join(dir, 'externals', 'node24', 'bin', 'node')).ino, statSync(join(fake, 'shared', '2.329.0', 'externals', 'node24', 'bin', 'node')).ino, dir);
+      assert.ok(existsSync(join(dir, '_work', 'keep')), `${dir}: its work stays`);
+      assert.equal(readFileSync(join(dir, '_work', 'keep'), 'utf8'), 'job', dir);
+      assert.equal(readFileSync(join(dir, '.runner'), 'utf8').replace(/\s*"disableUpdate": true,/, ''), before.dotRunner[dir], dir);
+      assert.match(readFileSync(join(dir, '.runner'), 'utf8'), /"disableUpdate": true/, dir);
+      assert.ok(!existsSync(join(dir, '.factory-old')), dir);
+      assert.ok(!existsSync(join(dir, '.runner.factory-old')), dir);
+    }
+    assert.deepEqual(r.runners.trim().split('\n').map((l) => l.split(' ').slice(1, 4).join(' ')).sort(), before.lines);
+    assert.deepEqual(units(fake), before.units);
+    assert.deepEqual(switchStates(fake), []);
+    assert.match(r.out, /\d+,\d Go/);
+    assert.match(r.out, /\b4\b/);
+    // Per runner: drained, stopped, started, labels back; the next one is stopped only once the previous one is back.
+    const steps = runnerSteps(r.log, r.runners);
+    for (const [name, s] of Object.entries(steps)) {
+      assert.ok(s.drain >= 0 && s.drain < s.stop && s.stop < s.start && s.start < s.labels, `${name}: ${JSON.stringify(s)}\n${r.log}`);
+    }
+    const order = ['devbox-prive-1', 'devbox-prive-2', 'devbox-prive-cles', 'devbox-prive-cles-2'];
+    for (let i = 1; i < order.length; i++) assert.ok(steps[order[i]].stop > steps[order[i - 1]].labels, `${order[i]} after ${order[i - 1]}`);
+  });
+
+  test('a runner busy with a job is stopped only after two reads show it idle', async () => {
+    const { fake } = await fourPrivate();
+    mkdirSync(join(fake, 'busy-from'));
+    writeFileSync(join(fake, 'busy-from', 'devbox-prive-1'), '1 3\n');
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(readsBeforeStop(r.log, r.runners, 'devbox-prive-1') >= 5, r.log);
+    assert.ok(onShared(fake, join(fake, 'runners', 'phoibe-prive-1')));
+  });
+
+  test('a runner that takes a job right after the first idle read is not stopped then', async () => {
+    const { fake } = await fourPrivate();
+    mkdirSync(join(fake, 'busy-from'));
+    writeFileSync(join(fake, 'busy-from', 'devbox-prive-1'), '2 2\n');
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(readsBeforeStop(r.log, r.runners, 'devbox-prive-1') >= 5, r.log);
+  });
+
+  test('a stopped runner is started again only once GitHub no longer lists it online', async () => {
+    const { fake } = await fourPrivate();
+    mkdirSync(join(fake, 'stays-online'));
+    writeFileSync(join(fake, 'stays-online', 'devbox-prive-1'), '2\n');
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    const s = runnerSteps(r.log, r.runners)['devbox-prive-1'];
+    assert.ok(logLines(r.log).slice(s.stop, s.start).filter(isListRead).length >= 3, r.log);
+  });
+
+  test('a stopped runner that GitHub still lists online after the wait is started again unchanged, and left for the next run', async () => {
+    const { fake } = await fourPrivate();
+    mkdirSync(join(fake, 'stays-online'));
+    writeFileSync(join(fake, 'stays-online', 'devbox-prive-1'), '1000\n');
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    const bin = statSync(join(dir, 'bin', 'Runner.Listener')).ino;
+    const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_ONLINE_WAIT_SECONDS: '0' } });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, bin);
+    const s = runnerSteps(r.log, r.runners)['devbox-prive-1'];
+    assert.ok(s.start > s.stop, r.log);
+    assert.equal(lineOf(r.runners, 'devbox-prive-1').split(' ').slice(2, 4).join(' '), 'self-hosted,Linux,X64,factory-dev online');
+    assert.match(r.out, /devbox-prive-1/);
+    for (const other of runnerDirs(fake, 'phoibe-prive').slice(1)) assert.ok(onShared(fake, other), other);
+    assert.deepEqual(switchStates(fake), []);
+  });
+
+  // Review of #748: the runner's account owns its folder, and can move or plant anything in it while root works there.
+  test('while a runner is switched, its old software is out of its account\'s reach, never in its folder', async () => {
+    const { fake } = await fourPrivate();
+    writeFileSync(join(fake, 'on-start'), `ls -A "${join(fake, 'runners')}/phoibe-prive-1" >> "${join(fake, 'seen')}"\n`);
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    const seen = readFileSync(join(fake, 'seen'), 'utf8').split('\n');
+    assert.ok(seen.includes('bin') && seen.includes('.runner'), seen.join(' '));
+    assert.ok(!seen.some((e) => e.includes('factory-old') && e !== '.runner.factory-old'), seen.join(' '));
+    assert.deepEqual(existsSync(join(fake, 'shared', '.switch')) ? readdirSync(join(fake, 'shared', '.switch')) : [], []);
+  });
+
+  test('a « .factory-old » planted by a job in a runner folder is never taken for a switch left half-way', async () => {
+    const { fake } = await fourPrivate();
+    const outside = mkdtempSync(join(tmpdir(), 'dev-server-outside-'));
+    writeFileSync(join(outside, 'victim'), 'precious');
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    const planted = join(dir, '.factory-old');
+    mkdirSync(join(planted, 'bin'), { recursive: true });
+    writeFileSync(join(planted, 'bin', 'Runner.Listener'), 'evil');
+    symlinkSync(join(outside, 'victim'), join(planted, 'victim'));
+    writeFileSync(join(planted, '.added'), '../victim\nvictim\n');
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(readFileSync(join(outside, 'victim'), 'utf8'), 'precious');
+    assert.deepEqual(readdirSync(outside), ['victim']);
+    assert.ok(onShared(fake, dir), 'switched normally');
+    assert.equal(readFileSync(join(planted, 'bin', 'Runner.Listener'), 'utf8'), 'evil', 'the planted folder is left as it is');
+    assert.doesNotMatch(r.out, /remis comme avant/);
+    const s = runnerSteps(r.log, r.runners)['devbox-prive-1'];
+    assert.ok(s.stop > s.drain, 'no stop before its drain');
+  });
+
+  test('a step of a switch that fails on the server names the runner, and the next run puts it back in order', async () => {
+    const { fake } = await fourPrivate();
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    // A job leaves a folder where « .runner » was: its copy, as the account, fails.
+    writeFileSync(join(fake, 'on-stop'), `if [ "$1" = devbox-prive-1 ]; then mv "${dir}/.runner" "${fake}/runner-kept"; mkdir "${dir}/.runner"; rm -f "${join(fake, 'on-stop')}"; fi\n`);
+    const cut = await run(['phoibe/prive'], { fake });
+    assert.notEqual(cut.code, 0, cut.out);
+    assert.match(cut.out, /devbox-prive-1[^\n]*relance/);
+    rmSync(join(dir, '.runner'), { recursive: true });
+    renameSync(join(fake, 'runner-kept'), join(dir, '.runner'));
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    for (const d of runnerDirs(fake, 'phoibe-prive')) assert.ok(onShared(fake, d), d);
+    assert.deepEqual(switchStates(fake), []);
+  });
+
+  test('a runner still busy when the wait is over is left as it is, with its labels, and named for the next run', async () => {
+    const { fake } = await fourPrivate();
+    mkdirSync(join(fake, 'busy'));
+    writeFileSync(join(fake, 'busy', 'devbox-prive-1'), '-1\n');
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    const bin = statSync(join(dir, 'bin', 'Runner.Listener')).ino;
+    const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_IDLE_WAIT_SECONDS: '0' } });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, /^systemctl stop .*devbox-prive-1\.service$/m);
+    assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, bin);
+    assert.equal(lineOf(r.runners, 'devbox-prive-1').split(' ')[2], 'self-hosted,Linux,X64,factory-dev');
+    assert.match(r.out, /devbox-prive-1/);
+    for (const other of runnerDirs(fake, 'phoibe-prive').slice(1)) assert.ok(onShared(fake, other), other);
+    assert.deepEqual(switchStates(fake), []);
+  });
+
+  // Scope check of #748: the code jobs ask only « self-hosted », which no drain can take away. A job GitHub does not
+  // show yet (or no longer) is seen on the server itself.
+  test('a runner GitHub lists idle while a job of its own still runs on the server is never stopped', async () => {
+    const { fake } = await fourPrivate();
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    const bin = statSync(join(dir, 'bin', 'Runner.Listener')).ino;
+    jobRunning(fake, dir);
+    const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_IDLE_WAIT_SECONDS: '0' } });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, /^systemctl stop .*devbox-prive-1\.service$/m);
+    assert.equal(statSync(join(dir, 'bin', 'Runner.Listener')).ino, bin);
+    assert.equal(lineOf(r.runners, 'devbox-prive-1').split(' ')[2], 'self-hosted,Linux,X64,factory-dev');
+    assert.match(r.out, /devbox-prive-1/);
+    for (const other of runnerDirs(fake, 'phoibe-prive').slice(1)) assert.ok(onShared(fake, other), other);
+    assert.deepEqual(switchStates(fake), []);
+  });
+
+  test('a job of another folder does not hold a runner back from its switch', async () => {
+    const { fake } = await fourPrivate();
+    // Another runner's folder whose name starts like runner 1's.
+    jobRunning(fake, join(fake, 'runners', 'phoibe-prive-10'));
+    const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_IDLE_WAIT_SECONDS: '0' } });
+    assert.equal(r.code, 0, r.out);
+    for (const d of runnerDirs(fake, 'phoibe-prive')) assert.ok(onShared(fake, d), d);
+  });
+
+  test('a runner that does not come back online is put back exactly as it was, and the command stops naming it', async () => {
+    const { fake } = await fourPrivate();
+    const dir = join(fake, 'runners', 'phoibe-prive-2');
+    const inodes = [statSync(join(dir, 'bin', 'Runner.Listener')).ino, statSync(join(dir, 'externals', 'node24', 'bin', 'node')).ino];
+    const dotRunner = readFileSync(join(dir, '.runner'), 'utf8');
+    writeFileSync(join(fake, 'never-online'), 'devbox-prive-2\n');
+    const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_ONLINE_WAIT_SECONDS: '0' } });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /devbox-prive-2/);
+    assert.deepEqual([statSync(join(dir, 'bin', 'Runner.Listener')).ino, statSync(join(dir, 'externals', 'node24', 'bin', 'node')).ino], inodes);
+    assert.equal(readFileSync(join(dir, '.runner'), 'utf8'), dotRunner);
+    assert.ok(!existsSync(join(dir, '.factory-old')));
+    assert.ok(!existsSync(join(dir, '.runner.factory-old')));
+    assert.equal(lineOf(r.runners, 'devbox-prive-2').split(' ')[2], 'self-hosted,Linux,X64,factory-dev');
+    const starts = [...r.log.matchAll(/^systemctl start actions\.runner\.phoibe-prive\.devbox-prive-2\.service$/gm)];
+    assert.ok(starts.length >= 2, r.log);
+    assert.ok(onShared(fake, join(fake, 'runners', 'phoibe-prive-1')), 'runner 1 stays switched');
+    assert.deepEqual(switchStates(fake), []);
+  });
+
+  for (const cut of ['labels$', '^systemctl stop', '^systemctl start actions', '-X PUT .*labels']) {
+    test(`a command cut at « ${cut} » leaves no runner half-way: the next run finishes the job`, async () => {
+      const { fake, before } = await fourPrivate();
+      writeFileSync(join(fake, 'fail-once'), `${cut}\n`);
+      const cutRun = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_ONLINE_WAIT_SECONDS: '0' } });
+      assert.notEqual(cutRun.code, 0, cutRun.out);
+      assert.ok(!existsSync(join(fake, 'fail-once')), 'the cut did happen');
+      const r = await run(['phoibe/prive'], { fake });
+      assert.equal(r.code, 0, r.out);
+      for (const dir of runnerDirs(fake, 'phoibe-prive')) {
+        assert.ok(onShared(fake, dir), dir);
+        assert.ok(!existsSync(join(dir, '.factory-old')), dir);
+        assert.ok(!existsSync(join(dir, '.runner.factory-old')), dir);
+      }
+      assert.deepEqual(r.runners.trim().split('\n').map((l) => l.split(' ').slice(1, 4).join(' ')).sort(), before.lines);
+      assert.deepEqual(switchStates(fake), []);
+    });
+  }
+
+  test('a command cut while it deletes the old software of a switched runner leaves it switched, never half-way', async () => {
+    const { fake } = await fourPrivate();
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    // The first « rm -rf » of a runner's old software that is over (it holds « .done ») deletes « .done » and « bin »
+    // first, then the run is cut (Ctrl-C, lost connection) while it deletes the rest.
+    mkdirSync(join(fake, 'wrap'));
+    writeFileSync(join(fake, 'wrap', 'rm'), `#!/usr/bin/env bash
+if [ "\${1:-}" = -rf ] && [ $# = 2 ] && [[ "$2" == "$DEV_SERVER_SHARED/.switch/"* ]] && [ -e "$2/.done" ] && [ ! -e "$FAKE/cut-done" ]; then
+  touch "$FAKE/cut-done"
+  PATH=/usr/bin:/bin rm -rf "$2/.done" "$2/bin"
+  kill -INT $PPID 2>/dev/null
+  exit 130
+fi
+PATH=/usr/bin:/bin exec rm "$@"
+`, { mode: 0o755 });
+    const cutRun = await run(['phoibe/prive'], { fake, env: { PATH: `${join(fake, 'wrap')}:${STUBS}:/usr/bin:/bin` } });
+    assert.notEqual(cutRun.code, 0, cutRun.out);
+    assert.ok(existsSync(join(fake, 'cut-done')), 'the cut did happen');
+    const shared = (p) => statSync(join(dir, p)).ino === statSync(join(fake, 'shared', '2.329.0', p)).ino;
+    for (const again of [1, 2]) {
+      const r = await run(['phoibe/prive'], { fake });
+      assert.equal(r.code, 0, r.out);
+      assert.ok(shared('bin/Runner.Listener'), `run ${again}: bin\n${r.out}`);
+      assert.ok(shared('externals/node24/bin/node'), `run ${again}: externals\n${r.out}`);
+      assert.match(readFileSync(join(dir, '.runner'), 'utf8'), /"disableUpdate": true/, `run ${again}`);
+      assert.doesNotMatch(r.out, /remis comme avant/, `run ${again}`);
+      assert.ok(!existsSync(join(dir, '.runner.factory-old')));
+      assert.deepEqual(switchStates(fake), []);
+      assert.deepEqual(readdirSync(join(fake, 'shared', '.switch')), [], `run ${again}: old software left`);
+    }
+  });
+
+  test('resuming a cut switch never stops or starts a service that a job named in the runner folder', async () => {
+    const { fake } = await fourPrivate();
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    const id = lineOf(readFileSync(join(fake, 'runners.txt'), 'utf8'), 'devbox-prive-1').split(' ')[0];
+    // A switch of runner 1 was cut while its software was moving, and its own service is gone: a job of its account
+    // names the service of another account's runner in « .service », where svc.sh leaves the runner's own.
+    rmSync(join(fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-1.service'));
+    const keyUnit = 'actions.runner.phoibe-autre.autre-cles.service';
+    writeFileSync(join(fake, 'systemd', keyUnit), `[Service]\nExecStart=${fake}/key-runners/phoibe-autre-cles/runsvc.sh\nUser=factory-cles\nWorkingDirectory=${fake}/key-runners/phoibe-autre-cles\n`);
+    writeFileSync(join(dir, '.service'), `${keyUnit}\n`);
+    mkdirSync(join(fake, 'state'), { recursive: true });
+    writeFileSync(join(fake, 'state', `switch-${id}`), 'phoibe/prive devbox-prive-1\nfactory-dev\n');
+    mkdirSync(join(fake, 'shared', '.switch', id), { recursive: true });
+    writeFileSync(join(fake, 'shared', '.switch', id, '.added'), '');
+    const r = await run(['phoibe/prive'], { fake });
+    assert.doesNotMatch(r.log, new RegExp(`^systemctl (stop|start|restart) ${escape(keyUnit)}$`, 'm'), r.log);
+  });
+
+  test('a link planted in place of the software of a runner is moved as a link: what it points to is never touched', async () => {
+    const { fake } = await fourPrivate();
+    const outside = mkdtempSync(join(tmpdir(), 'dev-server-outside-'));
+    writeFileSync(join(outside, 'file'), 'mine');
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    rmSync(join(dir, 'externals'), { recursive: true });
+    symlinkSync(outside, join(dir, 'externals'));
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(onShared(fake, dir));
+    assert.deepEqual(readdirSync(outside), ['file']);
+    assert.equal(readFileSync(join(outside, 'file'), 'utf8'), 'mine');
+  });
+
+  test('a link planted in place of the software of a runner is put back as it was when the runner does not come back', async () => {
+    const { fake } = await fourPrivate();
+    const outside = mkdtempSync(join(tmpdir(), 'dev-server-outside-'));
+    writeFileSync(join(outside, 'file'), 'mine');
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    rmSync(join(dir, 'externals'), { recursive: true });
+    symlinkSync(outside, join(dir, 'externals'));
+    writeFileSync(join(fake, 'never-online'), 'devbox-prive-1\n');
+    const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_ONLINE_WAIT_SECONDS: '0' } });
+    assert.notEqual(r.code, 0, r.out);
+    assert.ok(lstatSync(join(dir, 'externals')).isSymbolicLink());
+    assert.equal(readlinkSync(join(dir, 'externals')), outside);
+    assert.deepEqual(readdirSync(outside), ['file']);
+  });
+
+  // Security pass of #748: a move between two disks is a copy, and a copy run by root follows a folder that a job
+  // swaps for a link while it runs (the fake mv logs it as « mv-copied »).
+  test('a runner folder swapped for a link to another disk during its switch: root moves nothing there, never copies, and names the runner', async () => {
+    for (const [hook, env] of [['on-stop', {}], ['on-start', { DEV_SERVER_ONLINE_WAIT_SECONDS: '0' }]]) {
+      const { fake } = await fourPrivate();
+      const dir = join(fake, 'runners', 'phoibe-prive-1');
+      const away = join(fake, 'disk2', 'x');
+      const snapshot = join(fake, 'swapped-tree');
+      // A job of the runner's account, when the runner stops (before its software is moved aside) or starts (before
+      // it is put back): its folder goes to another disk, a link takes its place.
+      writeFileSync(join(fake, hook), [
+        'if [ "$1" = devbox-prive-1 ]; then',
+        `  rm -f "${join(fake, hook)}"; mkdir -p "${join(fake, 'disk2')}"; mv "${dir}" "${away}"; ln -s "${away}" "${dir}"`,
+        `  printf '%s\\n' "${join(fake, 'disk2')}" > "${join(fake, 'other-disk')}"`,
+        `  (cd "${away}" && find . -printf '%p %i %s %y\\n' | sort) > "${snapshot}"`,
+        'fi',
+        '',
+      ].join('\n'));
+      if (hook === 'on-start') writeFileSync(join(fake, 'never-online'), 'devbox-prive-1\n');
+      const r = await run(['phoibe/prive'], { fake, env });
+      assert.ok(existsSync(snapshot), `${hook}: the swap did happen`);
+      assert.notEqual(r.code, 0, `${hook}: ${r.out}`);
+      assert.match(r.out, /devbox-prive-1[^\n]*relance/, hook);
+      assert.doesNotMatch(r.log, /^mv-copied /m, hook);
+      // Nothing half-moved: before its software was moved aside, no old copy; after, the old copy whole, root's.
+      const old = join(fake, 'shared', '.switch', lineOf(r.runners, 'devbox-prive-1').split(' ')[0]);
+      assert.equal(existsSync(join(old, 'bin', 'Runner.Listener')), hook === 'on-start', hook);
+      const now = execFileSync('bash', ['-c', `cd "${away}" && find . -printf '%p %i %s %y\\n' | sort`], { encoding: 'utf8' });
+      assert.equal(now, readFileSync(snapshot, 'utf8'), `${hook}: nothing written in the folder on the other disk`);
+    }
+  });
+
+  test('runners already on the shared copy are neither stopped nor drained', async () => {
+    const { fake } = await fourPrivate();
+    const second = await run(['phoibe/prive'], { fake });
+    assert.equal(second.code, 0, second.out);
+    const third = await run(['phoibe/prive'], { fake });
+    assert.equal(third.code, 0, third.out);
+    assert.doesNotMatch(third.log, /^systemctl stop /m);
+    assert.doesNotMatch(third.log, /\/labels/);
+  });
+
+  test('a new version of the runner software: the project\'s runners move to it, the old version goes', async () => {
+    const first = await run(['phoibe/prive']);
+    assert.equal(first.code, 0, first.out);
+    const lines = first.runners.trim().split('\n').map((l) => l.split(' ').slice(1, 4).join(' ')).sort();
+    const r = await run(['phoibe/prive'], { fake: first.fake, env: { FAKE_RUNNER_VERSION: '2.330.0' } });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(versions(r.fake), ['2.330.0']);
+    for (const dir of runnerDirs(r.fake, 'phoibe-prive')) assert.ok(onShared(r.fake, dir, '2.330.0'), dir);
+    assert.deepEqual(r.runners.trim().split('\n').map((l) => l.split(' ').slice(1, 4).join(' ')).sort(), lines);
+    assert.match(r.out, /\b4\b/);
+    assert.match(r.out, /0,0 Go/);
+  });
+
+  test('moving the runners to a shared copy that is not there yet needs its room, refused before any runner is touched', async () => {
+    const { fake } = await fourPrivate();
+    rmSync(join(fake, 'shared', '2.329.0'), { recursive: true });
+    const dirs = runnerDirs(fake, 'phoibe-prive');
+    const trees = dirs.map(tree);
+    const total = 72 * GB;
+    const r = await run(['phoibe/prive'], { fake: disk(total, 700 * 1024 + Math.ceil((total * 5) / 100) - 1024, fake) });
+    assert.notEqual(r.code, 0, r.out);
+    assert.equal(sizes(r.out).length, 3, r.out);
+    assert.doesNotMatch(r.log, /\/labels|^systemctl stop /m);
+    assert.deepEqual(dirs.map(tree), trees);
+  });
+
+  test('the switch state of another project is never touched', async () => {
+    const { fake } = await fourPrivate();
+    mkdirSync(join(fake, 'state'), { recursive: true });
+    writeFileSync(join(fake, 'state', 'switch-999'), 'phoibe/autre devbox-autre-1\nfactory-dev\n');
+    const old = join(fake, 'runners', 'phoibe-autre-1', '.factory-old');
+    mkdirSync(join(old, 'bin'), { recursive: true });
+    writeFileSync(join(fake, 'runners', 'phoibe-autre-1', '.runner'), '{\n  "agentName": "devbox-autre-1",\n  "gitHubUrl": "https://github.com/phoibe/autre"\n}\n');
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(existsSync(join(fake, 'state', 'switch-999')));
+    assert.ok(existsSync(join(old, 'bin')));
+  });
+
+  test('a second run on the same server while one is running stops at once, touching nothing', async () => {
+    const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+    mkdirSync(join(fake, 'state'));
+    const holder = spawn('flock', ['-n', join(fake, 'state', 'run.lock'), 'bash', '-c', 'echo held; read -r _'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    await new Promise((held) => holder.stdout.once('data', held));
+    try {
+      const r = await run(['phoibe/prive'], { fake });
+      assert.notEqual(r.code, 0, r.out);
+      assert.match(r.out, /en cours/);
+      assert.doesNotMatch(r.log, /config\.sh|useradd|systemctl|\/labels/);
+    } finally {
+      holder.stdin.end();
+    }
+    const after = await run(['phoibe/prive'], { fake });
+    assert.equal(after.code, 0, after.out);
+  });
+
+  test('one runner to move is announced in the singular', async () => {
+    const first = await run(['phoibe/prive']);
+    assert.equal(first.code, 0, first.out);
+    privateCopy(first.fake, runnerDirs(first.fake, 'phoibe-prive')[0]);
+    const r = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /\b1 runner passe à la copie partagée/, r.out);
+    assert.doesNotMatch(r.out, /\b1 runners\b/, r.out);
+  });
+
+  // Issue #748, task 3: runners installed by hand move to the shared copy only after the owner's « oui ».
+  const handRunners = '91 main-dev-prive self-hosted,main-dev online\n';
+  const handDir = (fake) => join(fake, 'elsewhere', 'gh-runner', 'appli');
+  const handUnit = 'actions.runner.phoibe-prive.main-dev-prive.service';
+  // A hand-installed runner of the project (its own service, its own account) and a firewall nothing may write.
+  function handBeside() {
+    const { fake, env } = isolatedRunner('main-dev-prive', 'phoibe/prive');
+    writeFileSync(join(fake, 'firewall'), '-A OUTPUT -m owner --uid-owner gh-runner -d 10.0.0.0/8 -j REJECT\n');
+    return { fake, env };
+  }
+  // Every entry under dir with its inode, and the content of each file.
+  const snapshot = (dir) => tree(dir).map((line) => {
+    const p = join(dir, line.slice(0, line.lastIndexOf(' ')));
+    return lstatSync(p).isFile() ? `${line} ${readFileSync(p, 'utf8')}` : line;
+  });
+  // What must never change for a hand-installed runner: its service and the firewall (and, unless switched, its folder).
+  const handState = (fake) => ({ unit: readFileSync(join(fake, 'systemd', handUnit), 'utf8'), firewall: readFileSync(join(fake, 'firewall'), 'utf8') });
+  const asked = (out) => /« oui »/.test(out);
+  // No firewall command ever runs (fake iptables, nft, ufw and firewall-cmd on PATH log every call).
+  const noFirewall = (log, what = '') => assert.doesNotMatch(log, /^(iptables|nft|ufw|firewall-cmd)\b/m, `${what}\n${log}`);
+
+  test('only « oui » is a yes, whatever its case and the spaces around it; anything else, or no answer, is a no that stops nothing', async () => {
+    const r = await sourced(`for a in oui Oui "  OUI " o yes non ""; do if printf '%s\\n' "$a" | ask_yes Q 2>/dev/null; then echo "Y[$a]"; else echo "N[$a]"; fi; done; if ask_yes Q </dev/null 2>/dev/null; then echo Y-eof; else echo N-eof; fi; echo end`);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(r.out.trim().split('\n'), ['Y[oui]', 'Y[Oui]', 'Y[  OUI ]', 'N[o]', 'N[yes]', 'N[non]', 'N[]', 'N-eof', 'end']);
+  });
+
+  test('without « oui », a hand-installed runner is shown with the room it would free and left exactly as it is', async () => {
+    const { fake, env } = handBeside();
+    const dir = handDir(fake);
+    const before = snapshot(dir);
+    const state = handState(fake);
+    let first = true;
+    for (const answers of [[], ['non'], [''], ['o']]) {
+      const r = await run(['phoibe/prive'], { fake, env, answers, ...(first ? { runners: handRunners } : {}) });
+      first = false;
+      assert.equal(r.code, 0, `${JSON.stringify(answers)}\n${r.out}`);
+      assert.match(r.out, /main-dev-prive[^\n]*\d+,\d Go/, r.out);
+      assert.ok(asked(r.out), r.out);
+      assert.match(r.out, /C'est prêt/);
+      assert.deepEqual(snapshot(dir), before, JSON.stringify(answers));
+      assert.deepEqual(handState(fake), state);
+      noFirewall(r.log, JSON.stringify(answers));
+      assert.doesNotMatch(r.log, /^gh api -X (DELETE|PUT) repos\/phoibe\/prive\/actions\/runners\/91\/labels/m);
+      assert.doesNotMatch(r.log, /^systemctl (stop|start|disable)\b.*main-dev-prive/m);
+      assert.match(lineOf(r.runners, 'main-dev-prive'), / online$/);
+    }
+  });
+
+  for (const yes of ['oui', ' OUI ']) {
+    test(`with « ${yes} », a hand-installed runner moves to the shared copy after the factory runners, its service and the firewall untouched`, async () => {
+      const { fake, env } = handBeside();
+      const settle = await run(['phoibe/prive'], { fake, env, runners: handRunners });
+      assert.equal(settle.code, 0, settle.out);
+      const factory = runnerDirs(fake, 'phoibe-prive').filter((d) => existsSync(d));
+      assert.ok(factory.length >= 2, settle.out);
+      for (const d of factory) privateCopy(fake, d);
+      const dir = handDir(fake);
+      const dotRunner = readFileSync(join(dir, '.runner'), 'utf8');
+      const labels = lineOf(settle.runners, 'main-dev-prive').split(' ')[2];
+      const state = handState(fake);
+      const r = await run(['phoibe/prive'], { fake, env, answers: [yes] });
+      assert.equal(r.code, 0, r.out);
+      assert.ok(asked(r.out), r.out);
+      assert.ok(onShared(fake, dir), r.out);
+      assert.equal(statSync(join(dir, 'externals', 'node24', 'bin', 'node')).ino, statSync(join(fake, 'shared', '2.329.0', 'externals', 'node24', 'bin', 'node')).ino);
+      assert.equal(lineOf(r.runners, 'main-dev-prive').split(' ').slice(2, 4).join(' '), `${labels} online`);
+      assert.deepEqual(handState(fake), state);
+      noFirewall(r.log);
+      assert.equal(readFileSync(join(dir, '.runner'), 'utf8').replace(/\s*"disableUpdate": true,/, ''), dotRunner);
+      assert.match(readFileSync(join(dir, '.runner'), 'utf8'), /"disableUpdate": true/);
+      assert.equal(readFileSync(join(dir, '_work', 'keep'), 'utf8'), 'job');
+      assert.ok(!existsSync(join(dir, '.runner.factory-old')));
+      assert.deepEqual(switchStates(fake), []);
+      for (const d of factory) assert.ok(onShared(fake, d), d);
+      // Its own service is only stopped and started (start_on_boot's « enable --now » of an existing service, which
+      // never writes it, comes before any switch).
+      const lines = logLines(r.log);
+      const named = lines.filter((l) => /^systemctl /.test(l) && l.includes(handUnit));
+      const stop = lines.indexOf(`systemctl stop ${handUnit}`);
+      assert.deepEqual(named.filter((l) => l !== `systemctl enable --now ${handUnit}`), [`systemctl stop ${handUnit}`, `systemctl start ${handUnit}`]);
+      assert.ok(lines.slice(stop).every((l) => !/^systemctl (enable|disable|daemon-reload)/.test(l)), r.log);
+      // The factory runners first: each is back with its labels before the hand-installed one is stopped.
+      const steps = runnerSteps(r.log, r.runners);
+      for (const [name, s] of Object.entries(steps)) {
+        if (name === 'main-dev-prive') continue;
+        assert.ok(s.labels >= 0 && s.labels < stop, `${name}: ${JSON.stringify(s)} / ${stop}\n${r.log}`);
+      }
+      // Nothing left to move: the next run asks nothing, stops nothing.
+      const again = await run(['phoibe/prive'], { fake, env });
+      assert.equal(again.code, 0, again.out);
+      assert.ok(!asked(again.out), again.out);
+      assert.doesNotMatch(again.log, /^systemctl stop /m);
+    });
+  }
+
+  test('a hand-installed runner of the administrator, running as administrator, under an account with too many rights or on another disk is named with its reason and never moved', async () => {
+    const cases = {
+      owner: (fake) => writeFileSync(join(handDir(fake), '.owner'), 'root\n'),
+      unit: (fake) => writeFileSync(join(fake, 'systemd', handUnit), readFileSync(join(fake, 'systemd', handUnit), 'utf8').replace(/^User=.*\n/m, '')),
+      account: null,
+      disk: (fake) => writeFileSync(join(fake, 'other-disk'), join(fake, 'elsewhere')),
+    };
+    const reasons = new Set();
+    for (const [what, change] of Object.entries(cases)) {
+      const { fake, env } = what === 'account' ? isolatedRunner('main-dev-prive', 'phoibe/prive', { groups: 'gh-runner sudo' }) : handBeside();
+      if (!existsSync(join(fake, 'firewall'))) writeFileSync(join(fake, 'firewall'), 'rules\n');
+      change?.(fake);
+      const dir = handDir(fake);
+      const before = snapshot(dir);
+      const state = handState(fake);
+      // A hand runner of the administrator is not the code account's: the new runners go to the dedicated account,
+      // which owns the folder of the runners.
+      const runEnv = what === 'owner' ? { ...env, FAKE_RUNNER_USER: 'factory-runner' } : env;
+      const r = await run(['phoibe/prive'], { fake, env: runEnv, runners: handRunners, answers: ['oui'] });
+      assert.equal(r.code, 0, `${what}\n${r.out}`);
+      const line = r.out.split('\n').filter((l) => l.includes('main-dev-prive')).at(-1);
+      assert.ok(line, `${what}\n${r.out}`);
+      reasons.add(line.replace(/^\s*\S+\s*/, ''));
+      assert.ok(!asked(r.out), `${what}\n${r.out}`);
+      assert.deepEqual(snapshot(dir), before, what);
+      assert.deepEqual(handState(fake), state, what);
+      noFirewall(r.log, what);
+      assert.doesNotMatch(r.log, /^gh api -X (DELETE|PUT) repos\/phoibe\/prive\/actions\/runners\/91\/labels/m, what);
+      assert.doesNotMatch(r.log, /^systemctl (stop|start)\b.*main-dev-prive/m, what);
+    }
+    assert.equal(reasons.size, 4, [...reasons].join('\n'));
+  });
+
+  test('another project\'s hand-installed runner is never touched, even with « oui »', async () => {
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
+    const unit = 'actions.runner.phoibe-autre.main-dev-autre.service';
+    const unitText = readFileSync(join(fake, 'systemd', unit), 'utf8');
+    const dir = handDir(fake);
+    const before = snapshot(dir);
+    // Even a runner of the same name listed for this project is not this folder's (its « .runner » names the other).
+    const r = await run(['phoibe/prive'], { fake, env, runners: '92 main-dev-autre self-hosted online\n', answers: ['oui'] });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(snapshot(dir), before);
+    assert.equal(readFileSync(join(fake, 'systemd', unit), 'utf8'), unitText);
+    for (const l of logLines(r.log)) {
+      if (/main-dev-autre|\/92\//.test(l) || l.includes(dir)) assert.doesNotMatch(l, /\bstop\b|\/labels|\brm\b/, l);
+    }
   });
 });
 
@@ -1176,6 +1989,14 @@ test('the French guide gives the command and says what to expect, without techni
   const owner = guide.split('## Pour la technique')[0];
   assert.doesNotMatch(owner, /timer|df |\bvariable\b/i);
   assert.match(readFileSync('outils/LISEZMOI.txt', 'utf8'), /serveur-de-dev/);
+});
+
+test('the French guide tells there is one shared copy of the runner software, updated by relaunching the command', () => {
+  const guide = readFileSync('docs/serveur-de-dev.md', 'utf8');
+  const [owner, tech = ''] = guide.split('## Pour la technique');
+  for (const words of [/copie partagée/, /« oui »/, /une seule copie/i, /relancez la commande/]) assert.match(owner, words);
+  assert.doesNotMatch(owner, /lien dur|hard link|inode|disableupdate|systemd/i);
+  for (const words of [/factory-runner-software/, /cp -al/, /--disableupdate/, /\.factory-old/, /switch-/, /\.switch\//]) assert.match(tech, words);
 });
 
 test('the French guide tells the machine is reserved for one pass at a time, and how to see who holds it', () => {

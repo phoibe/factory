@@ -2,7 +2,23 @@
 # Stand-in for systemctl: logs. « start <unit> » of a oneshot service written in $DEV_SERVER_SYSTEMD runs its
 # ExecStart the way systemd would: with a clean environment (none of the terminal's variables, GH_TOKEN included),
 # and returns its result.
-echo "$(basename "$0") $*" >> "$FAKE/log"
+# « stop <unit> » of a runner (« actions.runner.<slug>.<name>.service ») makes it offline in the fake GitHub's list,
+# « start <unit> » online again, unless its name is a line of $FAKE/never-online (« * »: every runner).
+# A call matching the regex in $FAKE/fail-once fails, once.
+echo "${0##*/} $*" >> "$FAKE/log"
+if [ -f "$FAKE/fail-once" ] && printf '%s\n' "${0##*/} $*" | grep -Eq -f "$FAKE/fail-once"; then rm -f "$FAKE/fail-once"; exit 1; fi
+status() {
+  awk -v n="$1" -v s="$2" '$2==n { $4 = s } { print }' "$FAKE/runners.txt" > "$FAKE/r.tmp" && mv "$FAKE/r.tmp" "$FAKE/runners.txt"
+}
+case "${1:-} ${2:-}" in
+  "stop actions.runner."*|"start actions.runner."*)
+    name=${2%.service}; name=${name##*.}
+    # $FAKE/on-stop, $FAKE/on-start: what a job of the runner's account does at that moment (run with the runner's name).
+    if [ -f "$FAKE/on-$1" ]; then bash "$FAKE/on-$1" "$name"; fi
+    if [ "$1" = stop ]; then status "$name" offline
+    elif ! { [ -f "$FAKE/never-online" ] && grep -qxF -e "$name" -e '*' "$FAKE/never-online"; }; then status "$name" online; fi
+    exit 0 ;;
+esac
 if [ "${1:-}" = start ] && [ -f "$DEV_SERVER_SYSTEMD/${2:-}" ]; then
   cmd=$(sed -n 's/^ExecStart=//p' "$DEV_SERVER_SYSTEMD/$2" | head -1)
   cmd=${cmd#\"}; cmd=${cmd%\"}

@@ -90,6 +90,9 @@ choisissez par numéro.
    - Elle met en place le relevé de la place libre du serveur (voir plus bas) et en envoie un premier tout de suite.
      Elle le fait avant de vérifier la place, même quand l'ajout est ensuite refusé : le panneau montre ainsi la
      place libre d'un serveur trop plein.
+   - Les nouveaux runners se servent tous d'une seule copie du logiciel des runners, partagée par tout le serveur
+     (voir « Une seule copie du logiciel des runners » plus bas) : chaque nouveau runner ne prend presque pas de
+     place en plus.
 4. Elle fait démarrer les runners tout seuls à chaque redémarrage du serveur.
 5. Elle vérifie elle-même que le compte du code ne peut pas entrer chez le compte des clés, et l'écrit :
    « Séparation vérifiée ». Si ce n'est pas le cas, elle s'arrête et dit pourquoi.
@@ -195,15 +198,64 @@ tient à la fois, tous projets confondus. Les autres attendent leur tour, dans l
   personne : ses contrôles partent aussitôt, quitte à tourner en même temps que d'autres.
 - Sur les machines GitHub, rien n'est réservé : chaque tâche y a sa propre machine.
 
+## Une seule copie du logiciel des runners
+
+Chaque runner avait sa propre copie complète du logiciel des runners, d'environ 680 Mo. Désormais, tous les runners
+du serveur se servent d'une seule copie, partagée, qui appartient à l'administrateur du serveur : les tâches des
+projets peuvent s'en servir mais pas la modifier, si bien qu'un projet ne peut pas piéger les runners d'un autre.
+Chaque runner qui y passe libère environ 680 Mo.
+
+**Ce que fait la commande pour un projet.** Quand vous la relancez pour un projet dont les runners ont encore leur
+propre copie, elle les fait passer à la copie partagée :
+
+- Elle commence par vérifier qu'il y a la place pour la copie partagée (si elle n'est pas encore sur le serveur),
+  en gardant 5 % du disque libre. Sinon, elle s'arrête avec les trois chiffres, sans avoir touché à aucun runner.
+- Elle annonce combien de runners passent et la place gagnée, puis les fait passer **un à la fois**.
+- La commande ne coupe pas de tâche en cours : elle n'arrête un runner que lorsqu'il ne fait rien, vu deux fois de
+  suite à la fois chez GitHub et sur le serveur lui-même (aucune tâche de ce runner en cours sur la machine). GitHub
+  peut encore lui donner une tâche pendant l'attente : la commande la voit et attend qu'elle soit finie. S'il est
+  encore occupé au bout d'une demi-heure, elle le laisse tel quel et le nomme à la fin comme « à faire à la prochaine
+  relance ».
+- Un cas rare reste possible : GitHub peut confier une tâche au runner dans les quelques secondes entre le dernier
+  regard et l'arrêt. Cette tâche apparaît alors en échec (croix rouge) ; il suffit de la relancer, elle ira sur un
+  autre runner ou sur celui-ci une fois revenu.
+- Une fois le runner passé, elle vérifie qu'il est de nouveau connecté chez GitHub. S'il ne l'est pas au bout de
+  quelques minutes, elle le remet exactement comme avant, avec sa propre copie, et s'arrête en disant lequel et s'il
+  est de nouveau connecté. Les runners déjà passés le restent.
+- À la fin, elle dit combien de runners sont passés et la place gagnée.
+- Si la commande est coupée en route (terminal fermé, connexion perdue), relancez-la : elle termine ou défait
+  d'abord le passage qui était en cours, puis continue.
+- Elle ne tourne qu'une fois à la fois sur le serveur : lancée une seconde fois dans un autre terminal, elle le dit
+  (« La commande est déjà en cours sur ce serveur… ») et ne fait rien.
+
+**Les runners installés à la main.** Ils ne passent qu'avec votre accord. La commande les montre d'abord, chacun
+avec la place qu'il libérerait, et rappelle que chacun garde son démarrage automatique et que les règles de
+pare-feu du serveur restent telles qu'elles sont. Puis elle vous demande : « Faire passer ces runners installés à
+la main à la copie partagée ? Répondez « oui » pour continuer ». Ils passent seulement si vous tapez « oui » (en
+majuscules ou en minuscules), après les runners de la factory et de la même façon, un à la fois. Toute autre
+réponse, ou Entrée seule, ne change rien : elle écrit « Runners installés à la main laissés tels quels : relancez
+la commande pour les faire passer plus tard » et continue. Certains ne sont jamais proposés, et la commande dit
+pourquoi : un runner installé par l'administrateur, démarré avec les droits de l'administrateur, sous un compte
+qui a trop de droits, ou sur un autre disque que la copie partagée garde son propre logiciel.
+
+**Les mises à jour.** Les runners ne se mettent plus à jour tout seuls : la copie partagée appartient à
+l'administrateur, et un runner ne peut pas la changer. Quand GitHub publie une nouvelle version du logiciel des
+runners, relancez la commande d'installation pour chaque projet privé : elle met la copie partagée à la nouvelle
+version et y fait passer les runners du projet, de la même façon (un à la fois, sans couper de tâche). GitHub
+arrête de donner des tâches à un runner qui a environ un mois de retard : relancez donc la commande au moins une
+fois par mois, ou dès que des tâches restent en attente (voir les questions fréquentes).
+
 ## Questions fréquentes
 
 **Le projet avait déjà un runner sur le serveur.** Il est gardé tel quel et réutilisé. La commande lui ajoute
 seulement l'étiquette de la factory et le démarrage automatique, puis installe ce qui manque pour arriver à 4
 (2 pour le code, 2 pour les clés).
 
-**Le serveur avait déjà ses runners, sous un compte à part et protégés par un pare-feu (comme pour Pulsar Wheel).**
-La commande les garde tels quels : leur démarrage automatique, écrit à la main, n'est pas réécrit. Elle leur ajoute
-seulement l'étiquette de la factory, et installe sur le serveur ce que les contrôles de la factory demandent. Ce
+**Le serveur avait déjà ses runners, sous un compte à part et protégés par un pare-feu.**
+La commande les garde : leur démarrage automatique, écrit à la main, n'est pas réécrit. Elle leur ajoute
+seulement l'étiquette de la factory, et installe sur le serveur ce que les contrôles de la factory demandent. Elle
+vous propose de les faire passer à la copie partagée du logiciel des runners, et ne le fait qu'après votre « oui »
+(voir « Une seule copie du logiciel des runners »). Ce
 compte protégé reste le compte du code : les runners du code qui manquent le rejoignent, derrière les mêmes
 protections. Seul le compte des clés est ajouté, avec ses 2 runners. Un compte qui aurait accès à l'administrateur ou
 à Docker n'est jamais repris, ni pour le code ni pour les clés : la commande s'arrête et le dit.
@@ -230,6 +282,11 @@ serveur dans les minutes qui suivent. Faites de la place, puis relancez la comma
 **Je ne sais plus si je l'ai déjà lancée.** Relancez-la sans crainte : elle ne change rien si tout est déjà en place,
 et le dit (« Rien à ajouter »).
 
+**Les tâches d'un projet restent en attente alors que ses runners sont connectés.** Le plus souvent, GitHub a
+publié une nouvelle version du logiciel des runners et ne donne plus de tâches à ceux qui ont trop de retard : les
+runners ne se mettent plus à jour tout seuls. Relancez la commande d'installation pour ce projet sur le serveur :
+elle met le logiciel à jour et y fait passer ses runners, un à la fois.
+
 **Un projet public ?** La commande refuse : un projet public n'a jamais de runner sur le serveur. Ses tâches
 tournent sur les machines GitHub, gratuites pour lui, et votre serveur n'exécute ainsi jamais le travail proposé par
 un inconnu.
@@ -241,6 +298,53 @@ même commande.
 
 ## Pour la technique
 
+- Copie partagée du logiciel des runners (issue #748, ADR 0053 et 0059) : `/home/factory-runner-software/<version>`
+  (`$SHARED_DIR/<x.y.z>`), à root, en lecture seule pour le compte du code et le compte des clés (`verify_shared_copy`
+  le contrôle à chaque relance et arrête la commande sinon). La version vient de
+  `gh api repos/actions/runner/releases/latest`, l'archive est gardée en cache ; elle est dépaquetée dans
+  `$SHARED_DIR/.stage/` (root, 700) puis mise en place d'un coup. Les dossiers d'une version plus ancienne
+  (`$SHARED_DIR/<x.y.z>` seulement) sont alors effacés : les runners qui y sont encore (ceux d'un autre projet pas
+  encore relancé) gardent tous leurs fichiers, qui restent sur le disque tant qu'un dossier de runner y renvoie.
+- Le `bin` et le `externals` de chaque runner sont des arbres de liens durs vers la copie partagée (`cp -al`), pas
+  des liens symboliques : le runner retrouve son dossier comme le parent de son vrai `bin`, et un lien symbolique
+  l'enverrait dans la copie partagée. Les autres fichiers du haut du dossier (`run.sh`, `env.sh`, …) sont de simples
+  copies au compte du runner. Un runner neuf est inscrit par root avec `--disableupdate` dans le dossier de travail
+  de root, puis le dossier est donné à son compte sans `bin` ni `externals`. Un runner passé reçoit
+  `"disableUpdate": true` dans son `.runner` (seul changement de ce fichier, ancienne version gardée le temps du
+  passage dans `.runner.factory-old`).
+- Place comptée : 700 Mo pour la copie partagée quand elle manque (+ 250 Mo si l'archive n'est pas en cache), 50 Mo
+  par nouveau runner, + 5 % du disque. Un runner dont le dossier est sur un autre disque que `$SHARED_DIR` ne peut
+  pas y être lié : un nouveau reçoit une copie complète à root (700 Mo comptés), un ancien garde la sienne.
+- Passage d'un runner (`switch_one`) : fichier d'état `/var/lib/factory-dev-server/switch-<id>` (root, 600 : le
+  projet, le nom, les étiquettes) ; étiquettes propres retirées (les tâches qui les demandent vont ailleurs, mais
+  cela n'empêche pas GitHub de lui en donner une autre : les tâches du code ne demandent que `self-hosted`, étiquette
+  par défaut qu'on ne peut pas retirer) ; ce qui protège une tâche, c'est l'attente : deux relevés de suite où GitHub
+  le montre `busy=false` et où aucun processus `Runner.Worker` lancé depuis son dossier ne tourne sur le serveur
+  (`job_running`, lu par root dans `/proc`), le dernier juste avant l'arrêt (au plus `IDLE_WAIT`, 30 min, sinon
+  étiquettes rendues et runner sauté). Fenêtre acceptée : une tâche `self-hosted` donnée par GitHub entre ce dernier
+  relevé et l'arrêt (quelques secondes) est annulée par l'arrêt et se relance à la main ; la fermer demanderait
+  l'aide du runner lui-même ; arrêt du service ; attente que GitHub le montre hors ligne ; l'ancien
+  `bin`, `externals` et les scripts partent dans `$SHARED_DIR/.switch/<id>` (root, 700, même disque : de simples
+  renommages, jamais d'écriture à travers un lien posé par une tâche) ; mise en place des arbres liés ; démarrage ;
+  attente qu'il soit en ligne (au plus `ONLINE_WAIT`, 3 min). En ligne : ancienne copie effacée (d'abord renommée
+  d'un coup en `<id>.gone`, nom que la reprise ne lit jamais, puis supprimée ; un `.gone` laissé par une commande
+  coupée est supprimé au début de la suivante : une copie à moitié effacée n'est jamais prise pour un passage en
+  cours), étiquettes rendues,
+  fichier d'état retiré. Sinon : arrêt, ancienne copie remise, `.runner` d'origine, démarrage, étiquettes rendues,
+  et la commande s'arrête en nommant le runner. Un runner encore montré en ligne après son arrêt est redémarré sans
+  rien changer et laissé pour la prochaine relance.
+- Reprise : à la relance, avant tout, chaque fichier `switch-<id>` de ce projet (ceux des autres ne sont jamais
+  touchés) est terminé (passage fini et runner en ligne) ou défait (ancienne copie remise depuis
+  `$SHARED_DIR/.switch/<id>`), puis les étiquettes sont rendues. Le service ainsi arrêté puis démarré doit avoir
+  pour `User=` le compte du dossier et démarrer ce dossier (`runs_folder`) : un `.service` réécrit par une tâche ne
+  fait jamais arrêter le runner d'un autre compte. Un `.factory-old` trouvé dans un dossier de runner
+  ne compte pas : seuls les fichiers de root font foi. Une seule commande à la fois : `flock` sur
+  `/var/lib/factory-dev-server/run.lock`, libéré dès que la commande se termine, de quelque façon que ce soit.
+- Runners installés à la main : seulement ceux dont le `.runner` nomme ce projet et que GitHub liste pour lui,
+  après « oui ». Leur service n'est qu'arrêté puis démarré (jamais réécrit), aucune règle de pare-feu n'est lue ni
+  écrite, `_work` n'est jamais touché. Exclus : dossier à root, service sans `User=` ou avec `User=root`, service dont
+  `User=` n'est pas le propriétaire du dossier, compte installé à la main qui n'est pas isolé (`isolated` : groupes `sudo`, `wheel`, `docker`…),
+  dossier sur un autre disque.
 - Le choix est la variable `FACTORY_RUNS_ON` de chaque projet (les étiquettes des runners, en JSON, par défaut
   `["self-hosted"]`), lue par chaque `runs-on` des workflows de la factory. Sans variable : machines GitHub.
 - Le réglage général et l'état du dernier contrôle sont sur la branche `factory-runners` de la factory
