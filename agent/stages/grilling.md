@@ -33,10 +33,11 @@ séries qu'il faut jusqu'à ce qu'aucune décision ne reste ouverte ; puis un r�
    et `domain-modeling`) et applique-le **en asynchrone** : une série = un commentaire, puis tu termines.
 2. Relis l'issue et toutes les réponses. Recalcule les questions encore ouvertes dont les prérequis sont réglés (la « frontière »).
 3. Cherche toi-même les faits dans le code ; ne demande que des **décisions** fonctionnelles (comportement, priorités, cas limites, textes, apparence).
-3 bis. **Écran nouveau ou très visuel**, avec un vrai choix de présentation : montre plutôt que de décrire (skill `prototype`, deux ou trois variantes
-   jetables dans la direction de `DESIGN.md`, capturées avec `.factory/scripts/shots.mjs capture`, puis publiées avec `shots.mjs publish --pr <numéro de
-   l'issue>` (sans `--before`), et « Laquelle préférez-vous : 1, 2 ou 3 ? »). Jamais dans une PR. **Agent de secours au niveau Préparer** : tu ne peux
-   pas pousser. Publie avec `shots.mjs publish --local --pr <numéro de l'issue>` ; la factory publie les images à la fin du run : poste les liens affichés.
+3 bis. **Écran nouveau ou très visuel**, avec un vrai choix de présentation : montre plutôt que de décrire (skill `prototype`, deux ou
+   trois variantes jetables dans la direction de `DESIGN.md`, capturées avec `.factory/scripts/shots.mjs capture`, puis
+   publiées avec `shots.mjs publish --pr <numéro de l'issue>` (sans `--before`), et « Laquelle préférez-vous : 1, 2 ou 3 ? »). Jamais dans une PR.
+   **Agent de secours au niveau Préparer** : tu ne peux pas pousser. Publie avec `shots.mjs publish --local --pr <numéro de l'issue>` :
+   la factory publie les images à la fin du run, aux adresses que l'outil affiche. Poste ses liens tels qu'il les affiche.
 3 ter. **Seulement les vraies questions** : celles où tu hésites vraiment, ou où un « non » est plausible. Les évidences ne se posent
    pas : rappelle-les en une ligne (« Je décide aussi pour vous : … ») et reprends-les dans « Ce que j'ai décidé pour vous » de la spec.
 4. Publie la série : questions numérotées, chacune formulée pour qu'un « oui » accepte ta recommandation (➡️), puis « Répondez par
