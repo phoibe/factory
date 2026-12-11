@@ -408,8 +408,7 @@ export function deliveryPart(ctx) {
   }
 
   // The end of a « Mise en production »: the owner's message, with the outcome the board reads, then the request closes.
-  // `checking`: the request may carry the second step's label (after the new version went online).
-  async function endRelease(issueNumber, text, note, { checking = false } = {}) {
+  async function endRelease(issueNumber, text, note) {
     if (!issueNumber) return;
     await gh.comment(issueNumber, say(`${text}\n\n${releaseNote(note)}`));
     // Ended by the factory: its live-check note goes, so a late report of that check is known as late (issue #396).
@@ -418,14 +417,16 @@ export function deliveryPart(ctx) {
     if (watch) await gh.updateIssue(issueNumber, { body: writeWatch(body, null) }).catch((e) => log(`release watch: ${e.message}`));
     // A late report of a live-site check blocked after 3 tries (issue #754) ends it: the request is no longer blocked.
     if (watch?.blocked) await gh.removeLabel(issueNumber, L.blocked).catch((e) => log(`release watch: ${e.message}`));
-    if (checking) await gh.removeLabel(issueNumber, L.releaseChecking).catch(() => {});
     await gh.closeIssue(issueNumber).catch(() => {});
   }
 
   // The new version of a release is online: its card moves on to « Vérification du site en ligne » (production-step job).
+  // Issue #792: said in the request's watch note (`online`), no label of its own any more.
   async function releaseChecking(check) {
     const n = Number(check?.release?.issue);
-    if (n) await gh.addLabels(n, [L.releaseChecking]);
+    if (!n) return;
+    const body = (await gh.getIssue(n))?.body;
+    await noteWatch(n, { ...(readWatch(body) || { kind: 'production', check }), online: true }, body);
   }
 
   // The live site works (or could not be opened) after a release: « En production ✅ », only now.
@@ -442,7 +443,7 @@ export function deliveryPart(ctx) {
     const text = checked
       ? `En production ✅ : ${release.version ? `version ${release.version}, ` : ''}${prs.length === 1 ? 'cette modification est' : `ces ${prs.length} modifications sont`} en ligne.\n\n${list}\n\nJ'ai vérifié le site en ligne : il marche.${url ? ` [Voir le site en ligne](${url})` : ''}`
       : `${sentLine(prs.length, release.version)}\n\n${list}\n\nJe n'ai pas pu vérifier le site moi-même (${detail || 'vérification sautée'}). ${url ? `Pour vous en assurer, [ouvrez-le](${url}) : vous devriez y voir ces changements.` : CHECK_IT_YOURSELF}`;
-    await endRelease(release.issue, text, { state: 'live', prs, ...(release.version ? { version: release.version } : {}), ...(url ? { site: url } : {}), ...(checked ? {} : { unchecked: true }) }, { checking: true });
+    await endRelease(release.issue, text, { state: 'live', prs, ...(release.version ? { version: release.version } : {}), ...(url ? { site: url } : {}), ...(checked ? {} : { unchecked: true }) });
   }
 
   // The live site broke after a « Mise en production »: the `production` branch goes back to what was live before (main
@@ -465,7 +466,7 @@ export function deliveryPart(ctx) {
         `Les modifications parties sont : ${prs.map((n) => `#${n}`).join(', ') || 'aucune'}${release.from ? ` ; l'ancienne version en ligne était \`${release.from}\`` : ''}. Trouve ce qui casse la version en ligne, corrige-le, et vérifie la version déployée de ta PR avant de la rendre.`].join('\n');
       const bug = await gh.createIssue("Corriger la mise en production : le site en ligne ne marchait plus", body, [L.bug, L.urgent, L.kept]);
       await endRelease(release.issue, `Après cette mise en production, le site en ligne ne marchait plus : ${detail}${link}.\n\nJe n'ai pas pu remettre la version d'avant en ligne${legacy && release.from ? ' : d\'autres livraisons sont passées depuis et seraient effacées' : ''}. La demande #${bug?.number} répare directement le site. Rien à faire de votre côté pour l'instant.`,
-        { state: 'broken', fix: bug?.number || null, reason: detail }, { checking: true });
+        { state: 'broken', fix: bug?.number || null, reason: detail });
       if (bug?.number) await startRedo(bug.number).catch((e) => log(`correction not started: ${e.message}`));
       return log(`release broke the live site, not rolled back (${legacy ? `${ref} moved on to ${String(head).slice(0, 7)}` : 'no production branch'})`);
     }
@@ -480,7 +481,7 @@ export function deliveryPart(ctx) {
       `Trouve laquelle casse la version en ligne (commit \`${sha}\`, l'ancienne version en ligne est \`${release.from}\`), corrige-la, et vérifie la version déployée de ta PR avant de la rendre.`].join('\n');
     const bug = await gh.createIssue("Corriger la mise en production : le site en ligne ne marchait plus", body, [L.bug, L.urgent, L.kept]);
     await endRelease(release.issue, `Après cette mise en production, le site en ligne ne marchait plus : ${detail}${link}.\n\nJ'ai remis la version d'avant en ligne. Les modifications attendent de nouveau (le bouton « Mise en production » les compte), et la demande #${bug?.number} les corrige. Rien à faire de votre côté pour l'instant.`,
-      { state: 'undone', fix: bug?.number || null, reason: detail }, { checking: true });
+      { state: 'undone', fix: bug?.number || null, reason: detail });
     if (bug?.number) await startRedo(bug.number).catch((e) => log(`correction not started: ${e.message}`));
     log(`release broke the live site: production back to ${String(release.from).slice(0, 7)}`);
   }
@@ -603,7 +604,7 @@ export function deliveryPart(ctx) {
     await gh.comment(prNumber, say(`Cette version n'a pas été mise en ligne : l'hébergeur refuse de la publier${retried ? ', même après une nouvelle tentative' : ''}.${said} ${newest ? "L'ancienne version reste en ligne et marche : je ne retire rien." : 'Je ne retire rien : une livraison plus récente, qui la contient, est en cours de publication et la mettra en ligne si elle passe.'}`));
     if (release?.issue) {
       await endRelease(release.issue, `Cette mise en production n'a pas été publiée : l'hébergeur refuse de publier la nouvelle version${retried ? ', même après une nouvelle tentative' : ''}.${said} ${newest ? "L'ancienne version reste en ligne et marche." : 'Une livraison plus récente, qui la contient, est en cours de publication.'}`,
-        { state: 'unpublished', reason: `L'hébergeur refuse de publier la nouvelle version${detail ? ` (« ${detail} »)` : ''}.`, todo: newest ? "L'ancienne version reste en ligne et marche." : 'Une livraison plus récente, qui la contient, est en cours de publication.' }, { checking: true });
+        { state: 'unpublished', reason: `L'hébergeur refuse de publier la nouvelle version${detail ? ` (« ${detail} »)` : ''}.`, todo: newest ? "L'ancienne version reste en ligne et marche." : 'Une livraison plus récente, qui la contient, est en cours de publication.' });
     }
     log(`live deploy of #${prNumber} failed, reported`);
   }

@@ -448,7 +448,9 @@ const holdStatus = (hold) => hold.late
 
 // Issue #370: a « Mise en production » card. While it runs it shows its step and the changes going live; the change
 // list comes from the relay's note once it lands, else from the request body.
-const releaseStep = (c) => (c.labels.includes('factory:release-checking') ? 'Vérification du site en ligne' : 'Mise en ligne en cours');
+// Issue #792: the new version is online when the request's watch note says so (no label for this step any more).
+const releaseOnline = (c) => /<!-- factory-watch \{[^\n]*"online":true/.test(String(c.body || ''));
+const releaseStep = (c) => (releaseOnline(c) ? 'Vérification du site en ligne' : 'Mise en ligne en cours');
 // Issue #671: the relay's note lists each change by its PR title; the card names it as its « Terminé » card does (its
 // request's title), else by changeTitle (never a commit-style English title).
 const noteChanges = (prs) => {

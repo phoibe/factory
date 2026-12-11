@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createRelay, writeOutputs, eventFromPayload, linkedIssue, DELIVERY_MARKER, ignoredEvent } from '../scripts/relay.mjs';
 import { L, AGENT_MARKER, CHECKS_FAILED_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PROD_BUG_MARKER, VISUAL_OK_MARKER, UPDATE_BRANCH_MARKER } from '../scripts/lib/labels.mjs';
 import { RateLimited } from '../scripts/lib/ratelimit.mjs';
+import { readWatch } from '../scripts/lib/watch.mjs';
 
 import { LostTurnError } from '../scripts/lib/lock.mjs';
 import { answerForPr, forwardedAnswer } from '../scripts/lib/answer.mjs';
@@ -3263,7 +3264,7 @@ test('« Mise en production »: the request stays open while the site goes live,
 });
 
 test('the live site checked after a release: « En production ✅ », the list and the site, then the request is closed', async () => {
-  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production, L.releaseChecking] }] });
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
   gh.getPr = async (n) => ({ number: n, title: n === 11 ? 'Ajout du mode sombre' : 'Correction du menu', body: 'Closes #1' });
   await relay().prodReport({ pr: 12, sha: 'a2', url: 'https://site.example', result: 'passed', detail: 'ok', release: { from: 'm0', prs: [11, 12], issue: 50, version: '1.2.0' } });
   const msg = said50(gh).at(-1);
@@ -3271,7 +3272,6 @@ test('the live site checked after a release: « En production ✅ », the list a
   assert.match(msg, /Correction du menu/);
   assert.deepEqual(noteOf(msg), { state: 'live', prs: [{ number: 11, title: 'Ajout du mode sombre' }, { number: 12, title: 'Correction du menu' }], version: '1.2.0', site: 'https://site.example' });
   assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
-  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 50 && c[2] === L.releaseChecking));
 });
 
 test('a release whose live site cannot be checked (no deployment, no address) still ends, as live but unchecked', async () => {
@@ -3311,7 +3311,7 @@ test('a refused version number ends the request with a « failed » note', async
 });
 
 test('a release undone because the live site broke ends with an « undone » note linking the urgent fix', async () => {
-  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production, L.releaseChecking] }] });
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
   gh.resetRef = async (name, sha) => { gh.branches[name] = sha; };
   gh.createIssue = async () => ({ number: 60 });
   gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: 'Closes #1' });
@@ -3326,23 +3326,27 @@ test('a release undone because the live site broke ends with an « undone » not
 });
 
 test('the host refusing to publish a release, even after a retry, ends the request with an « unpublished » note', async () => {
-  const { gh, relay } = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production, L.releaseChecking] }] });
+  const { gh, relay } = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
   await relay().deployFailed({ pr: 12, sha: 'a2', detail: 'build failed', retried: true, release: { from: 'm0', prs: [12], issue: 50 } });
   assert.equal(noteOf(said50(gh).at(-1)).state, 'unpublished');
   assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
 });
 
+// Issue #792: no label for this second step any more: the request's watch note says the version is online.
 test('once the new version is online, the release request moves to « Vérification du site en ligne »', async () => {
-  const { gh, relay } = prodGh({ issues: [{ number: 50, labels: [L.production] }] });
+  const { gh, relay } = prodGh({ issues: [{ number: 50, labels: [L.production], body: 'Mise en production' }] });
+  const bodies = {};
+  gh.updateIssue = async (n, { body }) => { bodies[n] = body; };
   await relay().releaseChecking({ pr: 12, sha: 'a2', release: { from: 'm0', prs: [12], issue: 50 } });
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && c[2] === L.releaseChecking));
+  assert.ok(!gh.calls.some((c) => c[0] === 'add'), 'no label');
+  assert.equal(readWatch(bodies[50])?.online, true);
   const none = prodGh({});
   await none.relay().releaseChecking({ pr: 12, sha: 'a2' });
   assert.ok(!none.gh.calls.some((c) => c[0] === 'add'));
 });
 
 test('a release that reached production with no deployment observed is ended as live-but-unchecked', async () => {
-  const { gh, relay } = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production, L.releaseChecking] }] });
+  const { gh, relay } = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
   gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: 'Closes #1' });
   await relay().prodReport({ pr: 11, sha: 'a2', result: 'skipped', detail: "l'hébergeur n'a pas signalé la nouvelle version", release: { from: 'm0', prs: [11], issue: 50 } });
   const note = noteOf(said50(gh).at(-1));
@@ -3885,13 +3889,13 @@ test('#440: the tag that could not be set is still told; the « site checked ✅
   failed.gh.createTagObject = async () => { throw new Error('boom'); };
   await askRelease(failed.relay);
   assert.match(said50(failed.gh).at(-1), /n'a pas pu être posé/);
-  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production, L.releaseChecking] }, { number: 60, title: 'Tolérance sur les ordres de réserve' }] });
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production] }, { number: 60, title: 'Tolérance sur les ordres de réserve' }] });
   gh.getPr = async (n) => ({ number: n, title: n === 11 ? 'fix(menu): menu' : 'Réserve (#482)', body: n === 11 ? '' : 'Closes #60' });
   await relay().prodReport({ pr: 12, sha: 'a2', url: 'https://site.example', result: 'passed', detail: 'ok', release: { from: 'm0', prs: [11, 12], issue: 50, version: '1.2.0' } });
   const msg = said50(gh).at(-1);
   assert.match(msg, /En production ✅/);
   assert.deepEqual(msg.split('\n').filter((l) => l.startsWith('- ')), ['- [menu](https://github.com/r/pull/11)', '- [Tolérance sur les ordres de réserve](https://github.com/r/pull/12)']);
-  const skipped = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production, L.releaseChecking] }] });
+  const skipped = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
   skipped.gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: '' });
   await skipped.relay().prodReport({ pr: 11, sha: 'a2', result: 'skipped', detail: "l'hébergeur n'a pas signalé la nouvelle version", release: { from: 'm0', prs: [11], issue: 50, version: '1.2.0' } });
   const unchecked = said50(skipped.gh).at(-1);
@@ -3924,7 +3928,7 @@ test('#440 review: link text is escaped and French-spaced or bracketed prefixes 
 });
 
 test('#440 review: the « site checked ✅ » message names the version', async () => {
-  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production, L.releaseChecking] }] });
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
   gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: '' });
   await relay().prodReport({ pr: 11, sha: 'a2', url: 'https://site.example', result: 'passed', detail: 'ok', release: { from: 'm0', prs: [11], issue: 50, version: '1.2.0' } });
   assert.match(said50(gh).at(-1), /^En production ✅ : version 1\.2\.0, cette modification est en ligne\.$/m);
