@@ -168,7 +168,11 @@ function main() {
   const output = (line) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`); };
   // Ended by itself (green, red or outage): a step without it was stopped by its time limit.
   process.on('exit', () => output('done=true'));
+  // The tested code is the project's: it never writes the job's outputs nor the next steps' environment (review #813).
   const env = { ...process.env, CI: 'true' };
+  delete env.GITHUB_OUTPUT;
+  delete env.GITHUB_ENV;
+  delete env.GITHUB_PATH;
   const run = (cmd) => spawnSync(cmd[0], cmd.slice(1), { cwd: projectDir, stdio: 'inherit', env }).status;
   // A download step: its output is kept to tell an outage from a real error (then shown as usual).
   const fetchStep = (cmd) => {
