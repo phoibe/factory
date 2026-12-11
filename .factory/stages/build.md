@@ -2,12 +2,11 @@
 
 La spec est validée (dernier commentaire `<!-- factory-spec -->`) ou partie seule (`factory:auto-go`). Construis-la jusqu'à une PR.
 
-0. **Estimation.** Taille `small` ou `large` (« Taille d'une demande » dans AGENT.md ; celle du propriétaire passe avant) et temps
-   restant en minutes, en fourchette (le haut au plus 2 fois le bas), publiés sur l'issue : 2e ligne
-   `<!-- factory-estimate size=<taille> min=<bas> max=<haut> -->`, puis une phrase (« Je pense que c'est une petite demande : entre 15
-   et 25 min »). Repères mesurés : petite environ 20 min, grosse environ 45 min. Ne la republie que si la taille change.
-   **Rattrapage** des documents (partie « Rattrapage » de `.factory/stages/docs.md`) d'abord, s'il y a lieu. **Interface changée** :
-   classe la demande (« Petite retouche ou critique design » de `.factory/stages/design-pass.md`) et déclare-le
+0. **Estimation.** Taille `small` ou `large` (« Taille d'une demande » dans AGENT.md ; celle du propriétaire passe avant) et temps restant en minutes,
+   en fourchette (le haut au plus 2 fois le bas), publiés sur l'issue : 2e ligne `<!-- factory-estimate size=<taille> min=<bas> max=<haut> -->`, puis
+   une phrase (« Je pense que c'est une petite demande : entre 15 et 25 min »). Repères mesurés : petite environ 20 min, grosse environ 45 min. Ne la
+   republie que si la taille change. **Rattrapage** des documents (partie « Rattrapage » de `.factory/stages/docs.md`) d'abord, s'il y a lieu.
+   **Interface changée** : classe la demande (« Petite retouche ou critique design » de `.factory/stages/design-pass.md`) et déclare-le
    (`node .factory/scripts/design-scope.mjs retouche` ou `… critique`).
 1. **Branche** `claude/issue-<n>-<mot-clé>` depuis `main` (à jour : `origin/main`).
 2. **Projet vide ?** Crée l'appli selon la stack de `PRODUCT.md` (sans fiche produit : critères de `.factory/stages/framing.md`),
@@ -16,17 +15,15 @@ La spec est validée (dernier commentaire `<!-- factory-spec -->`) ou partie seu
    avec le skill `writing-plans`, dans `docs/plans/issue-<n>.md`. Puis tu codes toi-même d'après ce plan, d'une traite. Petite
    demande : pas de plan. Une petite qui touche finalement plus de 3 fichiers de code devient grosse : plan écrit avant la PR
    (le verrou le demande) et nouvelle estimation `size=large`, sans déranger le propriétaire.
-4. **Code en TDD** (si l'étape tdd est active) : charge le skill `test-driven-development`, lance le test qui échoue avec la
-   commande de test du projet et vois-le échouer avant d'écrire le code (c'est la preuve TDD).
-   **« Tests robustes »** : un test vérifie ce qui compte (l'action a été refusée, l'état final est le bon), jamais un message mot
-   pour mot (sauf un texte que la spec fixe lui-même), ni une durée fixe : il attend que la chose attendue arrive, avec une limite
-   large. Les tests existants ne sont repris que quand ils posent problème.
+4. **Code en TDD** (si l'étape tdd est active) : charge le skill `test-driven-development`, lance le test qui échoue avec la commande de test du projet
+   et vois-le échouer avant d'écrire le code (c'est la preuve TDD). **« Tests robustes »** : un test vérifie ce qui compte (l'action a été refusée,
+   l'état final est le bon), jamais un message mot pour mot (sauf un texte que la spec fixe lui-même), ni une durée fixe : il attend que la chose
+   attendue arrive, avec une limite large. Les tests existants ne sont repris que quand ils posent problème.
    **Projet sensible** (`"sensitive": true`) et changement qui touche à l'argent, aux ordres ou aux secrets : suis aussi `.factory/stages/sensitive.md`.
-5. **Revue de code** (si active) : charge toi-même le skill `requesting-code-review`, puis **une seule relecture finale** par un
-   sous-agent neuf `[role:think] [kind:final-review] Relecture finale`, avec `.factory/stages/code-review.md` dans sa consigne : un
-   problème ne bloque que s'il est prouvé. Vérifie puis corrige toi-même les problèmes bloquants confirmés (skill
-   `receiving-code-review`, même guide), relance les tests, **sans nouvelle relecture**.
-   Changement concerné par `sensitive.md` : ses tours, au plus 3 tours.
+5. **Revue de code** (si active) : charge toi-même le skill `requesting-code-review`, puis **une seule relecture finale** par un sous-agent neuf
+   `[role:think] [kind:final-review] Relecture finale`, avec `.factory/stages/code-review.md` dans sa consigne : un problème ne bloque que s'il est prouvé.
+   Vérifie puis corrige toi-même les problèmes bloquants confirmés (skill `receiving-code-review`, même guide), relance les tests, **sans nouvelle
+   relecture**. Changement concerné par `sensitive.md` : ses tours, au plus 3 tours.
 6. **Passe design** (si active, si l'interface change et si ce n'est pas une petite retouche) : `.factory/stages/design-pass.md`,
    dans le respect de `DESIGN.md` et de sa règle « Textes à l'écran ». **Mises en page** (même passe design désactivée) : un
    écran disposé d'une façon nouvelle ajoute sa mise en page à `DESIGN.md` dans la même PR ; sinon ajoute son nom à la ligne
