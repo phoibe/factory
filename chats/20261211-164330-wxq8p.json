@@ -1,0 +1,29 @@
+{
+ "id": "20261211-164330-wxq8p",
+ "title": "Le bottleneck de la factory aujourd'hui est la phase de contrôle.…",
+ "state": "open",
+ "created": "2026-12-11T16:43:59Z",
+ "updated": "2026-12-11T16:43:59Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Le bottleneck de la factory aujourd'hui est la phase de contrôle. Le nombre de demandes qui peuvent y passer simultanément est limité. Il serait intéressant d'avoir une façon jolie et visuelle de voir où en est la pile, quelles sont les demandes qui sont à l'intérieur, quelles sont les suivantes à passer et dans quel ordre. Le top serait de pouvoir, grâce à un glissé-déposé, changer la priorité entre les demandes pour faire passer certaines demandes avant certaines autres.",
+   "images": [],
+   "at": "2026-12-11T16:43:59Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, c'est une bonne idée, et rien de tel n'existe aujourd'hui.\n\nVoici ce que j'ai vu dans le code. La factory limite bien le nombre de demandes en construction en parallèle, avec un maximum réglé par projet (2 d'après la fiche produit). Les demandes en trop sont mises « en file d'attente » et démarrent toutes seules quand une place se libère. En revanche, je n'ai trouvé nulle part d'écran qui montre cette pile, ni d'ordre de passage modifiable, ni de glisser-déposer. Je n'ai pas pu vérifier avec certitude l'ordre dans lequel les demandes en attente sont reprises. Le plus probable est que ce soit un ordre d'arrivée, sans priorité réglable.\n\nCe que la fiche pourrait contenir :\n- Une vue en colonnes : « En cours de contrôle » (avec les places occupées sur le maximum), puis « Suivantes » dans l'ordre de passage.\n- Un glisser-déposer pour réordonner les suivantes. La demande déposée en tête passe en premier dès qu'une place se libère.\n- Le déplacement ne coupe pas ce qui est déjà en cours.\n\nMa certitude : lu dans le code et dans la fiche produit, sans test de ma part.\n\n\n\n➡️ Relisez la carte et cliquez sur « Créer cette demande » si elle vous convient. Dites-moi aussi ce qu'il faut changer.",
+   "at": "2026-12-11T16:43:59Z",
+   "proposals": [
+    {
+     "id": "47d5f24f-0",
+     "kind": "feature",
+     "title": "Voir la pile de contrôle et réordonner les demandes par glisser-déposer",
+     "body": "Demande du propriétaire : le goulot de la factory est la phase de contrôle, car le nombre de demandes qui peuvent y passer en même temps est limité. Il voudrait une vue jolie et visuelle de la pile : quelles demandes sont à l'intérieur, quelles sont les suivantes et dans quel ordre. Idéalement, un glisser-déposer pour changer la priorité entre les demandes et en faire passer certaines avant d'autres.\n\nContexte trouvé : un maximum de demandes en parallèle est déjà réglé par projet (2 d'après la fiche produit). Les demandes en trop reçoivent l'état « en file d'attente » et démarrent toutes seules quand une place se libère. Il n'existe aujourd'hui ni écran montrant cette pile, ni ordre de passage réglable, ni glisser-déposer. L'ordre actuel de reprise des demandes en attente est à vérifier, probablement l'ordre d'arrivée.\n\nAttendu : une vue avec « en cours » (places occupées sur le maximum) et « suivantes » dans l'ordre. Le glisser-déposer change l'ordre de passage et la factory le respecte quand une place se libère. Les demandes déjà en cours ne sont pas interrompues.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
