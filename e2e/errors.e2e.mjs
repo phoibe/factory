@@ -22,6 +22,7 @@ test('GitHub refuse la mise en production : la fenêtre dit que l\'envoi a écho
   await withPanel({ config: { production: 'approval' }, awaiting: pending, missing: new Set(['/repos/o/r/issues']) }, async ({ page, url }) => {
     await page.goto(url);
     await page.locator('#release[aria-disabled="false"]').click();
+    await page.locator('#release-version-input').fill('1.0.0');
     await page.locator('#release-confirm').click();
     await page.locator('#release-error:not([hidden])').waitFor();
     assert.equal(await page.locator('#release-error').textContent(), 'L\'envoi a échoué. Le jeton n\'a pas accès à ce projet\u00a0: créez-en un qui y a accès.');

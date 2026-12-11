@@ -744,6 +744,8 @@ dialog#release-dialog::backdrop, dialog#gap-dialog::backdrop { background: rgb(0
 /* The production gap under the project's name (issue #369): a quiet text button, red with its words on a failed publication. */
 .project-sub-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
 .project-sub-line .sep { color: var(--muted); }
+/* Not on the « Agent » tab, whose conversation fills the height left under the head (issue #790). */
+body:has(#tab-chat[aria-selected="true"]) .suite-line { display: none; }
 .suite-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; color: var(--muted); }
 .suite-line[data-tone="ok"] #suite-state { color: var(--ok); }
 .suite-line[data-tone="bad"] #suite-state { color: var(--danger); font-weight: 650; }

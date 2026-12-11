@@ -7,7 +7,6 @@ import { withPanel, issue } from './fixture.mjs';
 const pick = (page, name) => page.locator('#projects .project-item', { hasText: name }).click();
 const status = (page) => page.locator('.live .live-text');
 const alpha = { repos: ['o/r', 'o/alpha'], repoIssues: { 'o/alpha': [issue(50, 'Carte alpha', ['factory:feature', 'factory:queued'])] } };
-const sheet = '# Stack technique\n\n## Mise en production\n- **Manuelle** — `git push prod main vX.Y.Z` depuis votre poste\n';
 
 test('je quitte un projet dont la connexion est perdue : le projet ouvert ne dit pas « Connexion à GitHub perdue »', async () => {
   const failing = new Set();
@@ -59,30 +58,5 @@ test('j\'ouvre un projet pendant que la ligne « En ligne » de l\'autre se lit 
   });
 });
 
-test('la ligne « En ligne » tient compte du mode de mise en production lu dans la fiche stack, même s\'il arrive pendant la lecture', async () => {
-  // Without the sheet the site would look « à jour »; the sheet says production is manual: the version is unknown.
-  const deploy = { deployments: [{ id: 1, sha: 'a', environment: 'Production' }], statuses: { 1: [{ state: 'success' }] }, compare: { commits: [] }, pulls: [] };
-  await withPanel({ homepages: { 'o/r': 'https://r.example' }, files: { 'STACK.md': sheet }, deploy, slowReads: [[/\/repos\/o\/r\/deployments/, 1500]] }, async ({ page, url }) => {
-    await page.goto(url);
-    await page.locator('#project-sub', { hasText: 'Mise en production externe' }).waitFor();
-    await page.locator('#prod-gap', { hasText: 'En ligne : version inconnue' }).waitFor({ timeout: 5000 });
-    await page.waitForTimeout(2000);
-    assert.equal(await page.locator('#prod-gap').textContent(), 'En ligne : version inconnue');
-  });
-});
-
-test('je change de projet pendant que celui d\'avant attend une relecture de sa ligne « En ligne » : celle du projet ouvert n\'est pas perdue', async () => {
-  // Both sheets say production is manual; each one arrives while its project's line is still being read.
-  const deploy = { deployments: [{ id: 1, sha: 'a', environment: 'Production' }], statuses: { 1: [{ state: 'success' }] }, compare: { commits: [] }, pulls: [] };
-  await withPanel({ ...alpha, homepages: { 'o/r': 'https://r.example', 'o/alpha': 'https://a.example' }, files: { 'STACK.md': sheet }, deploy,
-    slowReads: [[/\/repos\/o\/alpha\/deployments/, 6000], [/\/repos\/o\/r\/deployments/, 1500]] }, async ({ page, url }) => {
-    await page.route(/\/repos\/o\/alpha\/contents\/STACK\.md/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: Buffer.from(sheet).toString('base64'), encoding: 'base64', sha: 's' }) }));
-    await page.addInitScript(() => localStorage.setItem('factory.project', 'o/alpha'));
-    await page.goto(url);
-    await page.locator('#project-sub', { hasText: 'Mise en production externe' }).waitFor({ timeout: 5000 });
-    await pick(page, 'r');
-    await page.locator('#project-name', { hasText: /^r$/ }).waitFor();
-    // r's own read (1.5 s) and its read again with the sheet's mode: far before the next refresh of the line.
-    await page.locator('#prod-gap', { hasText: 'En ligne : version inconnue' }).waitFor({ timeout: 4500 });
-  });
-});
+// Issue #790: the production mode no longer changes the « En ligne » line (no « Externe » mode): the two journeys
+// that checked a mode read late are gone with it.
