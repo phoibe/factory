@@ -17,6 +17,7 @@ test('après « Confirmer », le message renvoie vers l\'onglet Suivi', async ()
   await withPanel({ config: approval, awaiting: pending }, async ({ page, url }) => {
     await page.goto(url);
     await page.getByRole('button', { name: 'Mise en production (2)' }).click();
+    await page.getByRole('textbox', { name: 'Numéro de version' }).fill('1.0.0');
     await page.getByRole('button', { name: 'Confirmer' }).click();
     await page.locator('#toast', { hasText: 'suivez-la dans l\'onglet Suivi' }).waitFor();
   });

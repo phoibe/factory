@@ -20,7 +20,7 @@ test('j\'ajoute un contrôle supplémentaire avec son nom et sa commande, et il 
     await page.locator('#extra-command-0').press('Tab');
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Paramètres enregistrés.', { exact: false }).waitFor({ timeout: 5000 });
-    assert.deepEqual(savedRules(writes).extraChecks, [{ label: 'Scan des secrets', command: './scripts/installer_outil.sh gitleaks', enabled: true }]);
+    assert.deepEqual(savedRules(writes).extraChecks, [{ label: 'Scan des secrets', command: './scripts/installer_outil.sh gitleaks', enabled: false }]); // issue #790: a new one starts off
   });
 });
 

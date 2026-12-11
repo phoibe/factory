@@ -31,22 +31,13 @@ test('ouvrir un projet au déclencheur ancien le met à jour : « Garder » y r�
   });
 });
 
-test('la branche preprod reçoit la même mise à jour, pour que main y passe encore', async () => {
+test('le déclencheur n\'est écrit que sur la branche principale (issue #790 : plus de preprod)', async () => {
   await withPanel({ files: { [FILE]: OLD }, refFiles: { preprod: { [FILE]: OLD } } }, async ({ page, writes, url }) => {
-    await page.goto(url);
-    const puts = () => writes.filter((w) => w.method === 'PUT' && w.path === PATH);
-    await until(page, () => puts().length >= 2);
-    const pre = puts().find((w) => w.body.branch === 'preprod');
-    assert.ok(pre, 'preprod written');
-    assert.equal(pre.body.sha, 's-preprod');
-    assert.match(Buffer.from(pre.body.content, 'base64').toString(), /'factory:kept'/);
-    assert.ok(puts().some((w) => !w.body.branch || w.body.branch === 'main'), 'the default branch written too');
-  });
-  await withPanel({ files: { [FILE]: OLD }, refFiles: {} }, async ({ page, writes, url }) => {
     await page.goto(url);
     await until(page, () => writes.some((w) => w.path === PATH));
     await page.waitForTimeout(500);
-    assert.equal(writes.filter((w) => w.path === PATH).length, 1, 'no preprod branch: one write');
+    assert.equal(writes.filter((w) => w.path === PATH).length, 1, 'one write');
+    assert.ok(!writes.some((w) => w.body?.branch === 'preprod'));
   });
 });
 

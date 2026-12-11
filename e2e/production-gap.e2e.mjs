@@ -29,8 +29,8 @@ test('juste après une validation, on voit « publication en cours… » pendant
 
 test('sur un projet « sur accord » avec 2 modifications en attente, le texte dit « 2 modifications d\'écart » et la liste montre titres, dates et liens', async () => {
   const awaiting = [issue(111, 'Ajout du mode sombre', ['factory:awaiting-production'], { state: 'closed', pull_request: { merged_at: '2026-11-08T10:00:00Z' } })];
-  // The fake GitHub answers for « preprod » only: a panel that read « main » would see nothing.
-  await withPanel({ ...site, config: { production: 'approval' }, awaiting, branches: { preprod: 'p' }, deploy: { ...live(), branch: 'preprod', compare: { commits: [{ sha: 's1' }, { sha: 's2' }, { sha: 'chore' }] } } }, async ({ page, url }) => {
+  // Issue #790: everything waits on main.
+  await withPanel({ ...site, config: { production: 'approval' }, awaiting, deploy: { ...live(), branch: 'main', compare: { commits: [{ sha: 's1' }, { sha: 's2' }, { sha: 'chore' }] } } }, async ({ page, url }) => {
     await page.goto(url);
     await page.locator('#prod-gap', { hasText: 'En ligne : 2 modifications d\'écart' }).click();
     const dialog = page.getByRole('dialog', { name: 'Pas encore en ligne' });
@@ -49,15 +49,6 @@ test('une publication en échec s\'affiche en couleur d\'alerte avec l\'écart',
     await page.goto(url);
     await page.locator('#prod-gap', { hasText: 'En ligne : 1 modification d\'écart · la dernière publication a échoué' }).waitFor();
     assert.match(await line(page).getAttribute('class'), /failed/);
-  });
-});
-
-test('un projet en mise en ligne externe affiche « version inconnue », avec son explication au toucher', async () => {
-  await withPanel({ ...site, config: { production: 'external' }, deploy: { deployments: [] } }, async ({ page, url }) => {
-    await page.goto(url);
-    await page.locator('#prod-gap', { hasText: 'En ligne : version inconnue' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Version en ligne inconnue' });
-    await dialog.getByText(/hors de la factory/).waitFor();
   });
 });
 

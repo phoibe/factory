@@ -81,6 +81,7 @@ test('« Confirmer » demande la mise en production des deux modifications, puis
   await withPanel({ config: approval, awaiting: pending }, async ({ page, url, writes }) => {
     await page.goto(url);
     await page.getByRole('button', { name: 'Mise en production (2)' }).click();
+    await page.getByRole('dialog').getByRole('textbox', { name: 'Numéro de version' }).fill('1.0.0');
     await page.getByRole('dialog').getByRole('button', { name: 'Confirmer' }).click();
     await page.getByText(/Mise en production lancée/).waitFor();
     const sent = writes.find((w) => w.method === 'POST' && w.path === '/repos/o/r/issues');
@@ -92,15 +93,14 @@ test('« Confirmer » demande la mise en production des deux modifications, puis
   });
 });
 
-test('passer un projet « sur mon accord » crée la branche « preprod » où les modifications attendront', async () => {
+test('passer un projet « sur mon accord » ne crée aucune branche : tout reste sur main (issue #790)', async () => {
   await withPanel({ branches: { main: 'm1' } }, async ({ page, url, writes }) => {
     await page.goto(url);
     await page.getByRole('tab', { name: 'Paramètres' }).click();
     await page.locator('#production-approval').check();
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Paramètres enregistrés. Ils s\'appliquent dans une minute environ.').waitFor({ timeout: 5000 });
-    const ref = writes.find((w) => w.path === '/repos/o/r/git/refs');
-    assert.deepEqual(ref?.body, { ref: 'refs/heads/preprod', sha: 'm1' });
+    assert.equal(writes.filter((w) => w.path === '/repos/o/r/git/refs').length, 0);
     await button(page).waitFor();
   });
 });
@@ -124,6 +124,7 @@ test('si l\'envoi échoue, la fenêtre reste ouverte et dit « L\'envoi a échou
     await page.goto(url);
     await page.getByRole('button', { name: 'Mise en production (2)' }).click();
     const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: 'Numéro de version' }).fill('1.0.0');
     await dialog.getByRole('button', { name: 'Confirmer' }).click();
     await dialog.getByRole('alert').filter({ hasText: 'L\'envoi a échoué. Le jeton n\'a pas accès à ce projet\u00a0: créez-en un qui y a accès.' }).waitFor();
     assert.equal(await dialog.isVisible(), true);
@@ -133,52 +134,27 @@ test('si l\'envoi échoue, la fenêtre reste ouverte et dit « L\'envoi a échou
 // The stack sheet says how the project goes to production: « Manuelle » (a merge deploys nothing) is shown by itself.
 const manualSheet = { files: { 'STACK.md': '# Stack technique\n\n## Mise en production\n- **Manuelle** — `git push prod main vX.Y.Z` depuis votre poste, après la publication d\'une version\n' } };
 
-test('sans mode choisi, une fiche stack « Manuelle » : « Mise en production externe » sous le nom du projet, sans bouton', async () => {
+test('sans mode choisi, une fiche stack « Manuelle » : « Sur mon accord » est coché, proposé par la fiche, avec le bouton', async () => {
   await withPanel({ ...manualSheet, awaiting: pending }, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('#project-sub', { hasText: 'Mise en production externe' }).waitFor();
-    assert.equal(await button(page).isVisible(), false);
-  });
-});
-
-test('sans mode choisi, une fiche stack « Manuelle » : « Externe » est coché, proposé par la fiche, et je peux en changer', async () => {
-  await withPanel(manualSheet, async ({ page, url, writes }) => {
-    await page.goto(url);
-    await page.locator('#project-sub', { hasText: 'Mise en production externe' }).waitFor();
+    await page.getByRole('button', { name: 'Mise en production (2)' }).waitFor();
     await page.getByRole('tab', { name: 'Paramètres' }).click();
     const group = page.getByRole('group', { name: 'Mise en production' });
     await group.getByText('Proposé par la fiche stack.').waitFor();
-    assert.equal(await page.locator('#production-external').isChecked(), true);
-    await page.locator('#production-auto').check();
-    assert.equal(await page.locator('#production-auto').isChecked(), true);
-    assert.equal(await group.getByText('Proposé par la fiche stack.').count(), 0);
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await page.locator('#toast', { hasText: 'Paramètres enregistrés' }).waitFor();
-    const saved = writes.map((w) => w.body?.content).filter(Boolean).map((c) => JSON.parse(Buffer.from(c, 'base64').toString('utf8')));
-    assert.equal(saved.at(-1)?.production, 'auto');
-    assert.doesNotMatch(await page.locator('#project-sub').textContent(), /externe/);
+    assert.equal(await page.locator('#production-approval').isChecked(), true);
+    assert.equal(await page.locator('#production-external').count(), 0);
   });
 });
 
-test('« Externe » choisi dans les paramètres : la mention apparaît même sans fiche stack', async () => {
+test('l\'ancien choix « Externe » s\'affiche « Sur mon accord », et un projet sensible ne peut pas passer en automatique', async () => {
   await withPanel({ config: { production: 'external' } }, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('#project-sub', { hasText: 'Mise en production externe' }).waitFor();
     await page.getByRole('tab', { name: 'Paramètres' }).click();
-    assert.equal(await page.locator('#production-external').isChecked(), true);
-    assert.equal(await page.getByText('Proposé par la fiche stack.').count(), 0);
+    assert.equal(await page.locator('#production-approval').isChecked(), true);
+    await page.locator('#sensitive').check();
+    assert.equal(await page.locator('#production-auto').isDisabled(), true);
+    assert.equal(await page.locator('#production-approval').isChecked(), true);
   });
-});
-
-test('une fiche stack « Automatique », ou sans cette partie : rien ne change en haut de la page', async () => {
-  for (const files of [{ 'STACK.md': '# Stack technique\n\n## Mise en production\n- **Automatique** — Vercel publie chaque merge\n' }, {}]) {
-    await withPanel({ files }, async ({ page, url }) => {
-      await page.goto(url);
-      await page.locator('#new-feature').waitFor();
-      await page.waitForTimeout(300);
-      assert.doesNotMatch(await page.locator('#project-sub').textContent(), /externe/);
-    });
-  }
 });
 
 // Pulsar alignment: a project whose CHANGELOG has a « Non publié » section gives its version number at the click.
@@ -275,12 +251,19 @@ test('un numéro inférieur à la dernière version est refusé même avec des f
   });
 });
 
-test('un projet sans CHANGELOG versionné : pas de numéro demandé', async () => {
-  await withPanel({ config: approval, awaiting: pending }, async ({ page, url }) => {
+test('un projet sans CHANGELOG versionné : le numéro est demandé aussi, et doit s\'écrire comme 1.4.0', async () => {
+  await withPanel({ config: approval, awaiting: pending }, async ({ page, url, writes }) => {
     await page.goto(url);
     await page.getByRole('button', { name: 'Mise en production (2)' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Confirmer' }).waitFor();
-    assert.equal(await page.locator('#release-version').isVisible(), false);
+    const dialog = page.getByRole('dialog');
+    const field = dialog.getByRole('textbox', { name: 'Numéro de version' });
+    await field.fill('v2');
+    await dialog.getByRole('button', { name: 'Confirmer' }).click();
+    await dialog.getByRole('alert').filter({ hasText: '1.4.0' }).waitFor();
+    await field.fill('2.0.0');
+    await dialog.getByRole('button', { name: 'Confirmer' }).click();
+    await page.getByText(/Mise en production lancée/).waitFor();
+    assert.match(writes.find((w) => w.method === 'POST' && w.path === '/repos/o/r/issues').body.body, /^Version : 2\.0\.0$/m);
   });
 });
 
@@ -298,6 +281,7 @@ test('la confirmation et la demande de mise en production nomment la modificatio
     const dialog = page.getByRole('dialog', { name: 'Mettre en production cette modification ?' });
     await dialog.getByText('Le screener écarte des titres à cause de refus Finnhub').waitFor();
     assert.equal(await dialog.getByText('fix(screener)').count(), 0);
+    await dialog.getByRole('textbox', { name: 'Numéro de version' }).fill('1.0.0');
     await dialog.getByRole('button', { name: 'Confirmer' }).click();
     await page.getByText(/Mise en production lancée/).waitFor();
     const sent = writes.find((w) => w.method === 'POST' && w.path === '/repos/o/r/issues');
