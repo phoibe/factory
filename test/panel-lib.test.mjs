@@ -9,6 +9,14 @@ test('columnFor picks the most urgent state', () => {
   assert.equal(columnFor(['bug']), null);
 });
 
+// Issue #811: a PR left with an agent's stage (fixing, building…) but blocked waits for the owner.
+test('a blocked card waits for the owner whatever agent stage is still noted on it', () => {
+  for (const stage of ['factory:fixing', 'factory:building', 'factory:checks']) {
+    assert.equal(columnFor(['factory:blocked', stage]), 'blocked');
+    assert.equal(waitsForOwner(['factory:blocked', stage]), true);
+  }
+});
+
 test('waitsForOwner is false while an agent runs', () => {
   assert.equal(waitsForOwner(['factory:spec-review']), true);
   assert.equal(waitsForOwner(['factory:spec-review', 'factory:running']), false);
