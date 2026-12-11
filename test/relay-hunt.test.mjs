@@ -301,6 +301,15 @@ test('a stranded card with the routine secrets missing: one message, then it wai
   assert.equal(commentsOn(gh, 42).length, 1, JSON.stringify(commentsOn(gh, 42)));
 });
 
+test('a stranger\'s comment on the kept hunt idea does not hold it back: it starts', async () => {
+  const { gh, world } = huntWorld({ hunt: { count: 0, last: at(0) }, issues: strandedCard() });
+  gh.listComments = async () => [{ body: 'hello', user: { login: 'stranger' }, author_association: 'NONE' }];
+  const sent = [];
+  for (let k = 0; k < 3; k++) await tick(gh, sent);
+  assert.ok(world.issues[0].labels.includes(L.building), world.issues[0].labels.join(', '));
+  assert.equal(launchesOf(sent, 42).length, 1);
+});
+
 test('a stranded card is not started during the plan limit pause, and starts once it is over', async () => {
   const { gh, world } = huntWorld({ hunt: { count: 0, last: at(0) }, issues: strandedCard(), hub: { since: new Date(NOW - 3600_000).toISOString(), until: NOW + 3600_000 } });
   const sent = [];

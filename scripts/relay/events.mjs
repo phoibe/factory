@@ -754,7 +754,8 @@ export function eventsPart(ctx) {
     // Green checks on a visible change: captures pushed but never posted are posted now (issue #455), and the
     // « Fabrication » says whether any were shown; the PR goes on either way (issue #788). Unreadable files: no change.
     let prFiles = null;
-    try { prFiles = (await gh.listPrFiles(prNumber)) || []; } catch (e) { log(`fabrication: ${e.message}`); }
+    // Read twice at most: a PR that raises the engine's ceiling must never merge alone on a failed read (issue #801).
+    for (let k = 0; k < 2 && !prFiles; k++) try { prFiles = (await gh.listPrFiles(prNumber)) || []; } catch (e) { log(`fabrication: ${e.message}`); }
     const ui = Boolean(prFiles) && uiChanged(prFiles.filter((f) => f.status !== 'removed'));
     let captures = null;
     if (result === 'success' && ui && config.stages.screenshots !== false && !reverting) {
@@ -768,9 +769,9 @@ export function eventsPart(ctx) {
     const comments = (await gh.listComments(prNumber)) || [];
     const lastReset = comments.map((c) => (c.body || '').includes(CHECKS_RESET_MARKER)).lastIndexOf(true);
     const failures = comments.slice(lastReset + 1).filter((c) => (c.body || '').includes(CHECKS_FAILED_MARKER)).length;
-    // A PR that grows the engine (issue #801): it raises the ceiling, or says it adds a setting or a mechanism. Unreadable
-    // files: only its body tells.
-    const grows = !reverting && (String(pr.body || '').includes(ENGINE_GROWS_MARKER) || Boolean(prFiles?.some((f) => f.filename === CEILING_FILE)));
+    // A PR that grows the engine (issue #801): it raises the ceiling, or says it adds a setting or a mechanism. Files that
+    // stay unreadable: it waits for the owner's « ok » all the same, never merged alone on a doubt.
+    const grows = !reverting && (String(pr.body || '').includes(ENGINE_GROWS_MARKER) || (!prFiles && Boolean(gh.listPrFiles)) || Boolean(prFiles?.some((f) => f.filename === CEILING_FILE)));
     const next = afterChecks({ result, isBug, acceptanceOn: config.stages.acceptance, failures, maxLoops: config.review.maxLoops, grows });
     log(`checks ${result} -> ${next}`);
     if (next === 'merge') return mergePr(prNumber, pr.head.sha);

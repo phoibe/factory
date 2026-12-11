@@ -527,6 +527,17 @@ test('a PR that grows the engine waits for the owner\'s « ok », whatever would
   }
 });
 
+test('a PR that raises the ceiling still waits when its files could not be read once', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.bug, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }], files: { 10: [{ filename: 'engine-ceiling.json' }] } });
+  gh.getContent = async () => null;
+  const real = gh.listPrFiles;
+  let failed = false;
+  gh.listPrFiles = async (n) => { if (!failed) { failed = true; throw new Error('502 Bad Gateway'); } return real(n); };
+  await createRelay({ gh, repo: 'r', config: { ...config, checks: { ...config.checks, preview: false } }, env, log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.acceptance));
+});
+
 test('« nothing to test » is ignored when a screen changed', async () => {
   const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: `Closes #1\n${NOTHING_TO_TEST_MARKER}`, head: { sha: 'abc' } }], files: { 10: [{ filename: 'src/App.tsx' }] } });
   gh.getContent = async () => null;
