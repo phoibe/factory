@@ -821,7 +821,7 @@ export function eventsPart(ctx) {
     if (next === 'acceptance' && grows && !previews) {
       for (const l of [L.checks, L.fixing]) await gh.removeLabel(prNumber, l);
       await gh.addLabels(prNumber, [L.acceptance]);
-      await gh.comment(prNumber, say("Les contrôles automatiques sont tous verts ✅\n\nCette modification agrandit la factory (elle relève son plafond, ou ajoute un réglage ou un mécanisme) : elle ne se fusionne pas seule. Lisez sa partie « Ajouts / retraits / effet sur la durée », puis répondez « ok » pour la mettre en ligne, ou dites-moi ce qu'il faut changer."));
+      await gh.comment(prNumber, say("Les contrôles automatiques sont tous verts ✅\n\nCette modification agrandit la factory (elle relève son plafond, ou ajoute un réglage ou un mécanisme) : elle attend votre accord. Lisez sa partie « Ajouts / retraits / effet sur la durée », puis répondez « ok » pour la mettre en ligne, ou dites-moi ce qu'il faut changer."));
       return;
     }
     if (next === 'acceptance') {
