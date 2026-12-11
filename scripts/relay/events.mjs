@@ -474,7 +474,9 @@ export function eventsPart(ctx) {
     }
     // A card the stuck-card detector turned red (issue #792): « réessaie » starts its step again, whatever its labels.
     // Not a red card: the message goes the usual way.
+    // Only a short message (« réessaie », « relance stp »): a change request that says « relance » goes the usual way.
     if (action.type !== 'outage-retry' && ev.fromOwner && !ev.fromAgent && ['issue', 'pr'].includes(ev.kind) && isRetry(said) && !ctx.lockFresh
+      && String(said || '').trim().split(/\s+/).length <= 4
       && await stuckRetry(n, ownerLogin)) {
       return { action: { type: 'stuck-retry', reason: 'carte bloquée : on relance son étape' }, outputs };
     }

@@ -12,7 +12,7 @@ import { trustedCard, trustedAuthor } from '../lib/trust.mjs';
 import { sendAlert, NOTIFIED_MARKER } from '../lib/notify.mjs';
 import { aliveAt } from '../../agent/scripts/alive.mjs';
 import { readRelaunch } from '../lib/relaunch.mjs';
-import { cardPhase, stepSig, stuckStep, jobCause, stuckAlertText, STUCK_STATE, STUCK_REASONS, STUCK_MARKER, ALIVE_START_MS, STUCK_MS } from '../lib/stuck.mjs';
+import { cardPhase, stepSig, stuckStep, jobCause, stuckAlertText, STUCK_STATE, STUCK_REASONS, STUCK_MARKER, ALIVE_START_MS, STUCK_MS, RED_AFTER_MS } from '../lib/stuck.mjs';
 import { humanMinutes } from '../../panel/eta.mjs';
 import { PROJECT_WORKFLOW, ALIVE_MINUTES, prIssue, names, say, updateMark, inPlace } from './shared.mjs';
 
@@ -215,20 +215,32 @@ export function stuckPart(ctx) {
         const request = card.issue ? KINDS.some((l) => card.issueLabels.includes(l)) && !isIdea(card.issue) && !card.issueLabels.includes(L.noPick) : false;
         if (phase0 === 'idle' && !request) continue;
         const quiet = ['owner', 'idle'].includes(phase0);
-        const comments0 = quiet ? (Number(card.issue?.comments) || 0) + (Number(card.pr?.comments) || 0) : null;
-        const sig = stepSig({ issueLabels: card.issueLabels, prLabels: card.prLabels, pr: card.pr?.number, head: card.pr?.head?.sha, comments: comments0 });
+        const sig = stepSig({ issueLabels: card.issueLabels, prLabels: card.prLabels, pr: card.pr?.number, head: card.pr?.head?.sha });
         let entry = before[card.key];
-        if (!entry || entry.sig !== sig) { state[card.key] = { sig, since: now(), ...(card.pr ? { pr: card.pr.number } : {}) }; continue; }
+        const raw = (Number(card.issue?.comments) || 0) + (Number(card.pr?.comments) || 0);
+        if (!entry || entry.sig !== sig) { state[card.key] = { sig, since: now(), ...(quiet ? { raw } : {}), ...(card.pr ? { pr: card.pr.number } : {}) }; continue; }
+        // A card waiting for the owner moves when a message is written: GitHub's count of its messages (anyone's) only
+        // says when to read them again; only a new message by a trusted author restarts its clock (an outsider's never).
+        let comments = null;
+        if (quiet) {
+          if (entry.raw !== raw) {
+            comments = await threadOf(card);
+            const trusted = comments.filter((c) => trustedAuthor(c, ownerOf(repo))).length;
+            entry = entry.trusted === trusted ? { ...entry, raw } : { sig, since: now(), raw, trusted, ...(card.pr ? { pr: card.pr.number } : {}) };
+            if (entry.since === now()) { state[card.key] = entry; continue; }
+          }
+        }
         if (now() - entry.since < STUCK_MS && !entry.red) { state[card.key] = entry; continue; }
-        const comments = await threadOf(card);
+        comments ||= await threadOf(card);
         // A card waiting for the owner, or never started, is never stuck, unless the thread says otherwise (read once
         // per step): the owner spoke last (his message is owed an answer), or a request was started and lost its labels.
         let phase = phase0;
         if (quiet) {
-          phase = entry.phase || cardPhase({ ...base, ownerSpokeLast: ownerSpokeLast(comments), started: phase0 === 'idle' && comments.some((c) => (c.body || '').includes(SESSION_MARKER) && trustedAuthor(c, ownerOf(repo))) });
-          entry = { ...entry, phase };
+          phase = entry.quietPhase || cardPhase({ ...base, ownerSpokeLast: ownerSpokeLast(comments), started: phase0 === 'idle' && comments.some((c) => (c.body || '').includes(SESSION_MARKER) && trustedAuthor(c, ownerOf(repo))) });
+          entry = { ...entry, quietPhase: phase };
           if (['owner', 'idle'].includes(phase)) { state[card.key] = entry; continue; }
         }
+        entry = { ...entry, phase };
         const repair = repairOf(card, phase);
         const step = stuckStep(entry, { sig, now: now(), lastMove: await lastMove(card, comments), busy: await busy(card, comments, pass), canRepair: Boolean(repair) });
         entry = step.entry;
@@ -242,6 +254,9 @@ export function stuckPart(ctx) {
         if (step.action === 'red') {
           entry = { ...entry, reason: entry.reason || await reasonOf(card, phase) };
           log(`stuck: #${card.key} red (${entry.reason})`);
+        }
+        // Its one alert, at the heartbeat it turns red, or at a later one when the send failed.
+        if (entry.red) {
           if (!entry.told) {
             gh.assertTurn?.();
             entry = { ...entry, told: true };
@@ -266,15 +281,19 @@ export function stuckPart(ctx) {
   async function stuckRetry(n, ownerLogin) {
     if (!gh.getState || !gh.setState) return false;
     const state = (await gh.getState(STUCK_STATE)) || {};
-    const key = Object.keys(state).find((k) => (state[k]?.red || state[k]?.repaired) && (k === String(n) || Number(state[k].pr) === Number(n)));
+    // Seen stuck: red, or repaired RED_AFTER_MS ago (a heartbeat that could not read GitHub put its red off).
+    const seen = (e) => e?.red || (e?.repaired && now() - e.repaired >= RED_AFTER_MS);
+    const key = Object.keys(state).find((k) => seen(state[k]) && (k === String(n) || Number(state[k].pr) === Number(n)));
     if (!key) return false;
-    const card = (await cardsOf([])).find((c) => c.key === key);
+    // The merged PRs too: a merged card's repair is its merge's end, never a new build.
+    const closed = (await gh.listClosedPulls?.().catch(() => null)) || [];
+    const card = (await cardsOf(closed)).find((c) => c.key === key);
     const entry = state[key];
     const fresh = { ...entry, since: now() };
-    for (const f of ['red', 'reason', 'repaired']) delete fresh[f];
+    for (const f of ['red', 'reason', 'repaired', 'quietPhase']) delete fresh[f];
     // The step first, the clock last: a run GitHub stops half-way is re-run and finds the card still red (it starts
     // the step again: a second checks pass cancels the first). Past the step, the write is tried again in place.
-    const phase = card ? entry.phase || cardPhase({ issueLabels: card.issueLabels, prLabels: card.prLabels, hasPr: Boolean(card.pr) }) : null;
+    const phase = card ? entry.phase || cardPhase({ issueLabels: card.issueLabels, prLabels: card.prLabels, hasPr: Boolean(card.pr), merged: Boolean(card.merged) }) : null;
     if (phase === 'checks') {
       await gh.addLabels(card.pr.number, [L.checks]);
       const ref = (await gh.getRepo())?.default_branch || 'main';

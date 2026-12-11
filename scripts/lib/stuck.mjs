@@ -32,9 +32,9 @@ export function cardPhase({ issueLabels = [], prLabels = [], hasPr = false, merg
   // Closing asked by the agent, its run's end lost: replayed like a run's end (the drop, or the owner's message).
   if (all.includes(L.close) && !all.includes(L.running)) return 'answer';
   if (merged) return 'merge';
-  if (issueLabels.includes(L.production)) return 'release';
   const waits = OWNER.some((l) => all.includes(l)) || (all.includes(L.specReview) && !all.includes(L.autoGo));
   if (waits && !all.includes(L.running)) return ownerSpokeLast ? 'answer' : 'owner';
+  if (issueLabels.includes(L.production)) return 'release';
   if (prLabels.includes(L.checks)) return 'checks';
   if (all.includes(L.running) || all.includes(L.fixing) || all.includes(L.building) || all.includes(L.specReview) || hasPr || started) return 'agent';
   return 'idle';

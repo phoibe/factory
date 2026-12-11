@@ -88,7 +88,7 @@ export const SCREENS = [
   { name: 'Suivi', files: ['screen-board.mjs', 'screen-header.mjs', 'screen-gauges.mjs'], open: async (page, url) => {
     await home(page, url);
     await page.locator('.ticket', { hasText: 'Le bouton Envoyer' }).waitFor();
-    await page.locator('.ticket[data-number="3"] .eta', { hasText: 'Relancée automatiquement' }).waitFor();
+    await page.locator('.ticket[data-number="3"] .eta.stuck', { hasText: 'Bloquée depuis' }).waitFor();
     await page.locator('.ticket[data-number="4"] .eta', { hasText: 'Plus long que prévu' }).waitFor();
     await page.locator('.ticket[data-number="4"] .step-name', { hasText: 'relecture' }).waitFor();
   } },

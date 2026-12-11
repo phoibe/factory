@@ -1844,7 +1844,7 @@ test('a dispatched tick stopped by the rate limit is not re-run, a dispatched ag
 });
 
 // ---- passing outages (issue #213) ----
-const { readOutage, writeOutage, OUTAGE_TOLD, SERVER_TOLD } = await import('../scripts/lib/outage.mjs');
+const { readOutage, writeOutage } = await import('../scripts/lib/outage.mjs');
 const outagePr = (marker, labels = [L.checks]) => ({ number: 10, body: writeOutage('Closes #1', marker), head: { sha: 'abc' }, labels, state: 'open' });
 function outageWorld(marker, { prLabels, issueLabels = [L.feature, L.building] } = {}) {
   const state = { issues: [{ number: 1, labels: issueLabels }], prs: [outagePr(marker, prLabels)], comments: { 10: [] } };

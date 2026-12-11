@@ -53,6 +53,8 @@ test('the phases that move without the owner', () => {
   assert.equal(cardPhase({ issueLabels: [L.feature, L.building], prLabels: [] }), 'agent', 'an open PR with no step: the agent left it');
   assert.equal(cardPhase({ issueLabels: [L.feature, L.building], merged: true }), 'merge', 'merged, its card still open');
   assert.equal(cardPhase({ issueLabels: [L.production] }), 'release');
+  // A release the old engine blocked (its live check given up): it waits for the owner's « réessaie ».
+  assert.equal(cardPhase({ issueLabels: [L.production, L.blocked] }), 'owner');
   // Left by the old engine: a started request with no step label at all.
   assert.equal(cardPhase({ issueLabels: [L.feature], started: true }), 'agent');
 });

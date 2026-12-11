@@ -424,7 +424,7 @@ jobs:
     steps:
       # Issue #754: a full disk on the dev server used to fail the checks as red, and an agent was sent to fix code that
       # had nothing wrong. This step fails first with less than 1 GB free in the workspace: the relay reads it by its
-      # name (DISK_STEP in scripts/lib/frozen.mjs) as « le disque du serveur de dev est plein ».
+      # name (DISK_STEP in scripts/lib/stuck.mjs) as « le disque du serveur de dev est plein ».
       - name: Disk space (dev server)
         if: runner.environment == 'self-hosted'
         run: df -Pk . | awk 'NR==2 { exit ($4 < 1048576) }'
