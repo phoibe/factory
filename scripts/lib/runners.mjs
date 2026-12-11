@@ -9,9 +9,6 @@ export const RUNS_ON_VAR = 'FACTORY_RUNS_ON';
 // 15-minute check only while a key runner is online: absent = GitHub's machines, never a code runner.
 export const KEY_LABEL = 'factory-cles';
 export const KEYS_VAR = 'FACTORY_RUNS_ON_KEYS';
-// The old light runners ran under the code account: no job goes to them any more. Kept only to clean them up.
-export const LEGACY_LIGHT_LABEL = 'factory-leger';
-export const LEGACY_LIGHT_VAR = 'FACTORY_RUNS_ON_LIGHT';
 // Where the factory keeps the general setting and the last check (a branch of the factory, never main).
 export const STATUS_BRANCH = 'factory-runners';
 export const EXPIRY_WARN_MS = 7 * 24 * 3600_000;
@@ -117,15 +114,15 @@ export const runsOnValue = (labels) => JSON.stringify(labels);
 
 // Jobs of a run still waiting for (or held by) a self-hosted runner: cancelled and re-run on GitHub after a switch.
 // `labels`: those the project's jobs asked for (its FACTORY_RUNS_ON); a job asking for all of them, or for any
-// self-hosted runner, is one of the server's. A job asking for a key runner (or an old light runner) is not: the
-// code runners going down never cancels a run that only waits on a key runner.
+// self-hosted runner, is one of the server's. A job asking for a key runner is not: the code runners going down never
+// cancels a run that only waits on a key runner.
 const UNFINISHED = ['queued', 'in_progress', 'waiting', 'pending'];
 export function stuckJobs(jobs, labels = DEFAULT_LABELS) {
   const want = labels.map(lower);
   return (jobs || []).filter((j) => {
     if (!UNFINISHED.includes(j.status)) return false;
     const has = (j.labels || []).map(lower);
-    if (has.includes(KEY_LABEL) || has.includes(LEGACY_LIGHT_LABEL)) return false;
+    if (has.includes(KEY_LABEL)) return false;
     return has.includes('self-hosted') || want.every((w) => has.includes(w));
   });
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readCleanup, diskStep, diskAlerts, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readCleanup, diskStep, diskAlerts, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
@@ -54,8 +54,6 @@ test('stuck jobs are the unfinished ones waiting for a self-hosted runner', () =
 test('the names shared with the workflows and the install command', () => {
   assert.equal(KEY_LABEL, 'factory-cles');
   assert.equal(KEYS_VAR, 'FACTORY_RUNS_ON_KEYS');
-  assert.equal(LEGACY_LIGHT_LABEL, 'factory-leger');
-  assert.equal(LEGACY_LIGHT_VAR, 'FACTORY_RUNS_ON_LIGHT');
 });
 
 test('registered runners count whatever their status', () => {
