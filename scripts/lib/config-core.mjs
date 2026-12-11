@@ -2,21 +2,34 @@
 export const RUNNERS = ['claude-cloud', 'github-actions'];
 // The machine of the project's factory jobs (issue #271): `default` follows the general setting of the factory.
 export const PROJECT_MACHINES = ['default', 'dev-server', 'github'];
-// When a validated change goes live (issue #294): at once, or when the owner presses « Mise en production », or
-// outside the factory (`external`: a merge deploys nothing, the owner does it his own way, as on Pulsar Wheel).
-export const PRODUCTION_MODES = ['auto', 'approval', 'external'];
+// When a validated change goes live (issue #294, simplified by #790): at once, or when the owner presses « Mise en
+// production » (a version number, a green full suite on that exact commit, a tag on main). Everything lands on main.
+export const PRODUCTION_MODES = ['auto', 'approval'];
 
-// On « Sur mon accord », validated changes are merged into this branch; « Mise en production » merges it into the
-// default branch, which the host publishes as usual (nothing to set up there).
-export const PREPROD_BRANCH = 'preprod';
-// The branch the factory merges into and the agent starts from.
-export const workBranch = (mode, defaultBranch = 'main') => (mode === 'approval' ? PREPROD_BRANCH : defaultBranch);
-
-// The mode in force. A project that never chose one follows its stack sheet (STACK.md, « Mise en production »):
-// « Manuelle » means external, anything else automatic. `delivery` is what panel/stack.mjs deliveryOf() read, or null.
+// The mode in force. A sensitive project (money, orders, personal data, secrets) is always on approval. The former
+// « Externe » mode, and a project that never chose one but whose stack sheet says « Manuelle », are on approval too.
 export function effectiveProduction(config, delivery) {
+  if (config?.sensitive === true) return 'approval';
+  if (config?.production === 'external') return 'approval';
   if (PRODUCTION_MODES.includes(config?.production)) return config.production;
-  return delivery?.mode === 'manual' ? 'external' : 'auto';
+  return delivery?.mode === 'manual' ? 'approval' : 'auto';
+}
+
+// The project's three commands (issue #790): « Contrôles rapides » on every PR (in place of typecheck, lint, test and
+// build), « Suite complète » before a release or on demand, and « Déployer la version X », which gets the number.
+export const COMMANDS = ['quick', 'full', 'deploy'];
+export function parseCommands(input, warnings = []) {
+  if (input === undefined) return {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) { warnings.push('commands invalide (un objet est attendu), ignoré'); return {}; }
+  const out = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (!COMMANDS.includes(k)) { warnings.push(`commande inconnue « ${String(k).slice(0, 40)} », ignorée`); continue; }
+    const command = typeof v === 'string' ? v.trim() : null;
+    if (command === '') continue;
+    if (!command || command.length > 500 || /[\r\n]/.test(command)) { warnings.push(`commande ${k} invalide, ignorée`); continue; }
+    out[k] = command;
+  }
+  return out;
 }
 
 const isPosInt = (v) => Number.isInteger(v) && v >= 1;
@@ -42,52 +55,6 @@ export function parseExtraChecks(input, warnings = []) {
     out.push({ label, command, enabled: x.enabled !== false });
   }
   return out;
-}
-
-// Files without effect on the checks (issue #779): when the target branch of a green PR moved only in these files
-// since its checks, the PR is merged on its green checks. A project adds folders or files, one per line; a line
-// covering the whole project (only dots, slashes, stars) is refused.
-export const wholeProjectLine = (line) => {
-  const t = String(line ?? '').trim();
-  return t !== '' && /^[\s./*]+$/.test(t);
-};
-export function noEffectPath(line) {
-  let p = String(line ?? '').trim();
-  for (let prev = null; prev !== p;) {
-    prev = p;
-    p = p.replace(/^\.\//, '').replace(/^\/+/, '').replace(/\/\*\*$/, '').replace(/\/\*$/, '').replace(/\/+$/, '');
-  }
-  return p;
-}
-export function noEffectProblem(lines) {
-  const bad = (lines || []).find((l) => wholeProjectLine(l));
-  return bad === undefined ? null : `« ${String(bad).trim()} » couvre tout le projet : indiquez un dossier ou un fichier précis. Rien n'est enregistré tant que cette ligne reste.`;
-}
-// Issue #779: the hint under « Fichiers sans effet sur les contrôles ». The glossary and decisions are counted as
-// without effect only while the owner's tests do not read them (the box « Mes tests lisent… »).
-export function noEffectHint(checksReadDocs) {
-  const known = checksReadDocs
-    ? 'Déjà compris : les fichiers de la factory. Le glossaire et les décisions comptent, puisque vos tests les lisent.'
-    : 'Déjà compris : les fichiers de la factory, le glossaire et les décisions.';
-  return `Un dossier ou un fichier par ligne, avec son chemin tel quel (par exemple notes/ ou docs/guide.md), pas un modèle comme *.md. Si seuls ces fichiers ont changé sur la version du projet, une modification déjà verte est intégrée sans relancer ses contrôles. ${known}`;
-}
-export function parseNoEffectPaths(input, warnings = []) {
-  if (input === undefined) return [];
-  if (!Array.isArray(input)) { warnings.push('noEffectPaths invalide (une liste est attendue), ignoré'); return []; }
-  const out = [];
-  for (const x of input) {
-    if (typeof x !== 'string') { warnings.push(`fichier sans effet invalide (${JSON.stringify(x)?.slice(0, 80)}), ignoré`); continue; }
-    const line = x.trim();
-    if (!line) continue;
-    if (wholeProjectLine(line)) { warnings.push(`fichier sans effet « ${line} » couvre tout le projet, ignoré`); continue; }
-    if (!out.includes(line)) out.push(line);
-  }
-  return out;
-}
-// The two settings, from a raw factory.config.json (the relay reads them at the tested commit).
-export function noEffectSettings(raw) {
-  const input = raw && typeof raw === 'object' ? raw : {};
-  return { paths: parseNoEffectPaths(input.noEffectPaths, []), checksReadDocs: input.checksReadDocs === true };
 }
 
 function boolMap(defaults, raw = {}) {
@@ -129,18 +96,16 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
     if (PROJECT_MACHINES.includes(input.machine)) config.machine = input.machine;
     else warnings.push(`machine "${input.machine}" inconnue, réglage général utilisé`);
   }
+  config.sensitive = input.sensitive === true;
   if (input.production !== undefined) {
-    if (PRODUCTION_MODES.includes(input.production)) config.production = input.production;
+    if (input.production === 'external') config.production = 'approval';
+    else if (PRODUCTION_MODES.includes(input.production)) config.production = input.production;
     else warnings.push(`production "${input.production}" inconnu, mise en production automatique`);
   }
   const extra = parseExtraChecks(input.extraChecks, warnings);
   if (extra.length) config.extraChecks = extra;
-  const noEffect = parseNoEffectPaths(input.noEffectPaths, warnings);
-  if (noEffect.length) config.noEffectPaths = noEffect;
-  if (input.checksReadDocs !== undefined) {
-    if (input.checksReadDocs === true) config.checksReadDocs = true;
-    else if (typeof input.checksReadDocs !== 'boolean') warnings.push(`checksReadDocs invalide (${JSON.stringify(input.checksReadDocs)}), ignoré`);
-  }
+  const commands = parseCommands(input.commands, warnings);
+  if (Object.keys(commands).length) config.commands = commands;
   if (input.maxParallel !== undefined) {
     if (isPosInt(input.maxParallel)) config.maxParallel = input.maxParallel;
     else warnings.push(`maxParallel invalide (${JSON.stringify(input.maxParallel)}), ${DEFAULTS.maxParallel} utilisé`);

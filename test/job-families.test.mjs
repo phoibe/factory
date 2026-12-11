@@ -128,7 +128,7 @@ test("no workflow reads the light runners' variable any more", () => {
 test('the jobs that run project code are the code jobs', () => {
   const jobs = workflowJobs(read('relay.yml'));
   const code = jobs.filter((j) => isCodeJob(j.body));
-  assert.deepEqual(code.map((j) => j.name).sort(), ['checks', 'preview-open', 'production-smoke']);
+  assert.deepEqual(code.map((j) => j.name).sort(), ['checks', 'deploy', 'preview-open', 'production-smoke', 'suite']);
   for (const j of code) {
     assert.match(j.runsOn, /\bvars\.FACTORY_RUNS_ON\b(?!_)/, j.name);
     assert.doesNotMatch(j.runsOn, /FACTORY_RUNS_ON_/, j.name);

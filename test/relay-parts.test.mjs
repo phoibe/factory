@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 
-const PARTS = { state: 'statePart', pause: 'pausePart', launches: 'launchesPart', delivery: 'deliveryPart', watch: 'watchPart', events: 'eventsPart', takeover: 'takeoverPart', hunt: 'huntPart', 'docs-save': 'docsSavePart', 'answer-save': 'answerSavePart', 'agent-end': 'agentEndPart', frozen: 'frozenPart', suites: 'suitesPart' };
+const PARTS = { state: 'statePart', pause: 'pausePart', launches: 'launchesPart', delivery: 'deliveryPart', watch: 'watchPart', events: 'eventsPart', takeover: 'takeoverPart', hunt: 'huntPart', 'docs-save': 'docsSavePart', 'answer-save': 'answerSavePart', 'agent-end': 'agentEndPart', frozen: 'frozenPart', suites: 'suitesPart', suite: 'suitePart' };
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const lines = (f) => read(f).split('\n').length;
 
@@ -24,7 +24,7 @@ test('createRelay still returns the same functions', async () => {
   const { createRelay } = await import('../scripts/relay.mjs');
   const relay = createRelay({ gh: {}, repo: 'o/r', config: {} });
   assert.deepEqual(Object.keys(relay).sort(), ['handle', 'report', 'retrySoon', 'relaunchSoon', 'retryLaunches', 'dequeue', 'refill', 'release',
-    'fabrication', 'notifyWaiting', 'prodReport', 'deployFailed', 'releaseChecking', 'liveUrl', 'previewWait', 'docsSave', 'answerSave', 'outputs'].sort());
+    'fabrication', 'notifyWaiting', 'prodReport', 'deployFailed', 'releaseChecking', 'liveUrl', 'previewWait', 'docsSave', 'answerSave', 'suiteReport', 'deployReport', 'outputs'].sort());
 });
 
 test('every name defined at the top of a part is handed to the other parts', async () => {

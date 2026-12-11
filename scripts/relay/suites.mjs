@@ -17,8 +17,7 @@ const ownerOf = (repo) => String(repo || '').split('/')[0];
 // It never names the project: only « ce projet », the suites' own names and their workflow files.
 // The suite's name, file and branch come from the project (a workflow's `name:`): in the factory's own card they
 // carry no hidden note, no mention, no code span nor line of their own.
-const plainField = (value) => String(value ?? '').replace(/\s+/g, ' ').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/`/g, "'").replace(/@/g, '').trim();
+import { plainField } from './shared.mjs';
 
 export function alignBody(suites) {
   const list = (Array.isArray(suites) ? suites : []).map((s) => ({ ...s, name: plainField(s?.name), file: plainField(s?.file), branch: plainField(s?.branch) }));

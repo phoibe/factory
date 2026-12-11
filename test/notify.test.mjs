@@ -47,7 +47,7 @@ function setup({ items, events = {}, comments = {}, topic = 'secret-topic', fail
     updateComment: async (id, body) => { calls.push(['update', id, body]); for (const l of Object.values(comments)) { const c = l.find((x) => x.id === id); if (c) c.body = body; } },
   };
   const fetchImpl = async (url, init) => { posted.push(JSON.parse(init.body)); if (fail) throw new Error('down'); return { ok: true }; };
-  const relay = createRelay({ gh, repo: 'o/projet', config: { runner: 'claude-cloud', maxParallel: 2, stages: {}, review: { maxLoops: 3 } }, env: topic ? { NTFY_TOPIC: topic } : {}, fetchImpl, log: () => {} });
+  const relay = createRelay({ gh, repo: 'o/projet', config: { runner: 'claude-cloud', maxParallel: 2, stages: {}, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } }, env: topic ? { NTFY_TOPIC: topic } : {}, fetchImpl, log: () => {} });
   return { relay, calls, posted, comments };
 }
 

@@ -50,7 +50,7 @@ test('checks cancelled with no start time are a replaced run, not a hung test', 
     removeLabel: async () => { throw new Error('must not unlabel'); },
   };
   const msgs = [];
-  await createRelay({ gh, repo: 'r', config: { stages: {}, review: { maxLoops: 3 } }, env: {}, log: (m) => msgs.push(m) })
+  await createRelay({ gh, repo: 'r', config: { stages: {}, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } }, env: {}, log: (m) => msgs.push(m) })
     .report({ result: 'cancelled', pr: 10, sha: 'abc', started: null });
   assert.ok(msgs.some((m) => /replaced/.test(m)));
 });

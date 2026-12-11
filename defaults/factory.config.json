@@ -24,9 +24,12 @@
     "lint": true,
     "test": true,
     "build": true,
-    "a11y": true,
-    "e2e": true,
-    "audit": true
+    "a11y": false,
+    "e2e": false,
+    "audit": true,
+    "claudeMd": true,
+    "preview": false,
+    "liveCheck": false
   },
   "skills": {}
 }

@@ -24,7 +24,7 @@ test('en ouvrant « Paramètres », je vois les cinq choix et un bloc « Avancé
     assert.equal(await page.getByRole('checkbox', { name: 'Prendre une demande ouverte quand une place se libère' }).isVisible(), true);
     assert.equal(await page.getByLabel('Fonctionnalités construites en même temps').isVisible(), true);
     assert.equal(await advanced(page).evaluate((d) => d.open), false);
-    assert.match(await advanced(page).locator(':scope > summary').innerText(), /Avancé[\s\S]*Serveur de dev · \d+ contrôles? sur 7 · /);
+    assert.match(await advanced(page).locator(':scope > summary').innerText(), /Avancé[\s\S]*Serveur de dev · \d+ contrôles? sur 10 · /);
     assert.equal(await page.getByRole('group', { name: 'Moteur des agents' }).isVisible(), false);
   });
 });

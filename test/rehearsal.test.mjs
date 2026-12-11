@@ -10,7 +10,7 @@ import { L, AGENT_MARKER } from '../scripts/lib/labels.mjs';
 const base = {
   runner: 'claude-cloud', maxParallel: 2, autoPick: false,
   stages: { grilling: true, specReview: true, plan: true, tdd: true, review: true, designPass: true, screenshots: true, checks: true, acceptance: true },
-  review: { maxLoops: 3 },
+  review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true },
 };
 const healthy = (world) => assert.deepEqual(healthProblems(world), [], world.log.slice(-40).join('\n'));
 
@@ -126,7 +126,8 @@ test('rehearsal: a PR put in conflict by another merge is updated and still goes
 
 // Issue #706, criterion 6: A's merge moves main after B's green checks, which ran on a mix that no longer exists. B
 // is checked again on the new mix, then merged by the same « ok ».
-test('rehearsal: two features built together: the second is checked again on the mix, then goes live without a second « ok »', async () => {
+// Issue #790: one checks pass per PR and code version; the second feature is merged on its own green checks.
+test('rehearsal: two features built together: each goes live on its own green checks, without a second pass', async () => {
   const w = createWorld({ config: base, previews: true });
   const a = await w.owner.openIssue({ title: 'A', labels: [L.feature] });
   const b = await w.owner.openIssue({ title: 'B', labels: [L.feature] });
@@ -136,8 +137,7 @@ test('rehearsal: two features built together: the second is checked again on the
   await w.owner.say(pa, 'ok');
   await w.owner.say(pb, 'ok');
   const said = (n) => w.get(n).comments.map((c) => c.body).join('\n');
-  assert.match(said(pb), new RegExp(`La n° ${pa} a été intégrée depuis les derniers contrôles : je les relance sur le nouveau mélange`));
-  assert.doesNotMatch(said(pa), /depuis les derniers contrôles/);
+  for (const n of [pa, pb]) assert.doesNotMatch(said(n), /depuis les derniers contrôles/);
   for (const n of [pa, pb]) {
     assert.ok(w.get(n).merged_at, `PR #${n} merged`);
     assert.equal(w.get(n).comments.filter((c) => c.body.trim() === 'ok').length, 1, `one « ok » on PR #${n}`);

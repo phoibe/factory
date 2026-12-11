@@ -26,4 +26,4 @@ oublié, un nom trompeur) sont corrigées aussi, sans nouvelle revue ; les autre
 
 Dans la PR, la partie technique (en anglais) a une section `Code review` : `Blocking problems` (chaque problème confirmé, avec sa commande, ce
 qu'elle a affiché et ce qu'elle aurait dû afficher, ou le scénario, le critère, la règle ; puis ce qui l'a corrigé), `Remarks`
-(chaque remarque, `fixed` ou `not fixed`), `Rounds` (les tours d'un changement sensible) ; `none` quand une liste est vide.
+(chaque remarque, `fixed` ou `not fixed`), `Rounds` (les tours d'un changement concerné par `sensitive.md`) ; `none` quand une liste est vide.

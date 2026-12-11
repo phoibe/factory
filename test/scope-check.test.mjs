@@ -14,20 +14,21 @@ const SENSITIVE = 'connexion, codes, comptes, données personnelles, argent, par
 const AGENT = 'sous-agent neuf du rôle `think` (description `[role:think] [kind:scope-check] Vérification de portée`)';
 const build = flat('stages/build.md');
 const guide = flat('stages/sensitive.md');
-const step = between(guide, 'Vérification de portée, seulement si', 'Revue de sécurité, seulement si');
+const step = between(guide, 'Vérification de portée, seulement pour', 'Revue de sécurité, pour');
 
 test('build: the scope check comes after the code, before the final review; the security review stays after', () => {
   assert.ok(step, 'the scope check exists');
   assert.ok(build.indexOf('4. Code en TDD') < build.indexOf('stages/sensitive.md') && build.indexOf('stages/sensitive.md') < build.indexOf('5. Revue de code'));
   has(step, ['avant la relecture finale (étape 5)']);
-  has(guide, ["les numéros d'étape cités sont ceux de `build.md`"]);
+  has(guide, ["Les numéros d'étape cités sont ceux de `build.md`"]);
 });
 
-test('build: only for a sensitive subject (the list of the security review) or stock-market orders, judged on the real change', () => {
-  assert.ok(guide.split(SENSITIVE).length - 1 >= 2, 'the same list in the scope check and the security review');
-  has(step, [SENSITIVE, 'ordres de bourse', 'envoie, modifie ou annule un ordre', 'quantités, prix, moment, positions, et les données que ces calculs lisent',
-    "d'après ce que le diff modifie réellement, pas d'après le titre de la demande", "une retouche d'affichage ou de texte ne l'est pas",
-    'change le design ou la vision', 'Aucun réglage par projet', 'Demande non concernée : saute cette étape']);
+// Issue #790: the guide applies only to a sensitive project (its switch) whose change touches money, orders or secrets.
+test('build: only for a sensitive project whose change touches money, orders or secrets, judged on the real change', () => {
+  has(guide, ['"sensitive": true', "touche à l'argent, aux ordres", 'ou aux secrets', 'envoie, modifie ou annule un ordre',
+    'quantités, prix, moment, positions, et les données que ces calculs lisent', 'Sinon, ignore-le entièrement']);
+  has(step, ["d'après ce que le diff modifie réellement, pas d'après le titre de la demande", "une retouche d'affichage ou de texte ne l'est pas",
+    'change le design ou la vision', 'Demande non concernée : saute cette étape']);
 });
 
 test('build: a fresh review sub-agent looks outside the modified files and proves one precise fact, touching nothing real', () => {
@@ -56,7 +57,7 @@ test('bugfix: the same check after the fix and its test, before the review, judg
   const bug = flat('stages/bugfix.md');
   const s = between(guide, 'Correction de bug (`bugfix.md`)', 'Correction après recette');
   assert.ok(bug.indexOf('sensitive.md') < bug.indexOf('2. Une seule relecture finale'), 'pointed to between the fix and the review');
-  has(s, ['sujet sensible', 'ou aux ordres de bourse', "d'après ton analyse", 'ce que la correction modifie réellement', 'avant la relecture finale', AGENT,
+  has(s, ['la correction est concernée', "d'après ton analyse", 'ce que la correction modifie réellement', 'avant la relecture finale', AGENT,
     '« Portée vérifiée : … »', '« Portée non prouvée : … »', 'sans `factory:checks`', '`factory:blocked`', 'Les autres corrections de bugs ne changent pas']);
   assert.match(bug.slice(bug.indexOf('3. PR')), /portée non prouvée : pas de `factory:checks`/);
 });

@@ -46,7 +46,8 @@ export function launchesPart(ctx) {
       const file = await gh.request('GET', `/repos/${FACTORY_REPO}/contents/settings.json?ref=factory-runners`);
       if (file) settings = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
     } catch (e) { log(`models settings not read (${String(e.message || e).slice(0, 80)})`); }
-    const payload = { repo, issue, pr: pr || null, stage, factory: FACTORY_REPO, models: payloadModels(settings), ...(attachments.length ? { attachments } : {}), ...extra };
+    // Issue #790: a sensitive project (money, orders, personal data, secrets) sends the agent to sensitive.md.
+    const payload = { repo, issue, pr: pr || null, stage, factory: FACTORY_REPO, models: payloadModels(settings), ...(config.sensitive === true ? { sensitive: true } : {}), ...(attachments.length ? { attachments } : {}), ...extra };
     log(`fire ${stage} ${JSON.stringify(payload)}`);
     const fail = async (message, error) => {
       for (const n of targets) await gh.removeLabel(n, L.running);

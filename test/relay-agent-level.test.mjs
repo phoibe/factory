@@ -5,7 +5,7 @@ import { L } from '../scripts/lib/labels.mjs';
 import { RateLimited } from '../scripts/lib/ratelimit.mjs';
 
 // Issue #735: the dispatched run of the « GitHub Actions » engine says which rights level the agent job gets.
-const config = { runner: 'github-actions', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
+const config = { runner: 'github-actions', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const quiet = () => {};
 function fakeGh(issues = [], { fail } = {}) {
   const reads = [];

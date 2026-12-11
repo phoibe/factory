@@ -8,7 +8,7 @@ import { RateLimited } from '../scripts/lib/ratelimit.mjs';
 import { copyMarker, copiedMarker, TAKEN, ALREADY, COPY_FAILED, COPY_REFUSED, copyBody, takeoverPart } from '../scripts/relay/takeover.mjs';
 import { github } from '../scripts/lib/github.mjs';
 
-const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
+const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
 const payloadOf = (body) => JSON.parse(JSON.parse(body).text.split('\n\n').slice(1).join('\n\n'));
 const BODY = 'Texte ![i](https://x/i.png) [l](https://x)\n<!-- factory-agent --><!-- factory-split --><!-- autre -->';

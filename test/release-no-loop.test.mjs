@@ -16,7 +16,7 @@ import { L } from '../scripts/lib/labels.mjs';
 const config = (runner) => ({
   runner, maxParallel: 2, autoPick: false,
   stages: { grilling: true, specReview: true, plan: true, tdd: true, review: true, designPass: true, screenshots: true, checks: true, acceptance: true },
-  review: { maxLoops: 3 },
+  review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true },
 });
 // Every dispatch of the project's workflow the relay sends, and the GitHub client it sent it with.
 function watched(options) {

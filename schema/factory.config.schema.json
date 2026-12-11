@@ -14,7 +14,18 @@
     "autoPick": { "type": "boolean", "description": "Piocher automatiquement dans les fiches existantes quand des places sont libres" },
     "stack": { "type": "string", "description": "Stack technique par défaut" },
     "siteUrl": { "type": "string", "pattern": "^https://\\S+$", "description": "Adresse du site en ligne" },
-    "production": { "enum": ["auto", "approval", "external"], "description": "Mise en production : automatique, sur accord du propriétaire (bouton « Mise en production »), ou externe (faite hors de la factory, qui s'arrête au merge). Absent : selon la fiche stack." },
+    "production": { "enum": ["auto", "approval", "external"], "description": "Mise en production : automatique, ou sur accord du propriétaire (bouton « Mise en production » : numéro de version, suite complète verte, tag). « external » (ancien mode) est lu comme « approval ». Absent : selon la fiche stack." },
+    "sensitive": { "type": "boolean", "default": false, "description": "Projet sensible (argent, ordres, données personnelles, secrets) : mise en production sur accord imposée, suite complète verte sur la version exacte avant tout déploiement, règles de sensitive.md pour l'agent." },
+    "commands": {
+      "type": "object",
+      "description": "Commandes du projet : contrôles rapides (chaque PR, à la place de typecheck, lint, test et build), suite complète (avant une mise en production ou à la demande), déployer (reçoit le numéro de version en $1 et FACTORY_VERSION).",
+      "properties": {
+        "quick": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" },
+        "full": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" },
+        "deploy": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" }
+      },
+      "additionalProperties": false
+    },
     "stages": {
       "type": "object",
       "properties": {
@@ -29,7 +40,10 @@
       "type": "object",
       "properties": {
         "typecheck": { "type": "boolean" }, "lint": { "type": "boolean" }, "test": { "type": "boolean" },
-        "build": { "type": "boolean" }, "a11y": { "type": "boolean" }, "e2e": { "type": "boolean" }, "audit": { "type": "boolean" }
+        "build": { "type": "boolean" }, "a11y": { "type": "boolean" }, "e2e": { "type": "boolean" }, "audit": { "type": "boolean" },
+        "claudeMd": { "type": "boolean", "description": "CLAUDE.md de 300 lignes au plus" },
+        "preview": { "type": "boolean", "description": "Vérification de la preview avant la recette" },
+        "liveCheck": { "type": "boolean", "description": "Vérification du site après la mise en production, avec retour arrière automatique" }
       },
       "additionalProperties": false
     },
@@ -46,15 +60,6 @@
         "required": ["label", "command"],
         "additionalProperties": false
       }
-    },
-    "noEffectPaths": {
-      "type": "array",
-      "description": "Dossiers ou fichiers sans effet sur les contrôles, un par entrée : si seuls eux ont changé sur la branche cible depuis les contrôles verts d'une modification, elle est intégrée sans les relancer. Les fichiers de la factory, le glossaire et les décisions sont déjà compris.",
-      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
-    },
-    "checksReadDocs": {
-      "type": "boolean",
-      "description": "Les tests du projet lisent le glossaire et les décisions : une modification de ces fichiers relance les contrôles."
     },
     "skills": {
       "type": "object",

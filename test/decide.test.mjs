@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { decide, isApproval, isDrop, afterChecks } from '../scripts/lib/decide.mjs';
 import { L, closeReason } from '../scripts/lib/labels.mjs';
 
-const config = { maxParallel: 2, stages: { grilling: true, acceptance: true, screenshots: true }, review: { maxLoops: 3 } };
+const config = { maxParallel: 2, stages: { grilling: true, acceptance: true, screenshots: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const ctx = { inFlight: 0, lockFresh: false };
 const ev = (o) => ({ kind: 'issue', event: 'issue_comment', action: 'created', number: 1, labels: [], text: '', fromOwner: true, fromAgent: false, ...o });
 

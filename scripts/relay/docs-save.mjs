@@ -5,7 +5,6 @@
 // or refuses, says why on the card and blocks it.
 import { execFileSync } from 'node:child_process';
 import { L, NOTHING_TO_TEST_MARKER } from '../lib/labels.mjs';
-import { workBranch } from '../lib/config-core.mjs';
 import { visibleText } from '../lib/trust.mjs';
 import { saveKind, saveProblems, assetProblems, isImageBytes, isBundleFile } from '../lib/docs-save.mjs';
 import { markGitHubDown } from '../lib/ratelimit.mjs';
@@ -59,7 +58,7 @@ export function docsSavePart(ctx) {
     if (!kind) { log(`docs save: ${JSON.stringify(String(branch))} is not a branch the factory saves for #${issue} at stage ${JSON.stringify(String(stage))}`); return { saved: false, refused: [] }; }
     const git = (...args) => execFileSync('git', [...SAFE, ...args], { cwd: workDir, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...gitEnv }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).toString();
     const def = (await gh.getRepo())?.default_branch || 'main';
-    const target = workBranch(config.production, def);
+    const target = def;
     git('init', '-q', '--bare', '.');
     // The project first: a failure here is taken for GitHub's (markGitHubDown), so the job ends on its rate limit step
     // and the tick re-runs it (nothing was written yet).

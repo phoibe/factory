@@ -13,7 +13,7 @@ import { markGitHubDown } from '../scripts/lib/ratelimit.mjs';
 const base = {
   runner: 'claude-cloud', maxParallel: 2, autoPick: false,
   stages: { grilling: true, specReview: true, plan: true, tdd: true, review: true, designPass: true, screenshots: true, checks: true, acceptance: true },
-  review: { maxLoops: 3 },
+  review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true },
 };
 const MIN = 60_000;
 

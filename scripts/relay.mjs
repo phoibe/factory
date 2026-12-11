@@ -5,6 +5,8 @@
 //   node scripts/relay.mjs release            (end of an Actions agent run: PAYLOAD env)
 //   node scripts/relay.mjs docs-save --bundle <file> --branch <name>   (documents of a « Préparer » run: PAYLOAD env)
 //   node scripts/relay.mjs answer-save --dir <folder>                    (answer of a « Répondre » run: PAYLOAD env)
+//   node scripts/relay.mjs suite-report --sha <sha> --result success|failure [--transient true]
+//   node scripts/relay.mjs deploy-report --result success|failure          (the deploy job's end: DEPLOY env)
 import { appendFileSync, readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -30,18 +32,19 @@ import { answerSavePart } from './relay/answer-save.mjs';
 import { agentEndPart } from './relay/agent-end.mjs';
 import { frozenPart } from './relay/frozen.mjs';
 import { suitesPart } from './relay/suites.mjs';
+import { suitePart } from './relay/suite.mjs';
 import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
-export { LOCK_MINUTES, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BRANCH_UPDATES, branchUpdates, IDLE_MINUTES, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, rateLimitHandled, redoOf, isLiveEnv, linkedIssue, vercelPreview, isDocFile } from './relay/shared.mjs';
+export { LOCK_MINUTES, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, branchUpdates, IDLE_MINUTES, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, rateLimitHandled, redoOf, isLiveEnv, linkedIssue, vercelPreview, isDocFile } from './relay/shared.mjs';
 import { eventFromPayload, strangerMessage } from './relay/events.mjs';
 export { eventFromPayload, strangerMessage };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const ctx = { gh, repo, config, env, fetchImpl, now, log, sleep };
-  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart, frozenPart, suitesPart]) Object.assign(ctx, part(ctx));
-  const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, answerSave, outputs } = ctx;
-  return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, answerSave, outputs };
+  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart, frozenPart, suitesPart, suitePart]) Object.assign(ctx, part(ctx));
+  const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, answerSave, suiteReport, deployReport, outputs } = ctx;
+  return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, answerSave, suiteReport: refilling(suiteReport), deployReport: refilling(deployReport), outputs };
 }
 
 // The smoke check's result file (smoke.mjs --out). A missing or broken file means the check could not run.
@@ -189,12 +192,20 @@ async function main() {
     const dir = arg('dir') || '.';
     const git = (args) => execFileSync('git', args, { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
     await withLock(gh.queueLock, () => relay.prodReport({ pr: Number(check.pr), sha: check.sha, url: fromJobOutput(arg('url')), ...res, runId: process.env.GITHUB_RUN_ID, git, redo: check.redo || null, release: check.release || null }));
+  } else if (command === 'suite-report') {
+    // The end of the « Suite complète » job (issue #790): its verdict on the commit it ran on.
+    await withLock(gh.queueLock, () => relay.suiteReport({ sha: arg('sha'), result: arg('result'), transient: arg('transient') === 'true', runId: process.env.GITHUB_RUN_ID }));
+  } else if (command === 'deploy-report') {
+    // The end of the project's « Déployer » command (issue #790), which got the version of a release.
+    let deploy = {};
+    try { deploy = JSON.parse(fromJobOutput(process.env.DEPLOY) || '{}') || {}; } catch { /* nothing to report */ }
+    await withLock(gh.queueLock, () => relay.deployReport({ release: deploy.release, version: deploy.version, sha: deploy.sha, result: arg('result'), runId: process.env.GITHUB_RUN_ID }));
   } else if (command === 'dequeue') {
     await withLock(gh.queueLock, () => relay.dequeue());
   } else {
     throw new Error(`unknown command ${command}`);
   }
-  writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', heads: '', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', ...checksOutputs(config), ...relay.outputs });
+  writeOutputs({ checks: 'false', agent: 'false', agentLevel: '', heads: '', pr: '', payload: '', preview: '', production: '', previewSha: '', productionSha: '', releaseIssue: '', suite: '', deploy: '', ...checksOutputs(config), ...relay.outputs, ...(relay.outputs.deploy ? { deploy: toJobOutput(relay.outputs.deploy) } : {}) });
 }
 
 // What the checks job reads from the decide job: its passes' limit, its backstop, and (issue #740) whether it reserves

@@ -11,7 +11,7 @@ const MIN = 60_000;
 const T0 = Date.parse('2026-11-28T14:30:00Z');
 const UNTIL = Date.parse('2026-11-28T17:00:00Z');
 const iso = (t) => new Date(t).toISOString();
-const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true, checks: true }, review: { maxLoops: 3 } };
+const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true, checks: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
 const quiet = () => {};
 const payloadOf = (body) => JSON.parse(JSON.parse(body).text.split('\n\n').slice(1).join('\n\n'));

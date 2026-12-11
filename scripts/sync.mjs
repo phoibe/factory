@@ -5,9 +5,9 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveConfig, enabledSkills, parseRawConfig } from './lib/config.mjs';
-import { workBranch } from './lib/config-core.mjs';
 import { hookCommand } from '../agent/scripts/run-root.mjs';
 import { syncFingerprint } from './lib/fingerprint.mjs';
+import { effectiveProduction } from './lib/config-core.mjs';
 
 const FACTORY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STAGE_LABELS = {
@@ -119,8 +119,10 @@ export function sync({ projectDir, factoryDir = FACTORY_DIR }) {
   }
 
   const vars = {
-    // The branch the agent starts from and opens its PRs against: preprod on « Sur mon accord », main otherwise.
-    base: workBranch(config.production, 'main'),
+    // Whether the project releases on the owner's approval (issue #790): the changelog entries then wait in changelog.d.
+    production: effectiveProduction(config, null) === 'approval' ? 'sur mon accord' : 'automatique',
+    // The branch the agent starts from and opens its PRs against: always main since issue #790 (no preprod any more).
+    base: 'main',
     stack: config.stack,
     maxLoops: config.review.maxLoops,
     stages: Object.entries(config.stages).map(([k, on]) => `${STAGE_LABELS[k]} ${on ? '✅' : '❌'}`).join(', '),

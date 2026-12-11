@@ -70,17 +70,9 @@ test('a failed publication with nothing missing is still « à jour »', () => {
   assert.equal(gapView({ ...base, deployments: [dep(1, 'a'), dep(2, 'b')], statusesById: { 1: st('success'), 2: st('failure') } }).kind, 'ok');
 });
 
-test('external production: « version inconnue » with a reason', () => {
-  const v = gapView({ ...base, mode: 'external' });
-  assert.equal(v.kind, 'unknown');
-  assert.equal(v.text, 'En ligne : version inconnue');
-  assert.match(v.why, /hors de la factory/);
-  assert.match(v.why, /étiquette de version/);
-});
-
 // Issue #372: the version tag the site publishes (read by the relay into refs/factory/live) says what is live.
-test('external production with a version tag: « à jour », or the validated changes the tag lacks', () => {
-  const ext = { ...base, mode: 'external', deployments: [], statusesById: {}, tagSha: 'a' };
+test('a site without live deployments, with a version tag: « à jour », or the validated changes the tag lacks', () => {
+  const ext = { ...base, deployments: [], statusesById: {}, tagSha: 'a' };
   assert.equal(gapView(ext).text, 'En ligne : à jour');
   const v = gapView({ ...ext, pulls: [pr(111, 's1', '2026-11-08T10:00:00Z')], aheadShas: new Set(['s1']) });
   assert.equal(v.kind, 'gap');
@@ -97,7 +89,7 @@ test('a silent host with a version tag shows the gap too; without one, « versio
 });
 
 test('a version tag never hides GitHub not answering, nor a truncated compare', () => {
-  const ext = { ...base, mode: 'external', deployments: [], tagSha: 'a' };
+  const ext = { ...base, deployments: [], tagSha: 'a' };
   assert.match(gapView({ ...ext, error: true }).why, /GitHub/);
   assert.equal(gapView({ ...ext, truncated: true }).kind, 'unknown');
 });
@@ -118,8 +110,8 @@ test('GitHub not answering gives « version inconnue », never a stale « à jou
   assert.match(v.why, /GitHub/);
 });
 
-test('an external project without any site (a tool, a library) shows nothing', () => {
-  assert.equal(gapView({ ...base, mode: 'external', hasSite: false, deployments: [] }).kind, 'none');
+test('a project without any site (a tool, a library) shows nothing', () => {
+  assert.equal(gapView({ ...base, hasSite: false, deployments: [] }).kind, 'none');
 });
 
 test('a truncated compare never says « à jour »: the newest merges may be missing', () => {

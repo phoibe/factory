@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
 const build = () => read('agent/stages/build.md');
-const rule = () => (build().match(/\*\*« Tests robustes »\*\*.*?(?=\*\*Sujet sensible)/) || [''])[0];
+const rule = () => (build().match(/\*\*« Tests robustes »\*\*.*?(?=\*\*Projet sensible)/) || [''])[0];
 
 test('build.md states the « Tests robustes » rule in step 4', () => {
   assert.match(build(), /4\. \*\*Code en TDD\*\*.*\*\*« Tests robustes »\*\*.* 5\. \*\*Revue de code\*\*/);

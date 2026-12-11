@@ -1,8 +1,7 @@
-// Issue #779: when the target branch of a green PR moved since its checks, the merge reads what changed there. If
-// every changed file is « sans effet sur les contrôles » (what the factory installs, the glossary and decisions, and
-// the folders the project adds in its Règles), the PR is merged on its green checks; otherwise they run again, and
-// the reason is said. In doubt, the checks run. Pure helpers.
-import { noEffectPath } from './config-core.mjs';
+import { readChecked } from './checked.mjs';
+
+// What the factory installs in a project, and the documents it merges alone. Pure helpers.
+// Issue #790: a push that only brings these files to a green PR keeps it green (scripts/relay/events.mjs stillGreen).
 
 // All that scripts/sync.mjs writes in a project besides factory.config.json.
 export const FACTORY_FILES = ['.factory/', '.claude/skills/', '.claude/settings.json', '.claude/settings.local.json', '.github/ISSUE_TEMPLATE/feature.yml'];
@@ -14,47 +13,27 @@ export const COMPARE_MAX_FILES = 300;
 // Files a documentation PR may carry: the glossary and the decision records, nothing else.
 export const isDocFile = (f) => /^(GLOSSARY(-MAP)?\.md|docs\/adr\/[^/]+\.md)$/.test(f);
 
-export function noEffectFile(path, { paths = [], checksReadDocs = false } = {}) {
+export const isFactoryFile = (path) => {
   const f = String(path || '');
-  if (!f || f === CONFIG_FILE) return false;
-  if (FACTORY_FILES.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p))) return true;
-  if (isDocFile(f)) return !checksReadDocs;
-  return (paths || []).some((line) => {
-    const p = noEffectPath(line);
-    return p !== '' && (f === p || f.startsWith(`${p}/`));
-  });
+  return FACTORY_FILES.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
+};
+
+// A comparison from the green commit to the new head, read in full (ahead, every commit read, files under the cap),
+// that only touches the factory's own files. In doubt: false, and the checks run.
+export function onlyFactoryFiles(compare) {
+  if (!compare || compare.status !== 'ahead' || !Array.isArray(compare.commits) || !Array.isArray(compare.files)) return false;
+  if (compare.commits.length !== compare.total_commits || compare.files.length >= COMPARE_MAX_FILES || !compare.files.length) return false;
+  return compare.files.flatMap((f) => [f?.filename, f?.previous_filename].filter(Boolean)).every(isFactoryFile);
 }
 
-// The requests merged on the target: « … (#12) » at the end of a commit's first line. Merge commits (« bring main
-// into preprod ») are skipped: the commits they bring are listed in the comparison on their own.
-export function requestsOf(commits) {
-  const out = new Set();
-  for (const c of commits || []) {
-    if ((c?.parents?.length || 0) >= 2) continue;
-    const m = /\(#(\d+)\)\s*$/.exec(String(c?.commit?.message || '').split('\n')[0]);
-    if (m) out.add(Number(m[1]));
-  }
-  return [...out].sort((a, b) => a - b);
-}
-
-const namesOf = (files) => (files || []).flatMap((f) => [f?.filename, f?.previous_filename].filter(Boolean));
-// A comparison read in full: ahead of the tested commit (not a rewritten history), every commit read, files under the cap.
-function readable(compare) {
-  return Boolean(compare) && compare.status === 'ahead' && Array.isArray(compare.commits) && Array.isArray(compare.files)
-    && compare.commits.length === compare.total_commits && compare.files.length < COMPARE_MAX_FILES;
-}
-
-export function mixReason(compare) {
-  if (!readable(compare)) return { kind: 'unreadable' };
-  if (namesOf(compare.files).includes(CONFIG_FILE)) return { kind: 'settings' };
-  const prs = requestsOf(compare.commits);
-  return prs.length ? { kind: 'requests', prs } : { kind: 'outside' };
-}
-
-export function mixVerdict(compare, settings = {}) {
-  if (readable(compare)) {
-    const names = namesOf(compare.files);
-    if (names.every((f) => noEffectFile(f, settings || {}))) return { merge: true };
-  }
-  return { merge: false, why: mixReason(compare) };
+// Whether a PR's green checks still stand for its head: same commit, or a head that only adds the factory's own files
+// to it, read in full. In doubt (unreadable, rewritten history), false: the checks run. `readChecked` gives the note.
+export async function stillGreen(gh, pr, log = () => {}) {
+  const note = readChecked(pr?.body);
+  const head = pr?.head?.sha;
+  if (!note?.sha || !head) return false;
+  if (note.sha === head) return true;
+  if (!gh.compareAll) return false;
+  const compare = await gh.compareAll(note.sha, head).catch((e) => { log(`PR #${pr.number}: ${e.message || e}, checks again`); return null; });
+  return onlyFactoryFiles(compare);
 }

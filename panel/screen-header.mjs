@@ -1,6 +1,7 @@
 import { changeTitles, fromBase64, phoneLink, productionRequest, releaseButton, siteLink, stableRequest, stableView, versioned } from './lib.mjs';
 import { gapView, deploymentState, isLiveEnv, tagged } from './production.mjs';
 import { effectiveProduction } from './config-core.mjs';
+import { nextVersion } from './suite-line.mjs';
 import { errorText } from './errors.mjs';
 import { parisMidnight, runsToday, runsText } from './runs.mjs';
 import { parseStack, inlineParts, stackDate, frenchSpaces, deliveryOf, STACK_FILE } from './stack.mjs';
@@ -70,11 +71,10 @@ export async function refreshRuns() {
 }
 
 // ---- How the project goes to production, read in its stack sheet (STACK.md, « Mise en production ») ----------------
-// A project that never chose its mode follows the sheet: « Manuelle » (a merge deploys nothing, Pulsar Wheel) means
-// « Externe ». The mode in force shows under the project name when it is external, and is pre-selected in the settings.
+// A project that never chose its mode follows the sheet: « Manuelle » (a merge deploys nothing) means « Sur mon accord »
+// (issue #790), pre-selected in the settings.
 export function drawSub() {
-  const manual = effectiveProduction(app.current.config, app.current.delivery) === 'external';
-  $('project-sub').textContent = `${app.current.repo.private ? 'Privé' : 'Public'} · ${app.current.config.maxParallel} en parallèle${manual ? ' · Mise en production externe' : ''}`;
+  $('project-sub').textContent = `${app.current.repo.private ? 'Privé' : 'Public'} · ${app.current.config.maxParallel} en parallèle`;
 }
 export async function loadDelivery(project) {
   // A failed read keeps the mode known from the last visit; only a missing sheet (404, null) forgets it.
@@ -129,7 +129,7 @@ async function readGap(force) {
   let view;
   try {
     // A preview deployment is created on every push: read a wide page, or the live ones may all be pushed out of it.
-    const deployments = mode === 'external' ? [] : (await cachedGet(`/repos/${repo}/deployments?per_page=100`)).data || []; // one page: newest first: the live ones are among the latest 100 (see above)
+    const deployments = (await cachedGet(`/repos/${repo}/deployments?per_page=100`)).data || []; // one page: newest first: the live ones are among the latest 100 (see above)
     const statusesById = {};
     const live = deployments.filter((d) => isLiveEnv(d.environment))
       .sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 10);
@@ -146,8 +146,7 @@ async function readGap(force) {
     let pulls = [];
     let truncated = false;
     if (liveSha) {
-      const preprod = mode === 'approval' && await cachedGet(`/repos/${repo}/git/ref/heads/preprod`).catch((e) => { if (e?.rateLimited) throw e; return null; });
-      const branch = preprod ? 'preprod' : project.repo.default_branch || 'main';
+      const branch = project.repo.default_branch || 'main';
       const [cmp, prs] = await Promise.all([
         cachedGet(`/repos/${repo}/compare/${liveSha}...${encodeURIComponent(branch)}`),
         cachedGet(`/repos/${repo}/pulls?state=closed&base=${encodeURIComponent(branch)}&sort=updated&direction=desc&per_page=50`), // one page: a full page whose oldest merge is not live yet makes the gap unknown (below)
@@ -221,8 +220,8 @@ const AWAITING = 'factory:awaiting-production';
 // `sent`: changes already asked for (key → time), hidden from the count until the relay takes their label off. Forgotten
 // after 5 minutes, so that a release the relay could not do shows its changes again.
 const SENT_MS = 5 * 60_000;
-// `changelog`: the project's versioned CHANGELOG as preprod holds it ({ text, last, files: its entry files' count }), or null: then the dialog asks for
-// a version number, which the relay writes into it and tags (Pulsar alignment).
+// `changelog`: the project's versioned CHANGELOG as main holds it ({ text, last, files: its entry files' count }), or null.
+// The dialog always asks for a version number (issue #790): the relay tags it, and cuts the CHANGELOG when there is one.
 const release = { repo: null, pending: [], sent: new Map(), changelog: null };
 const wasSent = (key) => Date.now() - (release.sent.get(key) || 0) < SENT_MS;
 // Issue #671: a waiting change is named by the request it delivers (read from the board when it knows it), never by
@@ -232,33 +231,33 @@ const awaitingOf = (repo, list) => (list || []).filter((i) => (i.labels || []).s
   .sort((a, b) => Date.parse(a.pull_request?.merged_at || a.closed_at || 0) - Date.parse(b.pull_request?.merged_at || b.closed_at || 0));
 export async function refreshRelease() {
   const repo = app.current.repo.full_name;
-  if (app.current.config.production !== 'approval') { release.pending = []; return drawRelease(); }
+  if (effectiveProduction(app.current.config, app.current.delivery) !== 'approval') { release.pending = []; return drawRelease(); }
   const res = await cachedGet(`/repos/${repo}/issues?state=closed&labels=${encodeURIComponent(AWAITING)}&per_page=100`); // one page: this list only names the changes; the relay releases every waiting one (listAwaiting reads all pages)
   if (app.current.repo.full_name !== repo) return;
   release.repo = repo;
   release.pending = awaitingOf(repo, res.data);
-  release.changelog = release.pending.length ? await versionedChangelog(repo) : null;
+  release.changelog = release.pending.length ? await versionedChangelog(repo, app.current.repo.default_branch || 'main') : null;
   if (app.current.repo.full_name !== repo) return;
   drawRelease();
 }
-async function versionedChangelog(repo) {
+async function versionedChangelog(repo, ref) {
   for (const path of CHANGELOG_PATHS) {
-    const res = await cachedGet(`/repos/${repo}/contents/${path}?ref=preprod`).catch(() => null);
+    const res = await cachedGet(`/repos/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`).catch(() => null);
     const text = res?.data?.content ? fromBase64(res.data.content) : null;
     const log = readChangelog(text);
-    if (log) return { text, last: log.last, files: await entryFileCount(repo, path) };
+    if (log) return { text, last: log.last, files: await entryFileCount(repo, path, ref) };
   }
   return null;
 }
-// Issue #701: the changelog entry files waiting beside the CHANGELOG on preprod, counted by name (none read), so that
+// Issue #701: the changelog entry files waiting beside the CHANGELOG on main, counted by name (none read), so that
 // an empty « Non publié » with an entry file is accepted here as the relay will.
-async function entryFileCount(repo, path) {
-  const res = await cachedGet(`/repos/${repo}/contents/${entriesDir(path)}?ref=preprod`).catch(() => null);
+async function entryFileCount(repo, path, ref) {
+  const res = await cachedGet(`/repos/${repo}/contents/${entriesDir(path)}?ref=${encodeURIComponent(ref)}`).catch(() => null);
   return Array.isArray(res?.data) ? res.data.filter((f) => f?.type === 'file' && isEntryFile(f.name)).length : 0;
 }
 export function drawRelease() {
   const btn = $('release');
-  const on = app.current?.config.production === 'approval';
+  const on = Boolean(app.current) && effectiveProduction(app.current.config, app.current.delivery) === 'approval';
   btn.hidden = !on;
   placeNewFeature();
   if (!on) return;
@@ -286,20 +285,24 @@ $('release').addEventListener('click', () => {
   $('release-error').hidden = true;
   $('release-list').replaceChildren(...named(release.pending).map((p) => el('li', {}, p.title)));
   const log = release.repo === app.current.repo.full_name ? release.changelog : null;
-  $('release-version').hidden = !log;
   $('release-version-input').value = '';
+  // The next number offered as an example (issue #790): never filled in: the owner always types it.
+  $('release-version-input').placeholder = `ex. ${nextVersion(log?.last)}`;
   $('release-version-hint').textContent = log?.last ? `Dernière version : ${log.last}` : '';
+  $('release-version-hint').hidden = !log?.last;
   $('release-dialog').showModal();
 });
 $('release-cancel').addEventListener('click', () => $('release-dialog').close());
 $('release-confirm').addEventListener('click', async () => {
   const btn = $('release-confirm');
   if (btn.disabled) return;
-  // A versioned project: the number is always given, never deduced; checked here as the relay will.
-  const log = $('release-version').hidden ? null : release.changelog;
+  // The number is always given, never deduced (issue #790); checked here as the relay will.
+  const log = release.repo === app.current.repo.full_name ? release.changelog : null;
   // A phone keyboard may only offer the comma: « 0,18,0 » reads as « 0.18.0 ».
-  const version = log ? $('release-version-input').value.trim().replace(/,/g, '.') : null;
-  const problem = log ? (version ? versionProblem(log.text, version, log.files) : 'Indiquez le numéro de version.') : null;
+  const version = $('release-version-input').value.trim().replace(/,/g, '.');
+  const problem = !version ? 'Indiquez le numéro de version.'
+    : log ? versionProblem(log.text, version, log.files)
+      : /^\d+\.\d+\.\d+$/.test(version) ? null : 'le numéro de version s\'écrit comme 1.4.0.';
   if (problem) {
     $('release-error').textContent = problem.charAt(0).toUpperCase() + problem.slice(1);
     $('release-error').hidden = false;
@@ -326,19 +329,12 @@ $('release-confirm').addEventListener('click', async () => {
     btn.textContent = 'Confirmer';
   }
 });
-// Switching to « sur mon accord » creates the branch the host will publish, on what is live now (main). Switching
-// back to « automatique » sends what was waiting at once: otherwise it would stay stuck with no button.
+// Switching to « sur mon accord » creates nothing: everything is merged into main and waits for its tag (issue #790).
+// Switching back to « automatique » sends what was waiting at once: otherwise it would stay stuck with no button.
 async function productionModeChanged(was, now) {
   if (was === now) return 0;
   const repo = app.current.repo.full_name;
   if (now === 'approval') {
-    // Validated changes now wait on preprod, started from main (the relay creates it too if this fails).
-    const main = app.current.repo.default_branch || 'main';
-    const has = await api(`/repos/${repo}/git/ref/heads/preprod`).catch(() => null);
-    if (!has?.object?.sha) {
-      const sha = (await api(`/repos/${repo}/git/ref/heads/${encodeURIComponent(main)}`).catch(() => null))?.object?.sha;
-      if (sha) await api(`/repos/${repo}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/preprod', sha }) }).catch(() => {});
-    }
     await refreshRelease().catch(() => {});
     return 0;
   }

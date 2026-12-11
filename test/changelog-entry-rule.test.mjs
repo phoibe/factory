@@ -20,7 +20,9 @@ test('the entry file holds only subheadings and entries, never a « ## [ » line
 test('the rule only applies on approval with a « Non publié » / Unreleased section, and project rules come first', () => {
   const r = rule().replace(/\s+/g, ' ');
   assert.match(r, /`## \[Non publié\]` ou `## \[Unreleased\]`/);
-  assert.match(render(r, { base: 'preprod' }), /sur mon accord[^.]*`preprod`/);
+  // Issue #790: no preprod any more; the rendered rule says the project's own mode.
+  assert.match(render(r, { production: 'sur mon accord' }), /« sur mon accord » \(ici : sur mon accord\)/);
+  assert.doesNotMatch(r, /preprod/);
   // Issue #788: every request adds its entry where the project keeps a CHANGELOG; a project without one gets none.
   assert.match(r, /Dans tout autre projet qui en tient un, écris dans le CHANGELOG lui-même/);
   assert.match(r, /un projet sans CHANGELOG n'en reçoit pas/);

@@ -6,7 +6,6 @@
   "autoPick": true,
   "maxQuestions": 2,
   "checksMinutes": 30,
-  "checksReadDocs": true,
   "stack": "JavaScript sans dépendance (modules Node.js et navigateur), tests intégrés node --test, GitHub Actions et GitHub Pages pour le panneau",
   "stages": {
     "grilling": true,

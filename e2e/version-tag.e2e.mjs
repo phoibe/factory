@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { withPanel } from './fixture.mjs';
 
 const site = { homepages: { 'o/r': 'https://r.example' } };
-const external = { ...site, config: { production: 'external' } };
+const external = { ...site, config: {} }; // a host that tells GitHub nothing: the site's version tag says what is live
 const pr = (number, title, sha, mergedAt, closes) => ({ number, title, merge_commit_sha: sha, merged_at: mergedAt, head: { ref: `claude/issue-${closes}-x` }, body: `Closes #${closes}` });
 
-test('sur un projet en mise en ligne externe, après une mise en ligne, le texte sous le nom passe à « En ligne : à jour »', async () => {
+test('sur un projet dont l\'hébergeur ne prévient pas GitHub, après une mise en ligne, le texte sous le nom passe à « En ligne : à jour »', async () => {
   await withPanel({ ...external, deploy: { deployments: [], liveRef: 'a', compare: { commits: [] }, pulls: [pr(111, 'Ajout du mode sombre', 's1', '2026-11-08T10:00:00Z', 11)] } }, async ({ page, url }) => {
     await page.goto(url);
     await page.locator('#prod-gap', { hasText: 'En ligne : à jour' }).waitFor();

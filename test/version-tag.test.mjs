@@ -19,11 +19,11 @@ test('a bare commit id (factory-version.txt) is a tag; anything else is not', ()
 });
 
 test('only projects with a site whose host says nothing need the tag', () => {
-  assert.equal(tagConcerned({ mode: 'external', site: 'https://p.example', liveEnvs: [] }), true);
-  assert.equal(tagConcerned({ mode: 'auto', site: 'https://p.example', liveEnvs: ['Preview'] }), true);
-  assert.equal(tagConcerned({ mode: 'auto', site: 'https://p.example', liveEnvs: ['Production'] }), false);
-  assert.equal(tagConcerned({ mode: 'external', site: null, liveEnvs: [] }), false);
-  assert.equal(tagConcerned({ mode: 'auto', site: null, liveEnvs: [] }), false);
+  assert.equal(tagConcerned({ site: 'https://p.example', liveEnvs: [] }), true);
+  assert.equal(tagConcerned({ site: 'https://p.example', liveEnvs: ['Preview'] }), true);
+  assert.equal(tagConcerned({ site: 'https://p.example', liveEnvs: ['Production'] }), false);
+  assert.equal(tagConcerned({ site: null, liveEnvs: [] }), false);
+  assert.equal(tagConcerned({ site: null, liveEnvs: [] }), false);
 });
 
 const page = (body, ok = true) => ({ ok, text: async () => body });

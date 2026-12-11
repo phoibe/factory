@@ -25,11 +25,11 @@ export function notes(subjects) {
 export const SOAK_MS = 60 * 60_000;
 
 // The factory repository runs main itself (the scout). Main becomes stable on its own once its newest change has
-// run an hour there, its tests are green and nothing went wrong on the factory's own cards meanwhile.
-export function readyToPromote({ ahead, lastCommitAt, mainGreen, troubles = [], now = Date.now() }) {
+// run an hour there and nothing went wrong on the factory's own cards meanwhile; its tests run just before the promotion
+// (stable.yml), never again after each merge (issue #790).
+export function readyToPromote({ ahead, lastCommitAt, troubles = [], now = Date.now() }) {
   if (!ahead) return { ready: false, reason: 'rien de nouveau depuis la version stable' };
   if (now - lastCommitAt < SOAK_MS) return { ready: false, reason: "le dernier changement tourne depuis moins d'une heure" };
-  if (!mainGreen) return { ready: false, reason: "les tests de main ne sont pas verts" };
   if (troubles.length) return { ready: false, reason: `souci sur la factory : ${troubles.join(', ')}` };
   return { ready: true, reason: 'prête' };
 }
@@ -65,8 +65,6 @@ async function ready(git) {
   if (ownerRequestActive(await stableRuns(), Number(process.env.GITHUB_RUN_ID))) {
     return { ready: false, reason: 'une demande « Déclarer stable » passe en premier' };
   }
-  const head = git('rev-parse', 'HEAD');
-  const runs = (await api(`/commits/${head}/check-runs?check_name=test`)).check_runs || [];
   const since = changes.length ? Math.min(...changes.map((c) => c.at)) : Date.now();
   const troubles = [];
   for (const label of TROUBLE_LABELS) {
@@ -77,7 +75,6 @@ async function ready(git) {
   return readyToPromote({
     ahead: changes.length,
     lastCommitAt: changes.length ? Math.max(...changes.map((c) => c.at)) : 0,
-    mainGreen: runs.length > 0 && runs.every((r) => r.conclusion === 'success'),
     troubles,
   });
 }

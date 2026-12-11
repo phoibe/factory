@@ -11,7 +11,7 @@ import { ideaItems, boardItems } from '../panel/lib.mjs';
 const OWNER = 'phoibe';
 const quiet = () => {};
 const env = { FACTORY_ROUTINE_URL: 'https://routine.example/fire', FACTORY_ROUTINE_TOKEN: 't' };
-const config = { runner: 'claude-cloud', autoPick: true, maxParallel: 3, maxQuestions: 3, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
+const config = { runner: 'claude-cloud', autoPick: true, maxParallel: 3, maxQuestions: 3, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 
 // The request as the agent opens it (AGENT.md « Ouvrir une issue », audit.md « Passe de sécurité » point 5).
 const finding = (number, labels = [L.feature], user = 'claude[bot]', author_association = 'NONE') => ({

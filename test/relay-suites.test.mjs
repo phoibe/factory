@@ -12,7 +12,7 @@ import { ROOT } from '../scripts/relay/shared.mjs';
 const REPO = 'acme/secret-app';
 const OTHER = 'acme/other-app';
 const SUITE = 'Suite Zorglub';
-const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, machine: 'default', reserveMachine: true, nonTestWorkflows: [] };
+const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true }, machine: 'default', reserveMachine: true, nonTestWorkflows: [] };
 const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
 const runOn = { id: 41, name: SUITE, event: 'push', path: '.github/workflows/tests.yml', head_branch: 'main', display_title: `Merge ${OTHER}`, repository: { full_name: REPO }, head_repository: { full_name: OTHER } };
 const launched = (sent) => JSON.parse(JSON.parse(sent.init.body).text.split('\n\n').slice(1).join('\n\n')).issue;

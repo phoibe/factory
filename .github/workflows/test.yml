@@ -1,7 +1,6 @@
 name: Tests
+# Pull requests only (issue #790): main never replays the tests after a merge; stable.yml runs them before promoting.
 on:
-  push:
-    branches: [main]
   pull_request:
 permissions:
   contents: read

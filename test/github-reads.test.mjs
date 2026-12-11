@@ -11,7 +11,7 @@ import { L } from '../scripts/lib/labels.mjs';
 const config = {
   runner: 'claude-cloud', maxParallel: 2, autoPick: false,
   stages: { grilling: true, specReview: true, plan: true, tdd: true, review: true, designPass: true, screenshots: true, checks: true, acceptance: true },
-  review: { maxLoops: 3 },
+  review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true },
 };
 const READ = /^(get|list|pullsBy|failedRuns|runJobs|deployments|recentDeployments|liveDeployments|deploymentStatuses|checkRuns|compare|resolveCommit)/;
 

@@ -6,7 +6,7 @@ import { L } from '../scripts/lib/labels.mjs';
 
 const MIN = 60_000;
 const T0 = Date.parse('2026-11-24T08:00:00Z');
-const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
+const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
 
 // One project seen by several relay runs. Each run has its own client (`run.gh`) and its own view of the one lock

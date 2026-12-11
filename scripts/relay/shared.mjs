@@ -74,10 +74,6 @@ export const PROD_BRANCH = 'production';
 // The card that completes an older stack sheet with its « Mise en production » section (opened once per project).
 export const DELIVERY_MARKER = '<!-- factory-stack-delivery -->';
 
-// After a merge on a project whose production is manual (its stack sheet says so): the factory stops at the merge.
-export function manualMergeText() {
-  return "C'est fusionné ✅. Mise en production externe : la factory s'arrête ici.";
-}
 export const MAX_BRANCH_UPDATES = 2;
 // A branch update is marked with the commit it started from. Only the tries on the PR's current code count: a PR
 // updated successfully twice (two other features merged meanwhile) is not given up on at its third conflict.
@@ -91,7 +87,11 @@ export const HEAL_MARKER = '<!-- factory-heal -->';
 export const RATE_LIMIT_STEP = 'Rate limited: retried at the next tick';
 export const MAX_RATE_LIMIT_ATTEMPTS = 3;
 // The commands whose step in relay.yml is followed by RATE_LIMIT_STEP: only they may end quietly on the limit.
-export const rateLimitHandled = (command) => ['decide', 'release', 'report', 'docs-save', 'answer-save'].includes(command);
+// A text the project controls (a workflow's name, a branch, a file name) written into a card of the factory: one
+// line, no hidden note, no mention, no code span (#783, #790).
+export const plainField = (value) => String(value ?? '').replace(/\s+/g, ' ').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/`/g, "'").replace(/@/g, '').trim();
+export const rateLimitHandled = (command) => ['decide', 'release', 'report', 'docs-save', 'answer-save', 'suite-report', 'deploy-report'].includes(command);
 // A retry of checks that hit an outage, started but never reported (the run was lost): the tick starts it again then.
 // Longer than the checks job's default backstop (70 minutes, see checksJobMinutes).
 export const OUTAGE_LOST_MS = 80 * 60_000;

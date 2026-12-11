@@ -335,6 +335,8 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     // Fast-forward only: the production branch never loses a commit (issue #294).
     updateRef: (name, sha) => request('PATCH', `/repos/{repo}/git/refs/heads/${enc(name)}`, { sha, force: false }),
     // Puts a branch back on what was live before a broken release (main, or the production branch of the first version).
+    // A branch deleted; already gone (404, 422) is as good.
+    deleteBranch: async (name) => { try { await request('DELETE', `/repos/{repo}/git/refs/heads/${enc(name)}`); } catch (e) { if (!/404|422/.test(String(e))) throw e; } },
     resetRef: (name, sha) => request('PATCH', `/repos/{repo}/git/refs/heads/${enc(name)}`, { sha, force: true }),
     // Merges one branch into another on GitHub (« Mise en production » sends preprod into main). 201: merged, with the
     // new commit; 204 (null here): nothing to merge; 409: conflict (thrown).

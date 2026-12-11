@@ -204,7 +204,7 @@ test('une attente longue ne rend jamais un contrôle rouge', NEEDS_FLOCK, async 
   const w = world();
   const sent = [];
   const fetchImpl = async (url, init) => { sent.push({ url, init }); return { ok: true, json: async () => ({}) }; };
-  const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
+  const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
   const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
   const relay = createRelay({ gh: w.gh, repo: 'r', config, env, fetchImpl, log: () => {} });
   await relay.report({ result: 'failure', transient: 'machine', pr: 10, sha: 'abc', now: Date.parse('2026-11-06T10:00:00Z') });
