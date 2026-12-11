@@ -2068,7 +2068,8 @@ test('the French guide tells the machine is reserved for one pass at a time, and
   assert.ok(at > 0 && at < owner.indexOf('## Questions fréquentes'), 'the section comes before « Questions fréquentes »');
   const turn = owner.slice(at, owner.indexOf('## Questions fréquentes')).replace(/\s+/g, ' ');
   assert.match(turn, /Réserver le serveur de dev pendant les contrôles/);
-  assert.match(turn, /Nuit des suites de branche/);
+  assert.doesNotMatch(turn, /Nuit des suites de branche|passent d'abord/);
+  assert.match(turn, /ordre d'arrivée/);
   assert.match(turn, /En attente de la machine/);
   assert.match(turn, /suite de branche/);
   assert.doesNotMatch(owner, /verrou|\block\b|sémaphore|file d'attente|timeout/i);

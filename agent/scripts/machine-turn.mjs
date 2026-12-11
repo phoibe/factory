@@ -15,8 +15,9 @@
 // The projects learn that the machine is reserved from FACTORY_MACHINE_RESERVED=1 (GITHUB_ENV).
 // The label (which may name a private project) is never printed: it goes to the ticket and holder files only.
 // Nothing here may turn the checks red: without flock or a writable folder, the checks go on unreserved.
-// #783: a project's own suites wait too: `branch` (a branch suite) and `deploy` (a suite before going live, ranked with
-// the PRs by day). They have no wait limit. Of two waiting runs of the same suite (repository + workflow file + job +
+// #783: a project's own suites wait too: `branch` (a branch suite) and `deploy` (a suite before going live).
+// #792: the line is served in arrival order whatever the kind and the hour, and nothing gives up: a pass waits as long
+// as it takes (waiting is never a failure). Of two waiting runs of the same suite (repository + workflow file + job +
 // branch), the newer takes the older's place in line and the older asks GitHub to cancel itself (`superseded=true`),
 // after checking with the job's token that the newer run is real; refused or never stopped, it waits again and tests
 // later. The token is never printed. Cancelling stops every job of the run: a run one of whose jobs has taken its turn
@@ -36,11 +37,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_LOCK = '/run/lock/factory-machine.lock';
-const SETTINGS_URL = 'https://raw.githubusercontent.com/phoibe/factory/factory-runners/settings.json';
-const DEFAULT_NIGHT = Object.freeze({ from: 22, to: 7 });
-const PR_MAX_WAIT_MS = 21_600_000;
 const DEFAULT_HOLD_MIN = 360;
-const NIGHT_REFRESH_MS = 10 * 60_000;
 const SAY_WAITING_MS = 10 * 60_000;
 const RELEASE_WAIT_MS = 30_000;
 const STALE_TMP_MS = 60_000;
@@ -51,42 +48,17 @@ const KINDS = new Set(['pr', 'branch', 'deploy']);
 
 // ---------- pure parts ----------
 
-// The night window, from "22-7" or { from, to }: whole hours 0–23, different; anything else is the default 22 → 7.
-export function parseNight(value) {
-  let from;
-  let to;
-  if (typeof value === 'string') {
-    const m = /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/.exec(value);
-    if (m) { from = Number(m[1]); to = Number(m[2]); }
-  } else if (value && typeof value === 'object') {
-    ({ from, to } = value);
-  }
-  const hour = (h) => Number.isInteger(h) && h >= 0 && h <= 23;
-  return hour(from) && hour(to) && from !== to ? { from, to } : { ...DEFAULT_NIGHT };
-}
-
-const parisHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: 'numeric', hourCycle: 'h23' });
-
-// Whether `date` falls in the night window, Paris time (the window may cross midnight).
-export function isNight(date, night) {
-  const { from, to } = parseNight(night);
-  const h = Number(parisHour.format(date));
-  return from < to ? h >= from && h < to : h >= from || h < to;
-}
-
 // The place in line: the inherited rank, else the arrival; then the arrival, then the id.
 const place = (t) => (Number.isFinite(t.rank) ? t.rank : t.at);
 const byArrival = (a, b) => (place(a) - place(b)) || (a.at - b.at) || String(a.id).localeCompare(String(b.id));
 
-const prRank = (t) => t.kind === 'pr' || t.kind === 'deploy';
-
-// Whose turn it is: by day, the PRs and the suites before going live first (by place), a branch suite only when none
-// of them waits; by night, by place. A superseded ticket never counts. Of the runs of the same suite at the first
+// Whose turn it is: the first by place, whatever its kind (issue #792). A superseded ticket never counts. Of the runs
+// of the same suite at the first
 // place, the newest goes first (the older ones are on their way out, or test after it), unless older ones stay
 // (their run already tests, so it is never cancelled): then the oldest that stays.
-export function nextInLine(tickets, night) {
+export function nextInLine(tickets) {
   const line = [...(tickets || [])].filter((t) => !t.superseded).sort(byArrival);
-  const first = night ? line[0] : (line.find(prRank) || line[0]);
+  const first = line[0];
   if (!first) return null;
   if (!first.key) return first.id;
   const same = line.filter((t) => t.key === first.key && place(t) === place(first));
@@ -107,13 +79,6 @@ export function inheritedRank(tickets, key, at) {
   let rank = at;
   for (const t of tickets || []) if (key && t.key === key && place(t) < rank) rank = place(t);
   return rank;
-}
-
-// How long a pass may wait: the PRs 6 h (the relay starts them again), the projects' suites without end.
-export function waitLimit(kind, env) {
-  const given = Number(env?.FACTORY_MACHINE_MAX_WAIT_MS);
-  if (env?.FACTORY_MACHINE_MAX_WAIT_MS && given > 0) return given;
-  return kind === 'pr' ? PR_MAX_WAIT_MS : Infinity;
 }
 
 // The workflow file of GITHUB_WORKFLOW_REF (owner/repo/<path>@<ref>), as GitHub writes a run's `path`.
@@ -292,22 +257,6 @@ function ownerPid() {
   return null;
 }
 
-function nightReader() {
-  const fixed = process.env.FACTORY_MACHINE_NIGHT;
-  if (fixed) { const n = parseNight(fixed); return async () => n; }
-  let night = { ...DEFAULT_NIGHT };
-  let readAt = -Infinity;
-  return async () => {
-    if (Date.now() - readAt < NIGHT_REFRESH_MS) return night;
-    readAt = Date.now();
-    try {
-      const res = await fetch(SETTINGS_URL, { signal: AbortSignal.timeout(5000) });
-      if (res.ok) night = parseNight((await res.json())?.night);
-    } catch { /* keep the last known night */ }
-    return night;
-  };
-}
-
 function githubFile(name, lines) {
   const file = process.env[name];
   if (file) appendFileSync(file, lines.map((l) => `${l}\n`).join(''));
@@ -374,9 +323,6 @@ async function reserve(opts) {
   if (!hasFlock()) { warn('flock is missing: the checks run without reserving the machine.'); return goOn(); }
   const holdMin = Number(opts['hold-min']) > 0 ? Number(opts['hold-min']) : DEFAULT_HOLD_MIN;
   const poll = Number(process.env.FACTORY_MACHINE_POLL_MS) > 0 ? Number(process.env.FACTORY_MACHINE_POLL_MS) : 3000;
-  const maxWait = waitLimit(kind, process.env);
-  // Test only: time already waited, added to the measured wait (it can only make this process give up sooner).
-  const waited = Number(process.env.FACTORY_MACHINE_WAITED_MS) > 0 ? Number(process.env.FACTORY_MACHINE_WAITED_MS) : 0;
   const grace = Number(process.env.FACTORY_MACHINE_CANCEL_GRACE_MS) > 0 ? Number(process.env.FACTORY_MACHINE_CANCEL_GRACE_MS) : DEFAULT_CANCEL_GRACE_MS;
   const key = kind === 'pr' ? null : suiteKey(process.env);
   const p = paths(process.env.FACTORY_MACHINE_LOCK || DEFAULT_LOCK);
@@ -456,7 +402,6 @@ async function reserve(opts) {
     }
   };
 
-  const night = nightReader();
   let saidAt = 0;
   for (;;) {
     let line = tickets(p);
@@ -474,14 +419,12 @@ async function reserve(opts) {
       say('This run was not stopped: it goes back in line and tests later.');
     }
     // Back in line, or this ticket's file was removed (a clean-up that raced a rewrite): put it back, same place.
-    // Not rewritten: tried again at the next poll, and the wait limit still holds meanwhile.
+    // Not rewritten: tried again at the next poll.
     let missing = !line.some((t) => t.id === id);
     if (ticket.data.superseded || missing) {
       try { mark(false); line = tickets(p); missing = !line.some((t) => t.id === id); } catch { /* next poll */ }
     }
-    const mixed = line.some((t) => t.kind === 'branch') && line.some(prRank);
-    const isNow = mixed ? isNight(new Date(), await night()) : true;
-    if (!missing && nextInLine(line, isNow) === id && !ticket.data.superseded && tryLock(lockFd)) {
+    if (!missing && nextInLine(line) === id && !ticket.data.superseded && tryLock(lockFd)) {
       // Marked first, checked after: a job of this run that is cancelling it sees the mark and does not cancel, or
       // this job sees its mark and lets the machine go (it will be stopped with its run, or tests once it is not).
       const made = markStarted(p, process.env);
@@ -489,13 +432,6 @@ async function reserve(opts) {
       if (made) { try { unlinkSync(runMark(p, process.env)); } catch { /* gone */ } }
       closeSync(lockFd);
       lockFd = openSync(p.lock, 'r');
-    }
-    if (Date.now() - at + waited > maxWait) {
-      try { unlinkSync(ticket.file); } catch { /* gone */ }
-      closeSync(ticket.fd);
-      githubFile('GITHUB_OUTPUT', ['gaveup=true']);
-      say(`Waited ${Math.round((Date.now() - at) / 60_000)} min for the machine: the pass gives up and will be started again.`);
-      return 1;
     }
     if (Date.now() - saidAt >= SAY_WAITING_MS) {
       saidAt = Date.now();
@@ -584,11 +520,11 @@ async function release() {
 function status() {
   const p = paths(process.env.FACTORY_MACHINE_LOCK || DEFAULT_LOCK);
   const h = holderOf(p);
-  // In the order they are served (by night): of the runs of one suite at the same place, the newest first.
+  // In the order they are served: of the runs of one suite at the same place, the newest first.
   const rest = tickets(p).sort(byArrival);
   const served = [];
   while (rest.length) {
-    const next = nextInLine(rest, true);
+    const next = nextInLine(rest);
     const i = next === null ? 0 : rest.findIndex((t) => t.id === next);
     served.push(...rest.splice(i, 1));
   }

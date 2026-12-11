@@ -42,8 +42,6 @@ async function until(fn, limit = 30_000) {
     await new Promise((r) => setTimeout(r, 25));
   }
 }
-const parisHour = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
-const DAY = () => { const h = parisHour(); return `${(h + 3) % 24}-${(h + 5) % 24}`; };
 
 // Any HTTP call at all is recorded: the PR path must make none.
 async function recorder() {
@@ -57,7 +55,7 @@ async function recorder() {
 async function machine() {
   assert.ok(HAS_FLOCK, 'flock(1) is required on Linux');
   const dir = mkdtempSync(join(tmpdir(), 'scope-783-'));
-  const env = { ...process.env, FACTORY_MACHINE_LOCK: join(dir, 'machine.lock'), FACTORY_MACHINE_POLL_MS: '50', FACTORY_MACHINE_NIGHT: DAY(), RUNNER_ENVIRONMENT: 'self-hosted' };
+  const env = { ...process.env, FACTORY_MACHINE_LOCK: join(dir, 'machine.lock'), FACTORY_MACHINE_POLL_MS: '50', RUNNER_ENVIRONMENT: 'self-hosted' };
   for (const k of ['FACTORY_MACHINE_RESERVED', 'FACTORY_MACHINE_HOLDER', 'FACTORY_MACHINE_MAX_WAIT_MS', 'FACTORY_MACHINE_WAITED_MS', 'GITHUB_EVENT_PATH',
     'GITHUB_WORKFLOW_REF', 'GITHUB_JOB', 'GITHUB_RUN_ID', 'GITHUB_RUN_NUMBER', 'GITHUB_REF_NAME', 'GITHUB_REPOSITORY', 'GITHUB_TOKEN', 'GITHUB_API_URL']) delete env[k];
   let n = 0;

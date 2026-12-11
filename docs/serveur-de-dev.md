@@ -231,15 +231,15 @@ tient à la fois, tous projets confondus. Les autres attendent leur tour, dans l
   Mon-site ». Dès que le passage commence, elle affiche « Contrôles automatiques en cours », et son temps repart
   de zéro.
 - **Attendre n'est jamais un échec.** Une modification qui attend la machine n'a pas de contrôle rouge, ne part pas
-  en correction, et ce temps ne compte pas dans la « Durée maximale des contrôles ». Si l'attente dépasse 6 heures,
-  le passage est arrêté puis relancé tout seul quelques minutes plus tard, sans rien vous demander.
+  en correction, et ce temps ne compte pas dans la « Durée maximale des contrôles ». L'attente n'a pas de limite :
+  le passage attend son tour, aussi longtemps qu'il le faut.
 - **Les suites de branche.** Les suites que vos projets lancent eux-mêmes (sur `main`, `preprod` ou à heure fixe)
-  attendent leur tour, comme les modifications : le jour, elles passent après les modifications qui attendent. Une
-  ligne discrète au-dessus des colonnes le dit : « La suite de main attend la machine depuis 2 h 10 : les PR passent
-  d'abord ». Une suite qui attend n'échoue jamais à cause de l'attente. Si deux lancements de la même suite attendent,
+  attendent leur tour, comme les modifications, dans l'ordre d'arrivée, à toute heure. Une ligne discrète au-dessus
+  des colonnes le dit pour chaque suite de branche qui attend : « La suite de main attend la machine depuis
+  2 h 10 ». Une suite qui attend n'échoue jamais à cause de l'attente. Si deux lancements de la même suite attendent,
   seul le plus récent teste : l'ancien apparaît annulé, jamais réussi. Une suite déjà commencée n'est jamais arrêtée.
-- **La suite avant mise en ligne.** Les tests dont une mise en ligne attend le résultat passent, le jour, au même rang
-  que les modifications, dans l'ordre d'arrivée : la mise en ligne n'est pas repoussée à la nuit. La mise en ligne
+- **La suite avant mise en ligne.** Les tests dont une mise en ligne attend le résultat passent eux aussi dans l'ordre
+  d'arrivée. La mise en ligne
   elle-même, un aperçu ou la remise à jour d'un environnement de dev ne testent rien : ils partent aussitôt.
 - **Un projet dont les suites n'attendent pas encore leur tour.** Dans « Paramètres », section « Ce projet », une
   ligne le dit pour chaque suite : « Les tests « Tests » de main de ce projet prennent le serveur sans attendre
@@ -248,9 +248,6 @@ tient à la fois, tous projets confondus. Les autres attendent leur tour, dans l
   « Correction demandée : #<n> » la remplace ensuite. La factory ouvre d'ailleurs cette demande d'elle-même, une seule
   fois, quand elle remarque une telle suite. Rien n'est jamais bloqué en attendant : l'avertissement disparaît quand
   la suite suivante a attendu son tour.
-- **La nuit.** De 22 h à 7 h (heure de Paris), une suite de branche prend la machine à son tour, dans l'ordre
-  d'arrivée, sans laisser passer les modifications. La plage se règle dans « Réglages généraux », section « Nuit des
-  suites de branche », la même pour tous les projets.
 - **La case à décocher.** Dans « Paramètres », section « Contrôles automatiques », la case « Réserver le serveur de
   dev pendant les contrôles » est cochée par défaut. Décochée, ce projet ne réserve plus rien et n'attend plus
   personne : ses contrôles partent aussitôt, quitte à tourner en même temps que d'autres.
@@ -486,11 +483,9 @@ même commande.
   la machine lui-même. Le panneau lit l'étape `Machine turn` des tâches en cours pour afficher l'attente.
 - Sans `flock`, ou sans droit d'écrire dans `/run/lock`, les contrôles tournent sans réservation, avec un
   avertissement. Sur les machines GitHub (`RUNNER_ENVIRONMENT` différent de `self-hosted`) ou case décochée
-  (`"reserveMachine": false` dans `factory.config.json`), rien n'est réservé. Après 6 h d'attente, l'étape échoue
-  avec `gaveup=true` ; la tâche rapporte `transient=machine` et le relais relance les contrôles 2 minutes plus tard,
-  sans rouge ni compteur.
-- La nuit est le champ `night` de `settings.json` (`{ "from": 22, "to": 7 }`, heures de Paris) ;
-  `FACTORY_MACHINE_NIGHT` (par exemple `22-7`) le remplace pour un essai.
+  (`"reserveMachine": false` dans `factory.config.json`), rien n'est réservé. L'attente n'a pas de limite (issue
+  #792) : seul le garde-fou de la tâche (`MACHINE_LINE_MINUTES`, 24 h) l'arrête ; une étape arrêtée pendant l'attente
+  rapporte `transient=machine` et le relais relance les contrôles 2 minutes plus tard, sans rouge ni compteur.
 - Suite de branche d'un projet (issue #783, ADR 0061) : sur `main`, `preprod`, la branche par défaut ou à heure fixe,
   la tâche qui teste sur le serveur prend son tour avec deux étapes, à recopier telles quelles :
 
@@ -520,9 +515,8 @@ jobs:
         run: node .factory/scripts/machine-turn.mjs release
 ```
 
-  - Rangs : `--kind deploy` passe le jour au rang des PR (dans l'ordre d'arrivée), `--kind branch` seulement quand
-    aucune PR ni suite avant mise en ligne n'attend ; la nuit, tout passe dans l'ordre d'arrivée. Ni l'un ni l'autre
-    n'a de limite d'attente (`--kind pr` garde ses 6 h).
+  - Rangs : tout passe dans l'ordre d'arrivée, quel que soit le genre (`pr`, `branch`, `deploy`) et l'heure (issue
+    #792). Aucun n'a de limite d'attente.
   - Lancement remplacé : de deux lancements qui attendent de la même suite (dépôt, fichier du workflow, tâche,
     branche), le plus récent reprend la place de l'ancien, et l'ancien vérifie auprès de GitHub, avec le jeton de sa
     tâche, que le plus récent existe bien dans ce dépôt, puis s'annule lui-même

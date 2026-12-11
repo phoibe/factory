@@ -10,9 +10,8 @@ import { trustNotes, trustedCard } from './trust.mjs';
 import { errorText } from './errors.mjs';
 import { projectDot, blockedNumbers } from './projects.mjs';
 import { $, store, app, el, toast, onReset, shown, selectTab, openBoardGate, provide, call } from './common.mjs';
-import { turnOf, waitText, branchWaitText, isNight } from './turn.mjs';
+import { turnOf, waitText, branchWaitText } from './turn.mjs';
 import { repoKey } from './machine.mjs';
-import { readNight } from './settings.mjs';
 import { etags, api, cachedGet, mapLimit } from './github.mjs';
 
 provide('renderBoard', renderBoard);
@@ -361,7 +360,6 @@ async function readTurns(repo, same) {
 }
 // The PR of a card: its own number for a PR, else the PR that delivers it.
 const prOf = (c) => (c.pull_request ? c.number : (live.issues || []).find((p) => p.pull_request && deliveredIssue(p) === c.number)?.number ?? null);
-const nightNow = (now) => isNight(new Date(now), readNight(call('machineSettings')?.night));
 
 function schedule() {
   clearTimeout(live.timer);
@@ -906,11 +904,10 @@ function drawBoard() {
   const before = rectsOf(board);
   const goBefore = actionLayout(board);
   // Issue #740: this project's branch suites waiting for the machine, one discreet line each above the lanes.
-  const night = live.turns.branches.some((t) => t.state === 'waiting') ? nightNow(now) : false;
   const machineWaits = live.turns.branches.filter((t) => t.state === 'waiting')
-    .map((t) => el('p', { class: 'machine-wait', 'data-time': '' }, branchWaitText({ branch: t.branch, since: t.since, now, night })));
+    .map((t) => el('p', { class: 'machine-wait', 'data-time': '' }, branchWaitText({ branch: t.branch, since: t.since, now })));
   // Its minutes move in place like the cards' times (no live region: it would be read out again every minute).
-  const waitSig = JSON.stringify(live.turns.branches.filter((t) => t.state === 'waiting').map((t) => [t.branch, night]));
+  const waitSig = JSON.stringify(live.turns.branches.filter((t) => t.state === 'waiting').map((t) => t.branch));
   const fresh = [
     ...machineWaits,
     youCard(yours, headline, sub, minutes, now, movedSet),

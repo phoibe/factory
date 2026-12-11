@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseNight, isNight, nextInLine, suiteKey, inheritedRank, waitLimit, newerRun } from '../agent/scripts/machine-turn.mjs';
+import { nextInLine, suiteKey, inheritedRank, newerRun } from '../agent/scripts/machine-turn.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../agent/scripts/machine-turn.mjs', import.meta.url));
 const HAS_FLOCK = !spawnSync('flock', ['--version'], { stdio: 'ignore' }).error;
@@ -45,13 +45,11 @@ function machine() {
     ...process.env,
     FACTORY_MACHINE_LOCK: join(dir, 'machine.lock'),
     FACTORY_MACHINE_POLL_MS: '50',
-    FACTORY_MACHINE_NIGHT: '22-7',
     FACTORY_MACHINE_OWNER_PID: String(job.pid),
     RUNNER_ENVIRONMENT: 'self-hosted',
   };
   delete env.FACTORY_MACHINE_RESERVED;
   delete env.FACTORY_MACHINE_HOLDER;
-  delete env.FACTORY_MACHINE_MAX_WAIT_MS;
   let n = 0;
   const m = {
     dir, env, job, lock: env.FACTORY_MACHINE_LOCK,
@@ -93,55 +91,24 @@ function machine() {
 
 const at = (iso) => new Date(iso);
 
-test('night: 22-7 crosses midnight, Paris time, summer and winter', () => {
-  const night = parseNight('22-7');
-  assert.deepEqual(night, { from: 22, to: 7 });
-  // January: Paris = UTC+1.
-  assert.equal(isNight(at('2026-01-15T22:00:00Z'), night), true, '23:00');
-  assert.equal(isNight(at('2026-01-15T05:59:00Z'), night), true, '06:59');
-  assert.equal(isNight(at('2026-01-15T06:00:00Z'), night), false, '07:00');
-  assert.equal(isNight(at('2026-01-15T20:59:00Z'), night), false, '21:59');
-  // July: Paris = UTC+2.
-  assert.equal(isNight(at('2026-07-15T21:00:00Z'), night), true, '23:00');
-  assert.equal(isNight(at('2026-07-15T04:59:00Z'), night), true, '06:59');
-  assert.equal(isNight(at('2026-07-15T05:00:00Z'), night), false, '07:00');
-  assert.equal(isNight(at('2026-07-15T19:59:00Z'), night), false, '21:59');
-  // A window that does not cross midnight.
-  assert.equal(isNight(at('2026-01-15T12:00:00Z'), { from: 12, to: 14 }), true, '13:00');
-  assert.equal(isNight(at('2026-01-15T13:00:00Z'), { from: 12, to: 14 }), false, '14:00');
-  assert.deepEqual(parseNight({ from: 23, to: 6 }), { from: 23, to: 6 });
-  assert.deepEqual(parseNight('23-6'), { from: 23, to: 6 });
-  for (const bad of [{ from: 25 }, { from: 25, to: 7 }, '7-7', 'garbage', null, undefined, '', 42, '1.5-7']) {
-    assert.deepEqual(parseNight(bad), { from: 22, to: 7 }, JSON.stringify(bad));
-  }
-});
 
-test('by day a branch suite lets every waiting PR pass; by night first come first served', () => {
-  const tickets = [{ id: 'b1', kind: 'branch', at: 1 }, { id: 'p2', kind: 'pr', at: 2 }, { id: 'p3', kind: 'pr', at: 3 }];
-  assert.equal(nextInLine(tickets, false), 'p2');
-  assert.equal(nextInLine(tickets, true), 'b1');
-  assert.equal(nextInLine([...tickets].reverse(), true), 'b1', 'order comes from arrival, not from the list');
-  assert.equal(nextInLine([{ id: 'b1', kind: 'branch', at: 1 }], false), 'b1');
-  assert.equal(nextInLine([], false), null);
-  assert.equal(nextInLine([], true), null);
-});
-
-// #783: the projects' own suites wait their turn too; a suite before going live ranks with the PRs by day.
-test('a suite before going live ranks with the PRs by day, never ahead of an earlier PR', () => {
-  const t = [{ id: 'b1', kind: 'branch', at: 1 }, { id: 'd2', kind: 'deploy', at: 2 }, { id: 'p3', kind: 'pr', at: 3 }];
-  assert.equal(nextInLine(t, false), 'd2');
-  assert.equal(nextInLine(t, true), 'b1');
-  assert.equal(nextInLine([{ id: 'p2', kind: 'pr', at: 2 }, { id: 'd1', kind: 'deploy', at: 1 }], false), 'd1');
-  assert.equal(nextInLine([{ id: 'p1', kind: 'pr', at: 1 }, { id: 'd2', kind: 'deploy', at: 2 }], false), 'p1');
+// Issue #792: one pass at a time, in arrival order, whatever its kind and the hour: no PR priority, no night.
+test('the line is served in arrival order whatever the kind', () => {
+  const tickets = [{ id: 'b1', kind: 'branch', at: 1 }, { id: 'p2', kind: 'pr', at: 2 }, { id: 'd3', kind: 'deploy', at: 3 }];
+  assert.equal(nextInLine(tickets), 'b1');
+  assert.equal(nextInLine([...tickets].reverse()), 'b1', 'order comes from arrival, not from the list');
+  assert.equal(nextInLine(tickets.slice(1)), 'p2');
+  assert.equal(nextInLine([{ id: 'p2', kind: 'pr', at: 2 }, { id: 'd1', kind: 'deploy', at: 1 }]), 'd1');
+  assert.equal(nextInLine([]), null);
 });
 
 test('the inherited rank wins over the arrival; a superseded ticket never counts', () => {
   const t = [{ id: 'p2', kind: 'pr', at: 2 }, { id: 'b3', kind: 'branch', at: 3, rank: 1 }];
-  assert.equal(nextInLine(t, true), 'b3');
-  assert.equal(nextInLine([{ id: 'b1', kind: 'branch', at: 1, superseded: true }, { id: 'b2', kind: 'branch', at: 2 }], true), 'b2');
-  assert.equal(nextInLine([{ id: 'b1', kind: 'branch', at: 1, superseded: true }], true), null);
+  assert.equal(nextInLine(t), 'b3');
+  assert.equal(nextInLine([{ id: 'b1', kind: 'branch', at: 1, superseded: true }, { id: 'b2', kind: 'branch', at: 2 }]), 'b2');
+  assert.equal(nextInLine([{ id: 'b1', kind: 'branch', at: 1, superseded: true }]), null);
   // Two runs of the same suite with the same rank: the newer one tests first (the older one is on its way out).
-  assert.equal(nextInLine([{ id: 'old', kind: 'branch', key: 'k', at: 1 }, { id: 'new', kind: 'branch', key: 'k', at: 5, rank: 1 }], true), 'new');
+  assert.equal(nextInLine([{ id: 'old', kind: 'branch', key: 'k', at: 1 }, { id: 'new', kind: 'branch', key: 'k', at: 5, rank: 1 }]), 'new');
   // Same place, mixed keys: one answer whatever the order of the list.
   const tie = [
     { id: 'a', kind: 'branch', key: 'k', at: 1 },
@@ -149,7 +116,7 @@ test('the inherited rank wins over the arrival; a superseded ticket never counts
     { id: 'c', kind: 'branch', at: 1 },
   ];
   const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
-  for (const o of orders) assert.equal(nextInLine(o.map((i) => tie[i]), true), 'b', o.join(''));
+  for (const o of orders) assert.equal(nextInLine(o.map((i) => tie[i])), 'b', o.join(''));
   assert.equal(inheritedRank([], 'k', 9), 9);
   assert.equal(inheritedRank([{ key: 'k', at: 4 }, { key: 'k', at: 6, rank: 2 }, { key: 'x', at: 1 }], 'k', 9), 2);
   assert.equal(inheritedRank([{ key: 'k', at: 12 }], 'k', 9), 9);
@@ -167,12 +134,6 @@ test('a suite is known by its repository, workflow file, job and branch', () => 
   assert.equal(suiteKey({ GITHUB_JOB: 'test' }), null);
 });
 
-test('only the PRs keep a wait limit', () => {
-  assert.equal(waitLimit('pr', {}), 21_600_000);
-  assert.equal(waitLimit('branch', {}), Infinity);
-  assert.equal(waitLimit('deploy', {}), Infinity);
-  assert.equal(waitLimit('branch', { FACTORY_MACHINE_MAX_WAIT_MS: '200' }), 200);
-});
 
 test('a newer run is one of the same suite, same repository, later and not finished', () => {
   const own = { GITHUB_REPOSITORY: 'o/r', GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/tests.yml@refs/heads/main', GITHUB_REF_NAME: 'main', GITHUB_RUN_NUMBER: '10' };
@@ -275,19 +236,6 @@ test('a waiter whose ticket file disappears puts it back and keeps its turn', NE
   await m.release(r);
 });
 
-test('a waiter whose ticket cannot be put back still gives up at its limit', NEEDS_FLOCK, async () => {
-  const m = machine();
-  const first = await m.reserve('first').done;
-  const waiting = m.reserve('late', 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '2000' });
-  const [t] = await until(() => { const q = m.status().queue; return q.length === 1 && q; });
-  // Its hidden file is a folder: the ticket can no longer be written again.
-  mkdirSync(join(`${m.lock}.d`, 'queue', `.${t.id}.json`));
-  rmSync(join(`${m.lock}.d`, 'queue', `${t.id}.json`));
-  const r = await Promise.race([waiting.done, new Promise((_, no) => setTimeout(() => no(new Error('never gave up')), 20_000))]);
-  assert.equal(r.code, 1);
-  assert.match(r.output, /^gaveup=true$/m);
-  await m.release(first);
-});
 
 test('a waiter that dies leaves the queue', NEEDS_FLOCK, async () => {
   const m = machine();
@@ -316,19 +264,20 @@ test('the machine is given back when the job\'s process disappears', NEEDS_FLOCK
   await until(() => m.status().holder === null);
 });
 
-test('a wait longer than the limit gives up without reserving', NEEDS_FLOCK, async () => {
+test('a PR waits as long as it takes: no limit, no give-up, its turn comes', NEEDS_FLOCK, async () => {
   const m = machine();
   const first = await m.reserve('first').done;
-  const r = await m.reserve('late', 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '200' }).done;
-  assert.equal(r.code, 1);
-  assert.match(r.output, /^gaveup=true$/m);
-  assert.doesNotMatch(r.output, /reserved=/);
-  assert.doesNotMatch(r.env, /FACTORY_MACHINE_RESERVED/);
-  await until(() => m.status().queue.length === 0);
-  assert.equal(m.status().holder.label, 'first');
+  const waiting = m.reserve('late', 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '100', FACTORY_MACHINE_WAITED_MS: '99999999' });
+  await until(() => m.status().queue.length === 1);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(m.status().queue.length, 1, 'still waiting in line');
   await m.release(first);
+  const r = await waiting.done;
+  assert.equal(r.code, 0);
+  assert.match(r.output, /^reserved=true$/m);
+  assert.doesNotMatch(r.output, /gaveup=/);
+  await m.release(r);
 });
-
 test('nothing is reserved on GitHub\'s machines, nor twice in the same pass', NEEDS_FLOCK, async () => {
   const m = machine();
   const hosted = await m.reserve('hosted', 'pr', { RUNNER_ENVIRONMENT: 'github-hosted' }).done;
@@ -387,11 +336,6 @@ test('a pass that goes on without reserving still gets its start time', NEEDS_FL
     assert.match(r.output, /^started=\d+$/m, what);
     assert.doesNotMatch(r.output, /reserved=|gaveup=/, what);
   }
-  // A give-up never started a pass.
-  const first = await m.reserve('first').done;
-  const late = await m.reserve('late', 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '100' }).done;
-  assert.doesNotMatch(late.output, /started=/);
-  await m.release(first);
 });
 
 test('the label is never printed', NEEDS_FLOCK, async () => {
@@ -405,8 +349,6 @@ test('the label is never printed', NEEDS_FLOCK, async () => {
   const second = await waiting.done;
   assert.equal(second.code, 0);
   for (const r of [first, second]) assert.ok(!r.text.includes('Private Project'), 'label printed');
-  const gaveUp = await m.reserve(secret, 'pr', { FACTORY_MACHINE_MAX_WAIT_MS: '100' }).done;
-  assert.ok(!gaveUp.text.includes('Private Project'), 'label printed');
   await m.release(second);
 });
 
