@@ -33,7 +33,7 @@ const ACTIONS = {
   spec: 'Validez la spec',
   visual: 'Validez les captures',
   acceptance: 'Testez l\'aperçu',
-  blocked: "Débloquez l'agent",
+  blocked: 'Répondez sur la carte', // review #813: not « Bloqué », « Débloquez », « Débloquer » three times on one card
 };
 
 // The steps an item goes through. Bugs, general reviews and stack sheets have no questions and no spec.
