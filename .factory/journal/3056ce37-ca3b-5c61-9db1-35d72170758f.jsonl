@@ -6,3 +6,5 @@
 {"t":"2026-12-11T10:41:06.348Z","kind":"test","cmd":"tail -5 /tmp/claude-0/-home-user-factory/3056ce37-ca3b-5c61-9db1-35d72170758f/tasks/b8bpeeul0.output; (timeout 1500 npm test > /tmp/claude-0/-home-user-factory/3056ce37-ca3b-5c61-9db1-35d72170758f/scr","ok":true,"id":"toolu_01Qz2k42XszXA61eEWcMYC8i"}
 {"t":"2026-12-11T10:41:11.557Z","kind":"skill","name":"requesting-code-review","id":"toolu_01H3oLrLD9EU2xjt7gcTsXUk"}
 {"t":"2026-12-11T10:41:25.463Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"final-review","label":"review dev-server fix","id":"toolu_01F36DkX5ozKcgt2eAozoJV2"}
+{"t":"2026-12-11T10:44:42.901Z","kind":"test","cmd":"timeout 600 node --test test/dev-server.test.mjs 2>&1 | tail -30","ok":false,"id":"toolu_01DWqCSWaAELUDehsSh85msN"}
+{"t":"2026-12-11T10:45:33.326Z","kind":"test","cmd":"timeout 300 node --test --test-name-pattern=\"takes a job while the command runs\" test/dev-server.test.mjs 2>&1 | grep -E \"^\\s*(not )?ok|# (pass|fail)|actual|expected\" | head","ok":true,"id":"toolu_01H6ykXwAAyeUaLs7CKhjaY7"}

@@ -1154,11 +1154,12 @@ describe('dev-server.sh', { concurrency: true }, () => {
 
   test('a runner beyond the one wanted that takes a job while the command runs is left alone', async () => {
     const fake = await threeRunners();
-    // The job starts while the first free space reading is sent (the command waits for it).
+    // The job starts after the command first read GitHub's list, before the runners too many go (issue #798: they go
+    // before the room is checked): the list is read again then.
     const hooks = join(fake, 'hooks');
     mkdirSync(hooks);
-    writeFileSync(join(hooks, 'systemctl'), `#!/usr/bin/env bash\nif [ "$1" = start ] && [ "$2" = factory-dev-disk.service ]; then sed -i 's/^333 \\(.*\\) online$/333 \\1 online true/' "$FAKE/runners.txt"; fi\nexec ${STUBS}/systemctl "$@"\n`);
-    chmodSync(join(hooks, 'systemctl'), 0o755);
+    writeFileSync(join(hooks, 'gh'), `#!/usr/bin/env bash\nif [ "$1 $2" = "api repos/phoibe/prive/actions/runners" ]; then echo x >> "$FAKE/lists"; if [ "$(wc -l < "$FAKE/lists")" = 2 ]; then sed -i 's/^333 \\(.*\\) online$/333 \\1 online true/' "$FAKE/runners.txt"; fi; fi\nexec ${STUBS}/gh "$@"\n`);
+    chmodSync(join(hooks, 'gh'), 0o755);
     const r = await run(['phoibe/prive'], { fake, env: { PATH: `${hooks}:${STUBS}:/usr/bin:/bin` } });
     assert.equal(r.code, 0, r.out);
     assert.match(r.runners, /^333 devbox-prive-3 .* online true$/m);
