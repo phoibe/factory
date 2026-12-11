@@ -11,7 +11,7 @@ import { repoKey } from '../panel/machine.mjs';
 
 export const WIDTHS = [320, 360, 375, 390];
 // A project name of ordinary length (the owner's own, cut by 8 px in bug #692), beside the fixture's project « o/r ».
-const NAMED = 'o/Pulsarwheel';
+const NAMED = 'o/Atlasnord';
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const ago = (ms) => new Date(Date.now() - ms).toISOString();

@@ -1,5 +1,5 @@
 // The version tag (issue #372): a site whose host tells GitHub nothing about its publications (external production,
-// as on Pulsar Wheel, or a silent host, as on yoldmewhen2) says itself which commit it runs. The relay reads it on
+// as on Atlas Nord, or a silent host, as on demo-app2) says itself which commit it runs. The relay reads it on
 // every tick (the panel cannot read another site) and points refs/factory/live at that commit.
 import { isLiveEnv } from '../../panel/production.mjs';
 

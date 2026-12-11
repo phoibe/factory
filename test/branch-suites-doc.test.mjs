@@ -6,6 +6,7 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { namesFollowed } from './followed-names.mjs';
 
 const guide = readFileSync('docs/serveur-de-dev.md', 'utf8');
 const blocks = [...guide.matchAll(/```ya?ml\n([\s\S]*?)```/g)].map((m) => m[1]);
@@ -58,7 +59,7 @@ test('chaque --kind que montre l\'aide est accepté par le script', () => {
 
 test('l\'aide ne nomme aucun projet', () => {
   assert.doesNotMatch(guide, /peut encore se glisser/);
-  assert.doesNotMatch(guide, /pulsar/i, 'no project named in the help');
+  assert.ok(!namesFollowed(guide), 'no project named in the help');
 });
 
 test('le modèle de l\'aide ne laisse pas le jeton au code testé', () => {

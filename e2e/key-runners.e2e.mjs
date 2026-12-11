@@ -44,16 +44,16 @@ test('sur un projet public, la section affiche toujours « Projet public : ses t
 });
 
 test("l'avertissement a disparu pour le projet fait et la ligne affiche « Serveur de dev : en ligne. » ; les autres projets privés pas encore faits gardent leur avertissement", async () => {
-  await withPanel({ repos: ['o/r', 'o/pulsar'], factoryFiles: status({ [H1]: { machine: 'dev-server', reason: 'online' }, [H2]: toSecure }) }, async ({ page, url }) => {
+  await withPanel({ repos: ['o/r', 'o/atlas'], factoryFiles: status({ [H1]: { machine: 'dev-server', reason: 'online' }, [H2]: toSecure }) }, async ({ page, url }) => {
     await open(page, url);
     await section(page).getByText(ONLINE).waitFor({ timeout: 15000 });
     assert.equal(await page.getByText(SECURE).count(), 0);
-    await page.locator('#projects .project-item', { hasText: 'pulsar' }).click();
+    await page.locator('#projects .project-item', { hasText: 'atlas' }).click();
     await page.getByRole('tab', { name: 'Paramètres' }).click();
-    await page.getByRole('region', { name: 'Ce projet : pulsar' }).waitFor({ timeout: 15000 });
+    await page.getByRole('region', { name: 'Ce projet : atlas' }).waitFor({ timeout: 15000 });
     if (!(await section(page).isVisible())) await page.getByText('Avancé', { exact: true }).click();
     await section(page).getByText(SECURE, { exact: true }).waitFor({ timeout: 15000 });
-    assert.ok((await section(page).locator('pre').textContent()).includes('dev-server.sh) o/pulsar'));
+    assert.ok((await section(page).locator('pre').textContent()).includes('dev-server.sh) o/atlas'));
   });
 });
 

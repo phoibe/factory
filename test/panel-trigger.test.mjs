@@ -7,8 +7,8 @@ import { WAKE_LABELS, missingWakeLabels, upgradeTrigger, wakeErrorText, TRIGGER_
 
 const factoryTrigger = readFileSync(new URL('../.github/workflows/factory.yml', import.meta.url), 'utf8');
 
-// The trigger installed in Pulsarwheel on 2026-11-06, as read on GitHub on 2026-11-15 (its custom hourly cron kept).
-const PULSARWHEEL = `name: Factory
+// The trigger installed in Atlasnord on 2026-11-06, as read on GitHub on 2026-11-15 (its custom hourly cron kept).
+const ATLASNORD = `name: Factory
 on:
   issues:
     types: [opened, labeled, unlabeled, closed]
@@ -36,17 +36,17 @@ test('the factory\'s own trigger lets every waking label through, and no other',
 });
 
 test('an old project trigger drops « Garder » (factory:kept): it is seen as out of date', () => {
-  assert.deepEqual(missingWakeLabels(PULSARWHEEL), ['factory:stack', 'factory:kept', 'factory:blocked', 'factory:ui-polish']);
+  assert.deepEqual(missingWakeLabels(ATLASNORD), ['factory:stack', 'factory:kept', 'factory:blocked', 'factory:ui-polish']);
 });
 
 test('the upgrade adds only the missing labels, drops the project\'s own schedule and keeps the owner\'s other changes', () => {
-  const up = upgradeTrigger(PULSARWHEEL);
+  const up = upgradeTrigger(ATLASNORD);
   assert.deepEqual(missingWakeLabels(up), []);
   assert.match(up, /github\.event\.label\.name == 'factory:audit' \|\| github\.event\.label\.name == 'factory:stack' \|\| github\.event\.label\.name == 'factory:kept' \|\| github\.event\.label\.name == 'factory:blocked' \|\| github\.event\.label\.name == 'factory:ui-polish'\) &&\n/);
   assert.doesNotMatch(up, /schedule:|cron:|décision de Pierre/, 'the heartbeat comes from the factory (wake.yml), never from the project');
   assert.match(up, /^ {2}workflow_dispatch:$/m);
   assert.match(up, /^ {4}types: \[opened, labeled, unlabeled, closed\]$/m);
-  assert.equal(up.split('\n').length, PULSARWHEEL.split('\n').length - 3, 'only the schedule and its comment go');
+  assert.equal(up.split('\n').length, ATLASNORD.split('\n').length - 3, 'only the schedule and its comment go');
   assert.match(up, /github\.event\.label\.name == 'factory:checks'\) &&/, 'the pull request filter is untouched');
   assert.doesNotMatch(up.split('\n').find((l) => l.includes("'factory:checks'")), /factory:kept/);
 });
@@ -93,5 +93,5 @@ test('a refused wake-up says plainly why and what to do', () => {
 
 test('« Amélioration UI » cards wake the factory, like a general review (issue #462)', () => {
   assert.ok(WAKE_LABELS.includes('factory:ui-polish'));
-  assert.ok(missingWakeLabels(PULSARWHEEL).includes('factory:ui-polish'));
+  assert.ok(missingWakeLabels(ATLASNORD).includes('factory:ui-polish'));
 });

@@ -34,7 +34,7 @@ export function turnOf(run, jobs) {
   return null;
 }
 
-// « la PR #629 de Pulsar Wheel » / « la suite de main de Pulsar Novae ».
+// « la PR #629 de Atlas Nord » / « la suite de main de Atlas Sud ».
 export function holderText({ kind, pr, branch, project }) {
   return kind === 'pr' ? `la PR #${pr} de ${project}` : `la suite de ${branch} de ${project}`;
 }

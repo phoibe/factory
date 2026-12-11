@@ -36,7 +36,7 @@ jobs:
       - name: Commit
         run: |
           rm -rf .factory-src
-          # Only what sync.mjs installs, forced: a project may ignore .claude/ (Pulsar Novae #173),
+          # Only what sync.mjs installs, forced: a project may ignore .claude/ (Atlas Sud #173),
           # and its other local state there (worktrees, history) never leaves the machine. settings.local.json is
           # committed: it is the only project file where Claude Code reads syncClaudeAiSkills (issue #638).
           git add -A -f .claude/skills .claude/settings.json .claude/settings.local.json .factory

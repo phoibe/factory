@@ -162,7 +162,11 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       const req = route.request();
       const path = new URL(req.url()).pathname;
       // `etag`: GitHub's ETags on reads, and « 304 Not Modified » when the panel already has the same answer.
-      const json = (body, status = 200) => {
+      // A list answered whole by a route that ignores `page` is GitHub's first page: the next ones are empty, so a
+      // reading that goes on until an empty page (review #813) stops there. `paged` marks a list already cut in pages.
+      const askedPage = Number(new URL(req.url()).searchParams.get('page') || 1);
+      const json = (body, status = 200, paged = false) => {
+        if (Array.isArray(body) && askedPage > 1 && !paged) body = [];
         const text = JSON.stringify(body);
         if (!etag || req.method() !== 'GET' || status !== 200) return route.fulfill({ status, contentType: 'application/json', body: text });
         const tag = `"${createHash('sha1').update(text).digest('hex')}"`;
@@ -289,8 +293,8 @@ export async function withPanel({ root = null, issues = [], token = true, files 
           || rest === '/contents/docs/notes' || note;
         if (ours && data.fail) return json({ message: 'Server Error' }, 500);
         // Pages of 100, as GitHub (`page`, from 1); the given order is the answer's order.
-        if (rest === '/pulls' && ours) { const pg = Number(qs.get('page') || 1); return json((data.pulls || []).slice((pg - 1) * 100, pg * 100)); }
-        if (rest === '/issues' && ours) { const pg = Number(qs.get('page') || 1); return json((data.bugs || []).slice((pg - 1) * 100, pg * 100)); }
+        if (rest === '/pulls' && ours) { const pg = Number(qs.get('page') || 1); return json((data.pulls || []).slice((pg - 1) * 100, pg * 100), 200, true); }
+        if (rest === '/issues' && ours) { const pg = Number(qs.get('page') || 1); return json((data.bugs || []).slice((pg - 1) * 100, pg * 100), 200, true); }
         if (rest === '/contents/docs/notes') return json(Object.keys(notes).map((n) => ({ name: `${n}.md`, path: `docs/notes/${n}.md`, type: 'file', sha: shaOf(n) })));
         if (note) return note in notes ? json({ content: Buffer.from(notes[note]).toString('base64'), encoding: 'base64', sha: shaOf(note) }) : json({ message: 'Not Found' }, 404);
       }
@@ -363,7 +367,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       }
       const thread = /^\/repos\/o\/r\/issues\/(\d+)\/comments$/.exec(path)?.[1];
       // Pages of 100, as GitHub (`page`, from 1).
-      if (thread && comments[thread]) { const pg = Number(new URL(req.url()).searchParams.get('page') || 1); return json(comments[thread].slice((pg - 1) * 100, pg * 100)); }
+      if (thread && comments[thread]) { const pg = Number(new URL(req.url()).searchParams.get('page') || 1); return json(comments[thread].slice((pg - 1) * 100, pg * 100), 200, true); }
       const one = /^\/repos\/o\/r\/issues\/(\d+)$/.exec(path)?.[1];
       if (one && issues.some((i) => String(i.number) === one)) return json(issues.find((i) => String(i.number) === one));
       if (path === '/repos/o/r/issues/events') return json(new URL(req.url()).searchParams.get('page') === '1' ? events : []);

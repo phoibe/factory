@@ -489,7 +489,7 @@ export function deliveryPart(ctx) {
 
   // After a merge, the live site is opened as soon as its new version is deployed (production job of relay.yml).
   // Only for a project its host deploys (Vercel, Netlify, GitHub Pages…): elsewhere there is nothing to open.
-  // A host that tells GitHub nothing (Vercel without deployments, as on yoldmewhen2) is still checked when the site's
+  // A host that tells GitHub nothing (Vercel without deployments, as on demo-app2) is still checked when the site's
   // address is known (siteUrl, or the repository's website) and the host builds the project (it comments the PRs).
   async function checkLive(prNumber, releasedSha = null, extra = {}) {
     const envs = ((await gh.recentDeployments?.().catch(() => null)) || []).map((d) => d.environment);

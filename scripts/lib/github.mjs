@@ -364,7 +364,7 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     createGitCommit: (message, tree, parents) => request('POST', '/repos/{repo}/git/commits', { message, tree, parents }),
     setPrBase: (n, base) => request('PATCH', `/repos/{repo}/pulls/${n}`, { base }),
     getCommit: (sha) => request('GET', `/repos/{repo}/git/commits/${sha}`),
-    // A release's tag (Pulsar alignment: « Mise en production » with a version number): read, then an annotated tag
+    // A release's tag (alignment of the followed projects: « Mise en production » with a version number): read, then an annotated tag
     // on the commit that went live, and its GitHub release with the CHANGELOG section as notes.
     getTagRef: (tag) => request('GET', `/repos/{repo}/git/ref/tags/${enc(tag)}`),
     createTagObject: (tag, message, sha) => request('POST', '/repos/{repo}/git/tags', { tag, message, object: sha, type: 'commit' }),

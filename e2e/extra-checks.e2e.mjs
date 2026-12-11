@@ -1,4 +1,4 @@
-// Pulsar alignment: a project's own checks are set from the panel (« Contrôles supplémentaires »), never in the factory.
+// alignment of the followed projects: a project's own checks are set from the panel (« Contrôles supplémentaires »), never in the factory.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withPanel } from './fixture.mjs';

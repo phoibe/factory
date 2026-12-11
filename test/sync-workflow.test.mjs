@@ -1,4 +1,4 @@
-// The sync workflow's commit step, played in a throwaway repo (Pulsar Novae #173).
+// The sync workflow's commit step, played in a throwaway repo (Atlas Sud #173).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';

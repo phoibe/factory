@@ -44,7 +44,7 @@ test('the version line of a request is read back', () => {
   assert.equal(versionOf('Demandé depuis le tableau de bord.'), null);
 });
 
-// Issue #540: Pulsar Novae writes its changes as paragraphs under « ### Modifié (…) » subheadings (its preprod
+// Issue #540: Atlas Sud writes its changes as paragraphs under « ### Modifié (…) » subheadings (its preprod
 // changelog, 2026-11-23, trimmed), not as « - » bullets. The release was refused as « rien à publier ».
 const PARAGRAPHS = [
   '# Changelog', '', 'Rappel de la convention : **`0.x.y`** jusqu\'à `1.0.0` :', '- aucun geste manuel', '',

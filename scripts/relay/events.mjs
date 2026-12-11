@@ -272,7 +272,7 @@ export function eventsPart(ctx) {
         const statuses = (await gh.deploymentStatuses(d.id)) || [];
         const ok = statuses.find((s) => s.state === 'success');
         if (ok) return ok.environment_url || ok.target_url;
-        // Newest first: a deployment whose last word is a failure will bring no preview (Pulsar Wheel's own
+        // Newest first: a deployment whose last word is a failure will bring no preview (a project's own
         // previews say « aperçu indisponible » that way).
         if (PREVIEW_ENDED.has(statuses[0]?.state)) ended += 1;
       }
@@ -324,7 +324,7 @@ export function eventsPart(ctx) {
     // For the same reason, every event also fills the free places: a feature leaving its questions (« go »), an agent's
     // comment or a label change lets a waiting card start now instead of hours later at the next tick.
     if (!own && result?.action?.type !== 'dequeue') await dequeue().catch((e) => log(`queue check: ${e.message}`));
-    // And it brings the project's agent instructions up to the stable version: waiting for the tick left yoldmewhen2
+    // And it brings the project's agent instructions up to the stable version: waiting for the tick left demo-app2
     // a day behind (2026-11-06), its agents still announcing 50 min to 2 h for 20-minute builds.
     if (!own) await syncIfBehind().catch((e) => log(`sync check: ${e.message}`));
     await notifyWaiting();
@@ -599,7 +599,7 @@ export function eventsPart(ctx) {
       case 'dequeue': {
         if (ev.kind === 'tick') await heal(ownerLogin).catch((e) => log(`guard: ${e.message}`));
         // A PR merged by hand (not by the factory): its issue kept factory:building and held a place until the next
-        // tick, hours later (yoldmewhen2 #56, 2026-11-06). Tidy it now, before the places are counted.
+        // tick, hours later (demo-app2 #56, 2026-11-06). Tidy it now, before the places are counted.
         let freed = ev.kind === 'issue' ? n : null;
         if (ev.kind === 'pr' && ev.event === 'pull_request' && ev.action === 'closed') {
           const pr = await gh.getPr(n);
@@ -711,7 +711,7 @@ export function eventsPart(ctx) {
       return log('checks replaced by a newer run on the same commit: it reports instead');
     }
     // An agent was sent on the PR after these checks started (a branch update after a conflict, a fix): new code is
-    // coming and its own checks will decide. Merging now raced the update and blocked the card (pulsarwheel #382).
+    // coming and its own checks will decide. Merging now raced the update and blocked the card (atlasnord #382).
     // The agent hands the PR back with factory:checks when it is done: from then on a report counts again.
     const live = await liveLabels(prNumber);
     if (live.includes(L.fixing) && !live.includes(L.checks)) return log('stale report: an agent is changing the PR, its own checks will report');

@@ -5,6 +5,7 @@ import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readd
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { namesFollowed } from './followed-names.mjs';
 
 const SCRIPT = resolve('scripts/dev-server.sh');
 const STUBS = resolve('test/fixtures/fake-dev-server');
@@ -2170,7 +2171,8 @@ test('the French guide explains the cleanup in plain words', () => {
   const at = owner.indexOf('## Le ménage automatique');
   assert.ok(at > 0);
   const section = owner.slice(at, owner.indexOf('\n## ', at + 1));
-  assert.doesNotMatch(section, /Pulsar|phoibe\/(?!factory\/)/i);
+  assert.doesNotMatch(section, /phoibe\/(?!factory\/)/i);
+  assert.ok(!namesFollowed(section));
   assert.doesNotMatch(owner, /systemd|atime|jsonl|timer/i);
   for (const words of [/factory-dev-cleanup/, /server-cleanup\.mjs/, /cleanup-approved/, /trace\.jsonl/, /sudo cat/]) assert.match(tech, words);
 });

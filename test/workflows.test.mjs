@@ -55,7 +55,7 @@ test('every job that runs steps has a time limit', () => {
   assert.deepEqual(missing, []);
 });
 
-test('no one-line `run:` holds « #» after a space: YAML reads it as a comment and cuts the command (Wheel, 10/12/2026)', () => {
+test('no one-line `run:` holds « #» after a space: YAML reads it as a comment and cuts the command', () => {
   const files = readdirSync(new URL('../.github/workflows/', import.meta.url)).filter((f) => /\.ya?ml$/.test(f));
   assert.ok(files.length > 5, 'the workflows were found');
   for (const f of files) {

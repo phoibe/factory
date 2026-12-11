@@ -59,7 +59,7 @@ export function launchesPart(ctx) {
       for (const n of targets) await gh.removeLabel(n, L.running);
       throw Object.assign(new Error(error), { transient: true });
     };
-    // Without its instructions the agent stops at once and says nothing on the card (Pulsar Novae #173: every sync
+    // Without its instructions the agent stops at once and says nothing on the card (Atlas Sud #173: every sync
     // had failed). Only a file known to be absent stops the run; a GitHub hiccup lets it go.
     if (gh.getContent && !(await gh.getContent('.factory/AGENT.md').catch(() => true))) {
       try { await gh.dispatch('factory-sync.yml', (await gh.getRepo())?.default_branch || 'main', {}); }

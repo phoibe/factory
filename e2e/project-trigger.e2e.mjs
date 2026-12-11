@@ -7,7 +7,7 @@ import { withPanel, issue } from './fixture.mjs';
 const idea = (n, title) => issue(n, title, ['factory:feature'], { body: '<!-- factory-agent -->\nIdée' });
 const FILE = '.github/workflows/factory.yml';
 const PATH = `/repos/o/r/contents/${FILE}`;
-// The filter a project installed on 2026-11-06 still has (Pulsarwheel, read on 2026-11-15).
+// The filter a project installed on 2026-11-06 still has (Atlasnord, read on 2026-11-15).
 const OLD = `jobs:
   factory:
     if: >-

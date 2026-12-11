@@ -219,11 +219,11 @@ test('places on a noatime disk are not judged by age', () => {
 test('nothing outside the closed list is ever listed', () => {
   const { runner, home, conf } = server();
   put(join(home, '.cache/other/x'));
-  put(join(home, 'pulsar/cache/x'));
+  put(join(home, 'atlas/cache/x'));
   put(join(runner, '_diag/x.log'));
   const { candidates } = scan(conf);
   for (const c of candidates) {
-    for (const p of [join(home, '.cache/other'), join(home, 'pulsar'), join(runner, '_diag')]) assert.ok(!c.path.startsWith(p), c.path);
+    for (const p of [join(home, '.cache/other'), join(home, 'atlas'), join(runner, '_diag')]) assert.ok(!c.path.startsWith(p), c.path);
   }
   assert.deepEqual(candidates, []);
 });

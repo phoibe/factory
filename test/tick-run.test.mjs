@@ -29,6 +29,6 @@ test('every tick the factory dispatches sends exactly the payload factory.yml re
   assert.equal(JSON.stringify({ tick: true }), TICK_PAYLOAD);
   assert.match(read('scripts/wake.mjs'), /TICK_PAYLOAD/);
   const events = read('scripts/relay/events.mjs');
-  assert.ok(events.match(/dispatch\(PROJECT_WORKFLOW, ref, \{ payload: TICK_PAYLOAD \}\)/g)?.length >= 1, 'the relay dispatches its ticks');
+  assert.ok(events.match(/dispatch\(PROJECT_WORKFLOW, ref, \{ payload: TICK_PAYLOAD \}\)|dispatchLater\([^,]+, TICK_PAYLOAD,/g)?.length >= 1, 'the relay dispatches its ticks');
   assert.doesNotMatch(events, /tick: ?true/, 'no tick payload written by hand');
 });

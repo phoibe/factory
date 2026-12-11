@@ -1,4 +1,4 @@
-// The automatic checks' time limit is a project setting (Pulsars: heavy suites queue on their server).
+// The automatic checks' time limit is a project setting (heavy projects: heavy suites queue on their server).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withPanel } from './fixture.mjs';
