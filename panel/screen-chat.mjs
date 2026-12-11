@@ -130,6 +130,7 @@ function markSeen(issue) {
 // it), the marks on screen too, which stay right even where the browser keeps nothing.
 const marksOf = (repo) => (chat.repo === repo ? chat.seen : seenOf(store, repo));
 function markFor(repo, key, value) {
+  if (!app.token) return; // signed out meanwhile (review #813): no mark names a private project in this browser any more
   if (chat.repo === repo) chat.seen[key] = value;
   markSeenIn(store, repo, key, value);
 }
@@ -208,6 +209,7 @@ const showReadTokenError = (message) => showRefusal($('read-token-error'), messa
 // Checks a pasted read token with GitHub: it is a fine-grained one, belongs to the owner, reads the project, and cannot
 // write (issue #558: nor launch automated tasks, change settings, or add an SSH key to the account).
 async function checkReadToken(value) {
+  const project = app.current; // the project the token is checked on, even if the owner opens another one meanwhile
   if (value === app.token) return readTokenProblem({ same: true });
   if (!fineGrained(value)) return readTokenProblem({ classic: true }); // before sending it anywhere
   const probe = (path, init = {}) => fetch(API + path, { ...init, cache: 'no-store', headers: { authorization: `Bearer ${value}`, accept: 'application/vnd.github+json', ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers } });
@@ -215,12 +217,12 @@ async function checkReadToken(value) {
   const down = async (r) => githubBusy(r.status, r.headers, r.status === 403 ? (await r.clone().json().catch(() => ({})))?.message : '');
   const user = await probe('/user');
   if (await down(user)) throw new Error('github');
-  const owner = app.current.repo.owner?.login || app.current.repo.full_name.split('/')[0];
+  const owner = project.repo.owner?.login || project.repo.full_name.split('/')[0];
   if (user.status === 401) return readTokenProblem({ status: 401, owner });
   if (!user.ok) throw new Error('github');
   if (hasScopes(user.headers)) return readTokenProblem({ classic: true }); // only a classic token has scopes
   const { login } = await user.json();
-  const repo = app.current.repo.full_name;
+  const repo = project.repo.full_name;
   // The commit-status probe needs a commit: the project's last one, read with this token (a read it may do). The other
   // probes do not wait for it. Without one to read (mostly a token that cannot see the project, 404), any 40-hex id
   // does: GitHub refuses the token or the empty body first.
@@ -242,6 +244,7 @@ $('read-token-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const value = $('read-token').value.trim();
   if (!value || !app.current) return;
+  const session = app.token;
   const btn = $('read-token-save');
   const field = $('read-token');
   const fail = (message) => { showReadTokenError(message); field.setAttribute('aria-invalid', 'true'); field.focus(); };
@@ -252,6 +255,7 @@ $('read-token-form').addEventListener('submit', async (e) => {
   field.removeAttribute('aria-invalid');
   try {
     const problem = await checkReadToken(value);
+    if (app.token !== session) return; // signed out meanwhile (review #813): the read token is not kept
     if (problem) return fail(problem);
     app.readToken = value;
     store.set(READ_TOKEN_KEY, value);
@@ -288,7 +292,7 @@ async function loadLiveConversation() {
     const conv = await branchJson(chat.repo, `chats/${id}.json`, chat.etags);
     // An answer that could not be saved stays on screen (issue #395): the stored version does not have it.
     if (chat.repo === repo && chat.open === id && !chat.live && !(chat.conv?.unsaved && chat.conv.id === id)) chat.conv = conv;
-    const entry = chat.list.find((c) => c.key === id);
+    const entry = chat.list?.find((c) => c.key === id); // emptied when the owner opens another project meanwhile
     if (chat.repo === repo && chat.open === id && conv && entry && threadShown()) markServerSeen(id, entry.updated);
   }
 }
@@ -778,7 +782,7 @@ async function otherThread(id) {
   try {
     if (!slowKey(id)) {
       if (chat.live || chat.sending || !chat.list || streaming.has(`${repo}:${id}`)) return null;
-      const entry = chat.list.find((c) => c.key === id);
+      const entry = chat.list?.find((c) => c.key === id); // emptied when the owner opens another project meanwhile
       if (!entry || entry.state === 'closed') return gone;
       const conv = await branchJson(chat.repo, `chats/${id}.json`, chat.etags);
       return chat.repo === repo && conv ? { closed: false, cards: threadCards(id, serverMessages(conv), chat.decided) } : null;
@@ -1533,6 +1537,12 @@ $('tab-chat').addEventListener('click', (e) => selectTab('chat', e.isTrusted));
 onReset(() => {
   clearTimeout(chat.timer);
   stepSaid = null; announced = { id: null, count: 0 };
+  // Review #813: a send still running at the sign-out is « gone » (it writes no mark of a private project any more), and
+  // the message being typed, its images and the unsent ones go with the session.
+  chat.run = {};
+  $('chat-input').value = '';
+  chat.files = [];
+  chat.unsent = unsentBox();
 });
 onView((e) => {
   if (e.what === 'screen' && e.screen !== 'project-view' && document.body.classList.contains('chat-fullscreen')) setChatFull(false);

@@ -131,10 +131,12 @@ export async function checkProjects() {
 
 // After a partial load: picks up the projects GitHub did not answer for, without leaving the current one.
 async function reloadProjects() {
+  const session = app.token;
   const fresh = await loadProjects();
+  if (!app.token || app.token !== session) return; // signed out meanwhile (review #813): this list is the previous session's
   if (fresh.length <= app.projects.length) return;
   app.projects = fresh;
-  if (app.current) renderProjectList(); else await call('openProject', store.get(PROJECT_KEY));
+  if (app.current) renderProjectList(); else await call('openProject', store.get(PROJECT_KEY)); // on screen now
   refreshDots();
 }
 
@@ -256,9 +258,9 @@ export async function refreshDots() {
   dotsLast = Date.now();
   const session = app.token;
   try {
-    const others = app.projects.filter((p) => !app.current || p.repo.full_name !== app.current.repo.full_name);
+    const others = app.projects.filter((p) => !app.current || p.repo.full_name !== app.current.repo.full_name); // on screen now
     // A project opened meanwhile is skipped: the board reads it, and must see its changes first (shared ETags).
-    const found = await mapLimit(others, 2, async (p) => [p.repo.full_name, app.current?.repo.full_name === p.repo.full_name ? {} : await projectStateOf(p.repo.full_name)]);
+    const found = await mapLimit(others, 2, async (p) => [p.repo.full_name, app.current?.repo.full_name === p.repo.full_name ? {} : await projectStateOf(p.repo.full_name)]); // on screen now
     if (app.token !== session) return; // logged out meanwhile: these dots belong to the previous session
     // The project opened meanwhile is drawn from the board's own data.
     const kept = found.filter(([repo]) => !app.current || repo !== app.current.repo.full_name);

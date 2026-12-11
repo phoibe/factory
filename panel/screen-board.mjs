@@ -82,7 +82,8 @@ function mergeEvents(fresh) {
 
 async function refresh() {
   if (!app.current) return;
-  const repo = app.current.repo.full_name;
+  const project = app.current;
+  const repo = project.repo.full_name;
   if (live.busy?.repo === repo) { live.again = true; return; }
   // A refresh of a project left meanwhile does not hold this one up: it notices it was replaced and drops its answers.
   const run = { repo };
@@ -291,7 +292,7 @@ async function refresh() {
       if (!same() || s === null) return;
       if (JSON.stringify(s) !== JSON.stringify(live.stuck)) { live.stuck = s; previewsChanged = true; }
     });
-    const release = app.current.config.production === 'approval' ? call('refreshRelease').catch(soft(null)) : null;
+    const release = project.config.production === 'approval' ? call('refreshRelease').catch(soft(null)) : null;
     const [eventsChanged] = await Promise.all([deepEvents(), comments, release, doneRead.then(() => Promise.all([doneReleases(), doneSizes()])), call('refreshGap'), turns, stuck]);
     if (!same()) return;
     call('setDot', repo, projectDot(live.issues, live.waits));
@@ -339,7 +340,7 @@ async function readTurns(repo, same) {
   const { status, hash, repo: checked } = call('machineStatus');
   if (checked !== repo || !hash || !onServerQueue(status?.projects?.[hash])) return noTurns();
   const own = await turnsOf(repo);
-  const name = app.current.repo.name;
+  const name = repo.split('/')[1];
   const byPr = new Map(own.filter((t) => t.kind === 'pr').map((t) => [t.pr, t]));
   const branches = own.filter((t) => t.kind === 'branch');
   if (!own.some((t) => t.state === 'waiting')) return { byPr, branches, holder: null };

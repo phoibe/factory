@@ -5,6 +5,7 @@ import { TOKEN_KEY, $, store, app, toast, resetSession, show, call, isPhone, old
 $('login-form').addEventListener('submit', (e) => {
   e.preventDefault();
   app.token = $('token').value.trim();
+  $('token').value = ''; // review #813: a shared browser never finds the full token in the field after « Se déconnecter »
   store.set(TOKEN_KEY, app.token);
   $('login-error').textContent = '';
   // A project that fails to open says so, as on page load (issue #591).

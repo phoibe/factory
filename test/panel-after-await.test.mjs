@@ -27,26 +27,33 @@ function projectFields() {
 
 const fields = projectFields();
 const PROJECT = String.raw`(?:chat\.repo|(?:app\.)?current\??\.repo[\w.?]*)`;
-const LIVE = new RegExp(String.raw`\$\{${PROJECT}\}|[kK]ey\(${PROJECT}\)|chat\.(?:${fields.join('|')})(?:\.(?:set|add|delete|get|has|entries)\(|\[[^\]]+\] ?\+?=(?!=))`);
+// Review #813: any use of the project on screen (`app.current`), and the session's stored keys (`store.set(`,
+// `app.readToken =`), count too: a release sent to the project opened meanwhile, a read token saved after a sign-out.
+const LIVE = new RegExp(String.raw`\bapp\.current\b|\bapp\.readToken =|\bstore\.set\(|\$\{${PROJECT}\}|[kK]ey\(${PROJECT}\)|chat\.(?:${fields.join('|')})(?:\.(?:set|add|delete|get|has|entries)\(|\[[^\]]+\] ?\+?=(?!=))`);
 // The line checks itself that the project (or session) is still the one the action started on.
-const GUARD = /gone\(\)|here\(\)|[!=]== repo\b|repo [!=]==|token === session|session === token/;
+const GUARD = /app\.current [!=]== project\b|\bproject [!=]== app\.current|gone\(\)|here\(\)|[!=]== repo\b|repo [!=]==|token [!=]== session|session [!=]== token/;
 
 function afterAwait() {
   const found = [];
   for (const [f, src] of Object.entries(files)) {
-    for (const m of src.matchAll(/^(?:export )?async function ([\w$]+)\([^)]*\)[^]*?\n\}\n/gm)) {
+    // Async functions, and the async listeners written in place (review #813: the read token's « Valider »).
+    const actions = [...src.matchAll(/^(?:export )?async function ([\w$]+)\([^)]*\)[^]*?\n\}\n/gm),
+      ...src.matchAll(/^\S[^\n]*?(?:'([\w-]+)'\)\.addEventListener\('\w+', |\b)async \([^)]*\) => \{\n[^]*?\n\}\);?\n/gm)];
+    for (const m of actions) {
       const lines = m[0].split('\n');
       const first = lines.findIndex((l) => /\bawait\b/.test(l.replace(/\/\/.*$/, '')));
       if (first < 0) continue;
       // `if (gone()) return;` covers the lines after it in its block, up to the next await (or catch/finally).
       let guarded = -1;
       for (const l of lines.slice(first + 1)) {
+        // `// on screen now`: the line means the project shown at this moment (a redraw), whichever it is.
+        if (/\/\/ on screen now\b/.test(l)) continue;
         const code = l.replace(/\/\/.*$/, '');
         const indent = code.search(/\S/);
         if (indent < 0) continue;
-        if (indent < guarded || /\bawait\b|\bcatch\b|\bfinally\b/.test(code)) guarded = -1;
+        if (indent < guarded || /\bawait\b|^\s*\}?\s*catch\b|\bfinally\b/.test(code)) guarded = -1;
         if (GUARD.test(code)) { if (/\breturn\b/.test(code) && guarded < 0) guarded = indent; continue; }
-        if (guarded < 0 && LIVE.test(code)) found.push(`panel/${f} ${m[1]}: "${code.trim().slice(0, 140)}"`);
+        if (guarded < 0 && LIVE.test(code)) found.push(`panel/${f} ${m[1] || 'listener'}: "${code.trim().slice(0, 140)}"`);
       }
     }
   }
