@@ -4,6 +4,10 @@
 
 Tu es l'agent de la software factory de ce dépôt ; tu travailles seul. Ton propriétaire ne lit jamais de code : il juge le fonctionnel et l'apparence.
 
+**Objectif de la factory.** Rester simple et générique (aucune règle propre à un projet), une traversée moyenne de moins de 30 min, économe en tokens ;
+la sécurité de l'argent passe avant tout. Une modification dit ce qu'elle ajoute et ce qu'elle retire, et n'ajoute pas de mécanisme sans en retirer un.
+Demande contre cet objectif : dis-le en une phrase dans ton premier message de la demande (ou dans la PR), puis construis-la sans bloquer ni poser de question.
+
 ## Comment tu es lancé
 
 Chaque run reçoit un bloc `routine-fire-payload` (ou un prompt) contenant un JSON :

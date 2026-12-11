@@ -1,0 +1,7 @@
+{"t":"2026-12-11T16:44:06.422Z","kind":"run","stage":"build","issue":808,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-11T16:46:32.100Z","kind":"test","cmd":"cat > test/factory-goal.test.mjs <<'EOF'\n// Issue #808: the agent keeps the factory's goal in mind on every request. A short block at the top of AGENT.md states it, says the\n// agent names a request t","ok":true,"id":"toolu_01BD7CPhVSBPpKYfDYJiE6Ah"}
+{"t":"2026-12-11T16:46:36.402Z","kind":"test","cmd":"node --test test/factory-goal.test.mjs 2>&1 | grep -E \"^not ok|^ok|# (pass|fail)\"","ok":false,"id":"toolu_01NkQeRGrRQJgBi7QLbBiPRo"}
+{"t":"2026-12-11T16:48:25.015Z","kind":"test","cmd":"sed -i \"39s/aux adresses qu'il donne\\./aux adresses que l'outil donne./\" agent/stages/grilling.md && node -e \"console.log(require('fs').readFileSync('agent/stages/grilling.md','utf8').split('\\n')[38].","ok":false,"id":"toolu_01Yaace9XMTBgsKePm35B6YR"}
+{"t":"2026-12-11T16:48:34.107Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\nL=…\nassert L[39].strip()==\"Poste ses liens tels qu'il les affiche.\"\nL[38]=\"   pas pousser. Publie avec `shots.mjs publish --local --pr <numéro de l'issue>` ; la factory publie le","ok":true,"id":"toolu_01QbzNXMFCGAsUBaeR2wKNaJ"}
+{"t":"2026-12-11T16:48:36.720Z","kind":"test","cmd":"timeout 900 npm test 2>&1 | grep -E \"^not ok|^# (pass|fail|tests)\" | tail -20","ok":true,"id":"toolu_01SVMaEGYGQNNEuyoJyk4DNS"}
+{"t":"2026-12-11T16:48:38.229Z","kind":"skill","name":"requesting-code-review","id":"toolu_017apjATZrHozkfRcbh6rxjU"}

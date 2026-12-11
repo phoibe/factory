@@ -15,6 +15,7 @@ son genre : prouvé par une commande, sécurité ou perte de données, écart av
 - un **écart avec la spec** qui se voit à la lecture, par exemple un critère d'acceptation qui n'est pas fait : il cite le critère ;
 - un **écart avec une règle écrite** du projet ou de la factory : il cite la règle et l'endroit qui ne la respecte pas.
 Tout le reste est une **simple remarque**, qui ne bloque jamais, ne compte pas dans les tours et n'est jamais remontée au propriétaire.
+Il dit aussi en une ligne si la PR ajoute un mécanisme sans en retirer un ; si oui, l'agent le note dans le résumé de la PR, sans bloquer.
 
 ## Avant de corriger
 
