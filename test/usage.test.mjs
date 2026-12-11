@@ -140,13 +140,23 @@ test('the pilot kind follows the stage', () => {
 });
 
 test('the size is the last estimate of a feature, nothing for a bug', () => {
-  const feature = { labels: [{ name: 'factory:feature' }], body: 'x <!-- factory-estimate size=small min=10 max=20 -->' };
-  const comments = [{ body: '<!-- factory-estimate size=large min=1 max=2 -->' }, { body: 'merci' }, { body: '<!-- factory-estimate size=medium min=1 max=2 -->' }];
-  assert.equal(sizeOf(feature, comments), 'medium');
-  assert.equal(sizeOf(feature, []), 'small');
+  const bot = { login: 'claude[bot]' };
+  const feature = { labels: [{ name: 'factory:feature' }], body: 'x <!-- factory-estimate size=small min=10 max=20 -->', user: { login: 'o' } };
+  const comments = [{ body: '<!-- factory-estimate size=large min=1 max=2 -->', user: bot }, { body: 'merci', user: { login: 'o' } }, { body: '<!-- factory-estimate size=medium min=1 max=2 -->', user: bot }];
+  assert.equal(sizeOf(feature, comments, 'o'), 'medium');
+  assert.equal(sizeOf(feature, [], 'o'), 'small');
   assert.equal(sizeOf({ labels: [{ name: 'factory:feature' }], body: '' }, []), null);
   assert.equal(sizeOf({ labels: [{ name: 'factory:bug' }], body: feature.body }, comments), null);
   assert.equal(sizeOf(null, []), null);
+});
+
+// Security pass #813: a factory note counts only from a trusted author (rule « Un repère de la factory lu dans un
+// commentaire ne compte que si son auteur est de confiance »).
+test('an outsider\'s estimate never sets the size', () => {
+  const feature = { labels: [{ name: 'factory:feature' }], body: 'x <!-- factory-estimate size=large min=1 max=2 -->', user: { login: 'o' } };
+  const outsider = { body: '<!-- factory-estimate size=small min=1 max=2 -->', user: { login: 'x' }, author_association: 'NONE' };
+  assert.equal(sizeOf(feature, [outsider], 'o'), 'large');
+  assert.equal(sizeOf({ ...feature, user: { login: 'x' }, author_association: 'NONE' }, [], 'o'), null);
 });
 
 test('a run replaces its own record and keeps the other sessions', () => {
@@ -201,7 +211,7 @@ test('the record is pushed to claude/factory-usage, once per session, and expire
   mkdirSync(join(projects, '-repo'), { recursive: true });
   cpSync(join(FIX, 'session-1.jsonl'), join(projects, '-repo', 'session-1.jsonl'));
   cpSync(join(FIX, 'session-1'), join(projects, '-repo', 'session-1'), { recursive: true });
-  const gh = (p) => (p.endsWith('/comments') ? [{ body: '<!-- factory-estimate size=large min=1 max=2 -->' }] : { labels: [{ name: 'factory:feature' }], body: '' });
+  const gh = (p) => (p.endsWith('/comments') ? [{ body: '<!-- factory-estimate size=large min=1 max=2 -->', user: { login: 'claude[bot]' } }] : { labels: [{ name: 'factory:feature' }], body: '' });
   const opts = { cwd: repo, projectsDir: projects, now: new Date('2026-11-28T12:00:00Z'), gh, git: (args, cwd) => git(args, cwd || repo) };
 
   const dry = recordUsage({ ...opts, dryRun: true });
