@@ -30,14 +30,14 @@ const STAGES = [
 ];
 const CHECKS = [
   ['typecheck', 'Types'], ['lint', 'Style du code'], ['test', 'Tests'], ['build', 'Construction'], ['a11y', 'Accessibilité de base'], ['e2e', 'Parcours rejoués à chaque livraison'], ['audit', 'Failles connues des dépendances'],
-  ['claudeMd', 'CLAUDE.md de 300 lignes au plus'], ['preview', 'Vérification de la preview'],
-  ['liveCheck', 'Vérification du site après la mise en production, avec retour arrière automatique'],
+  ['claudeMd', 'Consignes de l\'agent courtes (300 lignes au plus)'], ['preview', 'Vérification de l\'aperçu'],
+  ['liveCheck', 'Vérification du site en ligne, avec retour arrière'],
 ];
 // The project's own commands (issue #790): an empty field leaves the npm scripts as they are.
 const COMMANDS = [
-  ['quick', 'Contrôles rapides, à chaque modification', 'Scripts npm habituels'],
-  ['full', 'Suite complète, avant une mise en production', 'Tous les contrôles'],
-  ['deploy', 'Déployer une version (reçoit le numéro)', 'Aucune'],
+  ['quick', 'Contrôles rapides, à chaque modification', 'Vide : scripts npm'],
+  ['full', 'Suite complète, avant une mise en production', 'Vide : tous les contrôles'],
+  ['deploy', 'Déployer une version', 'Vide : aucune'],
 ];
 
 // Private projects the dev server's check did not see, and the timer of their banner (issue #504).
@@ -205,18 +205,19 @@ export function renderRules() {
   const sensitive = c.sensitive === true;
   const bySheet = !sensitive && !c.production && app.current.delivery?.mode === 'manual' ? [el('p', { id: 'production-sheet', class: 'muted small' }, 'Proposé par la fiche stack.')] : [];
   // Issue #790: a sensitive project (money, orders, personal data, secrets) always goes live on the owner's approval.
-  const production = el('fieldset', {}, el('legend', {}, 'Mise en production'),
+  const sensitiveRow = el('div', { class: 'row' }, checkbox('sensitive', sensitive, (on) => {
+    const next = structuredClone(c);
+    if (on) next.sensitive = true; else delete next.sensitive;
+    update(next);
+  }), el('label', { for: 'sensitive' }, 'Projet sensible : argent, commandes, données personnelles ou secrets'));
+  // The switch first: it is the cause of the locked choice below it.
+  const production = el('fieldset', {}, el('legend', {}, 'Mise en production'), sensitiveRow,
     ...[['auto', 'Automatique, dès qu\'une modification est validée'],
       ['approval', 'Sur mon accord, avec le bouton « Mise en production »']]
       .map(([v, t]) => el('div', { class: 'row' },
         el('input', { type: 'radio', name: 'production', id: `production-${v}`, checked: mode === v, disabled: sensitive, onchange: () => update(setPath(c, 'production', v)) }),
         el('label', { for: `production-${v}` }, t))),
-    ...bySheet,
-    el('div', { class: 'row' }, checkbox('sensitive', sensitive, (on) => {
-      const next = structuredClone(c);
-      if (on) next.sensitive = true; else delete next.sensitive;
-      update(next);
-    }), el('label', { for: 'sensitive' }, 'Projet sensible : argent, commandes, données personnelles ou secrets')));
+    ...bySheet);
   const engine = el('fieldset', {}, el('legend', {}, 'Moteur des agents'),
     ...[['claude-cloud', 'Cloud Claude (abonnement)'],
       ['github-actions', 'GitHub Actions (vos minutes GitHub)']]

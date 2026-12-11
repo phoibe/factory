@@ -1,6 +1,7 @@
 import { changeTitles, fromBase64, phoneLink, productionRequest, releaseButton, siteLink, stableRequest, stableView, versioned } from './lib.mjs';
 import { gapView, deploymentState, isLiveEnv, tagged } from './production.mjs';
 import { effectiveProduction } from './config-core.mjs';
+import { nextVersion } from './suite-line.mjs';
 import { errorText } from './errors.mjs';
 import { parisMidnight, runsToday, runsText } from './runs.mjs';
 import { parseStack, inlineParts, stackDate, frenchSpaces, deliveryOf, STACK_FILE } from './stack.mjs';
@@ -285,7 +286,10 @@ $('release').addEventListener('click', () => {
   $('release-list').replaceChildren(...named(release.pending).map((p) => el('li', {}, p.title)));
   const log = release.repo === app.current.repo.full_name ? release.changelog : null;
   $('release-version-input').value = '';
+  // The next number offered as an example (issue #790): never filled in: the owner always types it.
+  $('release-version-input').placeholder = `ex. ${nextVersion(log?.last)}`;
   $('release-version-hint').textContent = log?.last ? `Dernière version : ${log.last}` : '';
+  $('release-version-hint').hidden = !log?.last;
   $('release-dialog').showModal();
 });
 $('release-cancel').addEventListener('click', () => $('release-dialog').close());

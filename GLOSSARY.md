@@ -184,9 +184,17 @@ _À éviter_ : résultat de la fusion, merge, branche à jour
 L'ensemble des contrôles automatiques d'une modification menés d'une traite, de la première étape jusqu'à la relance des rouges comprise.
 _À éviter_ : run, job, tour de contrôles
 
-**Fichiers sans effet sur les contrôles** :
-Les fichiers d'un projet dont le changement sur la branche cible ne relance pas les contrôles d'une modification déjà verte : par défaut ceux qu'installe la mise à jour de la factory, le glossaire et le registre des décisions ; chaque projet peut en ajouter dans ses Règles, ou en retirer le glossaire et les décisions. Les réglages de la factory du projet n'en font jamais partie.
-_À éviter_ : fichiers ignorés, exemptions, liste blanche
+**Contrôles rapides** :
+La commande d'un projet qui vérifie chaque modification, à la place des types, du style, des tests et de la construction ; sans elle, les scripts npm habituels. Ils ne passent qu'une fois par modification et par version du code : ni après la fusion, ni quand seule une mise à jour de la factory arrive sur une modification déjà verte.
+_À éviter_ : CI, pipeline, smoke tests
+
+**Suite complète** :
+La commande d'un projet qui vérifie tout, sur la version exacte de `main` : avant une mise en production sur accord, ou au bouton « Lancer » du panneau. Rouge, elle ouvre seule une demande urgente « Réparer la suite complète », traitée comme un bug. Sans commande, ce sont tous les contrôles, accessibilité et parcours compris.
+_À éviter_ : suite de non-régression, full CI, suite de main
+
+**Projet sensible** :
+Le réglage d'un projet qui touche à l'argent, aux commandes, à des données personnelles ou à des secrets. Il impose la mise en production sur accord, la suite complète verte sur la version exacte avant toute mise en ligne, et la vérification de portée, la revue de sécurité et les tours de relecture pour chaque changement qui touche à l'argent, aux ordres ou aux secrets.
+_À éviter_ : projet critique, projet de bourse, mode sécurisé
 
 **Réservation de la machine** :
 Le fait, pour un passage de contrôles qui tourne sur le serveur de dev, de garder ce serveur pour lui seul du début à la fin ; un seul passage la tient à la fois, tous projets confondus. Sur les machines GitHub, rien n'est réservé.
@@ -197,7 +205,7 @@ L'état d'une modification dont le passage de contrôles n'a pas encore commenc�
 _À éviter_ : file d'attente (qui désigne les demandes en attente d'une place), attente dépassée, timeout
 
 **Suite de branche** :
-Les tests qu'un projet lance lui-même sur une de ses branches (`main`, `preprod`) ou à heure fixe, en dehors de toute modification en cours. Sur le serveur de dev, elle attend son tour : le jour après les modifications qui attendent la machine, la nuit dans l'ordre d'arrivée. Une mise en ligne, un aperçu ou la remise à jour d'un environnement de dev n'en sont pas : ils ne testent rien et n'attendent pas.
+Les tests qu'un projet lance lui-même sur une de ses branches (`main`) ou à heure fixe, en dehors de toute modification en cours. Sur le serveur de dev, elle attend son tour : le jour après les modifications qui attendent la machine, la nuit dans l'ordre d'arrivée. Une mise en ligne, un aperçu ou la remise à jour d'un environnement de dev n'en sont pas : ils ne testent rien et n'attendent pas.
 _À éviter_ : suite de main, contrôles de branche
 
 **Suite avant mise en ligne** :
@@ -211,11 +219,11 @@ _À éviter_ : heures creuses
 ## Vérification de portée
 
 **Vérification de portée** :
-La recherche, avant la relecture finale, de ce qu'un changement peut casser en dehors de ce qu'il modifie : les autres endroits qui se servent du code touché, les fichiers et données partagés, les écrans qui affichent la même information, les tâches planifiées qui lisent ce qui a changé. Elle est faite par un agent neuf, qui n'a pas écrit le code, et seulement quand le changement touche à un sujet sensible ou aux ordres de bourse.
+La recherche, avant la relecture finale, de ce qu'un changement peut casser en dehors de ce qu'il modifie : les autres endroits qui se servent du code touché, les fichiers et données partagés, les écrans qui affichent la même information, les tâches planifiées qui lisent ce qui a changé. Elle est faite par un agent neuf, qui n'a pas écrit le code, et seulement sur un projet sensible, quand le changement touche à l'argent, aux ordres ou aux secrets.
 _À éviter_ : blast radius, analyse d'impact, revue de sécurité (qui cherche les failles, pas les casses)
 
-**Toucher aux ordres de bourse** :
-Modifier ce qui envoie, modifie ou annule un ordre de bourse, ou ce qui décide de ce qui est envoyé : les quantités, les prix, le moment, les positions, et les données que ces calculs lisent. Cela se juge sur ce que le changement modifie réellement, pas sur le titre de la demande ; une retouche d'affichage ou de texte n'y touche pas.
+**Toucher aux ordres** :
+Modifier ce qui envoie, modifie ou annule un ordre ou une commande, ou ce qui décide de ce qui est envoyé : les quantités, les prix, le moment, les positions, et les données que ces calculs lisent. Cela se juge sur ce que le changement modifie réellement, pas sur le titre de la demande ; une retouche d'affichage ou de texte n'y touche pas.
 _À éviter_ : trading, exécution, passage d'ordres
 
 **Portée vérifiée** :

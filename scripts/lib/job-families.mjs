@@ -73,7 +73,8 @@ const outsideJobs = (ymlText) => {
 
 /** True when the job runs a project's code: the checks or the opening of a site, run by the factory's scripts. */
 export function isCodeJob(body) {
-  return /\.factory-src\/scripts\/(?:checks|smoke)\.mjs\b/.test(body);
+  // deploy-version: the job that runs the project's « Déployer » command (issue #790).
+  return /\.factory-src\/scripts\/(?:checks|smoke|deploy-version)\.mjs\b/.test(body);
 }
 
 /**

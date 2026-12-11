@@ -24,12 +24,13 @@ test('une suite verte, puis rouge, s\'affiche avec la version et l\'heure', asyn
   const at = Date.now() - 2 * 3_600_000;
   await withPanel({ suite: { state: 'pass', sha: 'abcdef1234567890', at } }, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('#suite-state', { hasText: /verte · abcdef1 · il y a 2 h/ }).waitFor();
+    await page.locator('#suite-state', { hasText: /verte · il y a 2 h/ }).waitFor();
   });
-  await withPanel({ suite: { state: 'fail', sha: 'abcdef1234567890', at } }, async ({ page, url }) => {
+  await withPanel({ suite: { state: 'fail', sha: 'abcdef1234567890', at, runId: '77' } }, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('#suite-state', { hasText: /rouge · abcdef1/ }).waitFor();
+    await page.locator('#suite-state', { hasText: /rouge/ }).waitFor();
     assert.equal(await page.locator('#suite-line').getAttribute('data-tone'), 'bad');
+    assert.equal(await page.getByRole('link', { name: 'Voir pourquoi la suite complète est rouge (nouvel onglet)' }).getAttribute('href'), 'https://github.com/o/r/actions/runs/77');
   });
 });
 

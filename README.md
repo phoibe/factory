@@ -30,9 +30,10 @@ Issue / commentaire / PR ──► GitHub Actions (relay.yml) ──► decide()
 - Un contrôle automatique rouge est relancé une fois sur le même commit avant d'envoyer l'agent. Vert à la
   relance, c'est un **contrôle instable** : la demande continue et une demande est ouverte pour le rendre fiable
   (ADR 0042).
-- Les contrôles tournent sur le **mélange** de la PR avec sa branche cible. Si la cible a bougé depuis, ils
-  repartent sur le nouveau mélange avant l'intégration (ADR 0043), sauf si elle n'a bougé que dans des fichiers
-  sans effet sur les contrôles et que le mélange se fait sans conflit (ADR 0060).
+- Les contrôles tournent sur le **mélange** de la PR avec sa branche cible, une seule fois par version du code :
+  ni après la fusion, ni quand seule une mise à jour de la factory arrive sur une PR déjà verte (ADR 0063, qui
+  remplace le nouveau passage de l'ADR 0043 quand le mélange a bougé).
+  La **suite complète** tourne avant une mise en production sur accord, ou à la demande depuis le panneau.
 - Les étapes intelligentes tournent dans une **routine Claude Code** (cloud Anthropic, abonnement du
   propriétaire). Les étapes déterministes (contrôles, merge, file d'attente) tournent dans **GitHub Actions**.
 - Les skills (superpowers, Matt Pocock, impeccable) sont copiés dans `packs/` à un commit figé, et installés

@@ -1,6 +1,8 @@
 # 779 · Ne plus relancer 25 min de contrôles quand seule la factory a changé la branche cible
 
 > Demande [#779](https://github.com/phoibe/factory/issues/779) · 2026-12-10
+>
+> Modifiée par la demande n° [#790](https://github.com/phoibe/factory/issues/790)
 
 **En une phrase** : une modification aux contrôles verts est intégrée sans relancer ses contrôles quand sa branche cible n'a bougé que dans des fichiers sans effet sur les contrôles (mise à jour de la factory, glossaire et décisions, et ce que le projet ajoute dans ses Règles), et quand les contrôles repartent quand même, la demande dit pourquoi.
 

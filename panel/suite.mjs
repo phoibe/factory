@@ -5,8 +5,8 @@ import { $, app, onReset, toast } from './common.mjs';
 import { api } from './github.mjs';
 import { errorText } from './errors.mjs';
 
-// The project the line was read for, its state, and the minute timer while a pass runs.
-const suite = { repo: null, state: null, timer: null };
+// The project the line was read for, its state, main's head when it was read, and the minute timer while a pass runs.
+const suite = { repo: null, state: null, head: null, timer: null };
 const POLL_MS = 60_000;
 
 async function readState(repo) {
@@ -15,14 +15,20 @@ async function readState(repo) {
   const commit = await api(`/repos/${repo}/git/commits/${ref.object.sha}`);
   try { return JSON.parse(commit?.message || 'null'); } catch { return null; }
 }
+// Main's head now, to say whether the result is for the current version (null when it cannot be read).
+const readHead = (repo, branch) => api(`/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`).then((r) => r?.object?.sha || null, () => null);
 
 export function drawSuite() {
   const line = $('suite-line');
   const project = app.current;
   if (!project) return;
-  const view = suiteLine(suite.repo === project.repo.full_name ? suite.state : null);
+  const mine = suite.repo === project.repo.full_name;
+  const view = suiteLine(mine ? suite.state : null, { head: mine ? suite.head : null });
   $('suite-state').textContent = view.text;
   line.dataset.tone = view.tone;
+  // A red suite: « Voir » opens the run that failed.
+  $('suite-why').hidden = !view.run;
+  if (view.run) $('suite-why').href = `https://github.com/${project.repo.full_name}/actions/runs/${view.run}`;
   $('suite-run').disabled = view.tone === 'busy';
 }
 
@@ -32,10 +38,14 @@ export async function refreshSuite() {
   const repo = project.repo.full_name;
   clearTimeout(suite.timer);
   let state;
-  try { state = await readState(repo); } catch { return; } // the next open or press reads it again
+  // A failed read never shows a false « jamais lancée »: the line stays hidden until it is read.
+  try { state = await readState(repo); } catch { if (app.current === project && suite.repo !== repo) $('suite-line').hidden = true; return; }
+  const head = state?.sha ? await readHead(repo, project.repo.default_branch || 'main') : null;
   if (app.current !== project) return;
+  $('suite-line').hidden = false;
   suite.repo = repo;
   suite.state = state;
+  suite.head = head;
   drawSuite();
   if (state?.state === 'running') suite.timer = setTimeout(() => { if (app.current === project) refreshSuite().catch(() => {}); }, POLL_MS);
 }
@@ -63,5 +73,5 @@ $('suite-run').addEventListener('click', async () => {
 
 onReset(() => {
   clearTimeout(suite.timer);
-  suite.repo = null; suite.state = null; suite.timer = null;
+  suite.repo = null; suite.state = null; suite.head = null; suite.timer = null;
 });
