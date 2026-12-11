@@ -896,9 +896,7 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .runner-alert-help { margin: 0 0 12px; }
 /* Issue #734: the install command wraps inside the box, never widens the page (360 px). */
 .runner-alert-command { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--warn-line); border-radius: 6px; background: var(--surface); font: .8125rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* Issue #783: one line per suite (a long workflow name wraps, never widens the page), then the button, link or sentence. */
-.suites-alert .runner-alert-text { overflow-wrap: anywhere; }
-.suites-alert > :last-child:not(.runner-alert-text) { margin: 8px 0 0; }
+.contract-box p { margin: 0; overflow-wrap: anywhere; }
 .copy-command { margin-left: -8px; }
 .pdot-warn { width: 10px; height: 10px; background: var(--warn-line); box-shadow: 0 0 0 1px var(--text); }
 .pwarn { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: auto; border: 1px solid var(--warn-line); border-radius: 50%; background: var(--warn-soft); color: var(--text); font-size: .8125rem; font-weight: 700; line-height: 1; }

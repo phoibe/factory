@@ -9,3 +9,5 @@ Choix faits en connaissance de cause :
 - De deux lancements de la même suite, du même projet, sur la même branche, qui attendent, seul le plus récent teste ; l'ancien s'arrête, apparaît annulé et n'est jamais vu comme réussi. Un commit de `main` peut donc ne jamais être testé seul, puisque le suivant le contient.
 - Une suite non branchée est signalée par un avertissement, jamais bloquée : bloquer les PR d'un projet pour un défaut de ses suites de branche a été écarté.
 - Les demandes d'alignement démarrent sans questions ni validation de la spec, même là où la validation de chaque spec est active : c'est la même petite modification partout, décidée ici.
+
+Remplacée en partie par la décision 0065 (#794) : l'avertissement de « Paramètres », son bouton et la demande d'alignement sont retirés ; la demande « Se conformer au contrat de la factory » les remplace.

@@ -192,30 +192,6 @@ test('reserveMachine defaults to true and only a boolean is kept', () => {
   }
 });
 
-test('nonTestWorkflows keeps only workflow file names and defaults to an empty list', () => {
-  assert.deepEqual(resolveConfig(undefined, catalog).config.nonTestWorkflows, []);
-  const ok = resolveConfig({ nonTestWorkflows: ['deploy.yml', 'pages.yaml'] }, catalog);
-  assert.deepEqual(ok.config.nonTestWorkflows, ['deploy.yml', 'pages.yaml']);
-  assert.ok(!ok.warnings.some((w) => w.includes('nonTestWorkflows')));
-  const bad = resolveConfig({ nonTestWorkflows: ['deploy.yml', '../x', 3] }, catalog);
-  assert.deepEqual(bad.config.nonTestWorkflows, ['deploy.yml']);
-  assert.ok(bad.warnings.some((w) => w.includes('nonTestWorkflows')));
-  const notList = resolveConfig({ nonTestWorkflows: 'deploy.yml' }, catalog);
-  assert.deepEqual(notList.config.nonTestWorkflows, []);
-  assert.ok(notList.warnings.some((w) => w.includes('nonTestWorkflows')));
-});
-
-test('the schema of the rules accepts nonTestWorkflows as a list of workflow files', async () => {
-  const { readFileSync } = await import('node:fs');
-  const schema = JSON.parse(readFileSync(new URL('../schema/factory.config.schema.json', import.meta.url), 'utf8'));
-  const prop = schema.properties.nonTestWorkflows;
-  assert.equal(prop?.type, 'array');
-  assert.equal(prop.items.type, 'string');
-  const re = new RegExp(prop.items.pattern);
-  assert.ok(['deploy.yml'].every((f) => re.test(f)));
-  assert.ok(!re.test('../x'));
-});
-
 test('the schema of the rules accepts reserveMachine as a boolean, on by default', async () => {
   const { readFileSync } = await import('node:fs');
   const schema = JSON.parse(readFileSync(new URL('../schema/factory.config.schema.json', import.meta.url), 'utf8'));

@@ -20,12 +20,8 @@ const GAUGES = { v: 1, at: ago(2 * MIN), error: null, all: { used: 0.43, reset: 
 // Every role on the longest engine and effort names.
 const ROLES = ['think', 'execute'];
 const SETTINGS = { machine: 'dev-server', models: Object.fromEntries(ROLES.map((r) => [r, 'opus'])), efforts: Object.fromEntries(ROLES.map((r) => [r, 'xhigh'])) };
-// Issue #783: « o/r » on the dev server, whose suite of main took it without its turn (the warning of « Paramètres »).
+// « o/r » on the dev server.
 const STATUS = { key: 'ok', checkedAt: ago(MIN), projects: { [await repoKey(1)]: { machine: 'dev-server', reason: 'online' } } };
-const ACTIONS = { 'o/r': {
-  runs: [{ id: 21, name: 'Tests de bout en bout', path: '.github/workflows/e2e.yml', event: 'push', head_branch: 'main', status: 'completed', conclusion: 'success' }],
-  jobs: { 21: [{ id: 1, labels: ['self-hosted'], runner_name: 'dev-1', steps: [{ name: 'Run tests', conclusion: 'success' }] }] },
-} };
 const hourKey = (ms) => new Date(ms).toISOString().slice(0, 13);
 const RUN_AT = Date.now() - 2 * HOUR;
 const USAGE = { 'o/r': { [new Date(RUN_AT).toISOString().slice(0, 7)]: { v: 1, runs: { s0: {
@@ -124,7 +120,7 @@ export const SCREENS = [
     await home(page, url);
     await tab(page, 'Paramètres').click();
     await page.locator('#stage-plan').waitFor();
-    await page.locator('#suites-alert button').waitFor();
+    await page.locator('#contract-box button').waitFor();
   } },
   { name: 'Réglages généraux', files: ['screen-general.mjs'], open: general },
   { name: 'Consommation', files: ['screen-usage.mjs'], open: async (page, url) => {
@@ -165,7 +161,7 @@ function cuts(width) {
 async function sweep({ login = false, screens }) {
   const failures = [];
   const options = login ? { token: false } : {
-    issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES, 'status.json': STATUS }, actions: ACTIONS, usage: USAGE,
+    issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES, 'status.json': STATUS }, usage: USAGE,
     chatServer: { answer: 'Bien reçu.' }, device: { hasTouch: true, isMobile: true }, stuck: STUCK,
   };
   await withPanel({ ...options, viewport: { width: WIDTHS[0], height: 800 } }, async ({ page, url, chatKey }) => {

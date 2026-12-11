@@ -1,9 +1,9 @@
-// Issue #783: a card whose description carries `<!-- factory-decided -->` (the alignment card the relay opens) starts
+// Issues #783 and #794: a card whose description carries `<!-- factory-decided -->` (the contract card the relay opens) starts
 // alone: no questions, a short spec published for information, never one to validate.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DECIDED_MARKER } from '../scripts/lib/machine-suites.mjs';
+import { DECIDED_MARKER } from '../scripts/lib/contract.mjs';
 
 const read = (name) => readFileSync(new URL(`../agent/stages/${name}`, import.meta.url), 'utf8');
 // The paragraph that names the note: from its numbered step to the next one.

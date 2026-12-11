@@ -1,12 +1,11 @@
 // Issue #783: the dev server help shows a project how its own suite takes its turn on the machine, with a block ready
-// to copy that the factory's script accepts as is, and the same steps the alignment card asks for.
+// to copy that the factory's script accepts as is.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { alignBody } from '../scripts/relay/suites.mjs';
 
 const guide = readFileSync('docs/serveur-de-dev.md', 'utf8');
 const blocks = [...guide.matchAll(/```ya?ml\n([\s\S]*?)```/g)].map((m) => m[1]);
@@ -47,7 +46,6 @@ test('l\'aide du serveur de dev dit comment une suite prend son tour', () => {
   assert.match(block, /--kind deploy\b/);
   assert.match(block, /actions: write/);
   assert.match(head, /timeout-minutes: 2880\b/);
-  assert.match(guide, /nonTestWorkflows/);
   for (const m of block.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)) assert.match(m[1], /@[0-9a-f]{40}$/, `${m[1]} pinned on its full sha`);
 });
 
@@ -58,22 +56,14 @@ test('chaque --kind que montre l\'aide est accepté par le script', () => {
   for (const k of kinds) assert.equal(runReserve(k), 0, `--kind ${k} accepted`);
 });
 
-test('l\'aide et la demande d\'alignement disent les mêmes étapes', () => {
-  const body = alignBody([{ name: 'Tests', file: 'tests.yml', branch: 'main' }]);
-  for (const piece of ['Machine turn', 'reserve --kind branch', '--kind deploy', 'machine-turn.mjs release', 'if: always()',
-    'timeout-minutes: 2880', 'actions: write', 'GITHUB_TOKEN: ${{ github.token }}', 'nonTestWorkflows', 'FACTORY_MACHINE_RESERVED=1']) {
-    assert.ok(body.includes(piece), `the card says ${piece}`);
-    assert.ok(guide.includes(piece), `the help says ${piece}`);
-  }
+test('l\'aide ne nomme aucun projet', () => {
   assert.doesNotMatch(guide, /peut encore se glisser/);
   assert.doesNotMatch(guide, /pulsar/i, 'no project named in the help');
 });
 
-test('le modèle de l\'aide et la demande d\'alignement ne laissent pas le jeton au code testé', () => {
+test('le modèle de l\'aide ne laisse pas le jeton au code testé', () => {
   const { steps: list } = steps(block);
   const checkouts = list.filter((s) => /actions\/checkout@/.test(s));
   assert.ok(checkouts.length, 'the block checks the code out');
   for (const c of checkouts) assert.match(c, /persist-credentials: false/, 'the checkout keeps no token in .git/config');
-  const body = alignBody([{ name: 'Tests', file: 'tests.yml', branch: 'main' }]);
-  assert.ok(body.includes('persist-credentials: false'), 'the card asks for a checkout without the token');
 });

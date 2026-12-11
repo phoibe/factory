@@ -67,7 +67,9 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   const alerts = []; // phone alerts sent to ntfy
   const checksAsked = new Map(); // checks passes asked for, per PR (for `lost`)
   const committed = new Map(); // when each PR commit was made (gh.getCommit)
-  const refs = hunt ? { hunt: { count: hunt.count, last: '2026-11-01T00:00:00Z' } } : {}; // the factory's states
+  // The factory's states. The simulated project was brought to the contract long ago (issue #794: its card, opened once,
+  // is tested in test/relay-contract.test.mjs), so its heartbeats open no contract card.
+  const refs = { contract: { card: 0, started: true }, ...(hunt ? { hunt: { count: hunt.count, last: '2026-11-01T00:00:00Z' } } : {}) };
   const iso = () => new Date(now).toISOString();
   const get = (n) => items.get(Number(n));
   const asIssue = (i) => ({

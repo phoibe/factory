@@ -31,7 +31,7 @@ import { docsSavePart } from './relay/docs-save.mjs';
 import { answerSavePart } from './relay/answer-save.mjs';
 import { agentEndPart } from './relay/agent-end.mjs';
 import { stuckPart } from './relay/stuck.mjs';
-import { suitesPart } from './relay/suites.mjs';
+import { contractPart } from './relay/contract.mjs';
 import { suitePart } from './relay/suite.mjs';
 import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
 
@@ -42,7 +42,7 @@ export { eventFromPayload, strangerMessage, ignoredEvent };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const ctx = { gh, repo, config, env, fetchImpl, now, log, sleep };
-  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart, stuckPart, suitesPart, suitePart]) Object.assign(ctx, part(ctx));
+  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart, stuckPart, contractPart, suitePart]) Object.assign(ctx, part(ctx));
   const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, answerSave, suiteReport, deployReport, outputs } = ctx;
   return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, answerSave, suiteReport: refilling(suiteReport), deployReport: refilling(deployReport), outputs };
 }

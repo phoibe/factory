@@ -1,0 +1,45 @@
+// Issue #794: the request « Se conformer au contrat de la factory », the same in every project, names no project and is
+// found again only when a trusted author wrote it (open or closed).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CONTRACT_TITLE, CONTRACT_MARKER, CONTRACT_PAYLOAD, DECIDED_MARKER, contractCard } from '../scripts/lib/contract.mjs';
+import { contractBody } from '../scripts/relay/contract.mjs';
+import { SHARED } from '../scripts/stamp-panel.mjs';
+
+test('le texte de la demande porte ses repères et ne nomme aucun projet', () => {
+  const body = contractBody();
+  assert.equal(CONTRACT_TITLE, 'Se conformer au contrat de la factory');
+  assert.ok(body.includes(CONTRACT_MARKER));
+  assert.ok(body.includes(DECIDED_MARKER), 'starts without questions');
+  for (const name of [/phoibe\//, /factory-template/, /github\.com\//]) assert.doesNotMatch(body, name);
+  // No other hidden note nor element than its two own.
+  const rest = body.replace(CONTRACT_MARKER, '').replace(DECIDED_MARKER, '');
+  assert.doesNotMatch(rest, /[<>]/);
+  const [owner, agent] = body.split('### For the agent');
+  assert.ok(owner && agent, 'an owner part then an agent part');
+  assert.equal(contractBody(), body, 'the same text for every project');
+});
+
+test("la partie de l'agent couvre tout le contrat", () => {
+  const agent = contractBody().split('### For the agent')[1];
+  for (const word of ['factory.config.json', '"quick"', '"full"', '"deploy"', '5 minutes', 'FACTORY_VERSION', 'emergency stop',
+    'preprod', 'merge', 'preview', 'schedule', 'mutation', 'own alerts', 'sensitive', 'secret', 'vulnerab', '300 lines',
+    'docs/journal/', 'cron', 'one per line', 'lines added', 'measured']) {
+    assert.ok(agent.includes(word), word);
+  }
+});
+
+test('la demande déjà ouverte se retrouve, ouverte ou fermée, seulement si son auteur est de confiance', () => {
+  const card = (n, extra = {}) => ({ number: n, state: 'open', body: `x\n${CONTRACT_MARKER}\ny`, user: { login: 'github-actions[bot]' }, author_association: 'NONE', ...extra });
+  assert.equal(contractCard([card(3, { state: 'closed' })], 'acme')?.number, 3);
+  assert.equal(contractCard([card(4, { user: { login: 'someone' } })], 'acme'), null);
+  assert.equal(contractCard([card(5, { pull_request: {} })], 'acme'), null);
+  assert.equal(contractCard([card(6, { body: 'nothing' })], 'acme'), null);
+  assert.equal(contractCard([card(7, { untrusted: true })], 'acme'), null);
+  assert.equal(contractCard(null, 'acme'), null);
+  assert.equal(CONTRACT_PAYLOAD, '{"contractCard":true}');
+});
+
+test('le panneau reçoit le module partagé', () => {
+  assert.ok(SHARED.includes('scripts/lib/contract.mjs'));
+});

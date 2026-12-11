@@ -34,6 +34,10 @@ Issue / commentaire / PR ──► GitHub Actions (relay.yml) ──► decide()
   ni après la fusion, ni quand seule une mise à jour de la factory arrive sur une PR déjà verte (ADR 0063, qui
   remplace le nouveau passage de l'ADR 0043 quand le mélange a bougé).
   La **suite complète** tourne avant une mise en production sur accord, ou à la demande depuis le panneau.
+- Chaque projet suivi reçoit une seule fois la demande **« Se conformer au contrat de la factory »** (ADR 0065) : la
+  même partout, sans nom de projet, ouverte par le battement de cœur dès que le projet a reçu la version stable, ou
+  plus tôt par « Mettre ce projet au contrat » dans « Paramètres › Ce projet ». Une demande déjà là, ouverte ou
+  fermée, n'est jamais doublée.
 - Les étapes intelligentes tournent dans une **routine Claude Code** (cloud Anthropic, abonnement du
   propriétaire). Les étapes déterministes (contrôles, merge, file d'attente) tournent dans **GitHub Actions**.
 - Les skills (superpowers, Matt Pocock, impeccable) sont copiés dans `packs/` à un commit figé, et installés

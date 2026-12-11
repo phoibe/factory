@@ -8,7 +8,7 @@ import { launchBrowser } from '../a11y/browser.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PANEL = join(ROOT, 'panel');
-const EXTRA = { '/config-core.mjs': 'scripts/lib/config-core.mjs', '/ratelimit.mjs': 'scripts/lib/ratelimit.mjs', '/answer.mjs': 'scripts/lib/answer.mjs', '/waits.mjs': 'scripts/lib/waits.mjs', '/trust.mjs': 'scripts/lib/trust.mjs', '/models.mjs': 'scripts/lib/models.mjs', '/prices.mjs': 'scripts/lib/prices.mjs', '/machine-suites.mjs': 'scripts/lib/machine-suites.mjs', '/catalog.json': 'packs/catalog.json', '/factory.config.json': 'defaults/factory.config.json' };
+const EXTRA = { '/config-core.mjs': 'scripts/lib/config-core.mjs', '/ratelimit.mjs': 'scripts/lib/ratelimit.mjs', '/answer.mjs': 'scripts/lib/answer.mjs', '/waits.mjs': 'scripts/lib/waits.mjs', '/trust.mjs': 'scripts/lib/trust.mjs', '/models.mjs': 'scripts/lib/models.mjs', '/prices.mjs': 'scripts/lib/prices.mjs', '/contract.mjs': 'scripts/lib/contract.mjs', '/catalog.json': 'packs/catalog.json', '/factory.config.json': 'defaults/factory.config.json' };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 
 export const issue = (number, title, labels, extra = {}) => ({ number, title, state: 'open', labels: labels.map((name) => ({ name })), comments: 0, html_url: `https://github.com/o/r/issues/${number}`, created_at: new Date(Date.now() - 300000).toISOString(), updated_at: new Date().toISOString(), user: { login: 'o' }, author_association: 'OWNER', body: '', ...extra });
@@ -78,7 +78,7 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // « github_pat_autre » (account `x`) is also a full token of the panel: it signs in, and the key is not its to read.
 // « github_pat_sansdroit » (account `o`) too: the owner's token made without the key's right (refused by the card).
 // `revoked` (read at each request): the tokens deleted on GitHub, answered 401 everywhere (a journey may add one).
-export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {}, revoked = [], suite = null, stuck = null }, journey) {
+export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {}, revoked = [], suite = null, stuck = null, contract = null }, journey) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     try {
@@ -370,6 +370,9 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       // Issue #790: the « Suite complète » result the relay keeps in refs/factory/state-suite (commit message = JSON).
       if (path === '/repos/o/r/git/ref/factory/state-suite') return suite ? json({ object: { sha: 'suite-state' } }) : json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/git/commits/suite-state') return json({ message: JSON.stringify(suite) });
+      // Issue #794: the contract card the relay remembers in refs/factory/state-contract (commit message = JSON).
+      if (path === '/repos/o/r/git/ref/factory/state-contract') return contract ? json({ object: { sha: 'contract-state' } }) : json({ message: 'Not Found' }, 404);
+      if (path === '/repos/o/r/git/commits/contract-state') return json({ message: JSON.stringify(contract) });
       // Issue #792: the stuck-card detector's clocks, in refs/factory/state-stuck (commit message = JSON).
       if (path === '/repos/o/r/git/ref/factory/state-stuck') return stuck ? json({ object: { sha: 'stuck-state' } }) : json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/git/commits/stuck-state') return json({ message: JSON.stringify(stuck) });

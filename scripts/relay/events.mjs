@@ -33,14 +33,15 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
     let previewCheck = null;
     let prodCheck = null;
     let checksFor = null;
-    let pushed = null; let alignSuites = false; let suite = null;
-    try { ({ replay = null, tick = false, previewCheck = null, prodCheck = null, checksFor = null, pushed = null, alignSuites = false, suite = null } = JSON.parse(payload) || {}); } catch {}
+    let pushed = null; let contractCard = false; let suite = null;
+    try { ({ replay = null, tick = false, previewCheck = null, prodCheck = null, checksFor = null, pushed = null, contractCard = false, suite = null } = JSON.parse(payload) || {}); } catch {}
     if (suite === true || Number(suite?.release) > 0) return { ...base, kind: 'suite', release: Number(suite?.release) || null, number: null, labels: [] }; // the panel's « Suite complète » (#790)
     // Sent by the panel when the number of parallel features goes up, so the new place is used at once.
     if (tick === true) return { ...base, kind: 'tick', number: null, labels: [], fromOwner: false };
     // Sent by the factory itself: open a preview before the recette, or the live site after a merge (see smoke.mjs).
     if (previewCheck?.pr) return { ...base, kind: 'preview-check', check: previewCheck, number: null, labels: [] };
-    if (prodCheck?.pr) return { ...base, kind: 'prod-check', check: prodCheck, number: null, labels: [] }; if (alignSuites === true) return { ...base, kind: 'align-suites', number: null, labels: [] }; // the panel's « Demander la correction » (#783)
+    if (prodCheck?.pr) return { ...base, kind: 'prod-check', check: prodCheck, number: null, labels: [] };
+    if (contractCard === true) return { ...base, kind: 'contract-card', number: null, labels: [] }; // the panel's « Mettre ce projet au contrat » (#794)
     // A PR the factory opened itself (its token starts no workflow): its checks are asked for this way.
     if (checksFor) return { ...base, kind: 'pr', event: 'pull_request', action: 'labeled', addedLabel: L.checks, number: Number(checksFor), labels: [L.checks], fromOwner: true };
     // A push the agent of the « GitHub Actions » engine made with the workflow's token (issue #735, see release).
@@ -311,12 +312,12 @@ export function eventsPart(ctx) {
     // Issue #674: an agent that stopped without taking off its lock left its card « Un agent travaille » until the next
     // tick (a few a day), the owner's « ok » waiting behind it. Every event now looks for such locks (the tick does it
     // in its guard), after the event itself so that a lock it just took is known.
-    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'align-suites', 'suite', 'tick'].includes(ev.kind)) {
+    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'contract-card', 'suite', 'tick'].includes(ev.kind)) {
       await releaseStaleLocks(ownerLogin, { dispatch: true }).catch((e) => log(`stale locks: ${e.message}`));
     }
     // A PR in conflict with main gets no pull_request event at all: the heartbeat (every 5 minutes, issue #792) looks
     // for a PR stuck that way, and so does the end of every merge (delivery.mjs).
-    const own = ['dispatch', 'preview-check', 'prod-check', 'align-suites', 'suite'].includes(ev.kind); // the factory's own runs: nothing else to look at
+    const own = ['dispatch', 'preview-check', 'prod-check', 'contract-card', 'suite'].includes(ev.kind); // the factory's own runs: nothing else to look at
     const merged = ev.kind === 'pr' && ev.event === 'pull_request' && ev.action === 'closed';
     if (ev.kind === 'tick' || merged) await unstickConflicts().catch((e) => log(`conflicts: ${e.message}`));
     // For the same reason, every event also fills the free places: a feature leaving its questions (« go »), an agent's
@@ -358,7 +359,7 @@ export function eventsPart(ctx) {
       return { action: { type: 'agent' }, outputs };
     }
     if (ev.kind === 'suite') { await ctx.startSuite({ release: ev.release || null }); return { action: { type: 'suite' }, outputs }; }
-    if (ev.kind === 'align-suites') { await part.ensureSuitesCard({ asked: true }); return { action: { type: 'align-suites' }, outputs }; }
+    if (ev.kind === 'contract-card') { await part.ensureContractCard(); return { action: { type: 'contract-card' }, outputs }; }
     if (ev.kind === 'preview-check' || ev.kind === 'prod-check') {
       const which = ev.kind === 'preview-check' ? 'preview' : 'production';
       outputs[which] = toJobOutput(JSON.stringify(ev.check));

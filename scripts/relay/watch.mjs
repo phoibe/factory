@@ -30,7 +30,7 @@ export function watchPart(ctx) {
   const retirePreprod = (...a) => ctx.retirePreprod(...a);
   const settledPr = (...a) => ctx.settledPr(...a);
   const syncVersionTag = (...a) => ctx.syncVersionTag(...a);
-  const ensureSuitesCard = (...a) => ctx.ensureSuitesCard(...a);
+  const ensureContractCard = (...a) => ctx.ensureContractCard(...a);
   const ensureStackSheet = (...a) => ctx.ensureStackSheet(...a);
   const ensureHunt = (...a) => ctx.ensureHunt(...a);
   const handle = (...a) => ctx.handle(...a);
@@ -165,9 +165,8 @@ export function watchPart(ctx) {
     await ensureHunt(closed).catch((e) => log(`hunt: ${e.message}`));
     await retirePreprod().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`preprod: ${e.message}`); });
     await syncVersionTag().catch((e) => log(`version tag: ${e.message}`));
-    // Issue #783: the project's own suites on the dev server that take it without their turn. The log names neither
-    // the repository nor a workflow (the error's path does): its status only.
-    await ensureSuitesCard().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`machine suites: not checked (${errorCode(e)})`); });
+    // Issue #794: the request that brings the project back to the factory's contract, opened once.
+    await ensureContractCard().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`contract: not checked (${errorCode(e)})`); });
   }
 
   // A relay run stopped by GitHub's « too many requests » or an outage (issue #490) left its event undone: re-running its failed jobs replays
