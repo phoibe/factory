@@ -37,12 +37,43 @@ export function alignBody(suites) {
     '- Acceptance: the next run of each suite shows the `Machine turn` step, and the warning in « Paramètres » is gone.'].join('\n');
 }
 
-export function suitesPart(ctx) {
-  const { gh, repo, config, log } = ctx;
-  const liveLabels = (...a) => ctx.liveLabels(...a);
+// The start of a card the factory opened by itself, remembered in the state ref `stateName` (the suites' card, the
+// contract's card): `start` hands it to the relay's own decision, `startIfBare` starts again one whose start was lost.
+export function cardStarter(ctx, stateName, what) {
+  const { gh, repo, log } = ctx;
   const handle = (...a) => ctx.handle(...a);
   const fromFork = (...a) => ctx.fromFork(...a);
   const planPause = (...a) => ctx.planPause(...a);
+  // Started through the relay's own decision; remembered as started only once that returned.
+  async function start(n, labels) {
+    await handle({ kind: 'issue', event: 'issues', action: 'opened', number: n, labels, fromOwner: true, fromAgent: false, openedRecently: false });
+    await gh.setState(stateName, { card: n, started: true });
+  }
+
+  // A card opened but whose start was lost (a GitHub call failing once during it), told from what GitHub shows, like
+  // the hunt's stranded card: open, no factory label but feature and kept, no message from a trusted author and no PR naming it. Started
+  // again then; anything else means it moved (or a failed launch said why on it): only remembered as started.
+  async function startIfBare(n) {
+    const issue = await gh.getIssue(n);
+    const labels = names(issue?.labels || []);
+    const bare = issue?.state === 'open' && labels.every((l) => !l.startsWith('factory:') || l === L.feature || l === L.kept);
+    if (bare && (await planPause()).active) return; // started once the plan limit pause is over
+    const pulls = bare ? [...((await gh.listPulls()) || []), ...((await gh.listClosedPulls()) || [])] : [];
+    const linked = pulls.filter((p) => !fromFork(p)).some((p) => linkedIssue(p.body) === n || branchIssue(p) === n);
+    // Only a trusted author's message (the factory's, the owner's, a writer's) means it moved: anyone can comment.
+    const spoken = ((await gh.listComments(n)) || []).some((c) => trustedAuthor(c, ownerOf(repo)));
+    if (!bare || linked || spoken) return gh.setState(stateName, { card: n, started: true });
+    log(`${what}: card #${n} never started, started now`);
+    await start(n, labels);
+  }
+
+  return { start, startIfBare };
+}
+
+export function suitesPart(ctx) {
+  const { gh, repo, config, log } = ctx;
+  const liveLabels = (...a) => ctx.liveLabels(...a);
+  const { start, startIfBare } = cardStarter(ctx, STATE, 'machine suites');
 
   // Every alignment card of the project, open or closed, by a trusted author (the client already downgraded the
   // members who cannot write, #738). All pages: the reading stops on an empty page only.
@@ -59,12 +90,12 @@ export function suitesPart(ctx) {
   // The card asks the agent for the project's own copy of .factory (machine-turn.mjs with `--kind deploy`, grilling.md
   // that starts a card the factory decided): opened and started only once the project's last sync is this version's.
   // Not yet: nothing changes this pass (the guard has started the sync, or holds it on purpose), looked at next pass.
-  async function suitesSynced() {
+  async function suitesSynced(what = 'machine suites') {
     if (!gh.getContent) return false;
     let mine;
     try { mine = ownFingerprint(); } catch { return false; }
     const ok = (await projectFingerprint(gh)) === mine;
-    if (!ok) log('machine suites: waiting for the project\'s sync');
+    if (!ok) log(`${what}: waiting for the project's sync`);
     return ok;
   }
 
@@ -133,29 +164,6 @@ export function suitesPart(ctx) {
     await gh.setState(STATE, { card: card.number }).catch((e) => log(`machine suites: card not remembered (${errorCode(e)})`));
     log(`machine suites: card #${card.number} opened for ${suites.length} suite(s)`);
     await start(card.number, await liveLabels(card.number));
-  }
-
-  // Started through the relay's own decision; remembered as started only once that returned.
-  async function start(n, labels) {
-    await handle({ kind: 'issue', event: 'issues', action: 'opened', number: n, labels, fromOwner: true, fromAgent: false, openedRecently: false });
-    await gh.setState(STATE, { card: n, started: true });
-  }
-
-  // A card opened but whose start was lost (a GitHub call failing once during it), told from what GitHub shows, like
-  // the hunt's stranded card: open, no factory label but feature and kept, no message from a trusted author and no PR naming it. Started
-  // again then; anything else means it moved (or a failed launch said why on it): only remembered as started.
-  async function startIfBare(n) {
-    const issue = await gh.getIssue(n);
-    const labels = names(issue?.labels || []);
-    const bare = issue?.state === 'open' && labels.every((l) => !l.startsWith('factory:') || l === L.feature || l === L.kept);
-    if (bare && (await planPause()).active) return; // started once the plan limit pause is over
-    const pulls = bare ? [...((await gh.listPulls()) || []), ...((await gh.listClosedPulls()) || [])] : [];
-    const linked = pulls.filter((p) => !fromFork(p)).some((p) => linkedIssue(p.body) === n || branchIssue(p) === n);
-    // Only a trusted author's message (the factory's, the owner's, a writer's) means it moved: anyone can comment.
-    const spoken = ((await gh.listComments(n)) || []).some((c) => trustedAuthor(c, ownerOf(repo)));
-    if (!bare || linked || spoken) return gh.setState(STATE, { card: n, started: true });
-    log(`machine suites: card #${n} never started, started now`);
-    await start(n, labels);
   }
 
   return { ensureSuitesCard, suitesSynced, alignCards, start, startIfBare };

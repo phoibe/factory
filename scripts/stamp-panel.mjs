@@ -18,6 +18,7 @@ export const SHARED = [
   'scripts/lib/models.mjs',
   'scripts/lib/prices.mjs',
   'scripts/lib/machine-suites.mjs',
+  'scripts/lib/contract.mjs',
 ];
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));

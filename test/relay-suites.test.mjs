@@ -22,7 +22,8 @@ const noTurnJobs = [{ name: 'test', labels: ['self-hosted', 'linux'], runner_nam
 
 // A project on the dev server: one suite of main that took the machine without its turn. `issues` carry their author.
 function world({ isPrivate = true, runs = [runOn], jobs = noTurnJobs, issues = [], state = null, cfg = {}, loseCreate = false, synced = true, clock = { at: Date.parse('2026-12-10T10:00:00Z') } } = {}) {
-  const w = { issues: [...issues], states: { 'machine-suites': state }, calls: [], logs: [], sent: [], comments: {}, fail: null, count: 0, synced };
+  // The contract card (#794) is already there: these tests only see the suites' card.
+  const w = { issues: [...issues], states: { 'machine-suites': state, contract: { card: 1, started: true } }, calls: [], logs: [], sent: [], comments: {}, fail: null, count: 0, synced };
   // Every call of the fake is counted; `w.fail = k` makes the k-th one throw once (relay-chaos style).
   const counted = (name, fn) => async (...args) => {
     w.count += 1;
