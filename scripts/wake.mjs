@@ -33,7 +33,8 @@ export async function wakeAll({ keyApi, own, log = console.log }) {
   let ownListed = false;
   if (!keyApi) log('no FACTORY_RUNNERS_TOKEN: only the factory is woken');
   else {
-    const listed = await keyApi.repos();
+    // A network failure (no answer at all) is a refusal too: the factory itself is still woken (review #813).
+    const listed = await keyApi.repos().catch((e) => ({ ok: false, status: e?.message || 'network', repos: [] }));
     if (!listed.ok) log(`key refused or GitHub did not answer (${listed.status}): only the factory is woken`);
     for (const repo of listed.ok ? listed.repos : []) {
       const isOwn = repo.full_name === own.repo;

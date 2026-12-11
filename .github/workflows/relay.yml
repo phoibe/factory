@@ -709,6 +709,8 @@ jobs:
           path: project
           persist-credentials: false
       - name: Command from the default branch
+        # bash with pipefail (review #813): GitHub failing stops here, not later with a message about the project.
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

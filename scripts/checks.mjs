@@ -152,11 +152,6 @@ export function stackMessage(v) {
   return `Fiche stack pas mise à jour (bibliothèques ${what}) : mettez à jour ${STACK_FILE} dans la même PR.`;
 }
 
-// The factory repository: no package.json, but its own scripts and test suite.
-export function isFactoryRepo(dir) {
-  return ['scripts/relay.mjs', 'packs/catalog.json', 'test'].every((f) => existsSync(join(dir, f)));
-}
-
 function main() {
   const args = process.argv.slice(2);
   const VALUED = ['--config', '--base', '--head', '--results', '--retry'];
@@ -242,11 +237,6 @@ function main() {
   const claudeMd = config.checks.claudeMd ? [claudeMdResult(projectDir)] : [];
   for (const r of claudeMd) if (r.status === 'fail') console.log(`::error::${r.label} : ${r.note}`);
   const pkgPath = join(projectDir, 'package.json');
-  if (!existsSync(pkgPath) && isFactoryRepo(projectDir)) {
-    // The factory itself has no app: its own check is its Node test suite, never a test-like file of packs/ (#732).
-    const c = { id: 'test', label: 'Tests', run: ['node', '--test', 'test/*.test.mjs'] };
-    firstPassDone([{ ...c, status: runCheck(c) }, stackResult, ...claudeMd]);
-  }
   if (!existsSync(pkgPath)) {
     console.log("::error::Pas de package.json : aucun script ne lance les contrôles de ce projet (typecheck, lint, test, build, test:a11y). Un projet sans npm les branche par un package.json sans dépendance qui lance ses propres outils (voir l'étape « fiche stack »).");
     process.exit(1);
