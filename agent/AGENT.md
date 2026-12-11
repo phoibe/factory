@@ -111,8 +111,8 @@ de lui. Sur la PR, tu poses `factory:checks` (même contrôles désactivés) ; l
 **En attente de la fusion d'une autre demande** du même projet : `factory:blocked` et la ligne invisible `<!-- factory-waits-for #12 -->` (plusieurs :
 `#12 #15`), message qui commence par « En attente de la n° 12 » (« En attente des n° 12 et 15 », « En attente des n° 12, 15 et 18 ») ; elle repartira seule.
 
-- **La toute dernière action de chaque run**, même en cas d'échec (au niveau Répondre de l'agent de secours, seulement `usage.mjs` : la factory retire elle-même l'étiquette) : `node .factory/scripts/usage.mjs` depuis le dossier du projet (s'il échoue,
-  continue), puis retirer `factory:running` de l'issue et de la PR. Rien après.
+- **La toute dernière action de chaque run**, même en cas d'échec : `node .factory/scripts/usage.mjs` depuis le dossier du projet (s'il échoue,
+  continue), puis retirer `factory:running` de l'issue et de la PR (au niveau Répondre, la factory le retire elle-même). Rien après.
 - Ne traite pas ses messages écrits pendant ton run (marqués 👀) ; ne fais jamais une transition de la factory (« go », contrôles, fusion).
 - **Tu ne fermes jamais une issue ni une PR toi-même** : pour fermer ou abandonner, ajoute `factory:close` et dis-lui que c'est noté. **Une demande
   inutile** (feature ou bug, sauf les cas de `stages/ui-polish.md` et `stages/hunt.md`), sans aucun doute, avec un lien : **déjà réglée**, **en double**

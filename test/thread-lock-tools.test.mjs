@@ -59,6 +59,8 @@ test('writing a link to a request, or reading the request itself, still goes thr
     "cat > pr.md <<'EOF'\nCloses #5, voir https://github.com/o/r/issues/5\nEOF\ngh api repos/o/r/pulls -f title=x -f head=b -f base=main -F body=@pr.md",
     "gh api repos/o/r/issues/5 --jq '{state, labels: [.labels[].name]}'",
     'node .factory/scripts/thread.mjs 5',
+    'git commit -m "Fix, see https://github.com/o/r/issues/5"',
+    `gh api repos/o/r/issues/5/comments -f body='voir https://github.com/o/r/pull/7'`,
     'gh api repos/o/r/issues/5/comments -F body=@c.md',
     `gh api graphql -f query='mutation { addReaction(input: {subjectId: "x", content: EYES}) { reaction { content } } }'`,
   ]) assert.ok(!bash(c), c);

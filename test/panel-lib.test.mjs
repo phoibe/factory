@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenCreateUrl, sessionKeys, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, phaseFrom, issuesUrl, chatServerUrl, chatServerAddress, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
+import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenCreateUrl, sessionKeys, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, phaseFrom, issuesUrl, chatServerUrl, chatServerAddress, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
 
 test('columnFor picks the most urgent state', () => {
   assert.equal(columnFor(['factory:feature', 'factory:grilling']), 'grilling');
@@ -193,12 +193,6 @@ test('chatServerAddress builds the secret address from the published template', 
   assert.equal(chatServerAddress('https://phoibe--chat-{key}.modal.run/{key}', K), null);
   assert.equal(chatServerAddress('https://evil.example/{key}', K), null);
   assert.equal(chatServerAddress('https://x.modal.run.evil.example/{key}', K), null);
-});
-
-test('allPages reads every page of a list', async () => {
-  const pages = [Array(100).fill(1), Array(100).fill(2), Array(5).fill(3)];
-  assert.equal((await allPages(async (p) => pages[p - 1] || [])).length, 205); // read until an empty page (review #813)
-  assert.equal((await allPages(async () => Array(100).fill(1), 3)).length, 300);
 });
 
 test('mergeConfig keeps changes made elsewhere and applies only the local ones', () => {

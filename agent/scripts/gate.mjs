@@ -93,7 +93,8 @@ const FETCHERS = /(?:^|[\s;&|(])(?:wget|curl|python3?|perl|ruby|lynx|w3m|aria2c|
 const WEB_THREAD_ANYWHERE = /\bgithub\.com\/[^/\s'"]+\/[^/\s'"]+\/(?:issues|pull)\/\d+(?![\d])/i;
 function otherWays(raw, cmd, calls) {
   if (/\bgh\s+api\s+graphql\b/.test(raw) && !/\bmutation\b/.test(raw) && (/\b(comments|reviews|reviewThreads|timelineItems)\b/.test(raw) || /query=@/.test(raw))) return true;
-  if (FETCHERS.test(cmd) && ((/api\.github\.com/i.test(cmd) && THREAD_ADDRESS.test(cmd.replace(/["']/g, ''))) || WEB_THREAD_ANYWHERE.test(cmd.replace(/api\.github\.com/gi, '')))) return true;
+  // The program is looked for outside quoted text: a link written in a commit message or a PR's text is no fetch.
+  if (FETCHERS.test(cmd.replace(/"[^"]*"|'[^']*'/g, '""')) && ((/api\.github\.com/i.test(cmd) && THREAD_ADDRESS.test(cmd.replace(/["']/g, ''))) || WEB_THREAD_ANYWHERE.test(cmd.replace(/api\.github\.com/gi, '')))) return true;
   return calls.some((c) => /^gh\s+api\s+["']?\$/.test(c) && (!WRITES.test(c) || EXPLICIT_GET.test(c)));
 }
 

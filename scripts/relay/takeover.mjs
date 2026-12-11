@@ -5,7 +5,7 @@
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
 import { visibleText, trustedAuthor } from '../lib/trust.mjs';
-import { say, names } from './shared.mjs';
+import { say, names, plainField } from './shared.mjs';
 
 // First line of the copy, and the note in the factory's word on the original.
 export const copyMarker = (n) => `<!-- factory-copy-of #${n} -->`;
@@ -74,13 +74,18 @@ function ownerText(message) {
   return [visibleText(text), ...images].filter(Boolean).join('\n');
 }
 
+// What GitHub shows the owner of an outsider's text (security pass #813): no element it hides, no Markdown link
+// reference (never rendered), and no HTML left to hide anything else.
+const shownText = (text) => text.replace(/<(\w+)[^>]*\shidden\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').replace(/^[ \t]*\[[^\]\n]+\]:[^\n]*$/gm, '')
+  .replace(/</g, '&lt;').replace(/\n{3,}/g, '\n\n').trim();
+
 // The copy's description: its marker, where it comes from (the login without @: nobody is notified), the visible text
 // of the original quoted, then the owner's message when he wrote one, unquoted.
 export function copyBody({ repo, original, message }) {
   const n = original.number;
   const lines = [copyMarker(n), `Reprise de la demande [#${n}](https://github.com/${repo}/issues/${n}) de ${original.user?.login || 'ghost'}.`];
   // Cut once quoted: each `> ` adds to the length.
-  const text = visibleText(unixLines(original.body));
+  const text = shownText(visibleText(unixLines(original.body)));
   if (text) lines.push('', cut(quote(quietMentions(text)), MAX_ORIGINAL));
   const said = cut(ownerText(message), MAX_MESSAGE);
   if (said) lines.push('', '---', '', '**Votre message :**', '', said);
@@ -122,7 +127,7 @@ export function takeoverPart(ctx) {
     if (!found && !kinds.some((l) => l !== L.urgent)) return null;
     if (!found) {
       try {
-        const made = await gh.createIssue(original.title, copyBody({ repo, original, message }), [...kinds, L.kept]);
+        const made = await gh.createIssue(plainField(original.title).slice(0, 256) || `Demande #${n}`, copyBody({ repo, original, message }), [...kinds, L.kept]);
         found = { number: made.number, told: false };
       } catch (e) {
         if (isRateLimited(e)) throw e;

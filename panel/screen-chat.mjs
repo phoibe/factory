@@ -1541,6 +1541,9 @@ onReset(() => {
   // the message being typed, its images and the unsent ones go with the session.
   chat.run = {};
   $('chat-input').value = '';
+  // The images of a private project shown or attached stay in memory no longer (review #813).
+  for (const p of chat.images.values()) Promise.resolve(p).then((u) => { if (typeof u === 'string' && u.startsWith('blob:')) URL.revokeObjectURL(u); }, () => {});
+  chat.images = new Map();
   chat.files = [];
   chat.unsent = unsentBox();
 });
