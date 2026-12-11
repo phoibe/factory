@@ -544,6 +544,16 @@ _À éviter_ : URL privée, lien secret, code secret, adresse cachée
 La carte de l'onglet « Agent » sur un appareil dont le jeton complet ne peut pas encore lire l'adresse secrète. Elle propose le bouton de création du nouveau jeton, déjà rempli ; en attendant, les messages partent par le chemin lent.
 _À éviter_ : carte du jeton (qui est celle du jeton de lecture), alerte de jeton, jeton expiré
 
+## Lancement de l'agent
+
+**Relance automatique** :
+Le nouvel essai que fait seule la factory quand le lancement de l'agent échoue pour une raison passagère (service de Claude saturé, réseau, limite quotidienne de lancements) : 2 min, puis 10 min, puis toutes les 30 min ; la carte est mise de côté au bout de 3 h sans succès.
+_À éviter_ : retry, nouvelle tentative manuelle
+
+**Échec de réglage** :
+Un lancement qui échoue pour une raison qui ne passera pas seule (secrets de la routine absents, factory pas installée dans le projet) ; il n'y a pas de relance automatique, le propriétaire est prévenu tout de suite.
+_À éviter_ : erreur de config
+
 ## Documents d'un projet
 
 **Spec rangée** :
