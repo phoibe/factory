@@ -687,7 +687,7 @@ planned_dir() { exists "$1" || [[ $'\n'"$MADE"$'\n' == *$'\n'"$1"$'\n'* ]]; }
 # « add », « move » and « key-add » lines of this same plan (count_additions), so it counts exactly what the run adds.
 # GitHub's list and the folders change as the plan goes (runners pruned, added, removed) in local copies only.
 plan_runners() {
-  local RUNNER_LIST=$RUNNER_LIST MADE="" count=0 id name labels status busy dir n extras="" here
+  local RUNNER_LIST=$RUNNER_LIST MADE="" count=0 id name labels status busy dir n extras="" here hand low
   local tab='	'
   # Runners left by an install that failed halfway (offline, no folder here): deleted on GitHub first.
   while read -r id name <&3; do
@@ -716,7 +716,7 @@ EOF
     case ",$labels," in *",$LABEL,"*) here=labelled ;; *) here=unlabelled ;; esac
     printf 'keep\t%s\t%s\t%s\t%s\n' "$id" "$name" "$dir" "$here"
     n=$(own_number "$name")
-    if [ -n "$n" ] && [ "$n" -gt "$WANTED" ] && [ "$dir" = "$RUNNER_HOME/$SLUG-$n" ]; then
+    if [ -n "$n" ] && [ "$dir" = "$RUNNER_HOME/$SLUG-$n" ]; then
       extras="$extras$n$tab$id$tab$name$tab${busy:-false}$tab$dir
 "
     fi
@@ -731,18 +731,33 @@ EOF
     count=$((count + 1)); n=$((n + 1))
   done
   # Numbers above $WANTED (left by an earlier install that went wrong): the project keeps runners 1 to $WANTED. Such a
-  # runner moves to the lowest free number (the new one is added first), or simply goes when the project has enough.
-  # One busy with a job is left alone, so that no work is cut off.
+  # runner moves to the lowest free number (the new one is added first: « remove », after its « move »), or simply goes
+  # when the project has enough (« drop »). A numbered runner within 1 to $WANTED goes too when the project has more
+  # code runners than wanted (issue #798: one installed by hand beside runner 1 of a version that wanted two): a
+  # runner installed by hand is never removed, so the numbered ones are the ones too many. One busy with a job is
+  # left alone, so that no work is cut off.
+  # The runners installed by hand take their places first: of the numbered ones within 1 to $WANTED, the highest that
+  # do not fit beside them are the ones too many.
+  hand=$((count - $(printf '%s' "$extras" | grep -c . || true)))
+  low=$(printf '%s' "$extras" | awk -F"$tab" -v w="$WANTED" '$1 <= w { n++ } END { printf "%d", n }')
+  [ "$hand" -lt "$WANTED" ] || hand=$WANTED
+  low=$((low - (WANTED - hand)))
   while IFS="$tab" read -r n id name busy dir <&4; do
     [ -n "$n" ] || continue
+    if [ "$n" -le "$WANTED" ]; then
+      [ "$low" -gt 0 ] || continue
+      low=$((low - 1))
+    fi
     if [ "$busy" = true ]; then printf 'busy\t%s\n' "$name"; continue; fi
     if [ "$count" -le "$WANTED" ]; then
       n=$(free_number)
       [ -n "$n" ] || continue
       plan_add move "$PREFIX$n" "$n"
       count=$((count + 1))
+      printf 'remove\t%s\t%s\t%s\n' "$id" "$name" "$dir"
+    else
+      printf 'drop\t%s\t%s\t%s\n' "$id" "$name" "$dir"
     fi
-    printf 'remove\t%s\t%s\t%s\n' "$id" "$name" "$dir"
     RUNNER_LIST=$(printf '%s\n' "$RUNNER_LIST" | awk -v n="$name" '$2!=n')
     count=$((count - 1))
   done 4<<EOF
@@ -803,6 +818,7 @@ ensure_runners() {
         CHANGED=1 ;;
       busy) warn "Runner $a occupé par une tâche : je le laisse, relancez la commande plus tard pour le retirer" ;;
       remove) remove_runner "$a" "$b" "$c" ;;
+      drop) remove_runner "$a" "$b" "$c" "Runner en trop $b retiré (un seul runner de code par projet)" ;;
       key-*) ;;
       *) die "Étape inconnue « $action » : rien de plus n'a été fait. Signalez-le." ;;
     esac
@@ -1410,9 +1426,7 @@ key_dir() { if [ "$1" = 1 ]; then printf '%s/%s-cles' "$KEY_HOME" "$SLUG"; else 
 
 # The key runner of the project on this server, owned and started by the key account: added once, then kept and started
 # on boot. Then the project's other runners of that family on this server go (issue #792: two runners per project, one
-# for the code, one for the keys): a second key runner, an old light runner of earlier versions. Their folders were
-# open to their own account only, or to the code account: nothing of them is moved or kept; one busy with a job stays
-# until the next run.
+# for the code, one for the keys): drop_family_extras.
 ensure_key_runners() {
   say "Runners des clés de $REPO (compte séparé)"
   local n name dir here id labels status busy
@@ -1441,9 +1455,18 @@ ensure_key_runners() {
     CHANGED=1
   done
   RUNNER_LIST=$(list_runners)
-  # The list comes on fd 3: the commands inside the loop keep the terminal as their input.
-  local wanted=""
+  drop_family_extras
+}
+
+# The project's other runners of the key family on this server (issue #792): a second key runner, an old light runner
+# of earlier versions. Their folders were open to their own account only, or to the code account: nothing of them is
+# moved or kept; one busy with a job stays until the next run. Run before the room is checked (issue #798: an old
+# light runner holds a full copy of the runner software, which its removal gives back), and again after the key
+# runners are added.
+drop_family_extras() {
+  local n id name labels status busy dir wanted=""
   for n in $(seq 1 "$WANTED_KEYS"); do wanted="$wanted $(key_name "$n")"; done
+  # The list comes on fd 3: the commands inside the loop keep the terminal as their input.
   while read -r id name labels status busy <&3; do
     [ -n "$id" ] || continue
     own_family "$name" || continue
@@ -1461,6 +1484,41 @@ ensure_key_runners() {
   done 3<<EOF
 $RUNNER_LIST
 EOF
+  RUNNER_LIST=$(list_runners)
+}
+
+# Issue #798: what is too many goes before the room is checked, so that the room it gives back is counted (the check
+# reads the disk afterwards): runners of an install that failed halfway, code runners beyond the one wanted, and the
+# project's other runners of the key family. Nothing is added here; one busy with a job stays until the next run.
+drop_extras() {
+  local action a b c
+  say "Runners en trop de $REPO"
+  RUNNER_LIST=$(list_runners)
+  # The plan comes on fd 3: the commands inside the loop keep the terminal as their input.
+  while IFS='	' read -r action a b c <&3; do
+    case "$action" in
+      prune) gh api -X DELETE "repos/$REPO/actions/runners/$a" >/dev/null
+             warn "Runner $b retiré chez GitHub : hors ligne, il n'avait plus de dossier sur ce serveur"; CHANGED=1 ;;
+      drop) remove_runner "$a" "$b" "$c" "Runner en trop $b retiré (un seul runner de code par projet)" ;;
+    esac
+  done 3<<EOF
+$(plan_runners)
+EOF
+  RUNNER_LIST=$(list_runners)
+  drop_family_extras
+}
+
+# The number of this project's runners that are on this server now (GitHub's list as it is, each with its folder
+# here): what the last message counts, a busy one too many included.
+runners_here() {
+  local id name labels status busy n=0
+  while read -r id name labels status busy <&3; do
+    [ -n "$id" ] || continue
+    [ -z "$(local_dir "$name")" ] || n=$((n + 1))
+  done 3<<EOF
+$(list_runners)
+EOF
+  printf '%d' "$n"
 }
 
 # Proves the separation before saying it is ready: the key account is isolated, shares no group with the code account,
@@ -2097,6 +2155,7 @@ one_project() {
   clean_stage
   clean_half_installed
   clean_leftovers
+  drop_extras
   # The reporter first too: only small files of the administrator, no runner, and a refused run is the one whose
   # free space the panel most needs to show.
   install_disk_report
@@ -2120,7 +2179,8 @@ one_project() {
   switch_runners
   verify_separation
   if [ "$NO_CLEANUP" = 0 ]; then setup_cleanup last; fi
-  local here=$((WANTED + KEYS_HERE)) missing=$((WANTED_KEYS - KEYS_HERE))
+  local here missing=$((WANTED_KEYS - KEYS_HERE))
+  here=$(runners_here)
   if [ "$CHANGED" = 0 ]; then ok "Rien à ajouter : le projet a déjà ses $here runners sur ce serveur"; fi
   say "C'est prêt 🎉 $here runners prêts sur ce serveur pour ${REPO#*/}"
   if [ "$missing" -gt 0 ]; then
