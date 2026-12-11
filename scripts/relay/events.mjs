@@ -214,7 +214,7 @@ export function eventsPart(ctx) {
     if (!files.length) return null;
     // Also skipped when a whole, unbroken table of this folder is already there (posted by an agent not yet given this
     // rule). A table whose dark rows arrived broken (#373) does not count: the factory posts the right one.
-    const link = (f) => `![avant · après](https://github.com/${repo}/blob/${SHOTS_BRANCH}/${dir}/compare/${f}?raw=true)`;
+    const link = (f) => `![avant · après](https://github.com/${repo}/blob/${SHOTS_BRANCH}/${dir}/compare/${encodeURI(f)}?raw=true)`;
     const whole = (c) => postedCaptures(c) && files.every((f) => c.body.includes(link(f))) && !brokenShotRows(c.body).length;
     if (((await gh.listComments(n)) || []).some((c) => (c.body || '').includes(mark) || whole(c))) return 'shown';
     const meta = await soft(gh.getContent(`${dir}/shots.json`, SHOTS_BRANCH));
