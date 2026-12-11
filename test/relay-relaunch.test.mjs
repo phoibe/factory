@@ -6,7 +6,7 @@ import { L, CHECKS_FAILED_MARKER } from '../scripts/lib/labels.mjs';
 import { readRelaunch, writeRelaunch, RELAUNCH_TOLD, QUESTION_BUSY } from '../scripts/lib/relaunch.mjs';
 
 const MIN = 60_000;
-const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true, checks: true }, review: { maxLoops: 3 } };
+const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true, checks: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
 const quiet = () => {};
 const payloadOf = (body) => JSON.parse(JSON.parse(body).text.split('\n\n').slice(1).join('\n\n'));

@@ -95,19 +95,54 @@ test('machine follows the general setting by default; only dev-server or github 
   assert.ok(warnings.some((w) => w.includes('machine')));
 });
 
-test('production is unset by default (the stack sheet decides), set when asked, and an unknown value is dropped with a warning', async () => {
-  const { effectiveProduction } = await import('../scripts/lib/config-core.mjs');
+test('production: two modes; « Externe » and a « Manuelle » sheet read as « Sur mon accord », and a sensitive project is always on approval', async () => {
+  const { effectiveProduction, PRODUCTION_MODES } = await import('../scripts/lib/config-core.mjs');
+  assert.deepEqual(PRODUCTION_MODES, ['auto', 'approval']);
   assert.equal(resolveConfig({}, catalog).config.production, undefined);
-  for (const mode of ['auto', 'approval', 'external']) assert.equal(resolveConfig({ production: mode }, catalog).config.production, mode);
+  for (const mode of ['auto', 'approval']) assert.equal(resolveConfig({ production: mode }, catalog).config.production, mode);
+  const old = resolveConfig({ production: 'external' }, catalog);
+  assert.equal(old.config.production, 'approval');
+  assert.deepEqual(old.warnings, []);
   const bad = resolveConfig({ production: 'later' }, catalog);
   assert.equal(bad.config.production, undefined);
   assert.equal(bad.warnings.length, 1);
-  // Unset: the sheet decides (« Manuelle » → external, anything else → automatic). Set: the setting wins.
   assert.equal(effectiveProduction({}, null), 'auto');
   assert.equal(effectiveProduction({}, { mode: 'auto' }), 'auto');
-  assert.equal(effectiveProduction({}, { mode: 'manual' }), 'external');
+  assert.equal(effectiveProduction({}, { mode: 'manual' }), 'approval');
   assert.equal(effectiveProduction({ production: 'auto' }, { mode: 'manual' }), 'auto');
-  assert.equal(effectiveProduction({ production: 'external' }, null), 'external');
+  assert.equal(effectiveProduction({ production: 'external' }, null), 'approval');
+  assert.equal(effectiveProduction({ production: 'auto', sensitive: true }, null), 'approval');
+  assert.equal(resolveConfig({ production: 'auto', sensitive: true }, catalog).config.sensitive, true);
+  assert.equal(resolveConfig({}, catalog).config.sensitive, false);
+});
+
+test('default checks: types, style, tests, build, known flaws and CLAUDE.md on; accessibility, journeys, preview and live check off', () => {
+  const { checks } = resolveConfig({}, catalog).config;
+  for (const k of ['typecheck', 'lint', 'test', 'build', 'audit', 'claudeMd']) assert.equal(checks[k], true, k);
+  for (const k of ['a11y', 'e2e', 'preview', 'liveCheck']) assert.equal(checks[k], false, k);
+  // A choice the project already made stays.
+  const kept = resolveConfig({ checks: { a11y: true, e2e: true, lint: false } }, catalog).config.checks;
+  assert.equal(kept.a11y, true);
+  assert.equal(kept.e2e, true);
+  assert.equal(kept.lint, false);
+});
+
+test('project commands: one-line commands kept, an empty or bad one dropped with a warning, none means no key', () => {
+  assert.equal('commands' in resolveConfig({}, catalog).config, false);
+  const { config, warnings } = resolveConfig({ commands: { quick: ' npm run check ', full: 'make full', deploy: './deploy.sh', other: 'x' } }, catalog);
+  assert.deepEqual(config.commands, { quick: 'npm run check', full: 'make full', deploy: './deploy.sh' });
+  assert.equal(warnings.length, 1);
+  const bad = resolveConfig({ commands: { quick: 'a\nb', full: 'x'.repeat(501), deploy: '' } }, catalog);
+  assert.equal('commands' in bad.config, false);
+  assert.equal(bad.warnings.length, 2);
+  assert.equal(resolveConfig({ commands: 'npm test' }, catalog).warnings.length, 1);
+});
+
+test('the retired settings (files without effect, tests that read the docs) are ignored without a warning', () => {
+  const { config, warnings } = resolveConfig({ noEffectPaths: ['notes/'], checksReadDocs: true }, catalog);
+  assert.equal('noEffectPaths' in config, false);
+  assert.equal('checksReadDocs' in config, false);
+  assert.deepEqual(warnings, []);
 });
 
 test('extra checks: kept when valid, left out when none, bad ones dropped with a warning', () => {
@@ -189,39 +224,3 @@ test('the schema of the rules accepts reserveMachine as a boolean, on by default
   assert.equal(prop.default, true);
 });
 
-import { wholeProjectLine, noEffectPath, noEffectProblem, noEffectSettings, noEffectHint } from '../scripts/lib/config-core.mjs';
-
-test('a line covering the whole project is refused, a folder or a file is kept', () => {
-  for (const l of ['/', '.', '*', './', '**', '/**', ' / ']) assert.equal(wholeProjectLine(l), true, l);
-  for (const l of ['', 'docs', '.github/', 'notes/**']) assert.equal(wholeProjectLine(l), false, l);
-  assert.equal(noEffectPath('./notes/**'), 'notes');
-  assert.equal(noEffectPath('/a/b/'), 'a/b');
-});
-
-test('the refusal names the line and says nothing is saved', () => {
-  assert.equal(noEffectProblem(['notes', '/']), '« / » couvre tout le projet : indiquez un dossier ou un fichier précis. Rien n\'est enregistré tant que cette ligne reste.');
-  assert.equal(noEffectProblem(['notes']), null);
-});
-
-test('no-effect files and the docs box are absent by default and kept when set', () => {
-  const none = resolveConfig({}, catalog).config;
-  assert.equal('noEffectPaths' in none, false);
-  assert.equal('checksReadDocs' in none, false);
-  const { config, warnings } = resolveConfig({ noEffectPaths: ['notes/', '', '/', 'notes/'], checksReadDocs: true }, catalog);
-  assert.deepEqual(config.noEffectPaths, ['notes/']);
-  assert.equal(config.checksReadDocs, true);
-  assert.equal(warnings.filter((w) => w.includes('couvre tout le projet')).length, 1);
-  const bad = resolveConfig({ checksReadDocs: 'oui' }, catalog);
-  assert.equal('checksReadDocs' in bad.config, false);
-  assert.equal(bad.warnings.length, 1);
-});
-
-test('noEffectSettings reads the two settings from a raw config', () => {
-  assert.deepEqual(noEffectSettings({}), { paths: [], checksReadDocs: false });
-  assert.deepEqual(noEffectSettings({ noEffectPaths: ['notes', '/'], checksReadDocs: true }), { paths: ['notes'], checksReadDocs: true });
-});
-
-test('the hint of the no-effect files follows the docs box and says a line is a path', () => {
-  assert.equal(noEffectHint(false), 'Un dossier ou un fichier par ligne, avec son chemin tel quel (par exemple notes/ ou docs/guide.md), pas un modèle comme *.md. Si seuls ces fichiers ont changé sur la version du projet, une modification déjà verte est intégrée sans relancer ses contrôles. Déjà compris : les fichiers de la factory, le glossaire et les décisions.');
-  assert.equal(noEffectHint(true), 'Un dossier ou un fichier par ligne, avec son chemin tel quel (par exemple notes/ ou docs/guide.md), pas un modèle comme *.md. Si seuls ces fichiers ont changé sur la version du projet, une modification déjà verte est intégrée sans relancer ses contrôles. Déjà compris : les fichiers de la factory. Le glossaire et les décisions comptent, puisque vos tests les lisent.');
-});

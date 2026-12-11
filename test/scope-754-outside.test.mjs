@@ -197,7 +197,7 @@ test('the guard notes its passes and its alerts under names no other factory sta
   }
   assert.deepEqual([...users.guard].sort(), ['scripts/relay/events.mjs', 'scripts/relay/watch.mjs']);
   assert.deepEqual([...users[ALERTS_STATE]], ['scripts/relay/frozen.mjs']);
-  assert.deepEqual(Object.keys(users).sort(), [ALERTS_STATE, 'guard', 'hunt', 'sync', 'version-tag'].sort());
+  assert.deepEqual(Object.keys(users).sort(), [ALERTS_STATE, 'guard', 'hunt', 'preprod-retired', 'suite', 'sync', 'version-tag'].sort());
 });
 
 test("the panel's wake-up line reads the factory's own repository and links to a guide that is in it", () => {

@@ -19,16 +19,15 @@ test('notes list the changes, without the sync commits', () => {
 // lived an hour on the factory without trouble.
 const H = 3_600_000;
 const now = Date.parse('2026-11-04T18:00:00Z');
-const calm = { ahead: 2, lastCommitAt: now - 2 * H, mainGreen: true, troubles: [], now };
+const calm = { ahead: 2, lastCommitAt: now - 2 * H, troubles: [], now };
 
 test('readyToPromote: a new version that lived an hour on the factory without trouble becomes stable', () => {
   assert.deepEqual(readyToPromote(calm), { ready: true, reason: 'prête' });
 });
 
-test('readyToPromote: nothing new, too fresh, red tests or trouble on the factory keep the stable version', () => {
+test('readyToPromote: nothing new, too fresh or trouble on the factory keep the stable version; main is never retested after a merge (issue #790)', () => {
   assert.equal(readyToPromote({ ...calm, ahead: 0 }).ready, false);
   assert.match(readyToPromote({ ...calm, lastCommitAt: now - 20 * 60_000 }).reason, /moins d'une heure/);
-  assert.match(readyToPromote({ ...calm, mainGreen: false }).reason, /tests/);
   assert.match(readyToPromote({ ...calm, troubles: ['#12 bloquée'] }).reason, /#12 bloquée/);
 });
 

@@ -1,16 +1,16 @@
-# Guide : changement sensible ou ordres de bourse
+# Guide : projet sensible
 
-`build.md`, `bugfix.md`, `acceptance-fix.md` et `resume.md` t'envoient ici. Ces règles restent telles quelles (issue #788) ;
-les numéros d'étape cités sont ceux de `build.md`.
+`build.md`, `bugfix.md`, `acceptance-fix.md` et `resume.md` t'envoient ici. Ce guide ne s'applique **que** quand le payload
+porte `"sensitive": true` (l'interrupteur « Projet sensible » du propriétaire : argent, ordres, données personnelles, secrets)
+**et** que le changement est **concerné** : il touche à l'**argent**, aux **ordres** (ce qui envoie, modifie ou annule un
+ordre ou une commande, ou ce qui décide de ce qui est envoyé : quantités, prix, moment, positions, et les données que ces
+calculs lisent) ou aux **secrets** (clés, mots de passe, jetons, et ce qui les lit). Sinon, ignore-le entièrement. Les numéros
+d'étape cités sont ceux de `build.md`.
 
-**Vérification de portée**, seulement si le changement touche à un **sujet sensible** (connexion, codes, comptes,
-   données personnelles, argent, partage, suppression de données : la liste de la « Revue de sécurité ») ou aux **ordres de
-   bourse** : il modifie ce qui envoie, modifie ou annule un ordre, ou ce qui décide de ce qui est envoyé (quantités,
-   prix, moment, positions, et les données que ces calculs lisent). Juges-en d'après la spec et d'après ce que le diff
+**Vérification de portée**, seulement pour un changement concerné. Juges-en d'après la spec et d'après ce que le diff
    modifie réellement, pas d'après le titre de la demande : une demande d'affichage qui finit par modifier un calcul
    d'ordre est concernée ; une retouche d'affichage ou de texte ne l'est pas, ni une spec validée seulement parce
-   qu'elle change le design ou la vision. Aucun réglage par projet. Demande non concernée : saute cette étape, sans
-   rien ajouter au résumé.
+   qu'elle change le design ou la vision. Demande non concernée : saute cette étape, sans rien ajouter au résumé.
    Une fois le code et ses tests écrits, avant la relecture finale (étape 5), lance un **sous-agent neuf** du rôle
    `think` (description `[role:think] [kind:scope-check] Vérification de portée`), qui n'a pas écrit le code. Sa consigne :
    - chercher ce que le changement peut casser **en dehors des fichiers modifiés** : les autres endroits qui se
@@ -44,8 +44,7 @@ les numéros d'étape cités sont ceux de `build.md`.
    ignorée), et le message de l'étape 10 n'est pas posté : cette question le remplace. Rien ne part vers les contrôles
    ni vers l'intégration sans son « ok » ; la suite est dans « Portée non prouvée » plus bas.
 
-**Revue de sécurité**, seulement si la spec est **sensible** (connexion, codes, comptes, données
-   personnelles, argent, partage, suppression de données : mêmes critères que `spec.md`) : skill
+**Revue de sécurité**, pour un changement concerné, la passe sécurité de la relecture finale : skill
    `security-review` (outil Skill) sur le diff, après la relecture finale ; s'il n'existe pas, un sous-agent neuf (rôle `think`, description
    `[role:think] [kind:security] Sécurité`) relit le diff uniquement
    sous l'angle sécurité (accès sans droit, données d'un autre visibles, injection, secrets, force brute).
@@ -57,9 +56,8 @@ les numéros d'étape cités sont ceux de `build.md`.
    « Sécurité : revue faite, rien trouvé. »
 
 **Tours de relecture** (après la relecture finale) :
-- **Changement sensible ou ordres de bourse** (critères de la « Vérification de portée » : connexion, codes, comptes,
-  données personnelles, argent, partage, suppression de données, ou ordres de bourse) : la règle d'avant, sans rien
-  changer. Un tour repart dès qu'au moins un problème bloquant a été confirmé puis corrigé, les trois cas constatés à
+- **Changement concerné** (critères du début de ce guide) : la règle d'avant, sans rien changer. Un tour repart dès
+  qu'au moins un problème bloquant a été confirmé puis corrigé, les trois cas constatés à
   la lecture compris. La revue neuve (un sous-agent neuf, `[role:think] [kind:review-round] Tour <n>`) relit tout le diff, à
   `models.think.effort`. Au plus {{maxLoops}} tours.
 - Plusieurs problèmes dans la même revue, dont un seul lance un tour : tous sont corrigés, puis une seule revue neuve
@@ -67,17 +65,17 @@ les numéros d'étape cités sont ceux de `build.md`.
 - Une revue sans problème bloquant confirmé termine l'étape, même s'il reste des remarques, y compris quand elle ne
   signale que des problèmes qui ne se reproduisent pas : aucun tour n'est compté.
 - Si la revue qui suit le tour {{maxLoops}} a encore un problème bloquant confirmé qui lancerait un tour (prouvé par
-  une commande, ou sécurité ou perte de données ; changement sensible ou ordres de bourse : tout problème bloquant
+  une commande, ou sécurité ou perte de données ; changement concerné : tout problème bloquant
   confirmé) : ne le corrige pas, escalade comme le dit l'étape (message simple sur l'issue, `factory:blocked`). Ce
   message dit en plus, en mots simples, comment le problème a été démontré : ce qui a été essayé, ce qu'on a vu, ce
   qu'on attendait, sans commande ni code. Un écart avec la spec ou avec une règle écrite constaté à la lecture, hors
-  changement sensible ou ordres de bourse, est corrigé puis vérifié par les tests, sans escalade.
+  changement concerné, est corrigé puis vérifié par les tests, sans escalade.
 - S'il reste après le dernier tour un problème bloquant confirmé qui lancerait un tour : ouvre quand même la PR en brouillon, explique le
   blocage au propriétaire en langage simple sur l'issue, en disant comment le problème a été démontré, mets
   `factory:blocked` et termine.
 
-**Correction de bug** (`bugfix.md`) : vérification de portée seulement si la correction touche à un sujet sensible
-   ou aux ordres de bourse (critères de la « Vérification de portée »). Un bug n'a pas de fiche : juges-en d'après ton analyse et
+**Correction de bug** (`bugfix.md`) : vérification de portée seulement si la correction est concernée (critères du début
+   de ce guide). Un bug n'a pas de fiche : juges-en d'après ton analyse et
    d'après ce que la correction modifie réellement. Après la correction et son test, avant la relecture finale, suis
    la « Vérification de portée » : sous-agent neuf du rôle `think` (description `[role:think] [kind:scope-check] Vérification de portée`),
    fait prouvé par une commande, rien de réel touché, casse corrigée avec un test qui échoue d'abord, une seule fois.
@@ -87,8 +85,8 @@ les numéros d'étape cités sont ceux de `build.md`.
    donc jamais sans son « ok ». Les autres corrections de bugs ne changent pas.
 
 **Correction après recette** (`acceptance-fix.md`) : vérification de portée seulement si ta correction modifie du code et que la demande est concernée : la
-   description de la PR a une ligne « Portée vérifiée » ou « Portée non prouvée », ou la correction touche elle-même à
-   un sujet sensible ou aux ordres de bourse (critères de la « Vérification de portée »). Elle se fait pendant l'étape 3 de `acceptance-fix.md`,
+   description de la PR a une ligne « Portée vérifiée » ou « Portée non prouvée », ou la correction est elle-même
+   concernée (critères du début de ce guide). Elle se fait pendant l'étape 3 de `acceptance-fix.md`,
    après la correction et ses tests, avant la revue et **avant de pousser** : refais-la sur cette correction comme dans
    la « Vérification de portée » (sous-agent neuf du rôle `think`, description `[role:think] [kind:scope-check] Vérification de portée`),
    puis ajoute ou mets à jour la ligne « Portée vérifiée : … » de la description de la PR et, tout en bas, le fait

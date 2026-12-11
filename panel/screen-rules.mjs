@@ -1,5 +1,5 @@
 import { toggleSkill, setPath, toBase64, fromBase64, mergeConfig } from './lib.mjs';
-import { resolveConfig, parseRawConfig, effectiveProduction, MAX_EXTRA_CHECKS, noEffectProblem, noEffectHint } from './config-core.mjs';
+import { resolveConfig, parseRawConfig, effectiveProduction, MAX_EXTRA_CHECKS } from './config-core.mjs';
 import { errorText, saidError } from './errors.mjs';
 import { machineLine, installCommand, repoKey, forgottenProjects, runnerAlertText, RUNNER_KEYS_URL, RUNNER_KEYS_HELP, readRunnersFile, diskBanner, diskCardNote } from './machine.mjs';
 import { TRIGGER_FILE, upgradeTrigger, knownTrigger, wakeErrorText, TRIGGER_REFUSED } from './trigger.mjs';
@@ -30,6 +30,14 @@ const STAGES = [
 ];
 const CHECKS = [
   ['typecheck', 'Types'], ['lint', 'Style du code'], ['test', 'Tests'], ['build', 'Construction'], ['a11y', 'Accessibilité de base'], ['e2e', 'Parcours rejoués à chaque livraison'], ['audit', 'Failles connues des dépendances'],
+  ['claudeMd', 'CLAUDE.md de 300 lignes au plus'], ['preview', 'Vérification de la preview'],
+  ['liveCheck', 'Vérification du site après la mise en production, avec retour arrière automatique'],
+];
+// The project's own commands (issue #790): an empty field leaves the npm scripts as they are.
+const COMMANDS = [
+  ['quick', 'Contrôles rapides, à chaque modification', 'Scripts npm habituels'],
+  ['full', 'Suite complète, avant une mise en production', 'Tous les contrôles'],
+  ['deploy', 'Déployer une version (reçoit le numéro)', 'Aucune'],
 ];
 
 // Private projects the dev server's check did not see, and the timer of their banner (issue #504).
@@ -194,15 +202,21 @@ export function renderRules() {
       } }));
   // Never chosen: the stack sheet decides, and says so in one short line.
   const mode = effectiveProduction(c, app.current.delivery);
-  const bySheet = !c.production && app.current.delivery?.mode === 'manual' ? [el('p', { id: 'production-sheet', class: 'muted small' }, 'Proposé par la fiche stack.')] : [];
+  const sensitive = c.sensitive === true;
+  const bySheet = !sensitive && !c.production && app.current.delivery?.mode === 'manual' ? [el('p', { id: 'production-sheet', class: 'muted small' }, 'Proposé par la fiche stack.')] : [];
+  // Issue #790: a sensitive project (money, orders, personal data, secrets) always goes live on the owner's approval.
   const production = el('fieldset', {}, el('legend', {}, 'Mise en production'),
     ...[['auto', 'Automatique, dès qu\'une modification est validée'],
-      ['approval', 'Sur mon accord, avec le bouton « Mise en production »'],
-      ['external', 'Externe, faite hors de la factory']]
+      ['approval', 'Sur mon accord, avec le bouton « Mise en production »']]
       .map(([v, t]) => el('div', { class: 'row' },
-        el('input', { type: 'radio', name: 'production', id: `production-${v}`, checked: mode === v, onchange: () => update(setPath(c, 'production', v)) }),
+        el('input', { type: 'radio', name: 'production', id: `production-${v}`, checked: mode === v, disabled: sensitive, onchange: () => update(setPath(c, 'production', v)) }),
         el('label', { for: `production-${v}` }, t))),
-    ...bySheet);
+    ...bySheet,
+    el('div', { class: 'row' }, checkbox('sensitive', sensitive, (on) => {
+      const next = structuredClone(c);
+      if (on) next.sensitive = true; else delete next.sensitive;
+      update(next);
+    }), el('label', { for: 'sensitive' }, 'Projet sensible : argent, commandes, données personnelles ou secrets')));
   const engine = el('fieldset', {}, el('legend', {}, 'Moteur des agents'),
     ...[['claude-cloud', 'Cloud Claude (abonnement)'],
       ['github-actions', 'GitHub Actions (vos minutes GitHub)']]
@@ -247,7 +261,7 @@ export function renderRules() {
         el('label', { for: 'reserveMachine' }, 'Réserver le serveur de dev pendant les contrôles'))]
       : []));
   const extras = extraChecksFieldset(c, update);
-  const noEffect = noEffectFieldset(c, update);
+  const commands = commandsFieldset(c, update);
   // One « Savoir-faire » block, one row per pack: its switch, its name, how many of its skills are on, and the fold to pick them.
   const packs = el('fieldset', {}, el('legend', {}, 'Savoir-faire'),
     app.catalog.packs.map((p) => {
@@ -284,7 +298,7 @@ export function renderRules() {
     el('summary', {}, el('span', { class: 'advanced-title' }, 'Avancé'), el('span', { class: 'advanced-summary' }, summary)),
     machineFieldset(update, line),
     el('p', { class: 'rules-more' }, el('button', { type: 'button', class: 'link-button', onclick: (e) => call('openGeneral', e.currentTarget).catch((err) => toast(errorText(err))) }, 'Changer le réglage de tous les projets')),
-    engine, checks, extras, noEffect, packs);
+    engine, checks, commands, extras, packs);
   form.replaceChildren(
     rulesSection('rules-project', `Ce projet : ${name}`, [production, site, stages, parallel, suitesBox(app.current), ...alert, advanced]),
     bar);
@@ -316,32 +330,24 @@ function extraChecksFieldset(c, update) {
   return el('fieldset', {}, el('legend', {}, 'Contrôles supplémentaires'),
     ...items,
     el('button', { type: 'button', class: 'secondary', disabled: list.length >= MAX_EXTRA_CHECKS,
-      onclick: () => { set([...list, { label: '', command: '', enabled: true }]); $(`extra-label-${list.length}`)?.focus(); } }, 'Ajouter un contrôle'));
+      onclick: () => { set([...list, { label: '', command: '', enabled: false }]); $(`extra-label-${list.length}`)?.focus(); } }, 'Ajouter un contrôle'));
 }
 
-// Issue #779: « Fichiers sans effet sur les contrôles ». When the target of a green change moved only in these files
-// (besides what the factory installs, the glossary and decisions), the change is merged without its checks again. A
-// line covering the whole project is refused while it stays. A project with nothing set keeps no trace of it.
-function noEffectFieldset(c, update) {
-  const lines = c.noEffectPaths || [];
-  const problem = noEffectProblem(lines);
+// Issue #790: the project's three commands. Each field holds one line; an empty one removes it from the settings.
+function commandsFieldset(c, update) {
+  const list = c.commands || {};
   const set = (key, value) => {
     const out = structuredClone(c);
-    if (value) out[key] = value; else delete out[key];
+    const next = { ...list };
+    if (value) next[key] = value; else delete next[key];
+    if (Object.keys(next).length) out.commands = next; else delete out.commands;
     update(out);
   };
-  const error = problem ? el('p', { id: 'no-effect-error', class: 'error field-error', role: 'alert' }, problem) : null;
-  return el('fieldset', {}, el('legend', { id: 'no-effect-legend' }, 'Fichiers sans effet sur les contrôles'),
-    el('p', { id: 'no-effect-hint', class: 'muted small' }, noEffectHint(c.checksReadDocs === true)),
-    el('textarea', { id: 'no-effect-paths', 'aria-labelledby': 'no-effect-legend', rows: '3', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', class: 'mono no-effect-paths',
-      'aria-describedby': problem ? 'no-effect-hint no-effect-error' : 'no-effect-hint', 'aria-invalid': problem ? 'true' : null,
-      onchange: (e) => {
-        const next = e.target.value.split('\n').map((l) => l.trim()).filter(Boolean);
-        set('noEffectPaths', next.length ? next : null);
-      } }, lines.join('\n')),
-    error,
-    el('div', { class: 'row' }, checkbox('checks-read-docs', c.checksReadDocs === true, (on) => set('checksReadDocs', on ? true : null)),
-      el('label', { for: 'checks-read-docs' }, 'Mes tests lisent le glossaire et les décisions')));
+  return el('fieldset', {}, el('legend', {}, 'Commandes du projet'),
+    ...COMMANDS.map(([k, label, empty]) => el('div', { class: 'command-field' },
+      el('label', { for: `cmd-${k}` }, label),
+      el('input', { type: 'text', id: `cmd-${k}`, class: 'mono', value: list[k] || '', placeholder: empty, maxlength: '500', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off',
+        onchange: (e) => set(k, e.target.value.replace(/[\r\n]+/g, ' ').trim()) }))));
 }
 
 async function saveRules(e) {
@@ -350,8 +356,6 @@ async function saveRules(e) {
     toast('Chaque contrôle supplémentaire a besoin d\'un nom et d\'une commande.');
     return;
   }
-  const wholeProject = noEffectProblem(app.current.config.noEffectPaths || []);
-  if (wholeProject) { toast(wholeProject); return; }
   if (savingRules) return; // a second tap would send the same version twice, and GitHub refuses the second one
   savingRules = true;
   try { await writeRules(); } finally { savingRules = false; }
@@ -409,30 +413,28 @@ function wakeFactory(repo, { say = false } = {}) {
 
 // The project's trigger is copied at install and never synced by the factory (GitHub forbids it): an old one drops
 // « Garder » and other label events. The panel adds the missing labels with the owner's token (issue #427), on the
-// default branch and on preprod (main is merged into preprod by the factory, whose token may not carry a workflow
-// change). Once per session and project, after a clear outcome: written, already up to date, or refused.
+// default branch. Once per session and project, after a clear outcome: written, already up to date, or refused.
 export async function updateTrigger(repo) {
   const name = repo.full_name;
   if (triggers.done.has(name)) return;
   const session = app.token;
-  const upgrade = async (branch) => {
-    const file = await api(`/repos/${name}/contents/${TRIGGER_FILE}${branch ? `?ref=${branch}` : ''}`, { cache: 'no-store' });
+  const upgrade = async () => {
+    const file = await api(`/repos/${name}/contents/${TRIGGER_FILE}`, { cache: 'no-store' });
     const text = file?.content ? fromBase64(file.content) : null;
     const upgraded = upgradeTrigger(text);
     if (!upgraded) return text != null && knownTrigger(text);
     if (app.token !== session) return false;
     await api(`/repos/${name}/contents/${TRIGGER_FILE}`, {
       method: 'PUT',
-      body: JSON.stringify({ message: 'chore(factory): let every factory label wake the factory (from the panel)', content: toBase64(upgraded), sha: file.sha, ...(branch ? { branch } : {}) }),
+      body: JSON.stringify({ message: 'chore(factory): let every factory label wake the factory (from the panel)', content: toBase64(upgraded), sha: file.sha }),
     });
     return true;
   };
   try {
-    const fresh = await upgrade(null);
+    const fresh = await upgrade();
     if (app.token !== session) return;
     if (fresh) triggers.fresh.add(name);
-    await upgrade('preprod');
-    if (app.token === session) triggers.done.add(name);
+    triggers.done.add(name);
   } catch (e) {
     if (app.token !== session) return;
     if (e.status === 403 || e.status === 404) { triggers.done.add(name); toast(TRIGGER_REFUSED); }

@@ -1,8 +1,7 @@
 // Part of the relay engine (scripts/relay.mjs): merging, production (release, live check, rollback, redo), the site version tag and the stack sheet.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, REVERT_MARKER, PROD_BUG_MARKER, releaseNote } from '../lib/labels.mjs';
-import { effectiveProduction, workBranch, PREPROD_BRANCH, noEffectSettings, parseRawConfig } from '../lib/config-core.mjs';
-import { mixVerdict, mixReason, CONFIG_FILE } from '../lib/mix.mjs';
+import { effectiveProduction } from '../lib/config-core.mjs';
 import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
@@ -12,11 +11,13 @@ import { deliveryOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
 import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink } from '../../panel/lib.mjs';
-import { readChecked, writeChecked, rerunText } from '../lib/checked.mjs';
-import { PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, manualMergeText, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
+import { PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
 
 // The framing under way holds the automatic cards back: only the project's own framing card, never an outsider's
 // issue opened with the framing form (it puts the label for any author, issue #732).
+// The former branch of « Sur mon accord », retired by issue #790 (retirePreprod).
+export const PREPROD = 'preprod';
+
 export async function framingUnderWay(gh, repo) {
   return ((await gh.listIssues({ labels: L.project })) || []).some((i) => !i.pull_request && trustedCard(i, String(repo || '').split('/')[0]));
 }
@@ -40,7 +41,7 @@ export function deliveryPart(ctx) {
     const sha = pr?.head?.sha;
     const def = (await gh.getRepo?.())?.default_branch || 'main';
     // Only the factory's own branch, in this repo, aimed at the branch the factory merges into.
-    if (!pr || pr.state !== 'open' || pr.draft || ![def, workBranch(config.production, def)].includes(pr.base?.ref) || fromFork(pr)) {
+    if (!pr || pr.state !== 'open' || pr.draft || pr.base?.ref !== def || fromFork(pr)) {
       log(`docs PR #${prNumber}: not a plain docs PR of this repo, left alone`); return;
     }
     const list = (await gh.listPrFiles(prNumber)) || [];
@@ -59,71 +60,24 @@ export function deliveryPart(ctx) {
     // Never a PR from a fork: its code was not written by the factory nor its owner.
     if (fromFork(pr)) return log(`PR #${prNumber} comes from a fork: not merged by the factory`);
     const issue = prIssue(pr);
-    // Where the change lands. External production (chosen in the settings, or by default when the stack sheet says
-    // « Manuelle »: a merge deploys nothing, as on Pulsar Wheel): main, and the factory stops there. On approval
-    // (« Sur mon accord »): preprod, until « Mise en production » merges it into main. An undo of a broken delivery
-    // goes to main at once, unless other changes already wait: publishing them without the owner's accord is worse.
+    // Every change lands on main (issue #790). On approval (« Sur mon accord »), it waits there for the owner's
+    // « Mise en production », which tags a version. An undo of a broken delivery goes live at once, unless other
+    // changes already wait: publishing them without the owner's accord is worse.
     const isUndo = String(pr?.body || '').includes(REVERT_MARKER);
     const othersWait = async () => ((await gh.listAwaiting?.().catch(() => [])) || []).some((p) => p.number !== prNumber && names(p.labels).includes(L.awaitingProd));
     const mode = effectiveProduction(config, config.production ? null : await readDelivery());
-    const manual = mode === 'external';
-    // Already merged (the replay of an « ok » stopped by a GitHub outage right after its merge, issue #490): where it
-    // landed is known, and only the end of the delivery is left to do.
+    // Already merged (the replay of an « ok » stopped by a GitHub outage right after its merge, issue #490): only the
+    // end of the delivery is left to do.
     const already = Boolean(pr?.merged || pr?.merged_at);
-    const held = already ? pr?.base?.ref === PREPROD_BRANCH : mode === 'approval' && (!isUndo || await othersWait());
+    const held = mode === 'approval' && (!isUndo || await othersWait());
     const def = (await gh.getRepo?.().catch(() => null))?.default_branch || 'main';
-    const target = held ? PREPROD_BRANCH : def;
-    // The branch the PR is really based on, hence the one its checks mixed with (#706): its own, unless moved below.
-    let base = pr?.base?.ref || target;
-    // A PR opened before the mode changed is moved onto the right branch before its merge.
-    if (!already && pr?.base?.ref && pr.base.ref !== target && [def, PREPROD_BRANCH].includes(pr.base.ref) && gh.setPrBase) {
+    const target = def;
+    // A PR still based on the former preprod branch is moved onto main before its merge.
+    if (!already && pr?.base?.ref === PREPROD && gh.setPrBase) {
       try {
-        if (held) await ensurePreprod(def);
         await gh.setPrBase(prNumber, target);
-        base = target;
         log(`PR #${prNumber} moved from ${pr.base.ref} to ${target}`);
       } catch (e) { log(`PR #${prNumber} not moved to ${target}: ${e.message || e}`); }
-    }
-    // The PR's base moved since the green checks: they ran on a mix that no longer exists. If it moved only in files
-    // without effect on the checks (issue #779: what the factory installs, the glossary and decisions, the project's
-    // own list read at the tested commit) and GitHub sees no conflict, the PR is merged on its green checks. Otherwise
-    // they run again first, saying why; their green report merges (`merging`), without asking the owner again (#706).
-    // The tip is read on the branch the checks mix with (the PR's base after the move above), never on a branch the
-    // PR is not on: otherwise the note could never match it and every green report would start another round.
-    // Every read comes before the first write: an outage stops the step there and the « ok » is replayed.
-    if (!already && config.stages.checks) {
-      const note = readChecked(pr.body);
-      const tip = note && (await gh.getBranch?.(base).catch(() => null))?.object?.sha;
-      if (note && note.sha === (sha || pr.head.sha) && tip && note.base !== tip) {
-        const soft = (e) => { if (isGitHubDown(e) || isRateLimited(e)) throw e; log(`PR #${prNumber}: ${e.message || e}, counted as unreadable`); return null; };
-        let compare = gh.compareAll ? await gh.compareAll(note.base, tip).catch(soft) : null;
-        let verdict = mixVerdict(compare, {});
-        // The project's own settings, as they were on the tested commit: only worth reading when the comparison is
-        // readable and does not change them (a change there reruns whatever they say).
-        if (verdict.why?.kind !== 'unreadable' && verdict.why?.kind !== 'settings' && gh.getContent) {
-          let unread = false;
-          const file = await gh.getContent(CONFIG_FILE, note.base).catch((e) => { soft(e); unread = true; return null; });
-          if (unread) compare = null;
-          const text = file?.content != null ? Buffer.from(file.content, 'base64').toString('utf8') : null;
-          verdict = mixVerdict(compare, noEffectSettings(parseRawConfig(text).raw));
-        }
-        if (verdict.merge && pr.mergeable === true) {
-          log(`PR #${prNumber}: ${base} moved only in files without effect on the checks, merged on its green checks`);
-        } else {
-          // A direct merge refused only because GitHub sees a conflict (or is still computing it) names what moved.
-          const why = verdict.merge ? mixReason(compare) : verdict.why;
-          await gh.updateIssue(prNumber, { body: writeChecked(pr.body, { ...note, merging: true, why }) });
-          // The checks label first: a failure between the two leaves the « ok » card in place, and its replay
-          // comes back here (issue #779, chaos passage « two features built together »).
-          await gh.addLabels(prNumber, [L.checks]);
-          await gh.removeLabel(prNumber, L.acceptance);
-          // Started before the message, so the owner is never told the checks restarted when they did not.
-          await gh.dispatch(PROJECT_WORKFLOW, def, { payload: JSON.stringify({ checksFor: prNumber }) });
-          await gh.comment(prNumber, say(rerunText(why)));
-          log(`PR #${prNumber}: ${base} moved since its checks (${note.base} -> ${tip}, ${why.kind}), checks again before the merge`);
-          return;
-        }
-      }
     }
     try {
       if (!already) await gh.merge(prNumber, sha);
@@ -157,17 +111,16 @@ export function deliveryPart(ctx) {
     if (readFrozen(pr?.body)?.reported) await done('frozen count dropped', () => gh.updateIssue(prNumber, { body: writeFrozen(pr.body, null) }));
     for (const l of [L.acceptance, L.checks, L.fixing, L.running, L.blocked]) await done(`label ${l} off`, () => gh.removeLabel(prNumber, l));
     await done('after merge', () => afterMerge(prNumber, { held }));
-    if (manual) {
-      await done('told', () => gh.comment(prNumber, say(manualMergeText())));
-    } else if (held) {
+    if (held) {
       await holdForApproval(prNumber).catch((e) => log(`hold for approval: ${e.message}`));
       await done('told', () => gh.comment(prNumber, say("C'est fusionné ✅. Le site en ligne ne change pas encore : cette modification attend que vous cliquiez sur « Mise en production », en haut du projet dans le tableau de bord.")));
     } else {
       await followMain(prNumber).catch((e) => log(`production branch: ${e.message}`));
-      await checkLive(prNumber).catch((e) => log(`live check not started: ${e.message}`));
+      // The live site is opened after the merge only when the project switched that check on (issue #790).
+      if (config.checks?.liveCheck === true) await checkLive(prNumber).catch((e) => log(`live check not started: ${e.message}`));
     }
     await redoAfterRevert(pr).catch((e) => log(`redo after revert: ${e.message}`));
-    if (!held && !manual) await done('told', () => gh.comment(prNumber, say("C'est fusionné ✅. La version en ligne se met à jour automatiquement dans quelques minutes.")));
+    if (!held) await done('told', () => gh.comment(prNumber, say("C'est fusionné ✅. La version en ligne se met à jour automatiquement dans quelques minutes.")));
     // Issue #674: a lock the last agent left on the issue goes with the delivery (the PR's went above).
     if (issue) for (const l of [L.building, L.blocked, L.running]) await done(`label ${l} off #${issue}`, () => gh.removeLabel(issue, l));
     // A merge made with the workflow's token does not close the issues the PR names (« Closes #n »): close it here.
@@ -221,32 +174,35 @@ export function deliveryPart(ctx) {
     await gh.addLabels(prNumber, [L.awaitingProd]);
   }
 
-  // The preprod branch, created on the default branch the first time it is needed.
-  async function ensurePreprod(def) {
-    if (await gh.getBranch(PREPROD_BRANCH).catch(() => null)) return;
-    const sha = (await gh.getBranch(def))?.object?.sha;
-    if (sha) { await gh.createRef(PREPROD_BRANCH, sha); log(`${PREPROD_BRANCH} created on ${def} (${sha.slice(0, 7)})`); }
-  }
-
-  // On approval, what lands on main without going through preprod (the panel's settings, the factory's own syncs) is
-  // brought into preprod, so that the agent starts from it and the next « Mise en production » does not undo it.
-  async function syncPreprod() {
-    if (config.production !== 'approval' || !gh.mergeBranches) return;
+  // Issue #790: the former preprod branch is brought into main once, the PRs still based on it are moved onto main,
+  // then it is deleted, last: a step stopped by GitHub is finished on the next tick. A conflict opens one card instead.
+  async function retirePreprod() {
+    if (!gh.mergeBranches || !gh.deleteBranch) return;
+    const branch = await gh.getBranch(PREPROD).catch((e) => { if (isRateLimited(e) || isGitHubDown(e)) throw e; return null; });
+    if (!branch) return;
     const def = (await gh.getRepo())?.default_branch || 'main';
-    if (!(await gh.getBranch(PREPROD_BRANCH).catch(() => null))) return ensurePreprod(def);
-    let res;
     try {
-      res = await mergeBranchesSettling(gh, PREPROD_BRANCH, def, `chore(factory): bring ${def} into ${PREPROD_BRANCH}`, { prefer: def });
+      const res = await mergeBranchesSettling(gh, def, PREPROD, `chore(factory): bring ${PREPROD} into ${def} (one branch, issue #790)`, { prefer: def });
+      if (res?.sha) log(`${PREPROD} brought into ${def} (${res.sha.slice(0, 7)})`);
     } catch (e) {
       if (!(e instanceof MergeConflict)) throw e;
-      return log(`::warning::${def} ne peut pas être ramenée dans ${PREPROD_BRANCH} : ${e.message}. Un humain doit régler ce conflit.`);
+      if ((await gh.getState('preprod-retired').catch(() => null))?.card) return;
+      const body = [AGENT_MARKER,
+        `La factory n'a plus qu'une branche : \`${def}\`. L'ancienne branche \`${PREPROD}\` doit y être ramenée une fois, mais les deux ont modifié les mêmes fichiers : ${e.files.slice(0, 10).map((f) => `\`${f}\``).join(', ')}.`, '',
+        `Fusionne \`${PREPROD}\` dans \`${def}\` en réglant ces conflits, dans une PR vers \`${def}\`. La factory supprimera \`${PREPROD}\` d'elle-même ensuite.`].join('\n');
+      const card = await gh.createIssue(`Ramener ${PREPROD} dans ${def}`, body, [L.bug, L.kept]);
+      await gh.setState('preprod-retired', { card: card?.number || true });
+      return log(`${PREPROD}: conflict with ${def}, card #${card?.number} opened`);
     }
-    if (res?.settled) log(`${PREPROD_BRANCH}: conflit réglé sur les fichiers de la factory (${res.settled.join(', ')})`);
-    if (res?.sha) log(`${def} brought into ${PREPROD_BRANCH} (${res.sha.slice(0, 7)})`);
+    const open = ((await gh.listPulls()) || []).filter((p) => p.base?.ref === PREPROD);
+    for (const p of open) { await gh.setPrBase(p.number, def); log(`PR #${p.number} moved from ${PREPROD} to ${def}`); }
+    await gh.deleteBranch(PREPROD);
+    log(`${PREPROD} deleted: everything lands on ${def}`);
   }
 
   // The project's versioned CHANGELOG on `branch`: { path, text } of the first one with a « Non publié » section.
   async function findChangelog(branch) {
+    if (!gh.getContent) return null;
     for (const path of CHANGELOG_PATHS) {
       const c = await gh.getContent(path, branch).catch(() => null);
       const text = c?.content ? Buffer.from(c.content, 'base64').toString('utf8') : null;
@@ -272,16 +228,17 @@ export function deliveryPart(ctx) {
     }
     return out;
   }
-  // Cuts « Non publié » into « [version] - date » on the branch that goes live (preprod, else the default branch),
+  // Cuts « Non publié » into « [version] - date » on the default branch,
   // gathering the changelog entry files into it and removing them, in one commit. The CHANGELOG and the files are read
   // at the branch's commit, which is the cut commit's parent: a change merged meanwhile makes the (unforced) ref update
   // fail rather than being half-taken. Returns why it cannot (a sentence for the owner), or null once the cut is
-  // committed (or was already).
+  // committed (or was already, or the project keeps no versioned CHANGELOG: the tag alone carries the number).
   async function cutChangelog(version, ref) {
-    const branch = (await gh.getBranch(PREPROD_BRANCH).catch(() => null)) ? PREPROD_BRANCH : ref;
+    const branch = ref;
     const parent = (await gh.getBranch(branch))?.object?.sha;
+    if (await gh.getTagRef(`v${version}`).catch(() => null)) return `le tag v${version} existe déjà.`;
     const cl = await findChangelog(parent);
-    if (!cl) return `le numéro de version ${version} a été donné, mais le projet n'a pas de CHANGELOG avec une section « Non publié ».`;
+    if (!cl) return null;
     // Already cut by an earlier attempt: files present now arrived after it, they wait for the next version.
     const files = readChangelog(cl.text).last === version ? [] : await readEntryFiles(cl.path, parent);
     const problem = versionProblem(cl.text, version, files.filter((f) => hasEntry(f.text)).length);
@@ -340,38 +297,41 @@ export function deliveryPart(ctx) {
       }
       return;
     }
-    // The version number the owner gave in the dialog (a project whose CHANGELOG has a « Non publié » section): the
-    // section is cut on preprod before it goes to main, and the release is tagged there. A refusal changes nothing.
+    // The version number the owner gave in the dialog: always asked on approval (issue #790). A release sent when the
+    // owner switched back to « Automatique » carries none: it only publishes main.
+    const approval = effectiveProduction(config, config.production ? null : await readDelivery()) === 'approval';
     const version = issueNumber ? versionOf((await gh.getIssue(issueNumber))?.body) : null;
-    if (version) {
-      const refused = await cutChangelog(version, ref);
-      if (refused) {
-        const todo = 'Recliquez sur « Mise en production » avec un autre numéro.';
-        await endRelease(issueNumber, `Je n'ai pas mis en production : ${refused} Rien n'a changé ; ${todo.charAt(0).toLowerCase()}${todo.slice(1)}`, { state: 'failed', reason: `${refused.charAt(0).toUpperCase()}${refused.slice(1)}`, todo });
+    const todo = 'Recliquez sur « Mise en production » avec un autre numéro.';
+    const refuse = (why) => endRelease(issueNumber, `Je n'ai pas mis en production : ${why} Rien n'a changé ; ${todo.charAt(0).toLowerCase()}${todo.slice(1)}`, { state: 'failed', reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}`, todo });
+    if (issueNumber && approval && !/^\d+\.\d+\.\d+$/.test(version || '')) return refuse('le numéro de version manque ou ne s\'écrit pas comme 1.4.0.');
+    // The full suite, green on this exact commit of main: reused when it already ran there, else started first; its
+    // green report comes back here (suite.mjs). Main moved meanwhile: it runs again on the new head, nothing is tagged.
+    if (version && config.stages.checks !== false) {
+      const at = (await gh.getBranch(ref))?.object?.sha;
+      const suite = await gh.getState('suite').catch(() => null);
+      if (!(suite?.state === 'pass' && suite.sha === at)) {
+        await ctx.startSuite({ release: issueNumber });
+        await gh.comment(issueNumber, say(`Je lance d'abord la suite complète sur cette version du projet (\`${String(at).slice(0, 7)}\`). Si elle est verte, la version ${version} part en production toute seule ; je vous le dis ici.`));
         return;
       }
     }
+    if (version) {
+      const refused = await cutChangelog(version, ref);
+      if (refused) return refuse(refused);
+    }
     let head = null;
     let from = null;
+    let created = false;
+    // A project that deploys itself: its « Déployer » command gets the version (deploy job), the branch stays put.
+    const deploy = Boolean(version && config.commands?.deploy);
     try {
-      from = (await gh.getBranch(ref))?.object?.sha;
-      if (!from) throw new Error(`branche ${ref} introuvable`);
-      // preprod into main: the host publishes main. Nothing in preprod (changes merged before preprod existed): main
-      // already holds them.
-      const merged = (await gh.getBranch(PREPROD_BRANCH).catch(() => null))
-        ? await mergeBranchesSettling(gh, ref, PREPROD_BRANCH, `Mise en production : ${pending.map((p) => `#${p.number}`).join(', ')}`, { prefer: ref })
-        : null;
-      head = merged?.sha || from;
-      if (await gh.getBranch(PROD_BRANCH).catch(() => null)) {
-        from = (await gh.getBranch(PROD_BRANCH))?.object?.sha || from;
-        await moveProduction(head);
-      }
+      head = (await gh.getBranch(ref))?.object?.sha;
+      if (!head) throw new Error(`branche ${ref} introuvable`);
+      from = (await gh.getBranch(PROD_BRANCH).catch(() => null))?.object?.sha || null;
+      // A host that publishes a branch: `production` moves forward to the released commit (created the first time).
+      if (!deploy && (from || version)) { created = !from; await moveProduction(head); }
+      from ||= head;
     } catch (e) {
-      if (issueNumber && e instanceof MergeConflict) {
-        await endRelease(issueNumber, `Je n'ai pas pu mettre en production : ${PREPROD_BRANCH} et ${ref} ont modifié les mêmes fichiers, et je ne règle seul que les miens. Fichiers en conflit : ${e.files.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${e.files.length > 10 ? ` (et ${e.files.length - 10} autres)` : ''}. Rien n'a changé en ligne ; il faut régler ce conflit avant de recliquer sur « Mise en production ».`,
-          { state: 'failed', reason: 'Des modifications en attente touchent les mêmes fichiers que la version en ligne.', todo: 'Ce conflit doit être réglé avant de recliquer sur « Mise en production ».' });
-        throw e;
-      }
       if (issueNumber) {
         await endRelease(issueNumber, `Je n'ai pas pu mettre en production (GitHub répond : « ${String(e.message || e).slice(0, 200)} »). Rien n'a changé en ligne ; recliquez sur « Mise en production » dans quelques minutes.`,
           { state: 'failed', reason: 'GitHub n\'a pas répondu comme prévu.', todo: 'Recliquez sur « Mise en production » dans quelques minutes.' });
@@ -382,7 +342,15 @@ export function deliveryPart(ctx) {
     const tagged = version ? await tagRelease(version, head, ref) : null;
     for (const p of pending) await gh.removeLabel(p.number, L.awaitingProd);
     const release = { from, prs: pending.map((p) => p.number), issue: issueNumber || null, ...(version ? { version } : {}) };
-    const checking = await checkLive(pending.at(-1).number, head, { release }).catch((e) => { log(`live check not started: ${e.message}`); return false; });
+    if (deploy) {
+      ctx.outputs.deploy = JSON.stringify({ version, sha: head, release });
+      if (issueNumber) await gh.comment(issueNumber, say(`La suite complète est verte : je lance votre commande de déploiement pour la version ${version}. Je vous dis ici quand elle a fini.${tagged ? `\n\n${tagged}` : ''}`));
+      return;
+    }
+    const firstTime = created ? `\n\nLa branche « production » vient d'être créée : réglez votre hébergeur pour qu'il publie cette branche (et non plus « ${ref} »), sinon chaque fusion part en ligne sans votre accord.` : '';
+    const checking = config.checks?.liveCheck === true
+      ? await checkLive(pending.at(-1).number, head, { release }).catch((e) => { log(`live check not started: ${e.message}`); return false; })
+      : false;
     const n = pending.length;
     const prs = pending.map((p) => ({ number: p.number, title: p.title }));
     const extra = { ...(version ? { version } : {}) };
@@ -392,12 +360,53 @@ export function deliveryPart(ctx) {
     if (checking) {
       // Noted on the request, so that the tick checks the site again if that check never reports (issue #396).
       await noteWatch(issueNumber, { kind: 'production', check: checking, at: now(), tries: 0 }).catch((e) => log(`release watch: ${e.message}`));
-      await gh.comment(issueNumber, say(`${sentLine(n, version)}\n\n${list}\n\nLe site se met à jour dans quelques minutes ; je le vérifie ensuite, et je vous dis ici quand c'est fait.${tagged ? `\n\n${tagged}` : ''}\n\n${releaseNote({ state: 'deploying', prs, ...extra })}`));
+      await gh.comment(issueNumber, say(`${sentLine(n, version)}\n\n${list}\n\nLe site se met à jour dans quelques minutes ; je le vérifie ensuite, et je vous dis ici quand c'est fait.${tagged ? `\n\n${tagged}` : ''}${firstTime}\n\n${releaseNote({ state: 'deploying', prs, ...extra })}`));
       return;
     }
     // Nothing tells when the new version is online (no deployment, no site address): it cannot be checked.
-    await endRelease(issueNumber, `${sentLine(n, version)}\n\n${list}\n\nJe ne peux pas vérifier le site moi-même. ${CHECK_IT_YOURSELF}${tagged ? `\n\n${tagged}` : ''}`,
+    await endRelease(issueNumber, `${sentLine(n, version)}\n\n${list}\n\nJe ne peux pas vérifier le site moi-même. ${CHECK_IT_YOURSELF}${tagged ? `\n\n${tagged}` : ''}${firstTime}`,
       { state: 'live', prs, ...extra, unchecked: true });
+  }
+
+  // A release waiting for the full suite, which came back red (or not at all): nothing goes live, the request ends.
+  async function releaseSuiteFailed(issueNumber, runId = null, { outage = false } = {}) {
+    const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
+    if (outage) {
+      return endRelease(issueNumber, "Je n'ai pas mis en production : la suite complète n'a pas pu tourner jusqu'au bout (panne passagère). Rien n'a changé en ligne ; recliquez sur « Mise en production » dans quelques minutes.",
+        { state: 'failed', reason: 'La suite complète n\'a pas pu tourner jusqu\'au bout.', todo: 'Recliquez sur « Mise en production » dans quelques minutes.' });
+    }
+    await endRelease(issueNumber, `Je n'ai pas mis en production : la suite complète est rouge sur cette version${link}. Rien n'a changé en ligne. Une demande urgente « Réparer la suite complète » s'en occupe ; recliquez sur « Mise en production » une fois réparée.`,
+      { state: 'failed', reason: 'La suite complète est rouge sur cette version.', todo: 'Recliquez sur « Mise en production » une fois la suite réparée.' });
+  }
+
+  // The end of the project's « Déployer » command (deploy job of relay.yml), which got the version. Green: the release
+  // goes on as any other (live check when it is on). Red: the release ends failed, nothing is rolled back (the project's
+  // command and its emergency stop are the project's), and an urgent request fixes it.
+  async function deployReport({ release, version, result, runId = null }) {
+    if (!release?.issue) return;
+    const done = (what, write) => inPlace(ctx, `deploy of ${version}, ${what}`, write);
+    const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
+    const prs = [];
+    for (const n of release.prs || []) prs.push({ number: n, title: (await gh.getPr(n).catch(() => null))?.title || 'Modification' });
+    if (result !== 'success') {
+      const body = [AGENT_MARKER, `La commande de déploiement du projet a échoué pour la version ${version}${link} (demande #${release.issue}).`, '',
+        "Trouve pourquoi, corrige-le dans le projet, et vérifie que la commande de déploiement passe avant de rendre ta PR."].join('\n');
+      const bug = await gh.createIssue('Réparer le déploiement', body, [L.bug, L.urgent, L.kept]);
+      await done('ended', () => endRelease(release.issue, `La commande de déploiement a échoué pour la version ${version}${link}. La demande #${bug?.number} s'en occupe ; recliquez sur « Mise en production » une fois réparée.`,
+        { state: 'failed', reason: 'La commande de déploiement du projet a échoué.', todo: 'Recliquez sur « Mise en production » une fois le déploiement réparé.' }));
+      return;
+    }
+    const sha = (await gh.getTagRef(`v${version}`).catch(() => null))?.object?.sha || null;
+    const checking = config.checks?.liveCheck === true && release.prs?.length
+      ? await checkLive(release.prs.at(-1), sha, { release }).catch((e) => { log(`live check not started: ${e.message}`); return false; })
+      : false;
+    const list = await releaseList(prs);
+    if (checking) {
+      await noteWatch(release.issue, { kind: 'production', check: checking, at: now(), tries: 0 }).catch((e) => log(`release watch: ${e.message}`));
+      await done('told', () => gh.comment(release.issue, say(`${sentLine(prs.length, version)}\n\n${list}\n\nVotre commande de déploiement a fini ; je vérifie le site en ligne, et je vous dis ici quand c'est fait.\n\n${releaseNote({ state: 'deploying', prs, version })}`)));
+      return;
+    }
+    await done('ended', () => endRelease(release.issue, `${sentLine(prs.length, version)}\n\n${list}\n\nVotre commande de déploiement a fini sans erreur. ${CHECK_IT_YOURSELF}`, { state: 'live', prs, version, unchecked: true }));
   }
 
   // The end of a « Mise en production »: the owner's message, with the outcome the board reads, then the request closes.
@@ -438,26 +447,29 @@ export function deliveryPart(ctx) {
     await endRelease(release.issue, text, { state: 'live', prs, ...(release.version ? { version: release.version } : {}), ...(url ? { site: url } : {}), ...(checked ? {} : { unchecked: true }) }, { checking: true });
   }
 
-  // The live site broke after a « Mise en production »: main goes back to what was live before (preprod keeps the
-  // changes: nothing is lost), the released changes wait again, and an urgent bug fixes them.
+  // The live site broke after a « Mise en production »: the `production` branch goes back to what was live before (main
+  // keeps the changes: nothing is lost), the released changes wait again, and an urgent bug fixes them. Without that
+  // branch (a host that publishes main, a project that deploys itself), nothing is put back: the bug repairs the site.
   async function rollbackRelease({ release, sha, detail, runId }) {
     const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
     const def = (await gh.getRepo())?.default_branch || 'main';
     const legacy = await gh.getBranch(PROD_BRANCH).catch(() => null);
     const ref = legacy ? PROD_BRANCH : def;
     const prs = release.prs || [];
-    // Main is only put back when it is still at the released commit: a delivery merged since would be erased.
+    // Production is only put back when it is still at the released commit: a delivery made since would be erased.
     const head = (await gh.getBranch(ref).catch(() => null))?.object?.sha;
-    if (head && sha && head !== sha) {
+    if (!legacy || (head && sha && head !== sha)) {
       const body = [AGENT_MARKER,
         `Après la mise en production${release.issue ? ` (#${release.issue})` : ''}, la version en ligne ne marchait plus : ${detail}${link}.`, '',
-        `La factory n'a pas remis la version d'avant en ligne : la branche \`${ref}\` a avancé depuis la mise en production (elle est à \`${head}\`, la mise en production était \`${sha}\`), et la remettre en arrière effacerait ce qui a été livré depuis. Répare directement la version en ligne.`, '',
+        legacy
+          ? `La factory n'a pas remis la version d'avant en ligne : la branche \`${ref}\` a avancé depuis la mise en production (elle est à \`${head}\`, la mise en production était \`${sha}\`), et la remettre en arrière effacerait ce qui a été livré depuis. Répare directement la version en ligne.`
+          : "La factory n'a pas remis la version d'avant en ligne : le projet n'a pas de branche « production » qu'elle pourrait remettre en arrière. Répare directement la version en ligne.", '',
         `Les modifications parties sont : ${prs.map((n) => `#${n}`).join(', ') || 'aucune'} ; l'ancienne version en ligne était \`${release.from}\`. Trouve ce qui casse la version en ligne, corrige-le, et vérifie la version déployée de ta PR avant de la rendre.`].join('\n');
       const bug = await gh.createIssue("Corriger la mise en production : le site en ligne ne marchait plus", body, [L.bug, L.urgent, L.kept]);
-      await endRelease(release.issue, `Après cette mise en production, le site en ligne ne marchait plus : ${detail}${link}.\n\nJe n'ai pas pu remettre la version d'avant en ligne : d'autres livraisons sont passées depuis et seraient effacées. La demande #${bug?.number} répare directement le site. Rien à faire de votre côté pour l'instant.`,
+      await endRelease(release.issue, `Après cette mise en production, le site en ligne ne marchait plus : ${detail}${link}.\n\nJe n'ai pas pu remettre la version d'avant en ligne${legacy ? ' : d\'autres livraisons sont passées depuis et seraient effacées' : ''}. La demande #${bug?.number} répare directement le site. Rien à faire de votre côté pour l'instant.`,
         { state: 'broken', fix: bug?.number || null, reason: detail }, { checking: true });
       if (bug?.number) await startRedo(bug.number).catch((e) => log(`correction not started: ${e.message}`));
-      return log(`release broke the live site, but ${ref} moved on (${String(head).slice(0, 7)}): not rolled back`);
+      return log(`release broke the live site, not rolled back (${legacy ? `${ref} moved on to ${String(head).slice(0, 7)}` : 'no production branch'})`);
     }
     await gh.resetRef(ref, release.from);
     try { await gh.dispatch('pages.yml', ref, {}); } catch { /* no GitHub Pages workflow */ }
@@ -723,9 +735,8 @@ export function deliveryPart(ctx) {
     // The same rule as the panel's: a project it shows a line for is one the tick reads.
     const site = siteLink(config.siteUrl, repoInfo?.homepage);
     if (!site) return;
-    const mode = effectiveProduction(config, config.production ? null : await readDelivery());
-    const liveEnvs = mode === 'external' ? [] : ((await gh.liveDeployments()) || []).map((d) => d.environment);
-    if (!tagConcerned({ mode, site, liveEnvs })) return;
+    const liveEnvs = ((await gh.liveDeployments()) || []).map((d) => d.environment);
+    if (!tagConcerned({ site, liveEnvs })) return;
     const tag = await readSiteTag(site, fetchImpl);
     const sha = (tag && (await gh.resolveCommit(tag))?.sha) || null;
     if (sha !== await gh.getLiveRef()) {
@@ -860,5 +871,5 @@ export function deliveryPart(ctx) {
   }
 
 
-  return { mergeDocsPr, mergePr, readDelivery, afterMerge, moveProduction, followMain, holdForApproval, ensurePreprod, syncPreprod, findChangelog, readEntryFiles, cutChangelog, tagRelease, releaseList, mergedAt, releaseToProduction, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine, unstickRedos, startUndoneRedo, recheckedRedo };
+  return { mergeDocsPr, mergePr, readDelivery, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine, unstickRedos, startUndoneRedo, recheckedRedo };
 }

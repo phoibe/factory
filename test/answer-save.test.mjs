@@ -19,7 +19,7 @@ function fakeGh() {
     removeLabel: async (n, l) => calls.push(['remove', n, l]),
   };
 }
-const config = { runner: 'github-actions', maxParallel: 2, stages: {}, review: { maxLoops: 3 } };
+const config = { runner: 'github-actions', maxParallel: 2, stages: {}, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const relayOf = (gh) => createRelay({ gh, repo: 'phoibe/app', config, env: {}, log: () => {}, sleep: async () => {} });
 // The downloaded artifact: a folder with what the agent put in it.
 function artifact(files = {}) {

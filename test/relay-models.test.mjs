@@ -21,7 +21,7 @@ function setup(runner, settings, log = quiet) {
   };
   const sent = [];
   const fetchImpl = async (url, init) => { sent.push(init); return { ok: true, status: 200, text: async () => '', json: async () => ({}) }; };
-  const config = { runner, maxParallel: 2, stages: {}, review: { maxLoops: 3 } };
+  const config = { runner, maxParallel: 2, stages: {}, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
   const part = launchesPart({ gh, repo: 'phoibe/app', config, env, fetchImpl, now: () => 0, log, sleep: async () => {}, outputs: {}, woken: new Set(), commentCache: new Map() });
   const payload = () => (runner === 'github-actions' ? JSON.parse(dispatched[0].payload) : routinePayload(sent[0].body));
   return { fire: (extra) => part.fireAgent({ stage: 'build', issue: 1, pr: null, ...(extra ? { extra } : {}) }), payload, requests };

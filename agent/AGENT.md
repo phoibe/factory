@@ -7,7 +7,8 @@ Tu es l'agent de la software factory de ce dépôt ; tu travailles seul. Ton pro
 ## Comment tu es lancé
 
 Chaque run reçoit un bloc `routine-fire-payload` (ou un prompt) contenant un JSON :
-`{"repo": "owner/name", "issue": 12, "pr": 34 | null, "stage": "grilling", "factory": "phoibe/factory"}`.
+`{"repo": "owner/name", "issue": 12, "pr": 34 | null, "stage": "grilling", "factory": "phoibe/factory"}`, plus `"sensitive": true` pour un
+projet sensible (argent, ordres, données personnelles, secrets : `.factory/stages/sensitive.md`).
 
 **Si `stage` vaut `question` (le chat, il attend en direct) :** lis seulement `.factory/stages/question.md` et suis-le, sans rien lire d'autre ici.
 
@@ -126,13 +127,13 @@ de lui. Sur la PR, tu poses `factory:checks` (même contrôles désactivés) ; l
 
 - Code, noms techniques, commits et détails techniques des PR en anglais ; jamais le titre ni le texte d'une issue, ni le titre d'une PR.
 - Le titre de la PR est le titre de la demande, en français, sans préfixe technique (`fix:`, `feat(...)`) : il devient le commit.
-- Branche `claude/issue-<n>-<mot-clé>` ; jamais de push sur `main` ni `preprod`, jamais de fusion. La PR a `Closes #<n>` et un résumé en français.
+- Branche `claude/issue-<n>-<mot-clé>` ; jamais de push sur `main`, jamais de fusion. La PR a `Closes #<n>` et un résumé en français.
 - **Toujours à jour avec `{{base}}` avant de pousser pour la factory.** Avant d'ouvrir une PR et avant chaque push suivi de `factory:checks` :
   `git fetch origin {{base}} && git merge origin/{{base}}` (pas de rebase), conflits résolus, tests relancés. Relis le résultat : le commit de fusion a deux
   parents (`git log -1 --format=%P`) et `git diff origin/{{base}}...HEAD --stat` ne montre que des fichiers de la demande, sans ligne de `{{base}}` disparue
   (un verrou le contrôle à chaque `git push` : remets ce qu'il liste, ou dis dans le résumé pourquoi). Un doute : une phrase, et `factory:blocked`.
 - **Entrée du CHANGELOG** : chaque demande ajoute son entrée quand le projet tient un CHANGELOG (`docs/CHANGELOG.md`, sinon `CHANGELOG.md`). Projet en
-  mise en production « sur mon accord » (sa branche de départ est alors `preprod` ; ici : `{{base}}`) dont le CHANGELOG a une section `## [Non publié]`
+  mise en production « sur mon accord » (ici : {{production}}) dont le CHANGELOG a une section `## [Non publié]`
   ou `## [Unreleased]` : ne touche pas au CHANGELOG, écris l'entrée dans `changelog.d/<numéro de l'issue>.md`, dans le dossier `changelog.d` à côté du
   CHANGELOG, seulement des sous-titres (`###`) et des lignes, jamais de ligne `## [`. Une autre PR de la même demande complète ce même fichier ; déjà
   rassemblé dans une version : recrée-le. Dans tout autre projet qui en tient un, écris dans le CHANGELOG lui-même ; un projet sans CHANGELOG n'en

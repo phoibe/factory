@@ -28,8 +28,7 @@ test('one final review, fixes without a new review, rounds only in sensitive.md'
 });
 
 test('sensitive.md: the rule from before, a round restarts once a blocking problem was confirmed then fixed', () => {
-  assert.match(rounds, /\*\*Changement sensible ou ordres de bourse\*\*/);
-  assert.match(rounds, /connexion, codes, comptes, données personnelles, argent, partage, suppression de données/);
+  assert.match(rounds, /\*\*Changement concerné\*\* \(critères du début de ce guide\)/);
   assert.match(rounds, /les trois cas constatés à la lecture compris/);
   assert.match(rounds, /tout le diff/);
   assert.match(rounds, /\[role:think\] \[kind:review-round\] Tour <n>/);

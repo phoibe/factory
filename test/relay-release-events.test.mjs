@@ -9,7 +9,7 @@ import { markGitHubDown } from '../scripts/lib/ratelimit.mjs';
 // What its label removal, its push or its PR used to trigger is replayed by the end of its run (release). `heads` is
 // what the decision saw of the card's PRs when it started the agent (their head commit, and whether they waited for
 // their checks): a PR whose head moved during the run gets what a push would have started.
-const config = { runner: 'github-actions', maxParallel: 2, stages: { grilling: true, acceptance: true, checks: true }, review: { maxLoops: 3 } };
+const config = { runner: 'github-actions', maxParallel: 2, stages: { grilling: true, acceptance: true, checks: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const quiet = () => {};
 const own = (ref, sha = 's') => ({ ref, sha, repo: { full_name: 'phoibe/app' } });
 const ownerPr = (number, { sha = 's', labels = [], issue = 7, ref = `claude/issue-${issue}-x` } = {}) => ({

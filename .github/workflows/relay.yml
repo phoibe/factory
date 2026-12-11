@@ -48,6 +48,9 @@ jobs:
       previewSha: ${{ steps.relay.outputs.previewSha }}
       productionSha: ${{ steps.relay.outputs.productionSha }}
       releaseIssue: ${{ steps.relay.outputs.releaseIssue }}
+      # Issue #790: the commit the « Suite complète » runs on, and the version a project's « Déployer » command gets.
+      suite: ${{ steps.relay.outputs.suite }}
+      deploy: ${{ steps.relay.outputs.deploy }}
       checksMinutes: ${{ steps.relay.outputs.checksMinutes }}
       checksJobMinutes: ${{ steps.relay.outputs.checksJobMinutes }}
       checksWaitJobMinutes: ${{ steps.relay.outputs.checksWaitJobMinutes }}
@@ -576,6 +579,177 @@ jobs:
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.report.outputs.ratelimited == 'true'
+        run: exit 1
+
+  # The project's « Suite complète » (issue #790): on the default branch's head, from the panel's button or before a
+  # « Mise en production » on approval. A code job: read rights only, no credentials left behind, no secret. Its
+  # command comes from the default branch's rules, never from the commit tested.
+  suite:
+    needs: decide
+    if: needs.decide.outputs.suite != ''
+    concurrency:
+      group: factory-suite-${{ github.repository }}
+      cancel-in-progress: false
+    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ fromJSON(vars.FACTORY_RUNS_ON && needs.decide.outputs.reserveMachine != 'false' && needs.decide.outputs.checksWaitJobMinutes || needs.decide.outputs.checksJobMinutes || '70') }}
+    permissions:
+      contents: read
+    outputs:
+      transient: ${{ steps.run.outcome == 'skipped' && 'true' || steps.run.outputs.transient }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.decide.outputs.suite }}
+          persist-credentials: false
+      - name: Rules from the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if content=$(gh api "repos/$GITHUB_REPOSITORY/contents/factory.config.json" --jq .content 2> "$RUNNER_TEMP/err"); then
+            printf '%s' "$content" | base64 -d > "$RUNNER_TEMP/factory.config.json"
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/err"; then
+            echo '{}' > "$RUNNER_TEMP/factory.config.json"
+          else
+            cat "$RUNNER_TEMP/err"; exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - id: turn
+        name: Machine turn (suite complète)
+        if: runner.environment == 'self-hosted' && needs.decide.outputs.reserveMachine != 'false'
+        env:
+          HOLD: ${{ needs.decide.outputs.checksJobMinutes || '70' }}
+        run: |
+          node .factory-src/agent/scripts/machine-turn.mjs reserve --kind deploy --label "suite complète de ${GITHUB_REPOSITORY#*/}" --hold-min "$HOLD"
+      - id: run
+        timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
+        run: node .factory-src/scripts/checks.mjs . --full --config "$RUNNER_TEMP/factory.config.json"
+      - name: Give the machine back
+        if: always() && steps.turn.outputs.reserved == 'true'
+        run: node .factory-src/agent/scripts/machine-turn.mjs release
+
+  suite-report:
+    needs: [decide, suite]
+    if: always() && needs.decide.outputs.suite != ''
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      deployments: read
+      actions: write
+    outputs:
+      deploy: ${{ steps.report.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - id: report
+        run: node .factory-src/scripts/relay.mjs suite-report --sha "$SHA" --result "$RESULT" --transient "$TRANSIENT"
+        env:
+          SHA: ${{ needs.decide.outputs.suite }}
+          RESULT: ${{ needs.suite.result }}
+          TRANSIENT: ${{ needs.suite.outputs.transient }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
+          FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.report.outputs.ratelimited == 'true'
+        run: exit 1
+
+  # The project's « Déployer » command (issue #790), with the version of a release on approval, on the tagged commit.
+  # A code job: no secret, read rights only; the project's own credentials live on its runner. Its command comes from
+  # the default branch's rules.
+  deploy:
+    needs: [decide, suite-report]
+    if: always() && (needs.decide.outputs.deploy != '' || needs.suite-report.outputs.deploy != '')
+    concurrency:
+      group: factory-deploy-${{ github.repository }}
+      cancel-in-progress: false
+    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksJobMinutes || '70') }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - id: what
+        name: Version to deploy
+        env:
+          DEPLOY: ${{ needs.decide.outputs.deploy || needs.suite-report.outputs.deploy }}
+        run: node .factory-src/scripts/deploy-version.mjs
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.what.outputs.sha }}
+          path: project
+          persist-credentials: false
+      - name: Command from the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/factory.config.json" --jq .content | base64 -d > "$RUNNER_TEMP/factory.config.json"
+          node .factory-src/scripts/deploy-version.mjs --command "$RUNNER_TEMP/factory.config.json" > "$RUNNER_TEMP/deploy.sh"
+      - name: Deploy
+        working-directory: project
+        timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
+        env:
+          FACTORY_VERSION: ${{ steps.what.outputs.version }}
+        run: bash "$RUNNER_TEMP/deploy.sh" "$FACTORY_VERSION"
+
+  deploy-report:
+    needs: [decide, suite-report, deploy]
+    if: always() && (needs.decide.outputs.deploy != '' || needs.suite-report.outputs.deploy != '')
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      deployments: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - id: report
+        run: node .factory-src/scripts/relay.mjs deploy-report --result "$RESULT"
+        env:
+          RESULT: ${{ needs.deploy.result }}
+          DEPLOY: ${{ needs.decide.outputs.deploy || needs.suite-report.outputs.deploy }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
+          FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       - name: 'Rate limited: retried at the next tick'
         if: steps.report.outputs.ratelimited == 'true'
         run: exit 1

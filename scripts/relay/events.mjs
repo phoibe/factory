@@ -12,6 +12,7 @@ import { toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
 import { readChecked, writeChecked } from '../lib/checked.mjs';
+import { stillGreen } from '../lib/mix.mjs';
 import { TICK_PAYLOAD } from '../lib/tick.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
@@ -33,8 +34,9 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
     let previewCheck = null;
     let prodCheck = null;
     let checksFor = null;
-    let pushed = null; let alignSuites = false;
-    try { ({ replay = null, tick = false, previewCheck = null, prodCheck = null, checksFor = null, pushed = null, alignSuites = false } = JSON.parse(payload) || {}); } catch {}
+    let pushed = null; let alignSuites = false; let suite = null;
+    try { ({ replay = null, tick = false, previewCheck = null, prodCheck = null, checksFor = null, pushed = null, alignSuites = false, suite = null } = JSON.parse(payload) || {}); } catch {}
+    if (suite === true || Number(suite?.release) > 0) return { ...base, kind: 'suite', release: Number(suite?.release) || null, number: null, labels: [] }; // the panel's « Suite complète » (#790)
     // Sent by the panel when the number of parallel features goes up, so the new place is used at once.
     if (tick === true) return { ...base, kind: 'tick', number: null, labels: [], fromOwner: false };
     // Sent by the factory itself: open a preview before the recette, or the live site after a merge (see smoke.mjs).
@@ -301,17 +303,17 @@ export function eventsPart(ctx) {
 
   async function handleOne(ev, { ownerLogin } = {}, outermost = true) {
     if (strangerMessage(ev)) return { action: { type: 'ignore', reason: "message de quelqu'un d'autre que le propriétaire" }, outputs };
-    if (!['dispatch', 'preview-check', 'prod-check', 'align-suites'].includes(ev.kind)) await repairLabels().catch((e) => log(`labels: ${e.message}`));
+    if (!['dispatch', 'preview-check', 'prod-check', 'align-suites', 'suite'].includes(ev.kind)) await repairLabels().catch((e) => log(`labels: ${e.message}`));
     const result = await handleEvent(ev, { ownerLogin });
     // Issue #674: an agent that stopped without taking off its lock left its card « Un agent travaille » until the next
     // tick (a few a day), the owner's « ok » waiting behind it. Every event now looks for such locks (the tick does it
     // in its guard), after the event itself so that a lock it just took is known.
-    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'align-suites', 'tick'].includes(ev.kind)) {
+    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'align-suites', 'suite', 'tick'].includes(ev.kind)) {
       await releaseStaleLocks(ownerLogin, { dispatch: true }).catch((e) => log(`stale locks: ${e.message}`));
     }
     // A PR in conflict with main gets no pull_request event at all, and GitHub's scheduled tick is too rare to
     // count on (a few runs a day): every event the relay sees looks for a PR stuck that way.
-    const own = ['dispatch', 'preview-check', 'prod-check', 'align-suites'].includes(ev.kind); // the factory's own runs: nothing else to look at
+    const own = ['dispatch', 'preview-check', 'prod-check', 'align-suites', 'suite'].includes(ev.kind); // the factory's own runs: nothing else to look at
     if (!own) await unstickConflicts().catch((e) => log(`conflicts: ${e.message}`));
     // For the same reason, every event also fills the free places: a feature leaving its questions (« go »), an agent's
     // comment or a label change lets a waiting card start now instead of hours later at the next tick.
@@ -320,7 +322,7 @@ export function eventsPart(ctx) {
     // a day behind (2026-11-06), its agents still announcing 50 min to 2 h for 20-minute builds.
     if (!own) await syncIfBehind().catch((e) => log(`sync check: ${e.message}`));
     await notifyWaiting();
-    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'align-suites', 'tick'].includes(ev.kind)) await wakeGuard();
+    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'align-suites', 'suite', 'tick'].includes(ev.kind)) await wakeGuard();
     return result;
   }
 
@@ -368,6 +370,7 @@ export function eventsPart(ctx) {
       outputs.heads = await cardHeads(ev.payload);
       return { action: { type: 'agent' }, outputs };
     }
+    if (ev.kind === 'suite') { await ctx.startSuite({ release: ev.release || null }); return { action: { type: 'suite' }, outputs }; }
     if (ev.kind === 'align-suites') { await part.ensureSuitesCard({ asked: true }); return { action: { type: 'align-suites' }, outputs }; }
     if (ev.kind === 'preview-check' || ev.kind === 'prod-check') {
       const which = ev.kind === 'preview-check' ? 'preview' : 'production';
@@ -536,6 +539,15 @@ export function eventsPart(ctx) {
         await gh.comment(n, say(`C'est noté. ${config.maxParallel} feature(s) sont déjà en construction, c'est le maximum réglé pour ce projet : celle-ci est en file d'attente et démarrera toute seule dès qu'une place se libère.`));
         break;
       case 'checks':
+        // Issue #790: one checks pass per code version; a push of the factory's own files keeps a green PR green.
+        if (ev.action === 'synchronize' && config.stages.checks) {
+          const pr = await gh.getPr(n);
+          if (await stillGreen(gh, pr, log)) {
+            if (readChecked(pr.body)?.sha !== pr.head.sha) await gh.updateIssue(n, { body: writeChecked(pr.body, { sha: pr.head.sha }) });
+            log(`PR #${n}: only the factory's files changed since its green checks, still green`);
+            return { action: { type: 'ignore', reason: 'mise à jour des fichiers de la factory : contrôles déjà verts' }, outputs };
+          }
+        }
         await applyLabels();
         if (!config.stages.checks) {
           await report({ result: 'success', pr: n });
@@ -745,14 +757,6 @@ export function eventsPart(ctx) {
       const waitedMs = started && queued && started > queued ? (started - queued) * 1000 : 0;
       return onOutage(pr, nowMs, transient, { fromTick, waitedMs });
     }
-    // The checks the merge sent back have ended (green, red or conflict): the reason shown on the card (issue #779)
-    // is dropped. A green report writes its own note below, without it.
-    const checkedNote = readChecked(pr.body);
-    if (checkedNote?.why) {
-      const { why, ...rest } = checkedNote;
-      pr = { ...pr, body: writeChecked(pr.body, rest) };
-      await gh.updateIssue(prNumber, { body: pr.body });
-    }
     // The PR could not be merged with its target branch for the checks: not red, the branch update is sent (#706).
     if (conflict) {
       log(`checks: PR #${prNumber} is in conflict with its target branch, its branch is updated`);
@@ -767,10 +771,9 @@ export function eventsPart(ctx) {
       pr = { ...pr, body: writeOutage(pr.body, null) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
-    // Green checks note which commit of the target branch they ran on, for the merge to compare (#706).
-    if (result === 'success' && base && sha) {
-      const prev = readChecked(pr.body);
-      pr = { ...pr, body: writeChecked(pr.body, { sha, base, ...(prev?.merging && prev.sha === sha ? { merging: true } : {}) }) };
+    // Green checks note the head commit they ran on (issue #790, stillGreen): one checks pass per code version.
+    if (result === 'success' && base && sha && readChecked(pr.body)?.sha !== sha) {
+      pr = { ...pr, body: writeChecked(pr.body, { sha }) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
     if (flaky?.length) await tellFlaky(pr, flaky, { runId, proceeds: result === 'success' });
@@ -796,9 +799,6 @@ export function eventsPart(ctx) {
     const failures = comments.slice(lastReset + 1).filter((c) => (c.body || '').includes(CHECKS_FAILED_MARKER)).length;
     const next = afterChecks({ result, isBug, acceptanceOn: config.stages.acceptance, failures, maxLoops: config.review.maxLoops });
     log(`checks ${result} -> ${next}`);
-    // Checks the merge itself asked for again (the target moved): green merges, without asking the owner again.
-    const checked = readChecked(pr.body);
-    if (result === 'success' && checked?.merging && checked.sha === pr.head.sha) return mergePr(prNumber, pr.head.sha);
     if (next === 'merge') return mergePr(prNumber, pr.head.sha);
     // Captures already approved (their label goes last, see visual-ok) are no longer waiting for the owner.
     const inVisual = next === 'acceptance' && (await liveLabels(prNumber)).includes(L.visualReview) && !visualApproved(comments);
@@ -811,7 +811,7 @@ export function eventsPart(ctx) {
     // run (a browser and the project's tests are needed): a broken or empty preview goes back to the agent instead.
     // The preview can take minutes to appear: it is looked for once here, then waited for by the preview job, outside
     // the queue lock, so that no decision waits behind it (issue #212). Its report comes back with what it found.
-    const previews = next === 'acceptance' && (preview ? true : await hasPreviews(prNumber));
+    const previews = next === 'acceptance' && config.checks?.preview === true && (preview ? true : await hasPreviews(prNumber)); // switch off by default (#790)
     if (previews && !preview) {
       const url = await previewUrl(pr.head.sha, prNumber, { attempts: 1 });
       const ref = (await gh.getRepo())?.default_branch || 'main';

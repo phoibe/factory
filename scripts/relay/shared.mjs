@@ -74,10 +74,6 @@ export const PROD_BRANCH = 'production';
 // The card that completes an older stack sheet with its « Mise en production » section (opened once per project).
 export const DELIVERY_MARKER = '<!-- factory-stack-delivery -->';
 
-// After a merge on a project whose production is manual (its stack sheet says so): the factory stops at the merge.
-export function manualMergeText() {
-  return "C'est fusionné ✅. Mise en production externe : la factory s'arrête ici.";
-}
 export const MAX_BRANCH_UPDATES = 2;
 // A branch update is marked with the commit it started from. Only the tries on the PR's current code count: a PR
 // updated successfully twice (two other features merged meanwhile) is not given up on at its third conflict.

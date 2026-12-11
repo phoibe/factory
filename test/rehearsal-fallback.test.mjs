@@ -9,7 +9,7 @@ import { L } from '../scripts/lib/labels.mjs';
 const base = {
   runner: 'github-actions', maxParallel: 2, autoPick: false,
   stages: { grilling: true, specReview: true, plan: true, tdd: true, review: true, designPass: true, screenshots: true, checks: true, acceptance: true },
-  review: { maxLoops: 3 },
+  review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true },
 };
 const healthy = (world) => assert.deepEqual(healthProblems(world), [], world.log.slice(-40).join('\n'));
 // The world, and every commit the checks ran on.

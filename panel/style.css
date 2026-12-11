@@ -744,6 +744,11 @@ dialog#release-dialog::backdrop, dialog#gap-dialog::backdrop { background: rgb(0
 /* The production gap under the project's name (issue #369): a quiet text button, red with its words on a failed publication. */
 .project-sub-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
 .project-sub-line .sep { color: var(--muted); }
+.suite-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; color: var(--muted); }
+.suite-line[data-tone="ok"] #suite-state { color: var(--ok); }
+.suite-line[data-tone="bad"] #suite-state { color: var(--danger); font-weight: 650; }
+.suite-run { min-height: 44px; padding: 0; border: none; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.suite-run:disabled { color: var(--muted); text-decoration: none; cursor: default; }
 .prod-gap { min-height: 44px; padding: 0; border: none; background: none; color: inherit; font: inherit; font-weight: 400; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .prod-gap:hover { color: var(--text); }
 .prod-gap.failed { color: var(--danger); }

@@ -14,6 +14,7 @@ import { enterBoard, renderBoard, startLive, boardInfo } from './screen-board.mj
 import { setChatTemplate } from './screen-chat-key.mjs';
 import { resetChat } from './screen-chat.mjs';
 import { drawSub, drawGap, refreshGap, drawRelease, refreshRelease, loadDelivery, refreshStable, refreshRuns } from './screen-header.mjs';
+import { drawSuite, refreshSuite } from './suite.mjs';
 import { renderRules, loadMachine, updateTrigger, refreshRunnerAlert } from './screen-rules.mjs';
 import { tellOldLink } from './screen-login.mjs';
 
@@ -59,6 +60,8 @@ async function openProject(fullName) {
   renderRules();
   loadMachine(app.current).catch(() => {});
   drawRelease();
+  drawSuite();
+  refreshSuite().catch(() => {});
   const opened = app.current;
   boardFirst().then(() => (app.current === opened ? refreshRelease() : null)).catch(() => {});
   loadDelivery(app.current).catch(() => {});

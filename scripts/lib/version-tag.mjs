@@ -21,7 +21,7 @@ export function parseVersionTag(text) {
 }
 
 // A project needs the tag when it has a site and nothing else says what is live on it.
-export const tagConcerned = ({ mode, site, liveEnvs }) => Boolean(site) && (mode === 'external' || !(liveEnvs || []).some(isLiveEnv));
+export const tagConcerned = ({ site, liveEnvs }) => Boolean(site) && !(liveEnvs || []).some(isLiveEnv);
 
 // The commit id the site gives, or null: no answer, an error, a timeout, or no tag at all. Never an old value.
 export async function readSiteTag(site, fetchImpl = fetch) {

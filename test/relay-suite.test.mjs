@@ -1,0 +1,93 @@
+// Issue #790: the project's « Suite complète », on the default branch's head; red opens one urgent request.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { suitePart, SUITE_RED_MARKER, SUITE_FIX_TITLE } from '../scripts/relay/suite.mjs';
+import { eventFromPayload } from '../scripts/relay/events.mjs';
+
+function world({ head = 'a'.repeat(40), issues = [] } = {}) {
+  const states = {};
+  const created = [];
+  const dispatched = [];
+  const continued = [];
+  const failed = [];
+  const gh = {
+    getRepo: async () => ({ default_branch: 'main' }),
+    getBranch: async () => ({ object: { sha: world.head } }),
+    getState: async (k) => states[k] ?? null,
+    setState: async (k, v) => { if (v) states[k] = v; else delete states[k]; },
+    listIssues: async () => [...issues, ...created],
+    createIssue: async (title, body, labels) => { const i = { number: 100 + created.length, title, body, labels: labels.map((name) => ({ name })), user: { login: 'github-actions[bot]' } }; created.push(i); return i; },
+    getIssue: async (n) => ({ number: n, state: 'open', labels: [{ name: 'factory:production' }] }),
+    dispatch: async (wf, ref, inputs) => dispatched.push(inputs),
+  };
+  world.head = head;
+  const ctx = { gh, repo: 'o/app', config: { checksMinutes: 30 }, now: () => 1000, log: () => {}, sleep: async () => {}, outputs: {},
+    dequeue: async () => {}, releaseToProduction: async (n) => continued.push(n), releaseSuiteFailed: async (n) => failed.push(n) };
+  Object.assign(ctx, suitePart(ctx));
+  return { ctx, states, created, dispatched, continued, failed };
+}
+
+test("the panel's button is an event that starts the suite on main's head", async () => {
+  const ev = eventFromPayload('workflow_dispatch', { inputs: { payload: '{"suite":true}' }, repository: { owner: { login: 'o' } } });
+  assert.equal(ev.kind, 'suite');
+  const w = world();
+  await w.ctx.startSuite();
+  assert.equal(w.ctx.outputs.suite, 'a'.repeat(40));
+  assert.equal(w.states.suite.state, 'running');
+});
+
+test('a second ask on the same head while it runs starts nothing', async () => {
+  const w = world();
+  await w.ctx.startSuite();
+  w.ctx.outputs.suite = undefined;
+  assert.equal(await w.ctx.startSuite(), null);
+  assert.equal(w.ctx.outputs.suite, undefined);
+});
+
+test('red opens one urgent bug request; red again does not open a second', async () => {
+  const w = world();
+  await w.ctx.startSuite();
+  await w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'failure' });
+  assert.equal(w.states.suite.state, 'fail');
+  assert.equal(w.created.length, 1);
+  assert.equal(w.created[0].title, SUITE_FIX_TITLE);
+  assert.deepEqual(w.created[0].labels.map((l) => l.name).sort(), ['factory:bug', 'factory:kept', 'factory:urgent']);
+  await w.ctx.startSuite();
+  await w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'failure' });
+  assert.equal(w.created.length, 1);
+});
+
+test("an outsider's issue carrying the marker is not that request", async () => {
+  const w = world({ issues: [{ number: 5, body: SUITE_RED_MARKER, user: { login: 'stranger' }, author_association: 'NONE', labels: [{ name: 'factory:bug' }] }] });
+  await w.ctx.startSuite();
+  await w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'failure' });
+  assert.equal(w.created.length, 1);
+});
+
+test('green with a release waiting: the release goes on; red: it ends; an outage: no verdict', async () => {
+  const green = world();
+  await green.ctx.startSuite({ release: 7 });
+  await green.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'success' });
+  assert.deepEqual(green.continued, [7]);
+  assert.equal(green.states.suite.state, 'pass');
+  const red = world();
+  await red.ctx.startSuite({ release: 7 });
+  await red.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'failure' });
+  assert.deepEqual(red.failed, [7]);
+  const down = world();
+  await down.ctx.startSuite({ release: 7 });
+  await down.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'failure', transient: true });
+  assert.equal(down.states.suite, undefined);
+  assert.equal(down.created.length, 0);
+});
+
+test('main moved while the suite ran for a release: it is dispatched again on the new head', async () => {
+  const w = world();
+  await w.ctx.startSuite({ release: 7 });
+  w.ctx.releaseToProduction = async () => { await w.ctx.startSuite({ release: 7 }); };
+  w.ctx.suiteReport = suitePart(w.ctx).suiteReport;
+  world.head = 'b'.repeat(40);
+  await w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'success' });
+  assert.equal(w.dispatched.length, 1);
+  assert.deepEqual(JSON.parse(w.dispatched[0].payload), { suite: { release: 7 } });
+});

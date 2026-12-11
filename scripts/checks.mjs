@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Runs the automated checks enabled in factory.config.json inside a project checkout.
-// Usage: node scripts/checks.mjs <projectDir> [--config <path>] [--base <ref>] [--head <ref>] [--results <file>]
+// Usage: node scripts/checks.mjs <projectDir> [--config <path>] [--base <ref>] [--head <ref>] [--results <file>] [--full]
+// --full: the project's « Suite complète » (its full command, else every check with accessibility and journeys).
 //        node scripts/checks.mjs <projectDir> [--config <path>] --retry <file>
 // The rules come from --config (the default branch's copy, so a PR cannot switch its own checks off).
 // --base/--head: the stack sheet check compares the PR's own head (default HEAD) with where it started.
@@ -31,14 +32,36 @@ export const CHECKS = [
   { id: 'audit', label: 'Failles des dépendances', command: ['npm', 'audit', '--omit=dev', '--audit-level=high'] },
 ];
 
+// The checks a project's own « Contrôles rapides » command stands for (issue #790).
+const QUICK = ['typecheck', 'lint', 'test', 'build'];
+
 // Which commands to run for the enabled checks; a check whose npm script is missing is reported as missing.
-export function planChecks(enabled, pkg) {
+// `commands`: the project's own (config.commands). `full`: the « Suite complète », run before a release or on demand:
+// its command with the known flaws, or else every usual check, accessibility and journeys included.
+export function planChecks(enabled, pkg, { commands = {}, full = false } = {}) {
   const scripts = pkg?.scripts || {};
-  return CHECKS.filter((c) => enabled[c.id]).map((c) => {
+  const own = full ? (commands.full ? { id: 'full', label: 'Suite complète', cmd: commands.full } : null) : (commands.quick ? { id: 'quick', label: 'Contrôles rapides', cmd: commands.quick } : null);
+  const on = full && !own ? { ...enabled, a11y: true, e2e: true } : enabled;
+  const replaced = own ? (full ? CHECKS.map((c) => c.id).filter((id) => id !== 'audit') : QUICK) : [];
+  const head = own ? [{ id: own.id, label: own.label, run: ['bash', '-c', own.cmd] }] : [];
+  return [...head, ...CHECKS.filter((c) => on[c.id] && !replaced.includes(c.id)).map((c) => {
     if (c.command) return { ...c, run: c.command };
     if (!scripts[c.script]) return { ...c, missing: true, ...(c.optional ? { skipped: true } : {}) };
     return { ...c, run: ['npm', 'run', c.script] };
-  });
+  })];
+}
+
+// « CLAUDE.md de 300 lignes au plus » (issue #790): the instructions every agent reads stay short. No file: green.
+export const CLAUDE_MD_MAX = 300;
+export function claudeMdResult(dir) {
+  const label = `CLAUDE.md (${CLAUDE_MD_MAX} lignes au plus)`;
+  const path = join(dir, 'CLAUDE.md');
+  if (!existsSync(path)) return { label, status: 'pass', note: 'pas de CLAUDE.md' };
+  const text = readFileSync(path, 'utf8');
+  const lines = text === '' ? 0 : text.replace(/\n$/, '').split('\n').length;
+  return lines > CLAUDE_MD_MAX
+    ? { label, status: 'fail', note: `${lines} lignes : raccourcissez-le à ${CLAUDE_MD_MAX} lignes au plus` }
+    : { label, status: 'pass', note: `${lines} lignes` };
 }
 
 // The project's own checks, set in the panel (« Contrôles supplémentaires »): run after the usual ones, by bash at the
@@ -137,6 +160,7 @@ export function isFactoryRepo(dir) {
 function main() {
   const args = process.argv.slice(2);
   const VALUED = ['--config', '--base', '--head', '--results', '--retry'];
+  const full = args.includes('--full');
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
   const projectDir = resolve(args.find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1])) || '.');
   const resultsFile = opt('--results');
@@ -210,11 +234,14 @@ function main() {
   let raw = {};
   try { raw = JSON.parse(readFileSync(cfgPath, 'utf8')); } catch { console.log('::warning::Règles illisibles, valeurs par défaut utilisées.'); }
   const { config } = resolveConfig(raw, catalog);
+  // Computed here, nothing to install: the CLAUDE.md every agent reads stays short.
+  const claudeMd = config.checks.claudeMd ? [claudeMdResult(projectDir)] : [];
+  for (const r of claudeMd) if (r.status === 'fail') console.log(`::error::${r.label} : ${r.note}`);
   const pkgPath = join(projectDir, 'package.json');
   if (!existsSync(pkgPath) && isFactoryRepo(projectDir)) {
     // The factory itself has no app: its own check is its Node test suite, never a test-like file of packs/ (#732).
     const c = { id: 'test', label: 'Tests', run: ['node', '--test', 'test/*.test.mjs'] };
-    firstPassDone([{ ...c, status: runCheck(c) }, stackResult]);
+    firstPassDone([{ ...c, status: runCheck(c) }, stackResult, ...claudeMd]);
   }
   if (!existsSync(pkgPath)) {
     console.log("::error::Pas de package.json : aucun script ne lance les contrôles de ce projet (typecheck, lint, test, build, test:a11y). Un projet sans npm les branche par un package.json sans dépendance qui lance ses propres outils (voir l'étape « fiche stack »).");
@@ -227,7 +254,8 @@ function main() {
     console.log("::error::L'installation des dépendances a échoué.");
     process.exit(1);
   }
-  const browser = (config.checks.a11y || (config.checks.e2e && pkg.scripts?.['test:e2e'])) && browserSetup(pkg);
+  const plan = planChecks(config.checks, pkg, { commands: config.commands || {}, full });
+  const browser = plan.some((c) => (c.id === 'a11y' || c.id === 'e2e') && c.run) && browserSetup(pkg);
   if (browser) {
     const got = fetchStep(browser.install);
     if (isOutage('browser', got.status, got.output)) outage('Le téléchargement du navigateur');
@@ -236,8 +264,8 @@ function main() {
       run(browser.deps);
     }
   }
-  const results = [stackResult];
-  for (const c of planChecks(config.checks, pkg)) {
+  const results = [stackResult, ...claudeMd];
+  for (const c of plan) {
     if (c.skipped) { results.push({ ...c, status: 'skipped' }); console.log(`::notice::Script npm « ${c.script} » absent : pas encore de ${c.label.toLowerCase()} à rejouer.`); continue; }
     if (c.missing) { results.push({ ...c, status: 'missing' }); console.log(`::error::Script npm « ${c.script} » absent.`); continue; }
     results.push({ ...c, status: runCheck(c) });

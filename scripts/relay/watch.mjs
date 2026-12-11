@@ -1,7 +1,6 @@
 // Part of the relay engine (scripts/relay.mjs): watching and repairs (conflicts, closing/reopening cards, rate limit and outage retries, labels, idle cards, stale locks, waiting messages).
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, UPDATE_BRANCH_MARKER, buildStage } from '../lib/labels.mjs';
-import { PREPROD_BRANCH } from '../lib/config-core.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
 import { isLostTurn } from '../lib/lock.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
@@ -36,7 +35,7 @@ export function watchPart(ctx) {
   const dropStaleRelaunchLabels = (...a) => ctx.dropStaleRelaunchLabels(...a);
   const fireOrBlock = (...a) => ctx.fireOrBlock(...a);
   const dequeue = (...a) => ctx.dequeue(...a);
-  const syncPreprod = (...a) => ctx.syncPreprod(...a);
+  const retirePreprod = (...a) => ctx.retirePreprod(...a);
   const settledPr = (...a) => ctx.settledPr(...a);
   const syncVersionTag = (...a) => ctx.syncVersionTag(...a);
   const ensureSuitesCard = (...a) => ctx.ensureSuitesCard(...a);
@@ -196,7 +195,7 @@ export function watchPart(ctx) {
     await syncIfBehind();
     await ensureStackSheet().catch((e) => log(`stack sheet: ${e.message}`));
     await ensureHunt(closed).catch((e) => log(`hunt: ${e.message}`));
-    await syncPreprod().catch((e) => log(`${PREPROD_BRANCH}: ${e.message}`));
+    await retirePreprod().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`preprod: ${e.message}`); });
     await syncVersionTag().catch((e) => log(`version tag: ${e.message}`));
     // Issue #783: the project's own suites on the dev server that take it without their turn. The log names neither
     // the repository nor a workflow (the error's path does): its status only.

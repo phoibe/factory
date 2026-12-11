@@ -114,3 +114,36 @@ test('a check that can only run on the project machine (exit 75) waits for it, u
   assert.equal(red.status, 1);
   assert.doesNotMatch(red.output, /transient/);
 });
+
+// Issue #790: the project's own commands, the full suite and the CLAUDE.md size check.
+import { claudeMdResult } from '../scripts/checks.mjs';
+import { mkdtempSync, writeFileSync as writeFile } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
+
+const scripts = { scripts: { typecheck: 'tsc', lint: 'l', test: 't', build: 'b', 'test:a11y': 'a', 'test:e2e': 'e' } };
+
+test('the quick command replaces types, style, tests and build; the other switches stay', () => {
+  const plan = planChecks({ ...all, a11y: false }, scripts, { commands: { quick: 'make check' } });
+  assert.deepEqual(plan.map((p) => p.id), ['quick', 'audit']);
+  assert.deepEqual(plan[0].run, ['bash', '-c', 'make check']);
+});
+
+test('the full suite runs the full command with the known flaws, or else every check, accessibility and journeys included', () => {
+  const withCmd = planChecks({ ...all, a11y: false }, scripts, { commands: { quick: 'q', full: 'make full' }, full: true });
+  assert.deepEqual(withCmd.map((p) => p.id), ['full', 'audit']);
+  assert.deepEqual(withCmd[0].run, ['bash', '-c', 'make full']);
+  const without = planChecks({ ...all, a11y: false, e2e: false }, scripts, { full: true });
+  assert.deepEqual(without.map((p) => p.id), ['typecheck', 'lint', 'test', 'build', 'a11y', 'e2e', 'audit']);
+});
+
+test('CLAUDE.md: 300 lines pass, 301 fail, no file passes', () => {
+  const dir = mkdtempSync(joinPath(tmpdir(), 'claude-md-'));
+  assert.equal(claudeMdResult(dir).status, 'pass');
+  writeFile(joinPath(dir, 'CLAUDE.md'), 'x\n'.repeat(300));
+  assert.equal(claudeMdResult(dir).status, 'pass');
+  writeFile(joinPath(dir, 'CLAUDE.md'), 'x\n'.repeat(301));
+  const red = claudeMdResult(dir);
+  assert.equal(red.status, 'fail');
+  assert.match(red.note, /301/);
+});

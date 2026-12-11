@@ -7,7 +7,7 @@ import { L, REVERT_MARKER, PROD_BUG_MARKER } from '../scripts/lib/labels.mjs';
 
 const NOW = Date.parse('2026-11-24T12:00:00Z');
 const quiet = () => {};
-const config = { runner: 'claude-cloud', maxParallel: 2, maxQuestions: 2, stages: { acceptance: true, checks: true, grilling: true }, review: { maxLoops: 3 } };
+const config = { runner: 'claude-cloud', maxParallel: 2, maxQuestions: 2, stages: { acceptance: true, checks: true, grilling: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const env = { FACTORY_ROUTINE_URL: 'https://routine.example/fire', FACTORY_ROUTINE_TOKEN: 't' };
 const tick = { kind: 'tick', event: 'schedule', labels: [], fromOwner: false };
 

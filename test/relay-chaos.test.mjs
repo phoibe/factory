@@ -14,7 +14,7 @@ import { readFrozen } from '../scripts/lib/frozen.mjs';
 const base = {
   runner: 'claude-cloud', maxParallel: 2, autoPick: false,
   stages: { grilling: true, specReview: true, plan: true, tdd: true, review: true, designPass: true, screenshots: true, checks: true, acceptance: true },
-  review: { maxLoops: 3 },
+  review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true },
 };
 // Between two owner steps, one tick passes. After the last one, the « following passage »: a few ticks (a decision
 // re-run, a lost report made again), then a wait long past the 10 minutes after which a preview check that never

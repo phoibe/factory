@@ -114,7 +114,7 @@ function fakeGh({ prs = [] } = {}) {
     dispatch: async (wf, ref, inputs) => calls.push(['dispatch', wf, ref, inputs]),
   };
 }
-const config = { runner: 'github-actions', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
+const config = { runner: 'github-actions', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const save = async (p, gh, bundlePath, branch, issue = 7, stage = branch.endsWith('-stack') ? 'stack' : 'spec') => {
   const relay = createRelay({ gh, repo: 'phoibe/app', config, env: {}, log: () => {}, sleep: async () => {} });
   return relay.docsSave({ bundlePath, branch, issue, stage, origin: p.remote, workDir: mkdtempSync(join(p.dir, 'work-')) });
