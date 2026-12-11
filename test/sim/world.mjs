@@ -84,6 +84,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   const loginOf = (actor) => (ACTORS[actor] || [OWNER])[0];
   const associationOf = (actor) => (ACTORS[actor] || [OWNER, 'OWNER'])[1];
   const sender = (actor) => ({ login: loginOf(actor) });
+  // The factory's heartbeat (wake.yml, issue #792): a `{"tick":true}` dispatch, the only regular wake-up.
+  const heartbeat = () => ({ eventName: 'workflow_dispatch', p: { inputs: { payload: JSON.stringify({ tick: true }) }, repository, sender: sender('bot') } });
   const repository = { owner: { login: OWNER } };
   // Webhooks: none for the workflow's own token, like GitHub.
   const emit = (actor, eventName, payload) => {
@@ -489,19 +491,16 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     stranger: {
       openIssue: async (o) => { const n = openIssue('stranger', o); await settle(); return n; },
     },
-    // Time passes: the 5-minute safety tick runs at each step.
+    // Time passes: the factory's 5-minute heartbeat (wake.yml's tick dispatch) runs at each step.
     wait: async (minutes) => {
       for (let m = 0; m < minutes; m += 5) {
         now += 5 * MIN;
-        events.push({ eventName: 'schedule', p: { repository } });
+        events.push(heartbeat());
         await settle();
       }
     },
-    // One wake-up of the guard (a tick), not played yet: `settle` plays it.
-    // `dispatched`: a tick asked by the relay itself (`{"tick":true}` dispatch), not GitHub's schedule.
-    tick: ({ dispatched = false } = {}) => {
-      events.push(dispatched ? { eventName: 'workflow_dispatch', p: { inputs: { payload: JSON.stringify({ tick: true }) }, repository, sender: sender('bot') } } : { eventName: 'schedule', p: { repository } });
-    },
+    // One wake-up of the guard (the heartbeat's `{"tick":true}` dispatch), not played yet: `settle` plays it.
+    tick: () => { events.push(heartbeat()); },
     // Time passes with no tick at all: GitHub's schedule runs only a few times a day (issue #674).
     idle: (minutes) => { now += minutes * MIN; },
     // An idea the agent files during a build or a general review: it waits for the owner's sorting.

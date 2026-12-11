@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRelay, writeOutputs, eventFromPayload, linkedIssue, DELIVERY_MARKER } from '../scripts/relay.mjs';
+import { createRelay, writeOutputs, eventFromPayload, linkedIssue, DELIVERY_MARKER, ignoredEvent } from '../scripts/relay.mjs';
 import { L, AGENT_MARKER, CHECKS_FAILED_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PROD_BUG_MARKER, VISUAL_OK_MARKER, UPDATE_BRANCH_MARKER } from '../scripts/lib/labels.mjs';
 import { RateLimited } from '../scripts/lib/ratelimit.mjs';
 import { FROZEN_BLOCKED_MARKER, FROZEN_CAUSES } from '../scripts/lib/frozen.mjs';
@@ -239,8 +239,11 @@ test('eventFromPayload trusts pushes by the Claude app on PRs', () => {
   assert.equal(ev.fromOwner, true);
 });
 
-test('a scheduled event becomes a tick', () => {
-  assert.equal(eventFromPayload('schedule', {}).kind, 'tick');
+test('a scheduled event of an old project trigger decides nothing: the heartbeat comes from wake.yml', () => {
+  const ev = eventFromPayload('schedule', {});
+  assert.notEqual(ev.kind, 'tick');
+  assert.equal(ignoredEvent(ev), true);
+  assert.equal(ignoredEvent(eventFromPayload('workflow_dispatch', { inputs: { payload: '{"tick":true}' } })), false);
 });
 
 test('a grilling answer fires the routine with the payload and locks the issue', async () => {

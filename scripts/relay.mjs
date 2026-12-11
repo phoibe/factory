@@ -37,8 +37,8 @@ import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobM
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
 export { LOCK_MINUTES, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, branchUpdates, IDLE_MINUTES, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, rateLimitHandled, redoOf, isLiveEnv, linkedIssue, vercelPreview, isDocFile } from './relay/shared.mjs';
-import { eventFromPayload, strangerMessage } from './relay/events.mjs';
-export { eventFromPayload, strangerMessage };
+import { eventFromPayload, strangerMessage, ignoredEvent } from './relay/events.mjs';
+export { eventFromPayload, strangerMessage, ignoredEvent };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const ctx = { gh, repo, config, env, fetchImpl, now, log, sleep };
@@ -104,6 +104,7 @@ async function main() {
     // A stranger's comment, or his own request opened, closed or reopened, decides nothing: it never waits for the lock
     // nor delays the owner's events behind it.
     if (strangerMessage(ev)) console.log("decision: ignore (message ou demande de quelqu'un d'autre que le propriétaire)");
+    else if (ignoredEvent(ev)) console.log('decision: ignore (le battement de la factory vient de wake.yml)');
     // One decision at a time in the whole repository: see lib/lock.mjs.
     else await withLock(gh.queueLock, () => relay.handle(ev, { ownerLogin }));
   } else if (command === 'report') {

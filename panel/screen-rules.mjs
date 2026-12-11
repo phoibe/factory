@@ -427,7 +427,7 @@ export async function updateTrigger(repo) {
     if (app.token !== session) return false;
     await api(`/repos/${name}/contents/${TRIGGER_FILE}`, {
       method: 'PUT',
-      body: JSON.stringify({ message: 'chore(factory): let every factory label wake the factory (from the panel)', content: toBase64(upgraded), sha: file.sha }),
+      body: JSON.stringify({ message: 'chore(factory): every factory label wakes the factory, no own schedule (from the panel)', content: toBase64(upgraded), sha: file.sha }),
     });
     return true;
   };

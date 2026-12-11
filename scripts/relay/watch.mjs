@@ -174,9 +174,6 @@ export function watchPart(ctx) {
   // The guard, run on every tick: repairs the states no event will ever move, so a place is never held for nothing.
   // It only speaks to the owner when it cannot repair (a card that stops twice without finishing).
   async function heal(ownerLogin) {
-    // Issue #754: the guard's last pass, read by every event of the project (events.mjs wakeGuard) to wake it again
-    // after 5 minutes. A failed write only means one more wake-up: never fatal.
-    await gh.setState?.('guard', { at: now() })?.catch((e) => { if (isLostTurn(e)) throw e; log(`guard: last pass not noted (${String(e.message || e).slice(0, 80)})`); });
     await retryRateLimited().catch((e) => log(`rate-limited runs: ${e.message}`));
     await retryLaunches().catch((e) => { if (isRateLimited(e)) throw e; log(`relaunches: ${e.message}`); });
     await dropStaleRelaunchLabels().catch((e) => { if (isRateLimited(e)) throw e; log(`stale relaunch labels: ${e.message}`); });

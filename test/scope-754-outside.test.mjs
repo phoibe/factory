@@ -162,31 +162,30 @@ test("the wake-up's dispatch, sent through the real clients, is the tick every p
     sent.push({ method, path: u.pathname + u.search, body: init.body ? JSON.parse(init.body) : null, auth: init.headers?.authorization });
     if (u.pathname === '/user/repos') return json([{ id: 11, full_name: 'o/app', default_branch: 'trunk', private: true }, { id: 12, full_name: 'o/notes', default_branch: 'main', private: true }]);
     const m = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/factory\.yml\/(runs|dispatches)$/.exec(u.pathname);
-    if (m && m[2] === 'dispatches' && method === 'POST') return json(null, 204);
+    if (m && m[2] === 'dispatches' && method === 'POST') return m[1] in runsOf ? json(null, 204) : json({ message: 'Not Found' }, 404);
     if (m && m[2] === 'runs') return m[1] in runsOf ? json({ total_count: runsOf[m[1]].length, workflow_runs: runsOf[m[1]] }) : json({ message: 'Not Found' }, 404);
     return json({ message: 'Not Found' }, 404);
   };
   const lines = [];
   try {
     const gh = github({ token: 'own-token', repo: 'phoibe/factory' });
-    const out = await wakeAll({ keyApi: keyClient('key-token'), own: { repo: 'phoibe/factory', branch: 'main', request: gh.request }, now: () => NOW, log: (l) => lines.push(l) });
-    assert.deepEqual(out, { woken: 2, skipped: 0, failed: 0 });
+    const out = await wakeAll({ keyApi: keyClient('key-token'), own: { repo: 'phoibe/factory', branch: 'main', request: gh.request }, log: (l) => lines.push(l) });
+    assert.deepEqual(out, { woken: 2, failed: 0 });
   } finally { globalThis.fetch = realFetch; }
-  const posts = sent.filter((c) => c.method === 'POST');
+  assert.ok(!sent.some((c) => c.method === 'GET' && /\/runs/.test(c.path)), 'no run is read: the heartbeat always ticks');
+  const posts = sent.filter((c) => c.method === 'POST' && !c.path.includes('o/notes'));
   assert.deepEqual(posts.map((c) => [c.path, c.auth, c.body]), [
     ['/repos/o/app/actions/workflows/factory.yml/dispatches', 'Bearer key-token', { ref: 'trunk', inputs: { payload: '{"tick":true}' } }],
     ['/repos/phoibe/factory/actions/workflows/factory.yml/dispatches', 'Bearer own-token', { ref: 'main', inputs: { payload: '{"tick":true}' } }],
   ]);
-  // Read by the relay as GitHub's own scheduled tick is: the queue check that runs the guard, nothing else.
+  // Read by the relay as the queue check that runs the guard, nothing else.
   for (const p of posts) {
     const ev = eventFromPayload('workflow_dispatch', { inputs: p.body.inputs, repository: { owner: { login: 'o' } } });
     assert.deepEqual([ev.kind, ev.number], ['tick', null]);
-    assert.deepEqual({ ...ev, event: 'schedule' }, eventFromPayload('schedule', { repository: { owner: { login: 'o' } } }), 'the same event, but for the name GitHub gave it');
     assert.equal(decide(ev, { maxParallel: 2, stages: {} }, { inFlight: 0 }).type, 'dequeue');
   }
-  // A repository without factory.yml (o/notes) is read and left alone; no line of the public log names a project.
+  // A repository without factory.yml (o/notes) answers 404 and is left alone; no line of the public log names a project.
   assert.ok(sent.some((c) => c.path.startsWith('/repos/o/notes/')));
-  assert.ok(!posts.some((c) => c.path.includes('o/notes')));
   assert.ok(lines.length >= 2 && !lines.some((l) => /o\/app|o\/notes|\bapp\b|\bnotes\b/.test(l)), lines.join('\n'));
 });
 
@@ -195,9 +194,9 @@ test('the guard notes its passes and its alerts under names no other factory sta
   for (const f of walk('scripts')) {
     for (const m of text(f).matchAll(/\b[gs]etState(?:\?\.)?\(\s*(?:'([\w-]+)'|(ALERTS_STATE))/g)) (users[m[1] || ALERTS_STATE] ||= new Set()).add(f);
   }
-  assert.deepEqual([...users.guard].sort(), ['scripts/relay/events.mjs', 'scripts/relay/watch.mjs']);
+  assert.equal(users.guard, undefined, 'no guard note: the heartbeat (wake.yml) is the only wake-up (issue #792)');
   assert.deepEqual([...users[ALERTS_STATE]], ['scripts/relay/frozen.mjs']);
-  assert.deepEqual(Object.keys(users).sort(), [ALERTS_STATE, 'guard', 'hunt', 'preprod-retired', 'suite', 'sync', 'version-tag'].sort());
+  assert.deepEqual(Object.keys(users).sort(), [ALERTS_STATE, 'hunt', 'preprod-retired', 'suite', 'sync', 'version-tag'].sort());
 });
 
 test("the panel's wake-up line reads the factory's own repository and links to a guide that is in it", () => {

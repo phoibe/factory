@@ -12,9 +12,6 @@ on:
     types: [opened, reopened, synchronize, labeled, unlabeled, closed]
   pull_request_review:
     types: [submitted]
-  # Safety net: restarts the queue when a place was freed without an event the queue listens to.
-  schedule:
-    - cron: '*/5 * * * *'
   # Used by the factory itself to start an agent on GitHub Actions (runner "github-actions").
   workflow_dispatch:
     inputs:

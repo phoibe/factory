@@ -2,7 +2,6 @@ import { payloadModels } from '../scripts/lib/models.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay, eventFromPayload } from '../scripts/relay.mjs';
-import { GUARD_EVERY_MS } from '../scripts/relay/events.mjs';
 import { L, AGENT_MARKER, CHECKS_FAILED_MARKER } from '../scripts/lib/labels.mjs';
 
 const MIN = 60_000;
@@ -68,8 +67,8 @@ test('a GitHub comment becomes an event that knows its author: agent, owner or s
   assert.deepEqual([stranger.kind, stranger.fromOwner], ['pr', false]);
 });
 
-test('a schedule or a dispatched tick becomes a queue check', () => {
-  assert.equal(eventFromPayload('schedule', {}).kind, 'tick');
+test('a dispatched tick becomes a queue check; a project\'s own schedule does not', () => {
+  assert.notEqual(eventFromPayload('schedule', {}).kind, 'tick');
   assert.equal(eventFromPayload('workflow_dispatch', { inputs: { payload: '{"tick":true}' }, repository: { owner: { login: 'phoibe' } } }).kind, 'tick');
 });
 
@@ -120,8 +119,7 @@ test('red checks start a fix, then block the card after three failures', async (
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 1 && c[2] === L.blocked));
 });
 
-// Issue #754: every event of the project wakes its guard (a `{"tick":true}` dispatch, played in its own run) at most
-// once per 5 minutes, the time of the guard's last pass kept in the factory's state 'guard'.
+// Issue #792: the heartbeat is the factory's wake.yml alone; an event never dispatches a tick nor notes a guard pass.
 const ticksOf = (gh) => gh.calls.filter((c) => c[0] === 'dispatch' && c[1] === 'factory.yml' && c[3]?.payload === '{"tick":true}');
 function withState(gh, refs = {}) {
   gh.refs = refs;
@@ -132,58 +130,20 @@ function withState(gh, refs = {}) {
 const T0 = Date.parse('2026-12-09T20:00:00Z');
 const cardState = () => ({ issues: [{ number: 5, labels: [L.feature, L.grilling] }], prs: [] });
 
-test("an owner's message dispatches one tick when the guard last ran 5 minutes ago or more", async () => {
-  const gh = withState(fakeGh(cardState()), { guard: { at: T0 - GUARD_EVERY_MS } });
-  const { relay } = make(gh, [], { at: T0 });
-  await relay.handle(owner(5, '1 oui', [L.feature, L.grilling]));
-  assert.equal(GUARD_EVERY_MS, 5 * MIN);
-  assert.equal(ticksOf(gh).length, 1);
-  assert.equal(ticksOf(gh)[0][2], 'main');
-  assert.equal(gh.refs.guard.at, T0);
-});
-
-test("an owner's message does not dispatch a tick before 5 minutes", async () => {
-  const gh = withState(fakeGh(cardState()), { guard: { at: T0 - GUARD_EVERY_MS + 1000 } });
+test("an owner's message dispatches no tick: the heartbeat comes from wake.yml", async () => {
+  const gh = withState(fakeGh(cardState()));
   const { relay } = make(gh, [], { at: T0 });
   const { action } = await relay.handle(owner(5, '1 oui', [L.feature, L.grilling]));
   assert.equal(action.stage, 'grilling');
   assert.equal(ticksOf(gh).length, 0);
-});
-
-test('two messages in the same minute dispatch one tick', async () => {
-  const gh = withState(fakeGh(cardState()));
-  const { relay, clock } = make(gh, [], { at: T0 });
-  await relay.handle(owner(5, '1 oui', [L.feature, L.grilling]));
-  clock.t += 30_000;
-  await relay.handle(owner(5, 'et aussi', [L.feature, L.grilling]));
-  assert.equal(ticksOf(gh).length, 1);
-});
-
-test("a stranger's comment dispatches none", async () => {
-  const gh = withState(fakeGh(cardState()));
-  const { relay } = make(gh, [], { at: T0 });
-  await relay.handle({ ...owner(5, 'hello', [L.feature, L.grilling]), fromOwner: false });
-  assert.deepEqual(gh.calls, []);
   assert.equal(gh.refs.guard, undefined);
 });
 
-test('a failed state read is logged and the event still handled', async () => {
-  const gh = withState(fakeGh(cardState()));
-  gh.getState = async () => { throw new Error('GET git/ref -> 502'); };
-  const logs = [];
-  const r = routine();
-  const relay = createRelay({ gh, repo: 'phoibe/app', config, env, fetchImpl: r.fetchImpl, log: (m) => logs.push(m), now: () => T0, sleep: async () => {} });
-  const { action } = await relay.handle(owner(5, '1 oui', [L.feature, L.grilling]));
-  assert.equal(action.stage, 'grilling');
-  assert.equal(r.sent.length, 1, 'the agent was fired');
-  assert.ok(logs.some((l) => /guard/i.test(l) && /502/.test(l)), logs.join('\n'));
-});
-
-test('a dispatched tick runs the guard, which notes its pass and wakes nothing more', async () => {
+test('a dispatched tick runs the guard and wakes nothing more', async () => {
   const gh = withState(fakeGh({ issues: [], prs: [] }));
   const { relay } = make(gh, [], { at: T0 });
   const { action } = await relay.handle(eventFromPayload('workflow_dispatch', { inputs: { payload: '{"tick":true}' }, repository: { owner: { login: 'phoibe' } } }));
   assert.equal(action.type, 'dequeue');
-  assert.equal(gh.refs.guard?.at, T0);
+  assert.equal(gh.refs.guard, undefined);
   assert.equal(ticksOf(gh).length, 0);
 });

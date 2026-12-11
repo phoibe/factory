@@ -49,7 +49,8 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
     if (replay) return { ...base, kind: 'replay', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: Number(replay), labels: [] };
     return { ...base, kind: 'dispatch', payload, labels: [] };
   }
-  if (eventName === 'schedule') return { ...base, kind: 'tick', number: null, labels: [], fromOwner: false };
+  // Issue #792: the heartbeat is the factory's wake.yml; an old project trigger's own schedule decides nothing.
+  if (eventName === 'schedule') return { ...base, kind: 'schedule', number: null, labels: [], fromOwner: false };
   // Issue #557: the request as GitHub sent it with the event, its notes taken out (an outsider's on a public project):
   // a copy is made from this text, not from one its author could change before the relay reads it.
   const snapshotOf = (issue) => {
@@ -104,9 +105,9 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
 export const strangerMessage = (ev) => (['issue_comment', 'pull_request_review'].includes(ev?.event) && !ev.fromOwner && !ev.fromApp)
   || (ev?.event === 'issues' && ev.outsiderOwn === true);
 
-// Issue #754: every event of the project wakes its guard at most this often (wakeGuard), GitHub's own 5-minute
-// schedule skipping ticks for an hour at times.
-export const GUARD_EVERY_MS = 5 * 60_000;
+// Issue #792: a project's own cron (an old trigger the panel has not upgraded yet) decides nothing either: the
+// factory's heartbeat (wake.yml) ticks every project.
+export const ignoredEvent = (ev) => ev?.kind === 'schedule';
 
 // Whether a build or a bugfix PR wrote its changelog entry (issue #788): null when the project keeps no CHANGELOG on the
 // PR's base (nothing expected), or when it could not be read (unknown: nothing said).
@@ -322,24 +323,7 @@ export function eventsPart(ctx) {
     // a day behind (2026-11-06), its agents still announcing 50 min to 2 h for 20-minute builds.
     if (!own) await syncIfBehind().catch((e) => log(`sync check: ${e.message}`));
     await notifyWaiting();
-    if (outermost && !['dispatch', 'preview-check', 'prod-check', 'align-suites', 'suite', 'tick'].includes(ev.kind)) await wakeGuard();
     return result;
-  }
-
-  // Issue #754: GitHub's 5-minute schedule skips ticks, sometimes for an hour; every event of the project (a stranger's
-  // returned before, in handleOne) wakes the guard when its last pass is 5 minutes old or more. The guard runs in its
-  // own run (a `{"tick":true}` dispatch, like scripts/wake.mjs sends), after the event itself: the owner's answer is
-  // never slowed. The time is noted before the dispatch, so two events in the same minute dispatch one tick. Never throws.
-  async function wakeGuard() {
-    if (!gh.getState || !gh.setState) return;
-    try {
-      const last = await gh.getState('guard');
-      if (now() - (Number(last?.at) || 0) < GUARD_EVERY_MS) return;
-      await gh.setState('guard', { at: now() });
-      const ref = (await gh.getRepo())?.default_branch || 'main';
-      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: TICK_PAYLOAD });
-      log('guard woken');
-    } catch (e) { log(`guard not woken (${String(e.message || e).slice(0, 80)}): the next event or tick will`); }
   }
 
   // Issue #735: the rights level of the agent job, from the stage alone (and the card's phase for a continuation stage).
@@ -994,5 +978,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, wakeGuard, refilling, refill };
+  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, refilling, refill };
 }
