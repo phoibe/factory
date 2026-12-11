@@ -33,8 +33,9 @@ export function contractBox(project) {
     ? el('a', { href: `https://github.com/${full}/issues/${n}`, target: '_blank', rel: 'noopener' }, `Mise au contrat : #${n}`)
     : asked.has(full) ? el('p', { class: 'muted small' }, 'La demande va s\'ouvrir dans ce projet d\'ici quelques minutes.')
       : el('button', { type: 'button', class: 'secondary', onclick: () => askContract(project).catch(() => {}) }, 'Mettre ce projet au contrat');
-  return el('div', { id: 'contract-box', class: 'contract-box' },
-    el('p', { class: 'muted small' }, 'Règles communes de la factory : une demande les applique une fois à ce projet.'), tail);
+  return el('fieldset', { id: 'contract-box', class: 'contract-box' }, el('legend', {}, 'Contrat de la factory'),
+    el('div', { class: 'row' }, el('p', { class: 'muted small' }, 'Les règles communes à tous les projets, appliquées une fois à celui-ci par une demande.')),
+    el('div', { class: 'row' }, tail));
 }
 
 // Redrawn only on the project's own screen, and never under the owner's fingers (a field being typed in keeps its text).
