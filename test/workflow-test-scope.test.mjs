@@ -36,7 +36,10 @@ test('no workflow or script runs a bare node --test (it would run test-like file
 });
 
 // A workflow that pulls third-party content in (`--latest`) runs it in a job that holds a write token.
-const pullsThirdParty = (text) => /^\s*-?\s*run:.*\b(?:vendor|models)\.mjs\s+--latest\b/m.test(text);
+// Security pass #813: running the checks with a token that can write installs and runs the dependencies (npm,
+// Playwright) too (relay.yml's jobs are checked one by one by test/job-families.test.mjs).
+const pullsThirdParty = (text) => /^\s*-?\s*run:.*\b(?:vendor|models)\.mjs\s+--latest\b/m.test(text)
+  || (/^\s*-?\s*run:.*\bchecks\.mjs\b/m.test(text) && /contents:\s*write/.test(text) && !/^name: Factory relay$/m.test(text));
 
 export function persistedCheckouts(text) {
   const lines = text.split('\n');
@@ -66,6 +69,7 @@ test('the checkout guard needs persist-credentials: false under the checkout ste
 test('workflows that pull third-party content in keep no token in the checkout', () => {
   const pulling = WORKFLOWS.filter((f) => pullsThirdParty(read(f)));
   assert.ok(pulling.includes('.github/workflows/update-skills.yml'), 'update-skills.yml doit être reconnu');
+  assert.ok(pulling.includes('.github/workflows/stable.yml'), 'stable.yml (ses tests installent les dépendances) doit être reconnu');
   const bad = pulling.flatMap((f) => persistedCheckouts(read(f)).map((n) => `${f}:${n}`));
   assert.deepEqual(bad, [], `Ce workflow fait entrer du contenu tiers pas encore relu : mettez « persist-credentials: false » sur son checkout et donnez le jeton seulement à l'étape qui pousse. ${bad.join(', ')}`);
 });
