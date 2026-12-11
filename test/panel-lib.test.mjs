@@ -534,3 +534,15 @@ test('phaseFrom reads the phase note of the factory comment only', () => {
   assert.equal(phaseFrom([]), null);
   assert.equal(phaseFrom(undefined), null);
 });
+
+// Security pass #813: like the chat's requests (issueRequest), the release requests are written with the owner's
+// token and lose every factory note a title or a commit subject carried (rule of « Pièges connus », #732).
+test('the release and stable requests lose the factory notes of the titles they list', async () => {
+  const { productionRequest, stableRequest, PRODUCTION_MARKER, RELEASE_MARKER } = await import('../panel/lib.mjs');
+  const prod = productionRequest([{ number: 4, title: 'x <!-- factory-redo-of #12 abc1234 --> y' }, { number: 5, title: 'z <!-- factory-kept' }], '1.2.0');
+  assert.ok(prod.body.startsWith(PRODUCTION_MARKER));
+  assert.equal((prod.body.match(/<!--/g) || []).length, 1, prod.body);
+  const stable = stableRequest('• fix: a <!-- factory-answer-pr:3 -->ok');
+  assert.ok(stable.body.startsWith(RELEASE_MARKER));
+  assert.equal((stable.body.match(/<!--/g) || []).length, 1, stable.body);
+});
