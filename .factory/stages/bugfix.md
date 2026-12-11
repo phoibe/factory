@@ -6,12 +6,13 @@ as compris. N'écris au propriétaire que si tu es vraiment bloqué (un accès o
 
 1. Branche `claude/issue-<n>-fix` depuis `origin/main`. Toi-même, avec le skill `systematic-debugging` : trouve la cause racine,
    reproduis le bug par un test qui échoue (« Tests robustes » de `build.md`, étape 4 ; un parcours `e2e/` si le bug se voit dans
-   un navigateur et que le projet a `test:e2e`), corrige. « Entrée du CHANGELOG » de `.factory/AGENT.md`. Sujet sensible ou ordres
-   de bourse : `.factory/stages/sensitive.md` aussi. **Livraison retirée par la factory** (`<!-- factory-prod-check -->` dans la
-   description) : trouve pourquoi les changements indiqués cassaient le site en ligne, corrige, ajoute l'écran à `e2e/smoke-routes.txt`.
+   un navigateur et que le projet a `test:e2e`), corrige. « Entrée du CHANGELOG » de `.factory/AGENT.md`. Projet sensible et correction qui
+   touche à l'argent, aux ordres ou aux secrets : `.factory/stages/sensitive.md` aussi. **Livraison retirée par la factory**
+   (`<!-- factory-prod-check -->` dans la description) : trouve pourquoi les changements indiqués cassaient le site en ligne,
+   corrige, ajoute l'écran à `e2e/smoke-routes.txt`.
 2. **Une seule relecture finale** par un sous-agent neuf `[role:think] [kind:final-review]` (skill `requesting-code-review`, guide
    `.factory/stages/code-review.md` : un problème ne bloque que s'il est prouvé), puis tes corrections, **sans nouvelle relecture**
-   (sensible : tours de `sensitive.md`, au plus 3 tours). Interface changée : classe et déclare selon « Petite retouche
+   (concernée par `sensitive.md` : ses tours, au plus 3 tours). Interface changée : classe et déclare selon « Petite retouche
    ou critique design » de `design-pass.md` (`design-scope.mjs`) ; un bug d'affichage est une petite retouche, sinon passe design.
    Puis vérifications locales, `STACK.md` si une bibliothèque change, `node .factory/scripts/specs.mjs save <n>` si spec validée.
    **Livraison récente** en cause : une phrase **« Pourquoi ça n'avait pas été vu : … »** et le test qui aurait attrapé le problème.

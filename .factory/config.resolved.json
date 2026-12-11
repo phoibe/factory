@@ -30,7 +30,10 @@
     "build": true,
     "a11y": true,
     "e2e": true,
-    "audit": true
+    "audit": true,
+    "claudeMd": true,
+    "preview": false,
+    "liveCheck": false
   },
   "skills": {
     "superpowers": {
@@ -98,5 +101,5 @@
       }
     }
   },
-  "checksReadDocs": true
+  "sensitive": false
 }

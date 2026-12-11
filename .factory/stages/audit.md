@@ -13,7 +13,7 @@ Une remise à niveau de toute l'appli : deux passes (design, puis code), chacune
    relecteur qui échoue deux fois est relancé une fois. Un sous-agent `[role:think] [kind:audit] Synthèse` réunit les rapports. Corrige chaque point
    toi-même (skill `receiving-code-review`), le test d'un bug d'abord. Puis une revue neuve des corrections, une seule, `[role:think] [kind:final-review]`,
    qui suit `.factory/stages/code-review.md` : un problème ne bloque que s'il est prouvé, et ce qu'elle confirme se corrige sans nouvelle relecture ;
-   changement sensible : les tours de `sensitive.md`, au plus 3 tours.
+   changement concerné par `sensitive.md` : ses tours, au plus 3 tours.
 3 bis. **Architecture** : `improve-codebase-architecture` installé, lis `.claude/skills/improve-codebase-architecture/SKILL.md` (outil Read,
    jamais avec l'outil Skill, qui le refuserait) et suis seul sa partie « 1. Explore » (`codebase-design` s'il est installé ; sous-agent
    `[role:think] [kind:audit] Architecture`). Simplifie le petit et sans risque, tests à l'appui ; un vrai chantier devient une idée (point 4).

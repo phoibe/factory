@@ -21,12 +21,12 @@ La spec est validée (dernier commentaire `<!-- factory-spec -->`) ou partie seu
    **« Tests robustes »** : un test vérifie ce qui compte (l'action a été refusée, l'état final est le bon), jamais un message mot
    pour mot (sauf un texte que la spec fixe lui-même), ni une durée fixe : il attend que la chose attendue arrive, avec une limite
    large. Les tests existants ne sont repris que quand ils posent problème.
-   **Sujet sensible ou ordres de bourse** : suis aussi `.factory/stages/sensitive.md` (portée, sécurité, tours de relecture).
+   **Projet sensible** (`"sensitive": true`) et changement qui touche à l'argent, aux ordres ou aux secrets : suis aussi `.factory/stages/sensitive.md`.
 5. **Revue de code** (si active) : charge toi-même le skill `requesting-code-review`, puis **une seule relecture finale** par un
    sous-agent neuf `[role:think] [kind:final-review] Relecture finale`, avec `.factory/stages/code-review.md` dans sa consigne : un
    problème ne bloque que s'il est prouvé. Vérifie puis corrige toi-même les problèmes bloquants confirmés (skill
    `receiving-code-review`, même guide), relance les tests, **sans nouvelle relecture**.
-   Changement sensible ou ordres de bourse : les tours de `sensitive.md`, au plus 3 tours.
+   Changement concerné par `sensitive.md` : ses tours, au plus 3 tours.
 6. **Passe design** (si active, si l'interface change et si ce n'est pas une petite retouche) : `.factory/stages/design-pass.md`,
    dans le respect de `DESIGN.md` et de sa règle « Textes à l'écran ». **Mises en page** (même passe design désactivée) : un
    écran disposé d'une façon nouvelle ajoute sa mise en page à `DESIGN.md` dans la même PR ; sinon ajoute son nom à la ligne
