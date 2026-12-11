@@ -7,7 +7,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withPanel, issue } from './fixture.mjs';
-import { writeFrozen } from '../panel/frozen.mjs';
 import { repoKey } from '../panel/machine.mjs';
 
 export const WIDTHS = [320, 360, 375, 390];
@@ -37,14 +36,15 @@ const USAGE = { 'o/r': { [new Date(RUN_AT).toISOString().slice(0, 7)]: { v: 1, r
 const ISSUES = [
   issue(1, 'Afficher la météo de la semaine sur la page d\'accueil', ['factory:feature', 'factory:queued']),
   issue(2, 'Le bouton Envoyer reste grisé après une erreur', ['factory:bug', 'factory:blocked']),
-  // Issue #754: a checks stage started again, « Relancée automatiquement à … (essai 2 sur 3) » on its card.
+  // Issue #792: a card the stuck-card detector turned red, « Bloquée depuis 1 h 20 : … » on its card (STUCK below).
   issue(3, 'Exporter la liste des courses en PDF', ['factory:feature', 'factory:checks'], {
-    body: writeFrozen('Corrige #9', { kind: 'checks', sha: 'f'.repeat(40), tries: 2, at: Date.now() - 5 * MIN, started: true }),
+    body: 'Corrige #9',
     pull_request: { url: 'https://api.github.com/repos/o/r/pulls/3' }, html_url: 'https://github.com/o/r/pull/3', head: { sha: 'f'.repeat(40) },
   }),
   // Issue #770: a build past its expected end, in « relecture »: both lines wrap at 320 px, never cut.
   issue(4, 'Recalculer les estimations de temps du tableau', ['factory:feature', 'factory:building', 'factory:running'], { comments: 1 }),
 ];
+const STUCK = { 3: { sig: 's', since: Date.now() - 80 * MIN, red: true, reason: 'not-started', told: true } };
 // Its label history (opened 5 h ago) and the factory's comment with the agent's phase.
 const EVENTS = [
   { id: 1, event: 'labeled', label: { name: 'factory:building' }, issue: { number: 4 }, created_at: ago(5 * HOUR) },
@@ -166,7 +166,7 @@ async function sweep({ login = false, screens }) {
   const failures = [];
   const options = login ? { token: false } : {
     issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES, 'status.json': STATUS }, actions: ACTIONS, usage: USAGE,
-    chatServer: { answer: 'Bien reçu.' }, device: { hasTouch: true, isMobile: true },
+    chatServer: { answer: 'Bien reçu.' }, device: { hasTouch: true, isMobile: true }, stuck: STUCK,
   };
   await withPanel({ ...options, viewport: { width: WIDTHS[0], height: 800 } }, async ({ page, url, chatKey }) => {
     const keyAsUsual = { ...chatKey };

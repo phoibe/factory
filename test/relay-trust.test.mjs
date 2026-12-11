@@ -82,16 +82,6 @@ test('the owner\'s « ok » on a fork PR in recette never merges it', async () =
   assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
 });
 
-// The control (issue #754: a lost preview check is started again, then the card is blocked; never merged without it).
-test('the same undo PR from this repository gets its lost preview check started again by the tick', async () => {
-  const pr = { ...forkPr(`hello\n${REVERT_MARKER}\n${watch(2)}`), head: { sha: 'evil', ref: 'claude/revert-1', repo: { full_name: 'phoibe/app' } } };
-  const gh = fakeGh({ prs: [pr] });
-  Object.assign(gh, { commitJobs: async () => [], openRuns: async () => [], runJobs: async () => [], runsSince: async () => [] });
-  await relayOn(gh).relay.handle(tick);
-  assert.ok(gh.calls.some((c) => c[0] === 'dispatch' && JSON.parse(c[3]?.payload || '{}').previewCheck?.pr === 99), JSON.stringify(gh.calls));
-  assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
-});
-
 // A docs PR is merged at once when it touches only documents. One from a fork whose repository was since deleted
 // (`head.repo: null`) is still a fork's: the owner's « Reopen » must not merge it.
 const docsPr = (repoOfHead) => ({ number: 98, state: 'open', title: 'docs', base: { ref: 'main' }, body: '', labels: [],

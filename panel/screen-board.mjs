@@ -2,10 +2,10 @@ import { COLUMNS, boardItems, doneItems, doneView, olderNote, doneAgo, previewFr
 import { answerForPr } from './answer.mjs';
 import { history, groupOf, finishedCount, HISTORY, estimate, humanMinutes, parseEstimate, kindParts } from './eta.mjs';
 import { noteClick, noteReturn, pendingNow, untakenAnswer, heldCards, holdLine, goLabel, sentLine } from './pending.mjs';
-import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, stepName, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsParts, waitsEta, stillWaited, relaunchWaits, planLimitWaits, retriedLine, yesToAllRound, agentQuiet, lastSign, handedBackAt } from './live.mjs';
+import { yoursList, progress, laneFor, actionFor, moves, statusText, pollDelay, timeLine, stepName, isIdle, cardChanges, shouldSlide, withoutTimes, syncTimes, cardSig, commentsStale, waitsParts, waitsEta, stillWaited, relaunchWaits, planLimitWaits, yesToAllRound, agentQuiet, lastSign, handedBackAt } from './live.mjs';
 import { waitedFor } from './waits.mjs';
 import { readRelaunch, relaunchLine, planLimitLine } from './relaunch.mjs';
-import { retriedState } from './frozen.mjs';
+import { readStuck, stuckLine } from './stuck.mjs';
 import { trustNotes, trustedCard } from './trust.mjs';
 import { errorText } from './errors.mjs';
 import { projectDot, blockedNumbers } from './projects.mjs';
@@ -25,12 +25,12 @@ provide('openIssues', () => (app.current && live.repo === app.current.repo.full_
 // answer is a 304 that GitHub does not count against the hourly limit.
 // Issue #740: the machine turns of this project's checks passes (by PR), of its branch suites, and who holds the machine.
 function noTurns() { return { byPr: new Map(), branches: [], holder: null }; }
-const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), heads: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
+const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), stuck: {}, waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 
 // Each project's board, kept while this tab stays open (issue #327; never in localStorage: a reload starts over).
 const boards = new Map();
-const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'phases', 'handed', 'plans', 'sizes', 'closed', 'releases', 'heads', 'waits', 'answered', 'read', 'unreadable', 'answering', 'turns', 'turnsAt', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
-const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), heads: new Map(), waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
+const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'phases', 'handed', 'plans', 'sizes', 'closed', 'releases', 'stuck', 'waits', 'answered', 'read', 'unreadable', 'answering', 'turns', 'turnsAt', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
+const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), stuck: {}, waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
 // The open requests the project list already read in the background for its dot (all pages, or nothing).
 function knownIssues(repo) {
   const issues = [];
@@ -169,15 +169,7 @@ async function refresh() {
       const res = c.comments ? await cachedGet(`/repos/${repo}/issues/${c.number}/comments?per_page=100&page=${page}`).catch(quiet) : { data: [] };
       // The agent's estimate may sit on the page before the last one on a long thread.
       const before = res && page > 1 ? await cachedGet(`/repos/${repo}/issues/${c.number}/comments?per_page=100&page=${page - 1}`).catch(quiet) : { data: [] };
-      // Issue #754: a PR whose stage was started again shows it only for its current commit: its head is read then
-      // (a new commit or a new note moves the card, so it is read again). Unreadable: no line rather than a stale one.
-      const pull = c.pull_request && retriedState(c.body) ? await cachedGet(`/repos/${repo}/pulls/${c.number}`).catch(quiet) : null;
       if (!same()) return;
-      const head = pull?.data?.head?.sha ?? null;
-      if ((live.heads.get(c.number) ?? null) !== head) {
-        if (head == null) live.heads.delete(c.number); else live.heads.set(c.number, head);
-        previewsChanged = true;
-      }
       // A questions card shows its answer buttons only once its messages were read, or could not be (see `unread`):
       // draw it then. Its messages are read again at the next refresh.
       const wasUnread = unread(c, 'yours');
@@ -293,8 +285,14 @@ async function refresh() {
       if (sig(t) !== sig(live.turns)) previewsChanged = true;
       live.turns = t;
     });
+    // Issue #792: the cards the stuck-card detector turned red, from the project's factory state. Unreadable: the cards
+    // keep what they showed.
+    const stuck = readStuck(api, repo).catch(() => null).then((s) => {
+      if (!same() || s === null) return;
+      if (JSON.stringify(s) !== JSON.stringify(live.stuck)) { live.stuck = s; previewsChanged = true; }
+    });
     const release = app.current.config.production === 'approval' ? call('refreshRelease').catch(soft(null)) : null;
-    const [eventsChanged] = await Promise.all([deepEvents(), comments, release, doneRead.then(() => Promise.all([doneReleases(), doneSizes()])), call('refreshGap'), turns]);
+    const [eventsChanged] = await Promise.all([deepEvents(), comments, release, doneRead.then(() => Promise.all([doneReleases(), doneSizes()])), call('refreshGap'), turns, stuck]);
     if (!same()) return;
     call('setDot', repo, projectDot(live.issues, live.waits));
     if (limited) live.pauseMs = Math.min(limited.waitMs, 5 * 60_000);
@@ -546,10 +544,10 @@ function card(c, lane, hist, now, moved) {
   const turn = c.column === 'checks' ? live.turns.byPr.get(prOf(c)) ?? null : null;
   const waitsMachine = !running && turn?.state === 'waiting';
   const e = estimate(c, live.events, hist, now, plan, { handedBackAt: live.handed.get(c.number), pausedAt, turnAt: turn?.since, phase: live.phases.get(c.number) ?? null });
-  // Issue #754: « Relancée automatiquement à 21h43 (essai 2 sur 3) » in place of the time line (never « Plus long que prévu »).
-  const retried = retriedLine(c, { lane, running, head: live.heads.get(c.number) ?? null });
+  // Issue #792: a card the stuck-card detector turned red: « Bloquée depuis 1 h 20 : … » in place of the time line.
+  const stuck = running ? null : stuckLine(live.stuck?.[c.number], now);
   // Red means « waiting for you to unblock it »: not while an agent is working on it after your answer.
-  const blocked = c.column === 'blocked' && !running && !c.waits?.length && !relaunch && (!planLimit || lane === 'yours');
+  const blocked = Boolean(stuck) || (c.column === 'blocked' && !running && !c.waits?.length && !relaunch && (!planLimit || lane === 'yours'));
   // Once you have answered it, the card on hold tells « En attente de GitHub » like any other.
   const status = planLimit && lane !== 'pending'
     ? el('p', { class: 'doing plan-limit' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, planLimit))
@@ -598,7 +596,7 @@ function card(c, lane, hist, now, moved) {
       : asks ? el('div', { class: 'card-actions' }, answerButtons(c, previewLink, waiting)) : previewLink,
     c.column === 'release' ? null : stepTrack(c, e.phase),
     // No agent works on a card whose launch waits: no estimate of its work until it starts.
-    retried ? el('p', { class: 'eta', 'data-time': '' }, retried)
+    stuck ? el('p', { class: 'eta stuck', 'data-time': '' }, stuck)
       : c.column === 'release' || relaunch || planLimit ? null : el('p', { class: 'eta', 'data-time': '' }, c.waits?.length ? waitsEta(c) : timeLine(e)),
     c.labels.includes('factory:auto-picked') ? el('p', { class: 'eta' }, 'Piochée automatiquement') : null);
   article.dataset.sig = withoutTimes(article.outerHTML); // the moved halo is not part of the signature

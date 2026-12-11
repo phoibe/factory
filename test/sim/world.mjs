@@ -8,7 +8,7 @@ import { L, AGENT_MARKER } from '../../scripts/lib/labels.mjs';
 import { fromJobOutput } from '../../scripts/lib/job-output.mjs';
 import { syncFingerprint } from '../../scripts/lib/fingerprint.mjs';
 import { ROOT, turnStepName } from '../../scripts/relay/shared.mjs';
-import { DISK_STEP } from '../../scripts/lib/frozen.mjs';
+import { DISK_STEP } from '../../scripts/lib/stuck.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -234,13 +234,14 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     setState: async (name, value) => { if (value) refs[name] = value; else delete refs[name]; },
     ...(chaos ? {
       failedRuns: async () => runs.filter((r) => r.conclusion === 'failure').map(({ id, event, created_at, updated_at, run_attempt }) => ({ id, event, created_at, updated_at, run_attempt })),
-      // Re-runs the run's failed jobs: its decision plays again on the very same event.
+      // Re-runs the run's failed jobs, as GitHub does: a failed decision plays again on the very same event; a later
+      // job (a report, a preview) plays again alone, with what the jobs before it gave.
       rerunFailed: async (id) => {
         const run = runs.find((r) => r.id === id);
         run.conclusion = null;
         run.run_attempt += 1;
         run.updated_at = iso();
-        events.push({ ...run.event_, run });
+        events.push(run.again?.length ? { again: run } : { ...run.event_, run });
       },
     } : {}),
     ...(hunt ? {
@@ -298,6 +299,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     if (!chaos) return fn();
     try { return await fn(); } catch (e) {
       const later = retriedLater(command, e);
+      if (name !== 'decide') (run.again ||= []).push({ name, command, fn });
       run.jobs.push({ name, status: 'completed', conclusion: 'failure', steps: [{ name: later ? RATE_LIMIT_STEP : 'Run relay', conclusion: 'failure' }] });
       run.conclusion = 'failure';
       log.push(`job ${name} (${command}) failed: ${e.message}${later ? ' (re-run by the tick)' : ''}`);
@@ -315,10 +317,19 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
 
   // One relay workflow run: the decide job, then the checks and report jobs when it asks for them.
   async function relayRun(ev) {
+    if (ev.again) {
+      const run = ev.again;
+      const failed = run.again;
+      run.again = [];
+      run.jobs = [];
+      for (const j of failed) await job(run, j.name, j.command, j.fn);
+      if (run.conclusion === null) run.conclusion = 'success';
+      return;
+    }
     const { eventName: name, p } = ev;
     let run = ev.run;
     if (chaos && !run) runs.push(run = { id: runs.length + 1, event: name, event_: { eventName: name, p }, created_at: iso(), updated_at: iso(), run_attempt: 1, jobs: [] });
-    if (run) { run.jobs = []; run.conclusion = null; }
+    if (run) { run.jobs = []; run.conclusion = null; run.again = []; }
     const decided = await job(run, 'decide', 'decide', () => relayFor().handle(eventFromPayload(name, p, now), { ownerLogin: OWNER }));
     if (!decided) return;
     const { outputs } = decided;
@@ -407,6 +418,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     foundation: ['requesting-code-review'],
     audit: ['impeccable', 'requesting-code-review'],
     hunt: [], // not gated by the skills check
+    resume: ['requesting-code-review'], // a card resumed where it was (issue #792)
   };
 
   // A well-behaved agent, as AGENT.md describes it. `agent[stage]` replaces a stage's behaviour in a scenario.
@@ -490,6 +502,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     // Someone with no rights on a public project, opening an issue through a form (labelled by the form).
     stranger: {
       openIssue: async (o) => { const n = openIssue('stranger', o); await settle(); return n; },
+      say: async (n, text) => { comment('stranger', n, text); await settle(); },
     },
     // Time passes: the factory's 5-minute heartbeat (wake.yml's tick dispatch) runs at each step.
     wait: async (minutes) => {

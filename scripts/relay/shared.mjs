@@ -82,9 +82,6 @@ export const MAX_BRANCH_UPDATES = 2;
 export const updateMark = (sha) => `<!-- factory-update-sha:${sha || ''} -->`;
 export const branchUpdates = (comments, sha) => (comments || [])
   .filter((c) => (c.body || '').includes(UPDATE_BRANCH_MARKER) && Boolean(sha) && (c.body || '').includes(updateMark(sha))).length;
-// A building card with no agent, no PR and no question for this long is stuck: the guard relaunches it once.
-export const IDLE_MINUTES = 30;
-export const HEAL_MARKER = '<!-- factory-heal -->';
 // Name of the step relay.yml fails when GitHub's rate limit stopped the relay: the next tick re-runs that run.
 export const RATE_LIMIT_STEP = 'Rate limited: retried at the next tick';
 export const MAX_RATE_LIMIT_ATTEMPTS = 3;
@@ -93,10 +90,8 @@ export const MAX_RATE_LIMIT_ATTEMPTS = 3;
 // line, no hidden note, no mention, no code span (#783, #790).
 export const plainField = (value) => String(value ?? '').replace(/\s+/g, ' ').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/`/g, "'").replace(/@/g, '').trim();
-export const rateLimitHandled = (command) => ['decide', 'release', 'report', 'docs-save', 'answer-save', 'suite-report', 'deploy-report'].includes(command);
-// A retry of checks that hit an outage, started but never reported (the run was lost): the tick starts it again then.
-// Longer than the checks job's default backstop (70 minutes, see checksJobMinutes).
-export const OUTAGE_LOST_MS = 80 * 60_000;
+export const rateLimitHandled = (command) => ['decide', 'release', 'report', 'preview-report', 'docs-save', 'answer-save', 'suite-report', 'deploy-report'].includes(command);
+export { OUTAGE_RETRY_MS } from '../lib/outage.mjs';
 // Saved at the end of a request's description when the agent closes it by itself: the step to resume and its PRs.
 export const REOPEN_MARKER = '<!-- factory-reopen';
 export const REOPEN_LABELS = [L.grilling, L.specReview, L.queued, L.building, L.resumeQueued, L.autoGo];
@@ -110,9 +105,6 @@ export const CLOSE_STATE = { [L.alreadyDone]: 'completed', [L.duplicate]: 'dupli
 export const REVERT_REDO = '<!-- factory-revert-redo #';
 // On a « Remettre en ligne » card: the delivery it redoes (issue #227). Older cards only say it in their text.
 export const REDO_OF = '<!-- factory-redo-of #';
-export const RECHECK_MARKER = '<!-- factory-redo-recheck ';
-export const REDO_STUCK_MS = 60 * 60_000;
-export const STILL_LIVE = '**Mise à jour de la factory :**';
 export function redoOf(body) {
   const text = String(body || '');
   if (!text.includes(PROD_BUG_MARKER)) return null;

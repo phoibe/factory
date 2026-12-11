@@ -208,6 +208,8 @@ body:has(#chat:not([hidden])) #toast { bottom: var(--toast-bottom, calc(96px + e
 .ticket.queued .track li.now { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text); }
 .step-name { font-size: .8125rem; color: var(--muted); }
 .eta { margin-top: auto !important; font-size: .8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Issue #792: « Bloquée depuis 1 h 20 : … », the line of a card the stuck-card detector turned red. */
+.eta.stuck { color: var(--danger); font-weight: 600; }
 .alert { font-size: .8125rem; color: var(--danger); }
 .ticket.moved { animation: moved 2.4s cubic-bezier(.16, 1, .3, 1); }
 .board-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; padding: 16px; border: 1px solid var(--danger); border-radius: var(--radius); background: var(--danger-bg); color: var(--text); }

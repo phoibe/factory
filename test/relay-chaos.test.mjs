@@ -1,29 +1,28 @@
 // One GitHub call that fails in passing must never lose the owner's work (issues #490, #576, #616, #456, #716).
 // The relay makes many GitHub calls in a row; when one throws (a 5xx after the client's retries, a timeout), the rest
-// of the step does not run. That is only fine when something replays it: the tick re-runs a decision stopped by
-// GitHub (scripts/relay.mjs retriedLater), finds a lost report from the checks' job, or finds the unfinished work
-// from what GitHub shows (a card without its start). Each passage below is played once without failure, then once
+// of the step does not run. That is only fine when something replays it: the heartbeat re-runs a decision stopped by
+// GitHub (scripts/relay.mjs retriedLater), or finds the unfinished work from what GitHub shows (a card without its
+// start, a card the stuck-card detector sees unmoved). Each passage below is played once without failure, then once
 // per GitHub call of the relay, with that call failing once; after a following passage (the ticks), the cards must
 // end exactly as without the failure, with at most one message more for the owner.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld } from './sim/world.mjs';
 import { L } from '../scripts/lib/labels.mjs';
-import { readFrozen } from '../scripts/lib/frozen.mjs';
 
 const base = {
   runner: 'claude-cloud', maxParallel: 2, autoPick: false,
   stages: { grilling: true, specReview: true, plan: true, tdd: true, review: true, designPass: true, screenshots: true, checks: true, acceptance: true },
   review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true },
 };
-// Between two owner steps, one tick passes. After the last one, the « following passage »: a few ticks (a decision
-// re-run, a lost report made again), then a wait long past the 10 minutes after which a preview check that never
-// reported starts again (lib/frozen.mjs FROZEN_MS), then a few ticks more.
+// Between two owner steps, one heartbeat passes. After the last one, the « following passage »: a few heartbeats (a
+// decision re-run), then a wait past the hour after which the stuck-card detector looks at a card that no longer moves
+// (lib/stuck.mjs STUCK_MS), then the 15 minutes after which it turns red, and a heartbeat more.
 const STEP_MINUTES = 5;
 async function followingPassage(w) {
   await w.wait(10);
   w.idle(90);
-  await w.wait(10);
+  await w.wait(20);
 }
 
 // `world` is built again for every play: some options hold state (the red checks' counter).
@@ -76,32 +75,28 @@ const PASSAGES = [
   { name: 'the hunt card opened by the counter', world: () => ({ config: base, hunt: { count: 49 } }), run: async (w, step) => {
     await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
   } },
-  // Issue #754, final review: its first passes lost, the checks are started again once by the guard, then report green
-  // and merge. A report stopped half-way keeps the frozen count (never 3 fresh tries); the merged card ends with none.
-  { name: 'a lost pass relaunched once by the guard, then merged', world: () => ({ config: base, ntfy: true, lost: (pr, attempt) => (attempt <= 2 ? 'no-run' : null) }), run: async (w, step) => {
-    await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
-    await w.wait(30);
-  } },
-  // Issue #754: a checks stage GitHub loses for good (`lost`, test/sim/world.mjs) is relaunched by the guard three
-  // times, then the card is blocked with its cause and one phone alert. One bug card, no other card starts by itself.
+  // Issue #792: checks GitHub loses (`lost`, test/sim/world.mjs) are never relaunched by the factory on its own: the
+  // card stays in its checks, turns red 75 minutes later with its reason and one phone alert, and the owner's
+  // « réessaie » starts the checks again, which then pass and merge.
   ...[
-    ['a failed report, relaunched three times then blocked', 'report-failed'],
-    ['a checks label with no run, relaunched three times then blocked', 'no-run'],
-    ['a vanished run, relaunched three times then blocked', 'vanished'],
+    ['a failed report', 'report-failed'],
+    ['a checks label with no run', 'no-run'],
+    ['a vanished run', 'vanished'],
   ].map(([name, how]) => ({
-    name, world: () => ({ config: base, ntfy: true, lost: () => how }), frozen: true, run: async (w, step) => {
-      await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
-      await w.wait(60);
+    name: `${name}: red after 75 minutes with one alert, « réessaie » starts the checks again`, world: () => ({ config: base, ntfy: true, lost: (pr, attempt) => (attempt <= 2 ? how : null) }), stuck: true, run: async (w, step) => {
+      const n = await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
+      await w.wait(90); // red after 75 minutes; a heartbeat whose read fails puts it 5 minutes later
+      await step(() => w.owner.say(n, 'réessaie'));
     },
   })),
 ];
 
-// The end state the owner sees: every card's labels, open or closed, merged or not; a PR's automatic relaunches
-// (its frozen note, issue #754) and the phone alerts sent.
-const triesOf = (i) => { const note = readFrozen(i.body || ''); return `tries=${note?.tries ?? 0} blocked=${note?.blocked === true}`; };
+// The end state the owner sees: every card's labels, open or closed, merged or not; the cards the stuck-card detector
+// turned red (its state, issue #792) and the phone alerts sent.
 function endState(w) {
   const out = {};
-  for (const i of w.items.values()) out[`${i.pr ? 'PR' : 'issue'} #${i.number}`] = `${i.open ? 'open' : i.merged_at ? 'merged' : 'closed'} [${[...i.labels].sort().join(', ')}]${i.pr ? ` ${triesOf(i)}` : ''}`;
+  for (const i of w.items.values()) out[`${i.pr ? 'PR' : 'issue'} #${i.number}`] = `${i.open ? 'open' : i.merged_at ? 'merged' : 'closed'} [${[...i.labels].sort().join(', ')}]`;
+  out.stuck = `red: ${Object.entries(w.refs.stuck || {}).filter(([, e]) => e.red).map(([k, e]) => `${k} ${e.reason}`).join(', ') || 'none'}`;
   out.alerts = `alerts: ${w.alerts.length}`;
   return out;
 }
@@ -124,13 +119,14 @@ for (const passage of PASSAGES) {
     assert.equal(clean.error, null, `the passage itself fails without any failure: ${clean.error?.stack}`);
     assert.deepEqual(clean.codeErrors, [], 'a relay job fails without any failure');
     assert.ok(clean.calls > 0);
-    if (passage.frozen) {
-      // Without any failure the card ends blocked after 3 relaunches, with one phone alert: each play must end so.
+    if (passage.stuck) {
+      // Without any failure the card went red once, rang once, and was merged after « réessaie »: each play must end so.
       const prs = [...clean.w.items.values()].filter((i) => i.pr);
       assert.equal(prs.length, 1, JSON.stringify(clean.state));
-      assert.match(clean.state[`PR #${prs[0].number}`], /tries=3 blocked=true$/, JSON.stringify(clean.state));
+      assert.match(clean.state[`PR #${prs[0].number}`], /^merged/, JSON.stringify(clean.state));
       assert.equal(clean.state.alerts, 'alerts: 1');
     }
+    assert.equal(clean.state.stuck, 'red: none', `no card ends red: ${JSON.stringify(clean.state)}`);
     const lost = [];
     for (let k = 1; k <= clean.calls; k++) {
       const r = await play(passage, k);

@@ -5,13 +5,12 @@ import { effectiveProduction } from '../lib/config-core.mjs';
 import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
-import { readFrozen, writeFrozen } from '../lib/frozen.mjs';
 import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { deliveryOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
 import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink } from '../../panel/lib.mjs';
-import { plainField, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
+import { plainField, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
 
 // The framing under way holds the automatic cards back: only the project's own framing card, never an outsider's
 // issue opened with the framing form (it puts the label for any author, issue #732).
@@ -107,8 +106,6 @@ export function deliveryPart(ctx) {
     }
     // Merged: the end of the delivery never ends the run on a replay (see inPlace), a report is not replayed after it.
     const done = (what, write) => inPlace(ctx, `#${prNumber} merged, ${what}`, write);
-    // The frozen checks' count kept through the report (issue #754) has no use once merged.
-    if (readFrozen(pr?.body)?.reported) await done('frozen count dropped', () => gh.updateIssue(prNumber, { body: writeFrozen(pr.body, null) }));
     for (const l of [L.acceptance, L.checks, L.fixing, L.running, L.blocked]) await done(`label ${l} off`, () => gh.removeLabel(prNumber, l));
     await done('after merge', () => afterMerge(prNumber, { held }));
     if (held) {
@@ -613,8 +610,7 @@ export function deliveryPart(ctx) {
 
   // The live site does not work after a merge: undo the delivery at once (a PR that goes live on green checks), and
   // open an urgent bug that redoes it properly once the undo is live. Never undoes an undo.
-  async function prodReport({ pr: prNumber, sha, url, result, detail = '', runId = null, git, redo: stuckCard = null, release = null }) {
-    if (stuckCard) return recheckedRedo(Number(stuckCard), { result, detail });
+  async function prodReport({ pr: prNumber, sha, url, result, detail = '', runId = null, git, release = null }) {
     // A release the factory already ended (a check the tick started again, reporting after the first one): nothing
     // more (#396). A request closed by hand still has its note: its live site is still looked after.
     if (release?.issue && await releaseOver(release.issue)) return log(`live check of release #${release.issue} reported late: already ended`);
@@ -815,62 +811,5 @@ export function deliveryPart(ctx) {
     await handle({ kind: 'issue', event: 'issues', action: 'opened', number: card.number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
   }
 
-  // Safety net (issue #227): a « Remettre en ligne » card in no-pick for over an hour with no undo PR open would wait
-  // forever. The live site is checked again (prodReport with `redo`): it works, the card is closed as obsolete;
-  // it does not, the card starts. A re-check that never reports back within an hour starts the card all the same.
-  async function unstickRedos() {
-    const stuck = ((await gh.listIssues({ labels: L.noPick })) || []).filter((i) => !i.pull_request && redoOf(i.body)
-      && now() - Date.parse(i.created_at || 0) > REDO_STUCK_MS && !names(i.labels).includes(L.running));
-    let live = null;
-    for (const card of stuck) {
-      try {
-        const { pr, sha } = redoOf(card.body);
-        // Every undo of that delivery, however old (an error here skips the card until the next tick).
-        const all = (await gh.pullsByHead(`claude/revert-pr-${pr}`)) || [];
-        const undos = all.filter((p) => String(p.body || '').includes(`${REVERT_REDO}${card.number} -->`));
-        // Any open undo of that delivery is under way, even one a passing error left without its card marker.
-        if (all.some((p) => p.state === 'open')) continue;
-        // The undo went live without the factory's own merge (merged by hand): the card redoes it, as planned.
-        if (undos.some((p) => p.merged_at)) { await startRedo(card.number); continue; }
-        const asked = Number(new RegExp(`${RECHECK_MARKER}(\\d+) -->`).exec(card.body || '')?.[1]) || 0;
-        if (live === null) {
-          const deploys = gh.recentDeployments ? await gh.recentDeployments() : [];
-          live = (deploys || []).some((d) => isLiveEnv(d.environment));
-        }
-        if (asked && now() - asked > REDO_STUCK_MS || !live || !sha) {
-          log(`guard: redo card #${card.number} stuck in no-pick, started`);
-          await startUndoneRedo(card);
-          continue;
-        }
-        if (asked) continue; // re-check under way
-        await gh.updateIssue(card.number, { body: `${card.body}\n\n${RECHECK_MARKER}${now()} -->` });
-        const ref = (await gh.getRepo())?.default_branch || 'main';
-        await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ prodCheck: { pr, sha, redo: card.number } }) });
-        log(`guard: redo card #${card.number} stuck in no-pick, live site checked again`);
-      } catch (e) { log(`guard: redo card #${card.number}: ${String(e.message || e).slice(0, 120)}`); }
-    }
-  }
-
-  // A stuck card whose undo never went live: its text (older cards) may still say the delivery was removed. The
-  // agent is told it is still live, so it repairs it instead of redoing it.
-  async function startUndoneRedo(card) {
-    if (!String(card.body || '').includes(STILL_LIVE)) {
-      await gh.updateIssue(card.number, { body: `${card.body}\n\n${STILL_LIVE} Le retour en arrière n'a pas été mis en ligne : cette livraison est toujours en ligne. Ne refais pas de cherry-pick : répare directement la version en ligne.` });
-    }
-    await startRedo(card.number);
-  }
-
-  // The re-check of a stuck card (unstickRedos): a live site that works means a false alarm, the card is obsolete.
-  async function recheckedRedo(n, { result, detail }) {
-    const card = await gh.getIssue(n);
-    if (!card || card.state !== 'open' || !names(card.labels).includes(L.noPick)) return;
-    if (result !== 'passed') return startUndoneRedo(card);
-    await gh.comment(n, say(`Obsolète : la version en ligne marche (vérifiée à nouveau : ${detail}). Cette alerte était fausse, il n'y a rien à refaire. En cas de désaccord, écrivez ici : la demande se rouvrira et reprendra là où elle en était.`));
-    await gh.removeLabel(n, L.noPick);
-    await gh.addLabels(n, [L.obsolete, L.close]);
-    await dropCard(n);
-  }
-
-
-  return { mergeDocsPr, mergePr, readDelivery, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine, unstickRedos, startUndoneRedo, recheckedRedo };
+  return { mergeDocsPr, mergePr, readDelivery, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
 }

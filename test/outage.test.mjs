@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isNetworkFailure, readOutage, writeOutage, outageStep, isRetry, syncStep, OUTAGE_TOLD } from '../scripts/lib/outage.mjs';
+import { isNetworkFailure, readOutage, writeOutage, isRetry, syncStep, OUTAGE_RETRY_MS } from '../scripts/lib/outage.mjs';
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -34,42 +34,9 @@ test('the outage state round-trips through a PR body and is removed cleanly', ()
   assert.equal(readOutage(body), null);
 });
 
-test('first outage: silent retry in about 2 minutes', () => {
-  const step = outageStep(null, { sha: 'abc', now: T0 });
-  assert.equal(step.action, 'wait');
-  assert.equal(step.retryInMs, 2 * MIN);
-  assert.equal(step.tell, false);
-  assert.equal(step.state.since, T0);
-});
-
-test('second outage: silent retry about 10 minutes later', () => {
-  const step = outageStep({ sha: 'abc', since: T0, tries: 1 }, { sha: 'abc', now: T0 + 5 * MIN });
-  assert.equal(step.retryInMs, null);
-  assert.equal(step.state.next, T0 + 15 * MIN);
-  assert.equal(step.tell, false);
-});
-
-test('after the two retries: one message, then every 30 minutes', () => {
-  const third = outageStep({ sha: 'abc', since: T0, tries: 2 }, { sha: 'abc', now: T0 + 20 * MIN });
-  assert.equal(third.tell, true);
-  assert.equal(third.state.next, T0 + 50 * MIN);
-  const fourth = outageStep(third.state, { sha: 'abc', now: T0 + 55 * MIN });
-  assert.equal(fourth.tell, false);
-  assert.equal(fourth.state.next, T0 + 85 * MIN);
-  assert.match(OUTAGE_TOLD, /GitHub ou le réseau a un problème en ce moment, je réessaie plus tard, rien à faire de votre côté\./);
-});
-
-test('after 3 hours of outage the card is blocked', () => {
-  const step = outageStep({ sha: 'abc', since: T0, tries: 7, told: true }, { sha: 'abc', now: T0 + 3 * H });
-  assert.equal(step.action, 'block');
-  assert.equal(step.state.blocked, true);
-});
-
-test('a new commit starts the schedule again from zero', () => {
-  const step = outageStep({ sha: 'old', since: T0 - 5 * H, tries: 6, told: true }, { sha: 'new', now: T0 });
-  assert.equal(step.action, 'wait');
-  assert.equal(step.retryInMs, 2 * MIN);
-  assert.equal(step.state.since, T0);
+// Issue #792: one silent replay about 2 minutes later, then the stuck-card detector.
+test('a passing outage is replayed once, about 2 minutes later', () => {
+  assert.equal(OUTAGE_RETRY_MS, 2 * 60_000);
 });
 
 test('« réessaie » and its variants are a retry, other messages are not', () => {

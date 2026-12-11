@@ -216,7 +216,7 @@ test('une attente longue ne rend jamais un contrôle rouge', NEEDS_FLOCK, async 
   assert.deepEqual(w.gh.calls.filter((c) => c[0] === 'comment'), [], 'no comment');
   assert.ok(!w.gh.calls.some((c) => c[0] === 'add' && c.includes(L.blocked)), 'not blocked');
   assert.ok(relay.outputs.retryInMs > 0, 'started again shortly');
-  assert.equal(readOutage(w.pr.body)?.sha, 'abc', 'a retry is planned');
+  assert.equal(readOutage(w.pr.body), null, 'a wait is no outage: nothing noted');
 });
 
 // A GitHub expression of the job outputs, run in JS (same `&&`, `||`, `==` on strings; a missing output is '').

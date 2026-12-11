@@ -858,6 +858,7 @@ jobs:
           name: smoke-preview
           path: ${{ runner.temp }}/smoke
       - name: Report
+        id: report
         run: node .factory-src/scripts/relay.mjs preview-report --result-file "$RUNNER_TEMP/smoke/smoke.json" --url "$PREVIEW_URL"
         env:
           PREVIEW_URL: ${{ needs.preview-wait.outputs.url }}
@@ -866,6 +867,10 @@ jobs:
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.report.outputs.ratelimited == 'true'
+        run: exit 1
 
   # After a merge: wait for the host to deploy the new version (read-only, no project code). The live site is then
   # opened in production-smoke; if it does not work, the delivery is undone and an urgent bug redoes it
