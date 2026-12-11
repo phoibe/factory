@@ -192,6 +192,10 @@ _À éviter_ : CI, pipeline, smoke tests
 La commande d'un projet qui vérifie tout, sur la version exacte de `main` : avant une mise en production sur accord, ou au bouton « Lancer » du panneau. Rouge, elle ouvre seule une demande urgente « Réparer la suite complète », traitée comme un bug. Sans commande, ce sont tous les contrôles, accessibilité et parcours compris.
 _À éviter_ : suite de non-régression, full CI, suite de main
 
+**Contrat de la factory** :
+Ce que chaque projet suivi laisse à la factory : il déclare ses commandes (contrôles rapides, suite complète, et « Déployer la version X » s'il se déploie lui-même), ne garde aucun mécanisme à lui qui refait les contrôles, la fusion ou le déploiement, et tient un CLAUDE.md de 300 lignes au plus. La demande « Se conformer au contrat de la factory », ouverte une seule fois par projet, y ramène un projet existant.
+_À éviter_ : mise aux normes, migration, alignement
+
 **Projet sensible** :
 Le réglage d'un projet qui touche à l'argent, aux commandes, à des données personnelles ou à des secrets. Il impose la mise en production sur accord, la suite complète verte sur la version exacte avant toute mise en ligne, et la vérification de portée, la revue de sécurité et les tours de relecture pour chaque changement qui touche à l'argent, aux ordres ou aux secrets.
 _À éviter_ : projet critique, projet de bourse, mode sécurisé
