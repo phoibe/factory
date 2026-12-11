@@ -95,6 +95,9 @@ export const VISUAL_OK_MARKER = '<!-- factory-visual-ok -->';
 export const SESSION_MARKER = '<!-- factory-session -->';
 // In a PR body: the agent says the owner has nothing to see or try (tests, refactoring, robustness).
 export const NOTHING_TO_TEST_MARKER = '<!-- factory-nothing-to-test -->';
+// In a PR body of the factory itself (issue #801): the PR adds a setting or a mechanism. Like a PR that raises the
+// engine's ceiling (engine-ceiling.json among its files), it is never merged alone: it waits for the owner's « ok ».
+export const ENGINE_GROWS_MARKER = '<!-- factory-engine-grows -->';
 // In a PR body: the factory undoes a delivery that broke the live site. Merged as soon as its checks are green.
 export const REVERT_MARKER = '<!-- factory-revert -->';
 // In an issue body: written by the factory after a broken delivery. Not an idea to sort: it starts at once.

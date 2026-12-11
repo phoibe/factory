@@ -165,6 +165,9 @@ test('afterChecks routes green and red results', () => {
   assert.equal(afterChecks({ ...base, result: 'success' }), 'acceptance');
   assert.equal(afterChecks({ ...base, result: 'success', isBug: true }), 'merge');
   assert.equal(afterChecks({ ...base, result: 'success', acceptanceOn: false }), 'merge');
+  // Issue #801: a PR that grows the engine waits for the owner's « ok », even a bug fix, even with the recette off.
+  assert.equal(afterChecks({ ...base, result: 'success', isBug: true, grows: true }), 'acceptance');
+  assert.equal(afterChecks({ ...base, result: 'success', acceptanceOn: false, grows: true }), 'acceptance');
   assert.equal(afterChecks({ ...base, result: 'failure', failures: 2 }), 'fix');
   assert.equal(afterChecks({ ...base, result: 'failure', failures: 3 }), 'blocked');
 });

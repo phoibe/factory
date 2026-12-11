@@ -125,7 +125,7 @@ export function stuckPart(ctx) {
     return { stage: 'resume', extra: {} };
   }
 
-  // The repair that fits the card's phase, or null: R3 (a stale lock released, the end of the run replayed, which also
+  // The repair that fits the card's phase (REPAIRS of scripts/lib/stuck.mjs), or null: R3 (a stale lock released, the end of the run replayed, which also
   // answers the owner's last message), R1 (the stopped agent relaunched where it was), R2 (a merged card finished).
   function repairOf(card, phase) {
     const n = card.lockOn;
