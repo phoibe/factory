@@ -11,7 +11,11 @@
 {"t":"2026-12-11T16:49:36.037Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\nL=…\nassert L[24].strip().startswith('`receiving-code-review`') and L[25].strip().startswith('Changement concerné')\ndel L[24:26]\nassert L[14].endswith(\"d'une traite. Petite\")\nL[15","ok":true,"id":"toolu_01GjQksH7bRnWTjajhZdj6bK"}
 {"t":"2026-12-11T16:52:19.461Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\na=…\nassert s.count(a)==1\ns=… de la factory.**\")\nopen(p,'w',encoding='utf8').write(s)\nEOF\nsed -n 5,10p agent/AGENT.md; node --test test/factory-goal.test.mjs test/instructions","ok":true,"id":"toolu_01ENVGhh5yeNkPiDynwdEjcg"}
 {"t":"2026-12-11T16:55:39.697Z","kind":"test","cmd":"timeout 900 npm test 2>&1 | grep -E \"^not ok|^# (pass|fail|tests)\" | tail -20","ok":true,"id":"toolu_01XGhWLueqoAY4qqaDKYJEiy"}
+{"t":"2026-12-11T16:56:04.084Z","kind":"test","cmd":"node --test test/engine-ceiling.test.mjs test/instructions-size.test.mjs test/factory-goal.test.mjs test/relay-suite.test.mjs test/agent-level-instructions.test.mjs 2>&1 | grep -E \"^not ok|# (pass|fai","ok":true,"id":"toolu_01Lny5TuqwXuLemG2wicAVDa"}
+{"t":"2026-12-11T16:56:17.155Z","kind":"gate","event":"PreToolUse","id":"toolu_019YKXyTSV5Zw9WQu5tx5eiV"}
+{"t":"2026-12-11T16:56:19.772Z","kind":"skill","name":"test-driven-development","id":"toolu_01XqMTpbU6fn9dKit2jd4YMx"}
 {"t":"2026-12-11T16:56:27.133Z","kind":"test","cmd":"git stash -q 2>/dev/null; git checkout origin/main -- agent/AGENT.md agent/stages/code-review.md && node --test test/factory-goal.test.mjs 2>&1 | grep -E \"^not ok|# (pass|fail)\"; git checkout HEAD -- ","ok":false,"id":"toolu_017ySdEnY4phbL3ugJNaa2Yt"}
 {"t":"2026-12-11T16:56:30.611Z","kind":"gate","event":"PreToolUse","id":"toolu_01YBVPtsZqskXqPCZQUMhVBa"}
 {"t":"2026-12-11T16:59:58.982Z","kind":"test","cmd":"git checkout origin/main -- agent/AGENT.md agent/stages/code-review.md && (timeout 900 npm test 2>&1 | grep -E \"^not ok|^# (pass|fail|tests)\" | tail -8); git checkout HEAD -- agent/AGENT.md agent/stag","ok":false,"id":"toolu_011u8Ae3RQNt7ZtoYfxsELgr"}
 {"t":"2026-12-11T17:00:02.437Z","kind":"gate","event":"PreToolUse","id":"toolu_01HvzJmRHGRQzKpYLLrE5Khr"}
+{"t":"2026-12-11T17:00:19.925Z","kind":"gate","event":"PreToolUse","id":"toolu_01KtNsa9xczjDE9YbRTGK29u"}
