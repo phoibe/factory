@@ -1,0 +1,2 @@
+{"t":"2026-12-11T13:41:09.926Z","kind":"test","cmd":"ls .factory/journal | grep 550f; git add .factory/journal; git commit -qm \"Merge main into the glossary branch (#359)\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://c","ok":true,"id":"toolu_01GUPLzVNchm3bvxNBDUZBDK"}
+{"t":"2026-12-11T13:51:19.488Z","kind":"test","cmd":"npm test > /tmp/claude-0/t.log 2>&1; echo exit $?; grep -E \"^# (tests|pass|fail)|^ℹ (tests|pass|fail)\" /tmp/claude-0/t.log","ok":true,"id":"toolu_01Q6Bar1Qt9tkiMRzRP1AXex"}
