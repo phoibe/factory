@@ -41,3 +41,4 @@
 {"t":"2026-12-11T10:20:11.623Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 500 node --test e2e/phone-widths.e2e.mjs e2e/machine-suites.e2e.mjs 2>&1 | grep -E \"^(not )?ok|# (pass|fail)\" ","ok":true,"id":"toolu_015Wz1LQg1RQYMYF45PbsGJn"}
 {"t":"2026-12-11T10:21:53.055Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 400 node --test e2e/contract.e2e.mjs e2e/phone-widths.e2e.mjs 2>&1 | grep -E \"^# (pass|fail)|^not ok\"; tail -5 /tmp/claude-0/-home-user-factory/32cde434-8bcc-5ac2-8693-1cfa2452","ok":true,"id":"toolu_016p6PLhy4ThMQfnVARejQmu"}
 {"t":"2026-12-11T10:26:11.922Z","kind":"test","cmd":"timeout 590 npm test 2>&1 | grep -E \"^not ok|^# (tests|pass|fail)\" | head -20","ok":true,"id":"toolu_01EVhsV3NYiJHNuBHo3m6aZ6"}
+{"t":"2026-12-11T10:27:53.403Z","kind":"shots","step":"publish","id":"toolu_01MuQcurbhScQ98EWvcAz6ZT"}
