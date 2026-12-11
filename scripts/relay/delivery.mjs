@@ -30,7 +30,6 @@ export function deliveryPart(ctx) {
   const fireOrBlock = (...a) => ctx.fireOrBlock(...a);
   const dequeue = (...a) => ctx.dequeue(...a);
   const unstickConflicts = (...a) => ctx.unstickConflicts(...a);
-  const dropCard = (...a) => ctx.dropCard(...a);
   const handle = (...a) => ctx.handle(...a);
 
   // The documents written during the questions (glossary, decisions) are merged as soon as their PR opens, but only

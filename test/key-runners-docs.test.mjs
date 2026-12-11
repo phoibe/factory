@@ -9,15 +9,16 @@ import { installCommand } from '../panel/machine.mjs';
 
 const read = (path) => readFileSync(path, 'utf8');
 
-test('the guide describes the two accounts and the 4 runners, and no longer the light runner option', () => {
+test('the guide describes the two accounts and the 2 runners, and no longer the light runner option', () => {
   const guide = read('docs/serveur-de-dev.md');
   assert.match(guide, /compte des clés/i);
   assert.match(guide, /compte du code/i);
-  assert.match(guide, /4 runners/);
+  assert.match(guide, /2 runners/);
+  assert.doesNotMatch(guide, /4 runners/);
   assert.ok(guide.includes('Séparation vérifiée'));
   assert.ok(guide.includes('C\'est prêt'));
   assert.ok(guide.includes('À sécuriser : relancez la commande d\'installation sur le serveur'));
-  assert.doesNotMatch(guide, /--leger|runners? légers?/i);
+  assert.doesNotMatch(guide, /--leger/);
 });
 
 test('the « Pièges connus » rule cites a protection that exists', () => {
@@ -36,7 +37,10 @@ test('the workflows, the check and the install command agree on the names', () =
   assert.equal(families.KEYS_VAR, runners.KEYS_VAR);
   const script = read('scripts/dev-server.sh');
   assert.match(script, new RegExp(`^KEY_LABEL=${runners.KEY_LABEL}$`, 'm'));
-  assert.match(script, new RegExp(`^LIGHT_LABEL=${runners.LEGACY_LIGHT_LABEL}$`, 'm'));
+  // Issue #792: two runners per private project, one of each family.
+  assert.match(script, /^WANTED=1$/m);
+  assert.match(script, /^WANTED_KEYS=1$/m);
+  assert.doesNotMatch(script, /LIGHT_LABEL|--leger\)/);
   assert.ok(read('.github/workflows/relay.yml').includes(runners.KEYS_VAR));
 });
 

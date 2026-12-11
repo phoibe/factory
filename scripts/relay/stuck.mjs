@@ -37,7 +37,6 @@ const aliveOf = (comments, owner) => aliveAt(comments.find((c) => (c.body || '')
 export function stuckPart(ctx) {
   const { gh, repo, env, now, log, fetchImpl, sleep } = ctx;
   const fromFork = (...a) => ctx.fromFork(...a);
-  const liveLabels = (...a) => ctx.liveLabels(...a);
   const lockStart = (...a) => ctx.lockStart(...a);
   const launch = (...a) => ctx.launch(...a);
   const handle = (...a) => ctx.handle(...a);

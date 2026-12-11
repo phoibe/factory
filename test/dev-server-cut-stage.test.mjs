@@ -30,30 +30,30 @@ for (const [title, scanned] of [['shared copy outside the scanned folders (contr
     mkdirSync(join(fake, 'systemd'), { recursive: true });
     mkdirSync(join(fake, 'elsewhere'), { recursive: true });
     mkdirSync(join(fake, 'home'), { recursive: true });
-    // The final move of add_runner (one rename of <stage>/runner to phoibe-prive-2, from the folder of the runners)
+    // The final move of add_runner (one rename of <stage>/runner to phoibe-prive-1, from the folder of the runners)
     // fails once: the run stops there, as a Ctrl-C or a lost connection at that moment would stop it.
     mkdirSync(join(fake, 'wrap'));
-    writeFileSync(join(fake, 'wrap', 'perl'), `#!/usr/bin/env bash\nif [ -f "$FAKE/cut" ] && [ "$3" = -- ] && [[ "$4" == */.stage/*/runner ]] && [ "$5" = phoibe-prive-2 ]; then rm -f "$FAKE/cut"; exit 1; fi\nexec /usr/bin/perl "$@"\n`, { mode: 0o755 });
+    writeFileSync(join(fake, 'wrap', 'perl'), `#!/usr/bin/env bash\nif [ -f "$FAKE/cut" ] && [ "$3" = -- ] && [[ "$4" == */.stage/*/runner ]] && [ "$5" = phoibe-prive-1 ]; then rm -f "$FAKE/cut"; exit 1; fi\nexec /usr/bin/perl "$@"\n`, { mode: 0o755 });
     const shared = scanned ? join(fake, 'home', 'factory-runner-software') : join(fake, 'shared');
     const env = { DEV_SERVER_SHARED: shared, DEV_SERVER_SCAN: `${join(fake, 'elsewhere')} ${join(fake, 'home')}` };
     const install = await run(fake, env);
     assert.equal(install.code, 0, install.out);
-    // Runner 2 is gone (folder, service, GitHub entry): the relaunch adds it alone, and is cut at its final move.
-    rmSync(join(fake, 'runners', 'phoibe-prive-2'), { recursive: true });
-    for (const f of readdirSync(join(fake, 'systemd'))) if (f.endsWith('-prive-2.service')) rmSync(join(fake, 'systemd', f));
-    writeFileSync(join(fake, 'runners.txt'), readFileSync(join(fake, 'runners.txt'), 'utf8').split('\n').filter((l) => !/ \S+-prive-2 /.test(l)).join('\n'));
+    // Runner 1 is gone (folder, service, GitHub entry): the relaunch adds it alone, and is cut at its final move.
+    rmSync(join(fake, 'runners', 'phoibe-prive-1'), { recursive: true });
+    for (const f of readdirSync(join(fake, 'systemd'))) if (f.endsWith('-prive-1.service')) rmSync(join(fake, 'systemd', f));
+    writeFileSync(join(fake, 'runners.txt'), readFileSync(join(fake, 'runners.txt'), 'utf8').split('\n').filter((l) => !/ \S+-prive-1 /.test(l)).join('\n'));
     writeFileSync(join(fake, 'cut'), '');
     const first = await run(fake, env);
     assert.notEqual(first.code, 0, first.out);
     assert.ok(!existsSync(join(fake, 'cut')), 'the cut did happen');
     // Registered on GitHub but never started: GitHub lists it offline.
-    writeFileSync(join(fake, 'runners.txt'), readFileSync(join(fake, 'runners.txt'), 'utf8').replace(/^(\d+ \S+-prive-2 \S+) online/m, '$1 offline'));
+    writeFileSync(join(fake, 'runners.txt'), readFileSync(join(fake, 'runners.txt'), 'utf8').replace(/^(\d+ \S+-prive-1 \S+) online/m, '$1 offline'));
     const second = await run(fake, env);
     assert.equal(second.code, 0, second.out);
-    const dir = join(fake, 'runners', 'phoibe-prive-2');
-    const units = readdirSync(join(fake, 'systemd')).filter((f) => f.endsWith('-prive-2.service')).map((f) => readFileSync(join(fake, 'systemd', f), 'utf8'));
-    assert.ok(existsSync(join(dir, '.runner')), `runner 2 has no folder of its own after the relaunch\n${second.out}\nunits: ${units.join('\n')}`);
-    assert.ok(units.every((u) => !u.includes('/.stage/')), `runner 2's service starts it from the shared copy's stage (root's only)\n${units.join('\n')}\n${second.out}`);
+    const dir = join(fake, 'runners', 'phoibe-prive-1');
+    const units = readdirSync(join(fake, 'systemd')).filter((f) => f.endsWith('-prive-1.service')).map((f) => readFileSync(join(fake, 'systemd', f), 'utf8'));
+    assert.ok(existsSync(join(dir, '.runner')), `runner 1 has no folder of its own after the relaunch\n${second.out}\nunits: ${units.join('\n')}`);
+    assert.ok(units.every((u) => !u.includes('/.stage/')), `runner 1's service starts it from the shared copy's stage (root's only)\n${units.join('\n')}\n${second.out}`);
   });
 }
 

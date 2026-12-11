@@ -1,13 +1,12 @@
-// Part of the relay engine (scripts/relay.mjs): watching and repairs (conflicts, closing/reopening cards, rate limit and outage retries, labels, idle cards, stale locks, waiting messages).
+// Part of the relay engine (scripts/relay.mjs): watching (conflicts, closing/reopening cards, rate limit replays, stale locks, waiting messages, the guard).
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
-import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, UPDATE_BRANCH_MARKER, buildStage } from '../lib/labels.mjs';
+import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, UPDATE_BRANCH_MARKER } from '../lib/labels.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
 import { isLostTurn } from '../lib/lock.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { WAIT_LABELS, waitingCards, alertText, sendAlert, NOTIFIED_STATE } from '../lib/notify.mjs';
 import { syncStep } from '../lib/outage.mjs';
 import { waitedFor } from '../lib/waits.mjs';
-import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { isTickRun } from '../lib/tick.mjs';
 import { ownFingerprint, projectFingerprint, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
 
@@ -24,12 +23,8 @@ export function watchPart(ctx) {
   const cardComments = (...a) => ctx.cardComments(...a);
   const lockStart = (...a) => ctx.lockStart(...a);
   const lockFresh = (...a) => ctx.lockFresh(...a);
-  const launch = (...a) => ctx.launch(...a);
   const clearRelaunch = (...a) => ctx.clearRelaunch(...a);
-  const waitingLaunches = (...a) => ctx.waitingLaunches(...a);
   const retryLaunches = (...a) => ctx.retryLaunches(...a);
-  const planPause = (...a) => ctx.planPause(...a);
-  const setAsideIfNoted = (...a) => ctx.setAsideIfNoted(...a);
   const fireOrBlock = (...a) => ctx.fireOrBlock(...a);
   const dequeue = (...a) => ctx.dequeue(...a);
   const retirePreprod = (...a) => ctx.retirePreprod(...a);
@@ -38,9 +33,7 @@ export function watchPart(ctx) {
   const ensureSuitesCard = (...a) => ctx.ensureSuitesCard(...a);
   const ensureStackSheet = (...a) => ctx.ensureStackSheet(...a);
   const ensureHunt = (...a) => ctx.ensureHunt(...a);
-  const lastRunningAt = (...a) => ctx.lastRunningAt(...a);
   const handle = (...a) => ctx.handle(...a);
-  const report = (...a) => ctx.report(...a);
   const watchStuck = (...a) => ctx.watchStuck(...a);
 
   // GitHub runs no pull_request workflow for a PR in conflict with main: a PR waiting for its checks would
