@@ -1,0 +1,40 @@
+{
+  "files": [
+    "agent--desktop--sombre.png",
+    "agent--desktop.png",
+    "agent--mobile--sombre.png",
+    "agent--mobile.png",
+    "menu-plus--mobile--sombre.png",
+    "menu-plus--mobile.png",
+    "parametres--desktop--sombre.png",
+    "parametres--desktop.png",
+    "parametres--mobile--sombre.png",
+    "parametres--mobile.png",
+    "reglages-generaux--mobile--sombre.png",
+    "reglages-generaux--mobile.png",
+    "suivi--desktop--sombre.png",
+    "suivi--desktop.png",
+    "suivi--mobile--sombre.png",
+    "suivi--mobile.png"
+  ],
+  "unchanged": [],
+  "framed": [
+    "agent--desktop--sombre.png",
+    "agent--desktop.png",
+    "agent--mobile--sombre.png",
+    "agent--mobile.png",
+    "menu-plus--mobile--sombre.png",
+    "menu-plus--mobile.png",
+    "parametres--desktop--sombre.png",
+    "parametres--desktop.png",
+    "parametres--mobile--sombre.png",
+    "parametres--mobile.png",
+    "reglages-generaux--mobile--sombre.png",
+    "reglages-generaux--mobile.png",
+    "suivi--desktop--sombre.png",
+    "suivi--desktop.png",
+    "suivi--mobile--sombre.png",
+    "suivi--mobile.png"
+  ],
+  "also": "Agent, Réglages généraux en-tête commun"
+}
