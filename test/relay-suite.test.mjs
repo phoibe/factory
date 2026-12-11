@@ -120,3 +120,21 @@ test('a release that fails while it goes on after a green suite is replayed with
   await w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'success' });
   assert.deepEqual(w.continued, [7]);
 });
+
+test("issue #806: the relay itself starts the suite when the panel's button is pressed", async () => {
+  const { createRelay } = await import('../scripts/relay.mjs');
+  const states = {};
+  const head = 'b'.repeat(40);
+  const gh = new Proxy({
+    getRepo: async () => ({ default_branch: 'main', private: true, full_name: 'o/app' }),
+    getBranch: async () => ({ object: { sha: head } }),
+    getState: async (k) => states[k] ?? null,
+    setState: async (k, v) => { if (v) states[k] = v; else delete states[k]; },
+  }, { get: (t, k) => t[k] ?? (async () => []) });
+  const relay = createRelay({ gh, repo: 'o/app', config: { runner: 'claude-cloud', maxParallel: 1, stages: {}, review: { maxLoops: 3 }, checks: {} }, env: {},
+    now: () => 1000, log: () => {}, sleep: async () => {} });
+  const res = await relay.handle(eventFromPayload('workflow_dispatch', { inputs: { payload: '{"suite":true}' }, repository: { owner: { login: 'o' } } }));
+  assert.equal(res.action.type, 'suite');
+  assert.equal(res.outputs.suite, head);
+  assert.equal(states.suite?.state, 'running');
+});
