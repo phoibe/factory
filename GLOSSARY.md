@@ -120,6 +120,14 @@ _À éviter_ : fragment, changelog.d (le nom du dossier, pas de la chose), note 
 Le classement d'une demande en petite ou grosse, fait par l'agent dès sa première lecture et affiché sur sa carte (« petite demande #12 ») ; le propriétaire peut le corriger en l'écrivant dans la demande. Une grosse demande a un plan écrit avant le code, une petite n'en a pas ; la relecture finale, les tests, les contrôles et les captures restent les mêmes. Une demande classée « moyenne » avant ce changement compte comme grosse. Une petite demande est une retouche précise, 3 fichiers de code au plus, bug compris ; si elle grossit en route, elle devient grosse. Les tâches du plan d'une grosse demande se construisent l'une après l'autre, jamais en parallèle.
 _À éviter_ : complexité, story points, bug simple, tâche parallélisable
 
+**Idées à trier** :
+Ce que la factory imagine seule (idées de l'agent, failles trouvées par une passe de sécurité, chasse aux erreurs répétées) : rien n'y démarre sans le bouton « Garder » du propriétaire. Chaque idée dit en une ligne ce qu'elle ajoute et retire au moteur et son effet attendu sur la durée d'une traversée ; une idée qui ajoute un mécanisme sans en retirer un, ou qui vise un projet en particulier, n'est pas proposée. Les demandes décidées par le propriétaire (« Se conformer au contrat », « Réparer la suite complète ») n'y passent pas.
+_À éviter_ : suggestions, backlog, propositions automatiques
+
+**Plafond du moteur** :
+La taille maximale de la factory elle-même, enregistrée dans le dépôt : lignes de code du moteur, nombre d'étiquettes, de réglages, d'étapes de l'agent et de réparations automatiques. Le dépasser, ou ajouter un réglage ou un mécanisme, demande l'« ok » du propriétaire.
+_À éviter_ : budget de code, limite de taille, quota
+
 **Review générale** :
 La remise à niveau de toute l'appli d'un projet, que le propriétaire lance à la main depuis le tableau de bord : une passe design sur tous les écrans, puis une relecture de tout le code, chacune suivie de ses corrections, puis la chasse aux erreurs répétées avec sa passe de sécurité, comme pour une chasse lancée seule.
 _À éviter_ : audit, revue complète
@@ -241,7 +249,7 @@ _À éviter_ : portée partielle, pas vérifié en vrai (la ligne de l'essai en 
 ## Erreurs répétées
 
 **Chasse aux erreurs répétées** :
-La recherche, dans l'historique récent d'un projet, des erreurs que les agents refont, avec pour chacune une protection au lieu d'une simple note ; elle entretient aussi les Pièges connus. Elle se lance seule toutes les 50 demandes livrées, comme une demande à part sur le tableau, et fait aussi partie de chaque review générale.
+La recherche, dans l'historique récent d'un projet, des erreurs que les agents refont, avec pour chacune une protection au lieu d'une simple note ; elle entretient aussi les Pièges connus. Toutes les 50 demandes livrées, elle est proposée dans les idées à trier et ne démarre qu'au bouton « Garder » du propriétaire ; elle fait aussi partie de chaque review générale.
 _À éviter_ : rétrospective, post-mortem, bilan, retro
 
 **Passe de sécurité** :
@@ -383,6 +391,10 @@ _À éviter_ : sous-étape, étape (une étape est une colonne du parcours), ava
 **Nombre de nouvelles réponses** :
 Le petit nombre sombre qui dit combien de réponses de l'agent le propriétaire n'a pas encore eues sous les yeux, sur cet appareil, dans les conversations encore ouvertes d'un projet : affiché sur l'onglet « Agent » du projet ouvert et au bout de la ligne de chaque projet dans la liste des projets. Il ne remplace pas le point d'état, qui parle des demandes : les deux peuvent s'afficher ensemble.
 _À éviter_ : compteur de non lus, notification, pastille de message
+
+**Traversée** :
+Le trajet d'une demande depuis le moment où elle est prête à être construite jusqu'à la fusion de sa modification, sans le temps où sa carte attendait le propriétaire (captures à valider, recette) ; l'attente de la machine compte. Le tableau de bord affiche, par projet, la durée moyenne des traversées des 20 dernières demandes livrées, avec l'objectif de moins de 30 minutes.
+_À éviter_ : chrono, délai de livraison, lead time, temps de cycle
 
 **Bandeau de nouvelle version** :
 La ligne discrète affichée sous la barre du haut quand une version plus récente du tableau de bord est en ligne, avec le bouton « Recharger » ; elle reste jusqu'à ce que le propriétaire recharge la page, qui ne se recharge jamais d'elle-même.
