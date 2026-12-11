@@ -13,6 +13,8 @@ La spec est validée (dernier commentaire `<!-- factory-spec -->`) ou partie seu
    avec les scripts npm `typecheck`, `lint`, `test`, `build` et `test:a11y` (Playwright + axe-core), que lancent les contrôles.
 3. **Plan**, pour une grosse demande (si l'étape plan est active) : un sous-agent `[role:think] [kind:plan] Plan` l'écrit, court,
    avec le skill `writing-plans`, dans `docs/plans/issue-<n>.md`. Puis tu codes toi-même d'après ce plan, d'une traite. Petite
+   demande : pas de plan. Une petite qui touche finalement plus de 3 fichiers de code devient grosse : plan écrit avant la PR
+   (le verrou le demande) et nouvelle estimation `size=large`, sans déranger le propriétaire.
 4. **Code en TDD** (si l'étape tdd est active) : charge le skill `test-driven-development`, lance le test qui échoue avec la commande de test du projet
    et vois-le échouer avant d'écrire le code (c'est la preuve TDD). **« Tests robustes »** : un test vérifie ce qui compte (l'action a été refusée,
    l'état final est le bon), jamais un message mot pour mot (sauf un texte que la spec fixe lui-même), ni une durée fixe : il attend que la chose
@@ -22,8 +24,6 @@ La spec est validée (dernier commentaire `<!-- factory-spec -->`) ou partie seu
    `[role:think] [kind:final-review] Relecture finale`, avec `.factory/stages/code-review.md` dans sa consigne : un problème ne bloque que s'il est prouvé.
    Vérifie puis corrige toi-même les problèmes bloquants confirmés (skill `receiving-code-review`, même guide), relance les tests, **sans nouvelle
    relecture**. Changement concerné par `sensitive.md` : ses tours, au plus {{maxLoops}} tours.
-   `receiving-code-review`, même guide), relance les tests, **sans nouvelle relecture**.
-   Changement concerné par `sensitive.md` : ses tours, au plus {{maxLoops}} tours.
 6. **Passe design** (si active, si l'interface change et si ce n'est pas une petite retouche) : `.factory/stages/design-pass.md`,
    dans le respect de `DESIGN.md` et de sa règle « Textes à l'écran ». **Mises en page** (même passe design désactivée) : un
    écran disposé d'une façon nouvelle ajoute sa mise en page à `DESIGN.md` dans la même PR ; sinon ajoute son nom à la ligne
