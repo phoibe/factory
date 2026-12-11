@@ -19,3 +19,4 @@
 {"t":"2026-12-11T16:59:58.982Z","kind":"test","cmd":"git checkout origin/main -- agent/AGENT.md agent/stages/code-review.md && (timeout 900 npm test 2>&1 | grep -E \"^not ok|^# (pass|fail|tests)\" | tail -8); git checkout HEAD -- agent/AGENT.md agent/stag","ok":false,"id":"toolu_011u8Ae3RQNt7ZtoYfxsELgr"}
 {"t":"2026-12-11T17:00:02.437Z","kind":"gate","event":"PreToolUse","id":"toolu_01HvzJmRHGRQzKpYLLrE5Khr"}
 {"t":"2026-12-11T17:00:19.925Z","kind":"gate","event":"PreToolUse","id":"toolu_01KtNsa9xczjDE9YbRTGK29u"}
+{"t":"2026-12-11T17:00:48.964Z","kind":"test","cmd":"node --test test/factory-goal.test.mjs test/instructions-size.test.mjs test/engine-ceiling.test.mjs 2>&1 | grep -E \"^not ok|# (pass|fail)\"","ok":true,"id":"toolu_01Kp4fJdcsxnpGkzUApwxU2w"}
