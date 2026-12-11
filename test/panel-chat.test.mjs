@@ -132,7 +132,7 @@ test('chat server: NDJSON lines are read as they arrive, a cut line waits for th
 });
 
 test('chat server: a stored conversation becomes bubbles, the list keeps open ones first', async () => {
-  const { serverMessages, serverList } = await import('../panel/chat.mjs');
+  const { serverMessages, sortChats: serverList } = await import('../panel/chat.mjs');
   const conv = { messages: [
     { who: 'me', text: 'Exporter ?', images: ['attachments/chat/1-a.jpg'], at: 't1' },
     { who: 'agent', text: 'Pas encore.', at: 't2', issues: [{ title: 'Export', url: 'https://github.com/a/b/issues/3', kind: 'feature' }] },
@@ -383,8 +383,8 @@ test('issueRequest takes out unterminated notes and notes in the title, with the
   }
   const { readFileSync } = await import('node:fs');
   const rule = (file) => readFileSync(new URL(file, import.meta.url), 'utf8').match(/const NOTES? = (\/<!--.*\/[a-z]*);/)?.[1];
-  assert.equal(rule('../panel/chat.mjs'), rule('../scripts/lib/trust.mjs'),
-    'panel/chat.mjs must take the factory notes out of a proposed request with the same rule as NOTE in scripts/lib/trust.mjs (unterminated notes included)');
+  assert.equal(rule('../panel/lib.mjs'), rule('../scripts/lib/trust.mjs'),
+    'panel/lib.mjs (withoutNotes, used by the chat and the release requests) must take the factory notes out of a proposed request with the same rule as NOTE in scripts/lib/trust.mjs (unterminated notes included)');
 });
 
 test('the board chat gets the open requests from the panel, without pull requests nor chats (issue #506)', () => {

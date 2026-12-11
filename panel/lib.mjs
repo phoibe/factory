@@ -328,17 +328,6 @@ export const chatServerAddress = (template, key) => {
   return chatServerUrl(template.replace('{key}', key));
 };
 
-// All pages of a GitHub list (100 per page), up to `max` pages. `get(page)` returns one page's array.
-export async function allPages(get, max = 10) {
-  const out = [];
-  for (let page = 1; page <= max; page++) {
-    const batch = await get(page);
-    out.push(...batch);
-    if (batch.length < 100) break;
-  }
-  return out;
-}
-
 // Rules saved while someone else changed the file meanwhile: keep their changes and apply only what this
 // session changed (compared with `base`, the version it loaded). On the same setting, this session wins.
 export function mergeConfig(base, mine, theirs) {
@@ -407,16 +396,21 @@ export function releaseButton(pending, running = false) {
 export const PRODUCTION_MARKER = '<!-- factory-production -->';
 export const RELEASE_MARKER = '<!-- factory-release -->';
 
+// The factory's hidden notes taken out of a text the panel writes with the owner's token (they would count there):
+// the same rule as NOTE in scripts/lib/trust.mjs, an unterminated one going to the end of the text (#732, #813).
+const NOTES = /<!--\s*factory-[\s\S]*?(?:-->|$)/gi;
+export const withoutNotes = (text) => { let s = String(text ?? ''); for (let prev = null; prev !== s;) { prev = s; s = s.replace(NOTES, ''); } return s; };
+
 // « Mise en production »: the label stays for now, since the projects' relays follow @stable and an older one knows
 // the request only by it; it goes once a stable relay reads the marker.
 export function productionRequest(pending, version) {
-  const list = pending.map((p) => `- ${p.title} (#${p.number})`).join('\n');
+  const list = pending.map((p) => `- ${withoutNotes(p.title).trim()} (#${p.number})`).join('\n');
   const body = `${PRODUCTION_MARKER}\nDemandé depuis le tableau de bord.\n\n${version ? `${versionLine(version)}\n\n` : ''}${list}`;
   return { title: version ? `Mise en production : version ${version}` : 'Mise en production', labels: ['factory:production'], body };
 }
 
 // « Déclarer stable »: no label; stable.yml knows the request by its marker and sets factory:release itself.
-export const stableRequest = (list) => ({ title: 'Déclarer stable', body: `${RELEASE_MARKER}\nDemandé depuis le tableau.\n\n${list}` });
+export const stableRequest = (list) => ({ title: 'Déclarer stable', body: `${RELEASE_MARKER}\nDemandé depuis le tableau.\n\n${withoutNotes(list)}` });
 
 // The project's site address, only when it is a web link: a `javascript:` (or any other) address is no site.
 export const siteLink = (...candidates) => candidates.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))?.trim() || '';

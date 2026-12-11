@@ -11,17 +11,24 @@ const keyOf = (owner, word) => {
   return memo.get(id);
 };
 
-// The lines of `text` that name a project whose key is in `keys`: [{ line, key }].
-export function namedProjects(text, owner, keys) {
+// A distinctive word of a followed project's name (hunt #813: one word of it in a test title, or its words in prose): its
+// key in lower case, or in its exact case for a word that is also an ordinary one in lower case.
+export const wordKey = (word, exact = false) => createHash('sha256').update(`word:${exact ? word : String(word).toLowerCase()}`).digest('hex').slice(0, 16);
+
+// The lines of `text` that name a project whose key is in `keys` (also written as two or three words, joined or
+// apart), or one of its distinctive words (`words`): [{ line, key }].
+export function namedProjects(text, owner, keys, words = new Set()) {
   const hits = [];
   String(text).split('\n').forEach((row, i) => {
     const seen = new Set();
-    for (const word of row.match(/[A-Za-z0-9._-]+/g) || []) {
-      for (const w of new Set([word, word.replace(/^[._-]+|[._-]+$/g, '')])) {
-        const key = w && keyOf(owner, w);
-        if (key && keys.has(key) && !seen.has(key)) { seen.add(key); hits.push({ line: i + 1, key }); }
-      }
-    }
+    const hit = (key) => { if (!seen.has(key)) { seen.add(key); hits.push({ line: i + 1, key }); } };
+    const all = (row.match(/[A-Za-z0-9._-]+/g) || []).map((w) => w.replace(/^[._-]+|[._-]+$/g, '')).filter(Boolean);
+    all.forEach((w, j) => {
+      const runs = [w, ...[2, 3].filter((n) => j + n <= all.length).flatMap((n) => { const r = all.slice(j, j + n); return [r.join('-'), r.join('')]; })];
+      for (const name of runs) { const key = keyOf(owner, name); if (keys.has(key)) hit(key); }
+      for (const key of [wordKey(w), wordKey(w, true)]) if (words.has(key)) hit(key);
+    });
+    for (const word of row.match(/[A-Za-z0-9._-]+/g) || []) { const key = keyOf(owner, word); if (keys.has(key)) hit(key); }
   });
   return hits;
 }

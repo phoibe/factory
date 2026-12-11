@@ -157,7 +157,7 @@ test('l\'ancien choix « Externe » s\'affiche « Sur mon accord », et un proje
   });
 });
 
-// Pulsar alignment: a project whose CHANGELOG has a « Non publié » section gives its version number at the click.
+// alignment of the followed projects: a project whose CHANGELOG has a « Non publié » section gives its version number at the click.
 const changelog = { 'docs/CHANGELOG.md': '# Changelog\n\n## [Non publié]\n\n- Ajout du mode sombre\n\n## [0.17.0] - 2026-11-01\n\n- Avant\n' };
 
 test('un projet versionné : la fenêtre demande le numéro de version, et la demande le porte', async () => {

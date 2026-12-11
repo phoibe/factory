@@ -709,6 +709,8 @@ jobs:
           path: project
           persist-credentials: false
       - name: Command from the default branch
+        # bash with pipefail (review #813): GitHub failing stops here, not later with a message about the project.
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -759,8 +761,8 @@ jobs:
   # scripts/smoke.mjs). A broken or empty preview goes back to the agent; then the report goes on as usual.
   # Opening it runs the project's own dependencies (Playwright from its node_modules): that job may only read, with
   # no credentials left behind; the result travels as an artifact to the job that writes.
-  # The wait for the preview: a few API reads, with the short jobs. Split from its opening (issue of 08/12 on Pulsar
-  # Wheel: the wait queued 30 to 50 min behind test suites, for a preview that was not there and opened nothing).
+  # The wait for the preview: a few API reads, with the short jobs. Split from its opening (08/12, on a followed
+  # project: the wait queued 30 to 50 min behind test suites, for a preview that was not there and opened nothing).
   preview-wait:
     needs: decide
     if: needs.decide.outputs.preview != ''

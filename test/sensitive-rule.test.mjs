@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { launchesPart } from '../scripts/relay/launches.mjs';
+import { namesFollowed } from './followed-names.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const common = ['agent/AGENT.md', ...readdirSync(new URL('../agent/stages', import.meta.url)).map((f) => `agent/stages/${f}`),
@@ -11,7 +12,7 @@ const common = ['agent/AGENT.md', ...readdirSync(new URL('../agent/stages', impo
   'scripts/lib/fabrication.mjs'];
 
 test('no common instruction names stock orders or a project', () => {
-  for (const f of common) assert.doesNotMatch(read(f), /bourse|pulsar/i, f);
+  for (const f of common) { assert.doesNotMatch(read(f), /bourse/i, f); assert.ok(!namesFollowed(read(f)), f); }
 });
 
 test('sensitive.md applies only to a sensitive project (its payload field) whose change touches money, orders or secrets', () => {

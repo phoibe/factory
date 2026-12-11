@@ -326,7 +326,7 @@ export function deliveryPart(ctx) {
     const deploy = Boolean(version && config.commands?.deploy);
     try {
       head = (await gh.getBranch(ref))?.object?.sha;
-      if (!head) throw new Error(`branche ${ref} introuvable`);
+      if (!head) throw new Error(`branche ${plainField(ref)} introuvable`);
       from = (await gh.getBranch(PROD_BRANCH).catch(() => null))?.object?.sha || null;
       // A host that publishes a branch: `production` moves forward to the released commit (created the first time).
       if (!deploy && (from || version)) { created = !from; await moveProduction(head); }
@@ -347,7 +347,7 @@ export function deliveryPart(ctx) {
       if (issueNumber) await gh.comment(issueNumber, say(`La suite complète est verte : je lance votre commande de déploiement pour la version ${version}. Je vous dis ici quand elle a fini.${tagged ? `\n\n${tagged}` : ''}`));
       return;
     }
-    const firstTime = created ? `\n\nLa branche « production » vient d'être créée : réglez votre hébergeur pour qu'il publie cette branche (et non plus « ${ref} »), sinon chaque fusion part en ligne sans votre accord.` : '';
+    const firstTime = created ? `\n\nLa branche « production » vient d'être créée : réglez votre hébergeur pour qu'il publie cette branche (et non plus « ${plainField(ref)} »), sinon chaque fusion part en ligne sans votre accord.` : '';
     const checking = config.checks?.liveCheck === true
       ? await checkLive(pending.at(-1).number, head, { release }).catch((e) => { log(`live check not started: ${e.message}`); return false; })
       : false;
@@ -462,7 +462,7 @@ export function deliveryPart(ctx) {
       const body = [AGENT_MARKER,
         `Après la mise en production${release.issue ? ` (#${release.issue})` : ''}, la version en ligne ne marchait plus : ${detail}${link}.`, '',
         legacy && release.from
-          ? `La factory n'a pas remis la version d'avant en ligne : la branche \`${ref}\` a avancé depuis la mise en production (elle est à \`${head}\`, la mise en production était \`${sha}\`), et la remettre en arrière effacerait ce qui a été livré depuis. Répare directement la version en ligne.`
+          ? `La factory n'a pas remis la version d'avant en ligne : la branche « ${plainField(ref)} » a avancé depuis la mise en production (elle est à \`${head}\`, la mise en production était \`${sha}\`), et la remettre en arrière effacerait ce qui a été livré depuis. Répare directement la version en ligne.`
           : "La factory n'a pas remis la version d'avant en ligne : le projet n'a pas de branche « production » qu'elle pourrait remettre en arrière. Répare directement la version en ligne.", '',
         `Les modifications parties sont : ${prs.map((n) => `#${n}`).join(', ') || 'aucune'}${release.from ? ` ; l'ancienne version en ligne était \`${release.from}\`` : ''}. Trouve ce qui casse la version en ligne, corrige-le, et vérifie la version déployée de ta PR avant de la rendre.`].join('\n');
       const bug = await gh.createIssue("Corriger la mise en production : le site en ligne ne marchait plus", body, [L.bug, L.urgent, L.kept]);
@@ -489,7 +489,7 @@ export function deliveryPart(ctx) {
 
   // After a merge, the live site is opened as soon as its new version is deployed (production job of relay.yml).
   // Only for a project its host deploys (Vercel, Netlify, GitHub Pages…): elsewhere there is nothing to open.
-  // A host that tells GitHub nothing (Vercel without deployments, as on yoldmewhen2) is still checked when the site's
+  // A host that tells GitHub nothing (Vercel without deployments, as on demo-app2) is still checked when the site's
   // address is known (siteUrl, or the repository's website) and the host builds the project (it comments the PRs).
   async function checkLive(prNumber, releasedSha = null, extra = {}) {
     const envs = ((await gh.recentDeployments?.().catch(() => null)) || []).map((d) => d.environment);
@@ -541,7 +541,7 @@ export function deliveryPart(ctx) {
       if (ok) return ok.environment_url || ok.target_url || config.siteUrl || null;
       const bad = statuses.find((s) => ['failure', 'error'].includes(s.state));
       if (!bad) return undefined;
-      const detail = String(bad.description || '').slice(0, 300);
+      const detail = plainField(bad.description).slice(0, 300); // the host's text, written by the project's own settings
       const runId = Number(/\/actions\/runs\/(\d+)/.exec(`${bad.log_url || ''} ${bad.target_url || ''}`)?.[1]) || null;
       return { failed: true, ...(detail ? { detail } : {}), ...(runId ? { runId } : {}) };
     };

@@ -261,7 +261,7 @@ export function keyClient(token, fetchImpl = fetch) {
       if (exp) { const t = Date.parse(exp.replace(' UTC', 'Z').replace(' ', 'T')); if (!Number.isNaN(t)) expires = new Date(t).toISOString(); }
       const batch = await res.json();
       out.push(...batch);
-      if (batch.length < 100) break;
+      if (!batch.length) break;
     }
     return { ok: true, status: 200, repos: out, expires };
   }

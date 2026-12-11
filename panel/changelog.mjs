@@ -1,4 +1,4 @@
-// A project's version number, given by the owner at « Mise en production » (Pulsar alignment): the changelog's
+// A project's version number, given by the owner at « Mise en production » (alignment of the followed projects): the changelog's
 // unreleased section becomes « [X.Y.Z] - date », and the factory tags that release. Shared by the panel (the field
 // of the dialog) and the relay (the cut, the tag, the notes). The number is always given, never deduced.
 
@@ -29,7 +29,7 @@ export function readChangelog(text) {
   const lines = text.split('\n');
   const at = lines.findIndex((l) => UNRELEASED.test(l));
   if (at < 0) return null;
-  // Any written line counts (bullet, « ### » subheading, paragraph: Pulsar Novae writes paragraphs, #540).
+  // Any written line counts (bullet, « ### » subheading, paragraph: Atlas Sud writes paragraphs, #540).
   let end = at + 1;
   while (end < lines.length && !/^## \[/.test(lines[end])) end++;
   const entries = writtenLines(lines.slice(at + 1, end).join('\n'));

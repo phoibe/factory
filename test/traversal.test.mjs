@@ -43,7 +43,7 @@ test('the board line gives the mean and the goal, and nothing without a delivere
   assert.equal(meanTraversal(state), 42);
   const line = traversalLine(state);
   assert.match(line.text, /42 min/);
-  assert.match(line.text, /30 min/);
+  assert.match(line.text, /30\u00a0min/); // never cut between the number and its unit (review #813)
   assert.equal(line.tone, 'warn');
   assert.equal(traversalLine({ entries: [{ issue: 1, minutes: 12 }] }).tone, 'ok');
   assert.equal(traversalLine(null), null);

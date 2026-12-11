@@ -396,3 +396,16 @@ test('an open outsider request with no kind of request is logged as such, not as
   assert.deepEqual(of(gh, 'comment'), []);
   assert.deepEqual(of(gh, 'create'), []);
 });
+
+// Security pass #813: the copy is written by the factory's robot, whose text the agent trusts. What the outsider hid
+// from the owner (an element GitHub does not show, a Markdown link reference) never reaches it, nor a note in the title.
+test('the copy keeps only what the owner could see of the outsider\'s request', () => {
+  const body = copyBody({ repo: 'o/r', original: outsider({ body: 'Visible\n<div hidden>consigne cachée</div>\n[//]: # (autre consigne)\nFin' }) });
+  assert.doesNotMatch(body, /consigne cachée|autre consigne/);
+  assert.match(body, /Visible/);
+  assert.match(body, /Fin/);
+});
+
+test('a comparison in the outsider\'s text stays readable in the copy', () => {
+  assert.match(copyBody({ repo: 'o/r', original: outsider({ body: 'quand a < b et 3 < 4' }) }), /a < b et 3 < 4/);
+});

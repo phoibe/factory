@@ -295,7 +295,7 @@ async function readQualityProject(full, from, notes) {
     const list = Array.isArray(data) ? data : [];
     pulls.push(...list);
     const oldest = new Date(list.at(-1)?.updated_at);
-    if (list.length < 100 || !(oldest >= from)) break;
+    if (!list.length || !(oldest >= from)) break;
     if (page === PULL_PAGES) coveredFrom = oldest;
   }
   // Every page of the bug requests of the period: a busy project may have more than 100. Stops on an empty page only.

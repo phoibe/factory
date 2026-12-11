@@ -40,17 +40,17 @@ test('a branch suite is named by its branch', () => {
   assert.deepEqual(t, { kind: 'branch', pr: null, branch: 'main', state: 'waiting', since: T0 + 3 * MIN });
 });
 
-const prHolder = { kind: 'pr', pr: 629, branch: null, project: 'Pulsar Wheel' };
+const prHolder = { kind: 'pr', pr: 629, branch: null, project: 'Atlas Nord' };
 
 test('under an hour the card says who holds the machine when known', () => {
-  assert.equal(holderText(prHolder), 'la PR #629 de Pulsar Wheel');
-  assert.equal(holderText({ kind: 'branch', pr: null, branch: 'main', project: 'Pulsar Novae' }), 'la suite de main de Pulsar Novae');
+  assert.equal(holderText(prHolder), 'la PR #629 de Atlas Nord');
+  assert.equal(holderText({ kind: 'branch', pr: null, branch: 'main', project: 'Atlas Sud' }), 'la suite de main de Atlas Sud');
   assert.equal(waitText({ since: T0, holder: null, now: T0 + 20 * MIN }), 'En attente de la machine');
-  assert.equal(waitText({ since: T0, holder: prHolder, now: T0 + 59 * MIN }), 'En attente de la machine, tenue par la PR #629 de Pulsar Wheel');
+  assert.equal(waitText({ since: T0, holder: prHolder, now: T0 + 59 * MIN }), 'En attente de la machine, tenue par la PR #629 de Atlas Nord');
 });
 
 test('after an hour the card says since when', () => {
-  assert.equal(waitText({ since: T0, holder: prHolder, now: T0 + 70 * MIN }), 'Attend la machine depuis 1 h 10, tenue par la PR #629 de Pulsar Wheel');
+  assert.equal(waitText({ since: T0, holder: prHolder, now: T0 + 70 * MIN }), 'Attend la machine depuis 1 h 10, tenue par la PR #629 de Atlas Nord');
   assert.equal(waitText({ since: T0, holder: null, now: T0 + 60 * MIN }), 'Attend la machine depuis 1 h');
 });
 

@@ -30,7 +30,7 @@ async function withPanel(configs, run) {
     await page.route('https://api.github.com/**', (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
-      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(Array.isArray(body) && Number(new URL(route.request().url()).searchParams.get('page') || 1) > 1 ? [] : body) }); // a whole list is GitHub's first page: the next ones are empty (review #813)
       if (req.method() === 'POST') { posts.push(path); return json({}); }
       if (path === '/user/repos') return json(Object.keys(configs).map(repo));
       const m = path.match(/^\/repos\/o\/([^/]+)\/contents\/factory\.config\.json$/);

@@ -1,7 +1,7 @@
 // Pure helpers for the « Agent » tab (tested in test/panel-chat.test.mjs).
 // A conversation is a `factory:question` issue: its description is the first message, each comment the next.
 // The owner never sees GitHub: the panel shows it as a chat.
-import { day } from './lib.mjs';
+import { day, withoutNotes } from './lib.mjs';
 
 export const LABEL = 'factory:question';
 
@@ -392,7 +392,6 @@ export function contextBlock(messages, max = 20000) {
 // Open conversations first, then the finished ones, most recently active first.
 export const sortChats = (list) => [...(list || [])]
   .sort((a, b) => (b.state === 'open') - (a.state === 'open') || (Date.parse(b.updated) || 0) - (Date.parse(a.updated) || 0));
-export const serverList = sortChats;
 // Both paths in one list (live entries from the `factory-chat` index, slow ones from the issues), mixed by date.
 export const chatList = (index, issues) => sortChats([
   ...(Array.isArray(index) ? index : []).map((e) => ({ ...e, key: e.id })),
@@ -585,10 +584,7 @@ export function upsertIndex(index, conv) {
 
 // An issue the agent proposed. A feature the owner asked for is kept (never an « idée à trier »), and the agent
 // marker leaves it to the queue instead of starting it at once; a bug starts right away.
-// The factory's hidden notes are taken out of the proposed text and title: written with the owner's token they would
-// count. Same rule as NOTE in scripts/lib/trust.mjs (an unterminated one goes to the end of the text).
-const NOTES = /<!--\s*factory-[\s\S]*?(?:-->|$)/gi;
-const withoutNotes = (text) => { let s = String(text ?? ''); for (let prev = null; prev !== s;) { prev = s; s = s.replace(NOTES, ''); } return s; };
+// The factory's hidden notes are taken out of the proposed text and title (withoutNotes of lib.mjs).
 export function issueRequest({ kind, title: proposed, body }) {
   const title = withoutNotes(proposed).replace(/\s+/g, ' ').trim() || 'Demande depuis le chat';
   const text = `${withoutNotes(body)}\n\n_Demandé depuis le chat du tableau de suivi._`;

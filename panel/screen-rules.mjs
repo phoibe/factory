@@ -362,11 +362,13 @@ async function saveRules(e) {
   try { await writeRules(); } finally { savingRules = false; }
 }
 async function writeRules() {
-  const projectDirty = JSON.stringify(app.current.config) !== app.current.saved;
-  const machineChanged = app.current.config.machine !== JSON.parse(app.current.saved || '{}').machine;
-  const wasMode = effectiveProduction(JSON.parse(app.current.saved || '{}'), app.current.delivery);
-  if (projectDirty) await writeProjectRules();
-  const released = projectDirty ? await call('productionModeChanged', wasMode, effectiveProduction(app.current.config, app.current.delivery)) : 0;
+  // The project whose rules are saved, even if the owner opens another one before GitHub answers (review #813).
+  const project = app.current;
+  const projectDirty = JSON.stringify(project.config) !== project.saved;
+  const machineChanged = project.config.machine !== JSON.parse(project.saved || '{}').machine;
+  const wasMode = effectiveProduction(JSON.parse(project.saved || '{}'), project.delivery);
+  if (projectDirty) await writeProjectRules(project);
+  const released = projectDirty ? await call('productionModeChanged', project, wasMode, effectiveProduction(project.config, project.delivery)) : 0;
   // The dev server check applies the change now instead of at its next run (15 minutes at most).
   if (machineChanged) {
     api(`/repos/${FACTORY_REPO}/actions/workflows/runners.yml/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main' }) }).catch(() => {});
@@ -375,12 +377,10 @@ async function writeRules() {
   call('drawSite');
   call('drawSub');
   // A new production mode: the line read for the former one hides at once and is read again (issue #397).
-  if (wasMode !== effectiveProduction(app.current.config, app.current.delivery)) { call('drawGap'); call('refreshGap', true).catch(() => {}); }
+  if (app.current === project && wasMode !== effectiveProduction(project.config, project.delivery)) { call('drawGap'); call('refreshGap', true).catch(() => {}); }
   toast(released ? `Paramètres enregistrés. ${released} modification${released > 1 ? 's' : ''} mise${released > 1 ? 's' : ''} en ligne.` : 'Paramètres enregistrés. Ils s\'appliquent dans une minute environ.');
 }
-async function writeProjectRules() {
-  // The project whose rules are saved, even if the owner opens another one before GitHub answers.
-  const project = app.current;
+async function writeProjectRules(project) {
   const fresh = await api(`/repos/${project.repo.full_name}/contents/factory.config.json`);
   if (!fresh) throw saidError('Les paramètres de ce projet ont disparu de GitHub\u00a0: rechargez la page.');
   // The file changed since it was loaded (the factory, or another device): keep those changes and apply only
@@ -390,13 +390,15 @@ async function writeProjectRules() {
     project.config = mergeConfig(JSON.parse(project.saved), project.config, theirs);
   }
   const body = JSON.stringify(project.config, null, 2) + '\n';
+  // What is written, not what is on screen when GitHub answers: a box ticked meanwhile stays « non enregistré » (review #813).
+  const written = JSON.stringify(project.config);
   const res = await api(`/repos/${project.repo.full_name}/contents/factory.config.json`, {
     method: 'PUT',
     body: JSON.stringify({ message: 'chore(factory): update rules from the panel', content: toBase64(body), sha: fresh.sha }),
   });
   const before = JSON.parse(project.saved || '{}').maxParallel;
   project.file = { ...res.content, content: toBase64(body) };
-  project.saved = JSON.stringify(project.config);
+  project.saved = written;
   // The next visit opens with these settings, and reads the file again (its push date is not known yet).
   call('settingsSaved', project);
   // More places: ask the factory to look at the queue now instead of at its next regular check.

@@ -33,7 +33,7 @@ const ACTIONS = {
   spec: 'Validez la spec',
   visual: 'Validez les captures',
   acceptance: 'Testez l\'aperçu',
-  blocked: "Débloquez l'agent",
+  blocked: 'Lisez la carte', // review #813: not « Bloqué », « Débloquez », « Débloquer » three times on one card
 };
 
 // The steps an item goes through. Bugs, general reviews and stack sheets have no questions and no spec.
@@ -108,7 +108,6 @@ export function waitsParts(waits, titles = new Map()) {
   });
   return parts;
 }
-export const waitsText = (waits, titles = new Map()) => waitsParts(waits, titles).map((p) => (typeof p === 'string' ? p : p.text)).join('');
 
 // The card's time line. `waitsMerged`: all its requests are in « Terminé », the factory is about to resume it.
 export const waitsEta = (c) => (c.waitsMerged ? 'Reprise imminente' : `Repart seule dès ${c.waits.length > 1 ? 'leur' : 'sa'} fusion`);
@@ -212,7 +211,6 @@ export function yesToAllRound(comments) {
   const last = [...(comments || [])].reverse().find((c) => !c?.untrusted && String(c?.body || '').includes(AGENT) && !notAMessage(String(c.body)));
   return last && YES_TO_ALL.test(String(last.body)) ? String(last.id ?? last.created_at ?? 'round') : null;
 }
-export const offersYesToAll = (comments) => yesToAllRound(comments) != null;
 
 // Issue #722: when the agent last handed the card back to the owner (ms): its last real message (a question, the spec,
 // its captures…), under the same rules as yesToAllRound. Null when there is none.

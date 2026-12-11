@@ -1,5 +1,5 @@
 // Merges one branch into another on GitHub, settling by itself a conflict that only touches the files the factory
-// writes into the project (Pulsar Novae #183, 2026-11-10: `.factory/` had moved on main through the factory's own syncs,
+// writes into the project (Atlas Sud #183, 2026-11-10: `.factory/` had moved on main through the factory's own syncs,
 // and on preprod through an agent PR that carried an older copy; « Mise en production » and the hourly « bring main
 // into preprod » both failed with a 409, the second one silently). Those files are regenerated from the factory
 // anyway: in a conflict the copy of the default branch wins. Any other conflict is left to people (thrown, with the

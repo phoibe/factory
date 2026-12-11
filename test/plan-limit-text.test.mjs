@@ -65,9 +65,9 @@ test('the roles of a family, in the order of the page: Réfléchir, Exécuter', 
 });
 
 test('another card hit by the same limit', () => {
-  assert.equal(otherCardMessage({ firstCard: { repo: 'phoibe/pulsar-wheel', issue: 12 }, repo: 'phoibe/factory' }),
+  assert.equal(otherCardMessage({ firstCard: { repo: 'phoibe/atlas-nord', issue: 12 }, repo: 'phoibe/factory' }),
     "Limite du forfait atteinte (signalée sur une autre carte) : j'ai arrêté cette tâche, elle reprendra avec les autres. Rien à faire de votre côté.");
-  assert.equal(otherCardMessage({ firstCard: { repo: 'phoibe/pulsar-wheel', issue: 12 }, repo: 'phoibe/pulsar-wheel' }),
+  assert.equal(otherCardMessage({ firstCard: { repo: 'phoibe/atlas-nord', issue: 12 }, repo: 'phoibe/atlas-nord' }),
     "Limite du forfait atteinte (voir la carte #12) : j'ai arrêté cette tâche, elle reprendra avec les autres. Rien à faire de votre côté.");
   assert.equal(otherCardMessage({ firstCard: null, repo: 'phoibe/factory' }),
     "Limite du forfait atteinte : j'ai arrêté cette tâche, elle reprendra avec les autres. Rien à faire de votre côté.");

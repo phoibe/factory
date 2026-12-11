@@ -157,16 +157,17 @@ async function saveGeneral(e) {
   savingGeneral = true;
   try {
     const machineChanged = general.machine !== JSON.parse(general.saved).machine;
+    const written = generalValue(); // a choice changed while GitHub saves stays « non enregistré » (review #813)
     await writeGeneral({
       machine: general.machine,
       models: Object.fromEntries(MODEL_ROLES.filter((r) => general.models[r.id] !== r.default).map((r) => [r.id, general.models[r.id]])),
       efforts: Object.fromEntries(MODEL_ROLES.filter((r) => general.efforts[r.id] !== r.effort).map((r) => [r.id, general.efforts[r.id]])),
     });
-    general.saved = generalValue();
+    general.saved = written;
     // The dev server check applies the change now instead of at its next run (15 minutes at most).
     if (machineChanged) api(`/repos/${FACTORY_REPO}/actions/workflows/runners.yml/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main' }) }).catch(() => {});
     renderGeneral();
-    if (app.current) call('renderRules');
+    if (app.current) call('renderRules'); // on screen now: whichever project is shown is redrawn
     toast(`Réglages généraux enregistrés : ils servent dès le prochain lancement.${machineChanged ? ' Le changement de machine s\'applique dans une minute environ.' : ''}`);
   } finally { savingGeneral = false; }
 }

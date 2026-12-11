@@ -100,11 +100,11 @@ test('sur téléphone, toucher le nom du projet ouvre la liste en plein écran ;
   });
 });
 
-// Issue #692: on a phone, the project's name in the switch button was always cut by 8 px (« Pulsarwh… »),
+// Issue #692: on a phone, the project's name in the switch button was always cut by 8 px (« Atlasnor… »),
 // and a very long name pushed the page sideways instead of ending with « … ».
 test('sur téléphone, le nom du projet s\'affiche en entier ; un nom trop long finit par « … » au bord de l\'écran sans faire déborder la page', async () => {
   const long = 'o/' + 'un-nom-de-projet-vraiment-tres-long-pour-un-telephone-xyz';
-  await withPanel({ repos: [...repos, 'o/Pulsarwheel', long], viewport: { width: 390, height: 800 } }, async ({ page, url }) => {
+  await withPanel({ repos: [...repos, 'o/Atlasnord', long], viewport: { width: 390, height: 800 } }, async ({ page, url }) => {
     const open = async (name) => {
       await page.evaluate((n) => localStorage.setItem('factory.project', n), name);
       await page.goto(url);
@@ -118,7 +118,7 @@ test('sur téléphone, le nom du projet s\'affiche en entier ; un nom trop long 
       });
     };
     await page.goto(url);
-    const short = await open('o/Pulsarwheel');
+    const short = await open('o/Atlasnord');
     assert.ok(short.scroll <= short.client, `short name not cut: ${JSON.stringify(short)}`);
     const cut = await open(long);
     assert.ok(cut.page <= 390, `page does not overflow: ${JSON.stringify(cut)}`);

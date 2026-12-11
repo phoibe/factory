@@ -9,5 +9,15 @@
     "4f72ae7b744d6c66",
     "695e35c1ebe0912c",
     "84aa29a413c2f7c8"
+  ],
+  "aboutWords": "Keys of distinctive words of their names (hunt #813), tools/project-names.mjs wordKey: SHA-256 of « word:<word> » in lower case, or in its exact case for a word that is ordinary in lower case. Never a word.",
+  "words": [
+    "d839167142717420",
+    "da285a5444dba88b",
+    "aa306c0e93924467",
+    "157637bd7be697ab",
+    "435cba13b43963dd",
+    "f91484038bf80d57",
+    "440c695d65f994d7"
   ]
 }

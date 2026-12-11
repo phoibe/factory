@@ -37,7 +37,7 @@ export function mockGitHub(page, issues, writes) {
   return page.route('https://api.github.com/**', async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
-    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(Array.isArray(body) && Number(new URL(route.request().url()).searchParams.get('page') || 1) > 1 ? [] : body) }); // a whole list is GitHub's first page: the next ones are empty (review #813)
     if (req.method() !== 'GET') {
       writes.push([req.method(), path, req.postDataJSON()]);
       const n = Number(/issues\/(\d+)/.exec(path)?.[1]);

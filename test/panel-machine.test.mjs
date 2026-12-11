@@ -58,7 +58,7 @@ const checked = (projects, extra = {}) => ({ key: 'ok', checkedAt: '2026-11-19T1
 const p = (name, extra = {}) => ({ name, hash: `h-${name}`, isPrivate: true, created: '2026-11-01T00:00:00Z', project: 'default', ...extra });
 
 test('a private project on the dev server, missing from a check made after its creation, is forgotten', () => {
-  assert.deepEqual(forgottenProjects({ status: checked({ 'h-seen': { reason: 'online' } }), general: 'dev-server', projects: [p('seen'), p('pulsar')], now: NOW }), ['pulsar']);
+  assert.deepEqual(forgottenProjects({ status: checked({ 'h-seen': { reason: 'online' } }), general: 'dev-server', projects: [p('seen'), p('atlas')], now: NOW }), ['atlas']);
 });
 
 test('public projects and projects set to GitHub are never forgotten', () => {
@@ -74,7 +74,7 @@ test('a project created after the last check is not forgotten yet', () => {
 });
 
 test('no recent check, no check at all, or a key problem: the usual alerts speak instead', () => {
-  const projects = [p('pulsar')];
+  const projects = [p('atlas')];
   assert.deepEqual(forgottenProjects({ status: checked({}, { checkedAt: '2026-11-19T08:00:00Z' }), general: 'dev-server', projects, now: NOW }), []);
   assert.deepEqual(forgottenProjects({ status: { key: 'ok', projects: {} }, general: 'dev-server', projects, now: NOW }), []);
   assert.deepEqual(forgottenProjects({ status: null, general: 'dev-server', projects, now: NOW }), []);
@@ -82,7 +82,7 @@ test('no recent check, no check at all, or a key problem: the usual alerts speak
 });
 
 test('the banner names every forgotten project', () => {
-  assert.equal(runnerAlertText(['pulsar']), "pulsar n'est pas vu par le serveur de dev : ses tâches consomment vos minutes GitHub.");
+  assert.equal(runnerAlertText(['atlas']), "atlas n'est pas vu par le serveur de dev : ses tâches consomment vos minutes GitHub.");
   assert.equal(runnerAlertText(['a', 'b', 'c']), "a, b et c ne sont pas vus par le serveur de dev : leurs tâches consomment vos minutes GitHub.");
   assert.equal(RUNNER_KEYS_URL, 'https://github.com/settings/personal-access-tokens');
 });

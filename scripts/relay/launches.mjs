@@ -59,7 +59,7 @@ export function launchesPart(ctx) {
       for (const n of targets) await gh.removeLabel(n, L.running);
       throw Object.assign(new Error(error), { transient: true });
     };
-    // Without its instructions the agent stops at once and says nothing on the card (Pulsar Novae #173: every sync
+    // Without its instructions the agent stops at once and says nothing on the card (Atlas Sud #173: every sync
     // had failed). Only a file known to be absent stops the run; a GitHub hiccup lets it go.
     if (gh.getContent && !(await gh.getContent('.factory/AGENT.md').catch(() => true))) {
       try { await gh.dispatch('factory-sync.yml', (await gh.getRepo())?.default_branch || 'main', {}); }
@@ -179,7 +179,7 @@ export function launchesPart(ctx) {
       const card = await gh.getIssue(issue || pr);
       const kept = readRelaunch(card?.body);
       if (!kept?.owner || sameLaunch(kept, { stage, pr })) await clearRelaunch(issue || pr, card, { followUp: true });
-    } catch (e) { if (isRateLimited(e)) throw e; log(`relaunch not cleared: ${e.message}`); }
+    } catch (e) { log(`relaunch not cleared: ${e.message}`); } // the agent is started: never a replay (review #813)
     await afterLaunch(then);
     return true;
   }
@@ -456,7 +456,7 @@ export function launchesPart(ctx) {
         const page = (await gh.listClosedPullsPage(pages + 1)) || [];
         pages += 1;
         addPulls(page);
-        if (page.length < 100) { pages = 5; break; }
+        if (!page.length) { pages = 5; break; } // an empty page only ends the list (a short one may be cut)
       }
     };
     // A 404 gives null (the request is gone), and so does a 410 (deleted); any other error throws and the card is

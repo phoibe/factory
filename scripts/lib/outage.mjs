@@ -28,7 +28,7 @@ export function writeOutage(body, state) {
 // Issue #792: one silent replay about 2 minutes later; then the stuck-card detector takes the card.
 export const OUTAGE_RETRY_MS = 2 * MIN;
 // A check the project says can only run on its own machine (exit code CANT_RUN_HERE), on a GitHub machine while that
-// machine is away (Pulsars, 2026-11-10): an outage too, told in its own words.
+// machine is away (heavy projects, 2026-11-10): an outage too, told in its own words.
 export const CANT_RUN_HERE = 75;
 
 // The owner's « réessaie » on a blocked or red card.

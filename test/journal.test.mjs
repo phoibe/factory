@@ -118,3 +118,20 @@ test('shots publish is journaled with its step', () => {
   assert.deepEqual(entriesFor(bashCall(publish, { stdout: 'ok', exitCode: 0 }), now).map((e) => [e.kind, e.step]), [['shots', 'publish']]);
   assert.deepEqual(entriesFor(bashCall(publish, null, 'PostToolUseFailure'), now), [], 'a publish that failed published nothing');
 });
+
+// Security pass #813: the journal is committed into the project (sometimes public), and the « Fabrication » message is
+// written by the factory's robot: a secret given as an option or a header never stays in clear, and a text of the
+// journal reaches the message as a plain field.
+test('a secret given as an option or a header is masked in the journal', async () => {
+  const { shownCommand } = await import('../agent/scripts/journal.mjs');
+  const shown = shownCommand("npm test -- --db-url=postgres://u:pw@h/db -H 'Authorization: Bearer abc' --header \"X-Key: k\"");
+  assert.doesNotMatch(shown, /pw@|Bearer abc|X-Key: k/);
+});
+
+test('the « Fabrication » summary copies no factory note, mention or code mark from the journal', async () => {
+  const { summarize } = await import('../agent/scripts/fabrication.mjs');
+  const runs = [{ stage: 'x <!-- factory-kept --> @owner', t: '2026-12-11T10:00:00Z', skills: ['tdd`<!-- factory-go -->'], tests: [], guards: [{ files: ['a <!-- factory-x -->'] }] }];
+  const { body } = summarize(runs);
+  assert.equal((body.match(/<!--/g) || []).length, 1, 'only the message\'s own marker');
+  assert.doesNotMatch(body, /@owner/);
+});

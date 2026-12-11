@@ -98,3 +98,13 @@ test('the wake-up workflow: dispatched only, actions: write only, on GitHub mach
   assert.match(text, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
   assert.match(text, /FACTORY_RUNNERS_TOKEN: \$\{\{ secrets\.FACTORY_RUNNERS_TOKEN \}\}/);
 });
+
+// Review #813: the key's list of projects failing on the network (no answer at all) still wakes the factory itself.
+test('a key list that throws still wakes the factory', async () => {
+  const calls = [];
+  const own = { repo: 'phoibe/factory', branch: 'main', request: async (method, path) => { calls.push(`${method} ${path}`); return {}; } };
+  const keyApi = { repos: async () => { throw new Error('fetch failed'); }, request: async () => ({}) };
+  const out = await wakeAll({ keyApi, own, log: () => {} });
+  assert.ok(calls.some((c) => c.startsWith('POST') && c.includes('dispatches')), calls.join('\n'));
+  assert.equal(out.woken, 1);
+});

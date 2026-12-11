@@ -36,7 +36,7 @@ const asContent = (data) => ({ content: Buffer.from(JSON.stringify(data)).toStri
 async function fakeGithub(route) {
   const url = new URL(route.request().url());
   const path = url.pathname;
-  const json = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(data) });
+  const json = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Array.isArray(data) && Number(new URL(route.request().url()).searchParams.get('page') || 1) > 1 ? [] : data) }); // a whole list is GitHub's first page: the next ones are empty (review #813)
   if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
   // A chat message never leaves (the network drops): it stays in the conversation, « Non envoyé » (issue #580).
   if (route.request().method() === 'POST' && /\/issues(\/\d+\/comments)?$/.test(path)) return route.abort('internetdisconnected');

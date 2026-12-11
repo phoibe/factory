@@ -271,7 +271,9 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     // The open cards of one label (issue #491): filtered from the one list of open issues, read once per run and then
     // only asked « changed? » (free when not), instead of one counted read per label. Other questions go to GitHub.
     listIssues: async (q) => {
-      const ask = () => request('GET', `/repos/{repo}/issues?${new URLSearchParams({ state: 'open', per_page: '100', ...q })}`);
+      // Every page (review #813), unless the caller reads them one by one itself (`page`).
+      const params = new URLSearchParams({ state: 'open', per_page: '100', ...q }); // one page: only with q.page, whose caller reads every page until an empty one
+      const ask = () => (q?.page ? request('GET', `/repos/{repo}/issues?${params}`) : paginate(`/repos/{repo}/issues?${params}`));
       if (!fromOpenList(q)) return ask();
       // Only when every open card fits on one page (the first page of listOpenIssues, same cached answer): a longer
       // list would cost several pages per read and could shift between them. Labels match whatever their case, like GitHub.
@@ -362,7 +364,7 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     createGitCommit: (message, tree, parents) => request('POST', '/repos/{repo}/git/commits', { message, tree, parents }),
     setPrBase: (n, base) => request('PATCH', `/repos/{repo}/pulls/${n}`, { base }),
     getCommit: (sha) => request('GET', `/repos/{repo}/git/commits/${sha}`),
-    // A release's tag (Pulsar alignment: « Mise en production » with a version number): read, then an annotated tag
+    // A release's tag (alignment of the followed projects: « Mise en production » with a version number): read, then an annotated tag
     // on the commit that went live, and its GitHub release with the CHANGELOG section as notes.
     getTagRef: (tag) => request('GET', `/repos/{repo}/git/ref/tags/${enc(tag)}`),
     createTagObject: (tag, message, sha) => request('POST', '/repos/{repo}/git/tags', { tag, message, object: sha, type: 'commit' }),

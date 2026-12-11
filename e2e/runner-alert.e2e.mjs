@@ -18,9 +18,9 @@ const settled = async (page, reads) => {
 };
 
 test('le bandeau orange nomme le projet oublié, et son bouton ouvre la page des clés GitHub', async () => {
-  await withPanel({ repos: ['o/r', 'o/pulsar'], factoryFiles: checked(H1) }, async ({ page, url }) => {
+  await withPanel({ repos: ['o/r', 'o/atlas'], factoryFiles: checked(H1) }, async ({ page, url }) => {
     await page.goto(url);
-    await banner(page).getByText("pulsar n'est pas vu par le serveur de dev : ses tâches consomment vos minutes GitHub.").waitFor();
+    await banner(page).getByText("atlas n'est pas vu par le serveur de dev : ses tâches consomment vos minutes GitHub.").waitFor();
     const link = banner(page).getByRole('link', { name: /Ajouter à la clé factory runners/ });
     assert.equal(await link.getAttribute('href'), 'https://github.com/settings/personal-access-tokens');
     await banner(page).getByText('Cliquez sur factory runners, cochez le projet, puis enregistrez.').waitFor();
@@ -28,19 +28,19 @@ test('le bandeau orange nomme le projet oublié, et son bouton ouvre la page des
 });
 
 test('plusieurs projets oubliés : un seul bandeau qui les nomme tous', async () => {
-  await withPanel({ repos: ['o/r', 'o/pulsar'], factoryFiles: checked() }, async ({ page, url }) => {
+  await withPanel({ repos: ['o/r', 'o/atlas'], factoryFiles: checked() }, async ({ page, url }) => {
     await page.goto(url);
-    await banner(page).getByText(/r et pulsar ne sont pas vus par le serveur de dev/).waitFor();
+    await banner(page).getByText(/r et atlas ne sont pas vus par le serveur de dev/).waitFor();
     assert.equal(await page.locator('#runner-alert').count(), 1);
   });
 });
 
 test("l'onglet du projet concerné porte le signal orange", async () => {
-  await withPanel({ repos: ['o/r', 'o/pulsar'], factoryFiles: checked(H1) }, async ({ page, url }) => {
+  await withPanel({ repos: ['o/r', 'o/atlas'], factoryFiles: checked(H1) }, async ({ page, url }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(url);
     const list = page.locator('#projects-list');
-    await list.locator('[data-repo="o/pulsar"]').getByRole('img', { name: 'Pas vu par le serveur de dev' }).waitFor();
+    await list.locator('[data-repo="o/atlas"]').getByRole('img', { name: 'Pas vu par le serveur de dev' }).waitFor();
     assert.equal(await list.locator('[data-repo="o/r"] .pwarn').count(), 0);
   });
 });
@@ -68,7 +68,7 @@ test('un projet public, ou réglé « machines GitHub », ne fait apparaître au
 });
 
 test('un projet coché dans la clé (présent dans le contrôle) ne fait apparaître aucun bandeau', async () => {
-  await withPanel({ repos: ['o/r', 'o/pulsar'], factoryFiles: checked(H1, H2) }, async ({ page, url, reads }) => {
+  await withPanel({ repos: ['o/r', 'o/atlas'], factoryFiles: checked(H1, H2) }, async ({ page, url, reads }) => {
     await page.goto(url);
     await settled(page, reads);
     assert.equal(await banner(page).isHidden(), true);
@@ -84,7 +84,7 @@ test("un projet tout neuf, créé après le dernier contrôle, n'est pas encore 
 });
 
 test('sur le téléphone, le bouton des projets porte le signal orange quand un autre projet est oublié', async () => {
-  await withPanel({ repos: ['o/r', 'o/pulsar'], viewport: { width: 390, height: 844 }, factoryFiles: checked(H1) }, async ({ page, url }) => {
+  await withPanel({ repos: ['o/r', 'o/atlas'], viewport: { width: 390, height: 844 }, factoryFiles: checked(H1) }, async ({ page, url }) => {
     await page.goto(url);
     await page.locator('#switch-dot.pdot-warn[aria-label="Un autre projet n\'est pas vu par le serveur de dev"]').waitFor();
   });

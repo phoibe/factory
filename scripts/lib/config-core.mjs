@@ -34,7 +34,7 @@ export function parseCommands(input, warnings = []) {
 
 const isPosInt = (v) => Number.isInteger(v) && v >= 1;
 
-// A project's own checks (issue: Pulsar alignment), set from the panel: a name, the command run in the project after
+// A project's own checks (issue: alignment of the followed projects), set from the panel: a name, the command run in the project after
 // the usual checks, and a switch. Empty for every project that declares none, and then left out of the settings.
 export const CHECKS_MINUTES = [5, 180];
 export const MAX_EXTRA_CHECKS = 10;
@@ -116,7 +116,7 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
     else warnings.push(`maxQuestions invalide (${JSON.stringify(input.maxQuestions)}), ${DEFAULTS.maxQuestions} utilisé`);
   }
   // How long the automatic checks may run before they are stopped (a stuck test). Longer for a project whose heavy
-  // checks queue on its own server (Pulsars: one heavy suite at a time).
+  // checks queue on its own server (heavy projects: one heavy suite at a time).
   if (input.checksMinutes !== undefined) {
     if (isPosInt(input.checksMinutes) && input.checksMinutes >= CHECKS_MINUTES[0] && input.checksMinutes <= CHECKS_MINUTES[1]) config.checksMinutes = input.checksMinutes;
     else warnings.push(`checksMinutes invalide (${JSON.stringify(input.checksMinutes)}), ${config.checksMinutes} utilisé`);

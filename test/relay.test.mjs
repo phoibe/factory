@@ -15,7 +15,7 @@ import { answerForPr, forwardedAnswer } from '../scripts/lib/answer.mjs';
 
 const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 
-// ---- « Mise en production » with a version number (Pulsar alignment) ----
+// ---- « Mise en production » with a version number (alignment of the followed projects) ----
 const CHANGELOG = ['# Changelog', '', '## [Non publié]', '', '- Ajout du mode sombre', '', '## [0.17.0] - 2026-11-01', '', '- Avant', ''].join('\n');
 function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = [], entries = {} } = {}) {
   const awaiting = [{ number: 11, title: 'Ajout du mode sombre', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
@@ -545,7 +545,7 @@ test('« nothing to test » is ignored when a screen changed', async () => {
   assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
 });
 
-// Pulsar Wheel publishes its own previews as GitHub deployments; one whose last word is a failure (« aperçu
+// Atlas Nord publishes its own previews as GitHub deployments; one whose last word is a failure (« aperçu
 // indisponible ») will never turn into a preview: the job no longer waits its full 5 minutes for it.
 test('a preview deployment that ended in failure stops the wait at once', async () => {
   for (const ended of ['failure', 'error', 'inactive']) {
@@ -943,7 +943,7 @@ test('a PR merged by hand also unsticks the PRs it put in conflict', async () =>
 });
 
 test('a « go » that ends the questions of a picked feature lets the next feature start in the same run', async () => {
-  // yoldmewhen2, 2026-11-06: #39 left its questions, 4 places were free, and #40 waited hours for the scheduled tick.
+  // demo-app2, 2026-11-06: #39 left its questions, 4 places were free, and #40 waited hours for the scheduled tick.
   const gh = fakeGh({ issues: [
     { number: 39, labels: [L.feature, L.autoPicked, L.specReview], created_at: '2026-01-01T00:00:00Z', user: { login: 'phoibe' } },
     { number: 40, labels: [L.feature], created_at: '2026-01-02T00:00:00Z', user: { login: 'phoibe' } },
@@ -971,7 +971,7 @@ test('a tick checks the queue once, not twice', async () => {
 });
 
 test('a PR merged by hand closes its issue at once, which frees its place', async () => {
-  // yoldmewhen2 #56, 2026-11-06: PR 59 merged by hand, #56 kept factory:building and held a place.
+  // demo-app2 #56, 2026-11-06: PR 59 merged by hand, #56 kept factory:building and held a place.
   const gh = fakeGh({
     issues: [{ number: 56, labels: [L.feature, L.building] }, { number: 59, labels: [L.checks], pull_request: {} }, { number: 60, labels: [L.feature, L.queued] }],
     prs: [{ number: 59, state: 'closed', merged_at: '2026-11-06T14:51:42Z', body: 'Closes #56', head: { sha: 'a' }, labels: [L.checks] }],
@@ -1357,7 +1357,7 @@ test('a dropped PR is closed with its issue, and the issue gives its place back'
   assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 22 && c[2] === L.visualReview));
 });
 
-// yoldmewhen2 issue #31: « tu peux donc fermer cette demande », the agent was refused the close and asked the owner.
+// demo-app2 issue #31: « tu peux donc fermer cette demande », the agent was refused the close and asked the owner.
 test('the agent asks with factory:close: at the end of its run the factory closes the issue and its PR', async () => {
   const gh = fakeGh({
     issues: [{ number: 31, labels: [L.feature, L.grilling, L.close] }],
@@ -1557,7 +1557,7 @@ test('a message in a request closed the usual way still says it is finished', as
   assert.ok(gh.calls.some((c) => c[0] === 'comment' && /déjà terminée/.test(c[2])));
 });
 
-// yoldmewhen2 #37: the factory:close rule was live in the relay, but the project's agent still read week-old instructions.
+// demo-app2 #37: the factory:close rule was live in the relay, but the project's agent still read week-old instructions.
 test('guard: a project whose agent instructions are behind the factory gets synced on the tick', async () => {
   const { syncFingerprint } = await import('../scripts/lib/fingerprint.mjs');
   const mine = syncFingerprint(new URL('..', import.meta.url).pathname);
@@ -1606,7 +1606,7 @@ test('after a merge, the live site is checked once the host deploys it (only for
   assert.ok(!none.calls.some((c) => c[0] === 'dispatch' && /prodCheck/.test(c[3]?.payload || '')));
 });
 
-test('a host that reports no deployment (Vercel on yoldmewhen2) is checked on the site address once it builds the PRs', async () => {
+test('a host that reports no deployment (Vercel on demo-app2) is checked on the site address once it builds the PRs', async () => {
   const mk = ({ homepage = 'https://app.example', siteUrl, vercel = true, deployments = [] } = {}) => {
     const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks], merge_commit_sha: 'm1' }], deployments, comments: { 10: vercel ? [{ user: { login: 'vercel[bot]' }, body: 'Ready' }] : [] } });
     gh.getRepo = async () => ({ default_branch: 'main', homepage });
@@ -2338,7 +2338,7 @@ test('the safety net counts any open undo of the delivery as under way, even one
 });
 
 test('any event brings a project whose agent instructions are behind the stable version up to date', async () => {
-  // yoldmewhen2, 2026-11-06: the sync only ran on a config change or the rare tick, so its agents kept old rules.
+  // demo-app2, 2026-11-06: the sync only ran on a config change or the rare tick, so its agents kept old rules.
   const { syncFingerprint } = await import('../scripts/lib/fingerprint.mjs');
   const synced = (fingerprint) => ({ content: Buffer.from(JSON.stringify({ fingerprint })).toString('base64') });
   const ev = { kind: 'issue', event: 'issue_comment', action: 'created', number: 7, labels: [L.feature, L.grilling], text: 'note', fromOwner: false, fromApp: true, fromAgent: true };
@@ -2411,7 +2411,7 @@ test('a failed lookup of the stack sheet (not a 404) opens no card', async () =>
 });
 
 // Issue #509 (owner, PR #512): describing the screen layouts is never started in every project by the factory itself.
-// Some projects take their design from a reference project (Pulsar Novae and Magnetar from Pulsar Wheel) and must not
+// Some projects take their design from a reference project (two projects from a third) and must not
 // write their own layouts over it: the owner asks for it, project by project.
 test('the factory never opens a layouts card by itself in a project whose design has no layouts (issue #509)', async () => {
   const { gh } = stackWorld({ files: ['DESIGN.md', 'STACK.md', 'PRODUCT.md', '.factory/stages/stack.md', '.factory/stages/layouts.md', '.factory/AGENT.md'] });
@@ -2962,7 +2962,7 @@ test('waits: a failed launch tells the owner once and leaves a normal block', as
 });
 
 test('green checks that end while the branch is being updated do not merge or block the card', async () => {
-  // pulsarwheel #382, 2026-11-08: the checks of « ok » finished 20 s after a conflict had sent the agent to update
+  // atlasnord #382, 2026-11-08: the checks of « ok » finished 20 s after a conflict had sent the agent to update
   // the branch. The report merged on the old code, GitHub refused (conflict) and the card was blocked for nothing.
   // (A bug here, so that green checks alone would merge.)
   const gh = fakeGh({
@@ -4084,7 +4084,7 @@ test('an « ok » on a PR merged days ago does not start its delivery again', as
 });
 
 // ---- Issue #615: the factory's own update must not land on main right after a numbered version ----
-// pulsarwheel, 2026-11-25: v0.20.0 tagged at 10:13:07 UTC on « Mise en production : #549, #550 » (31db394), then
+// atlasnord, 2026-11-25: v0.20.0 tagged at 10:13:07 UTC on « Mise en production : #549, #550 » (31db394), then
 // « chore(factory): sync skills and agent instructions » (adde823) pushed on main at 10:13:54 by the sync the very
 // same relay run had started. The project only puts online a version that is the tip of main: it refused.
 const behind = { content: Buffer.from(JSON.stringify({ fingerprint: 'old' })).toString('base64') };

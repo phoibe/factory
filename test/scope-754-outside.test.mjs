@@ -124,6 +124,7 @@ test("the wake-up's dispatch, sent through the real clients, is the tick every p
     const u = new URL(String(url));
     const method = init.method || 'GET';
     sent.push({ method, path: u.pathname + u.search, body: init.body ? JSON.parse(init.body) : null, auth: init.headers?.authorization });
+    if (u.pathname === '/user/repos' && u.searchParams.get('page') > '1') return json([]); // the empty page that ends the list
     if (u.pathname === '/user/repos') return json([{ id: 11, full_name: 'o/app', default_branch: 'trunk', private: true }, { id: 12, full_name: 'o/notes', default_branch: 'main', private: true }]);
     const m = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/factory\.yml\/(runs|dispatches)$/.exec(u.pathname);
     if (m && m[2] === 'dispatches' && method === 'POST') return m[1] in runsOf ? json(null, 204) : json({ message: 'Not Found' }, 404);

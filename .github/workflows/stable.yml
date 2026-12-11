@@ -40,10 +40,13 @@ jobs:
           N: ${{ github.event.issue.number }}
         # The REST call creates the label if the repository lacks it, and does not go through GraphQL.
         run: gh api "repos/${{ github.repository }}/issues/$N/labels" -f 'labels[]=factory:release'
+      # The tests install and run the dependencies: no token left in the checkout (security pass #813), the push
+      # step alone gets it.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -79,6 +82,8 @@ jobs:
           node scripts/stable.mjs notes > "$RUNNER_TEMP/notes.md"
           tag=$(node scripts/stable.mjs tag)
           git tag "$tag"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git config --local "http.https://github.com/.extraheader" "$auth"
           for i in 1 2 3 4; do { git push origin "$tag" || git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; } && break; [ $i = 4 ] && exit 1; echo "GitHub a refusé l'envoi, nouvel essai dans $((i*10)) s"; sleep $((i*10)); done
           for i in 1 2 3 4; do git push --force origin HEAD:refs/heads/stable && break; [ $i = 4 ] && exit 1; echo "GitHub a refusé l'envoi, nouvel essai dans $((i*10)) s"; sleep $((i*10)); done
           gh release create "$tag" --title "Version stable $tag" --notes-file "$RUNNER_TEMP/notes.md" --latest

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stepsFor, progress, laneFor, actionFor, moves, agoText, statusText, pollDelay, timeLine, stepName, PHASE_WORDS, isIdle, cardChanges, yoursList, offersYesToAll, yesToAllRound, relaunchWaits, planLimitWaits, agentQuiet, lastSign, QUIET_MINUTES } from '../panel/live.mjs';
+import { stepsFor, progress, laneFor, actionFor, moves, agoText, statusText, pollDelay, timeLine, stepName, PHASE_WORDS, isIdle, cardChanges, yoursList, yesToAllRound, relaunchWaits, planLimitWaits, agentQuiet, lastSign, QUIET_MINUTES } from '../panel/live.mjs';
+const offersYesToAll = (comments) => yesToAllRound(comments) != null;
 import { writeRelaunch } from '../panel/relaunch.mjs';
 import { all } from './panel-source.mjs';
 
@@ -186,7 +187,8 @@ test('a repeated-error hunt card has no questions and no spec, like a bug', asyn
 });
 
 // Issue #298: a card blocked only while it waits for another request's merge asks nothing of the owner.
-import { waitsText, waitsParts, handedBackAt, waitsEta, stillWaited } from '../panel/live.mjs';
+import { waitsParts, handedBackAt, waitsEta, stillWaited } from '../panel/live.mjs';
+const waitsText = (waits, titles = new Map()) => waitsParts(waits, titles).map((p) => (typeof p === 'string' ? p : p.text)).join('');
 test('a blocked card that waits for a merge sits in the queue lane, not in « À vous »', () => {
   const c = { labels: ['factory:feature', 'factory:building', 'factory:blocked'], column: 'blocked', waits: [12] };
   assert.equal(laneFor(c), 'queued');

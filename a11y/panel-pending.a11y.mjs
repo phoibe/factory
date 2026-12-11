@@ -29,7 +29,7 @@ test('a plate acted on leaves « À vous de jouer » for the waiting zone, and s
     const issues = [issue(1, ['factory:feature', 'factory:spec-review']), issue(2, ['factory:feature', 'factory:grilling'])];
     await page.route('https://api.github.com/**', (route) => {
       const path = new URL(route.request().url()).pathname;
-      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(Array.isArray(body) && Number(new URL(route.request().url()).searchParams.get('page') || 1) > 1 ? [] : body) }); // a whole list is GitHub's first page: the next ones are empty (review #813)
       if (path === '/user/repos') return json([{ full_name: 'o/r', name: 'r', owner: { login: 'o' }, private: true, html_url: 'http://x/o/r', homepage: '' }]);
       if (path.endsWith('/contents/factory.config.json')) return json({ content: Buffer.from('{}').toString('base64'), encoding: 'base64' });
       if (path.endsWith('/contents/PRODUCT.md')) return json({}, 404);
@@ -98,7 +98,7 @@ test('a waiting « go » card keeps a grey « go » that sends at the touch; a b
     const issues = [issue(1, ['factory:feature', 'factory:spec-review']), issue(3, ['factory:feature', 'factory:blocked'])];
     await page.route('https://api.github.com/**', (route) => {
       const path = new URL(route.request().url()).pathname;
-      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(Array.isArray(body) && Number(new URL(route.request().url()).searchParams.get('page') || 1) > 1 ? [] : body) }); // a whole list is GitHub's first page: the next ones are empty (review #813)
       // The top gauges ask for a reading on load (issue #651): not a write of the project.
       if (path === '/repos/phoibe/factory/actions/workflows/gauges.yml/dispatches') return route.fulfill({ status: 204 });
       if (route.request().method() === 'POST') { posted.push(path); return json({}); }

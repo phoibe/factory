@@ -2,7 +2,7 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, PROD_BUG_MARKER } from '../lib/labels.mjs';
-import { isGitHubDown } from '../lib/ratelimit.mjs';
+import { isGitHubDown, isRateLimited, MAX_PAUSE_MS } from '../lib/ratelimit.mjs';
 import { syncFingerprint } from '../lib/fingerprint.mjs';
 
 // The shots table written by `shots.mjs publish` links images on this branch: its presence proves captures were shown.
@@ -11,14 +11,15 @@ export const SHOTS_BRANCH = 'claude/factory-assets';
 // A step past its point of no return (the agent started, the PR merged) must not end its run on an error the tick
 // replays (scripts/relay.mjs retriedLater): the replay would start a second agent on a half-moved card, and a lost
 // report is never replayed after its merge (issue #732). Its writes are tried again in place when GitHub fails in
-// passing, then given up with a line in the log.
+// passing, then given up with a line in the log. GitHub's rate limit too (review #813): it ended the run on the
+// replayed step, and the replay started a second agent; its wait is spent here, up to a minute each time.
 export const IN_PLACE_RETRIES_MS = [5_000, 30_000];
 export async function inPlace({ sleep, log }, what, write) {
   for (let i = 0; ; i++) {
     try { return await write(); } catch (e) {
-      if (!isGitHubDown(e)) throw e;
+      if (!isGitHubDown(e) && !isRateLimited(e)) throw e;
       if (i >= IN_PLACE_RETRIES_MS.length) return log(`${what}: not done (${e.message})`);
-      await sleep(IN_PLACE_RETRIES_MS[i]);
+      await sleep(isRateLimited(e) ? Math.min(Math.max(e.waitMs || 0, IN_PLACE_RETRIES_MS[i]), MAX_PAUSE_MS) : IN_PLACE_RETRIES_MS[i]);
     }
   }
 }
@@ -114,9 +115,8 @@ export function redoOf(body) {
   const sha = /cherry-pick ([0-9a-f]{7,40})/.exec(text)?.[1] || null;
   return pr ? { pr, sha } : null;
 }
-// The deployments that are the live site (not a PR preview). Vercel names it « Production », or « Production – <its
-// project> » when the repository is linked to more than one Vercel project (yoldmewhen2's is « …-skyk »).
-export const isLiveEnv = (env) => /^(production(\s+[–—-]\s+\S.*)?|github-pages)$/i.test(String(env || '').trim());
+// The deployments that are the live site (not a PR preview): one rule with the panel.
+export { isLiveEnv } from '../../panel/production.mjs';
 // The issue a factory branch was made for (claude/issue-<n>-…), even when its PR forgot « Closes #n ».
 export const branchIssue = (pr) => Number(/^claude\/issue-(\d+)-/.exec(pr?.head?.ref || '')?.[1]) || null;
 // The issue a PR delivers: its « Closes #n », else the one its branch was made for.

@@ -217,7 +217,7 @@ export function stuckPart(ctx) {
         const quiet = ['owner', 'idle'].includes(phase0);
         const sig = stepSig({ issueLabels: card.issueLabels, prLabels: card.prLabels, pr: card.pr?.number, head: card.pr?.head?.sha });
         let entry = before[card.key];
-        const raw = (Number(card.issue?.comments) || 0) + (Number(card.pr?.comments) || 0);
+        const raw = (Number(card.issue?.comments) || 0) + (Number(card.pr?.comments) || 0); // raw count: only says when to read the thread again
         if (!entry || entry.sig !== sig) { state[card.key] = { sig, since: now(), ...(quiet ? { raw } : {}), ...(card.pr ? { pr: card.pr.number } : {}) }; continue; }
         // A card waiting for the owner moves when a message is written: GitHub's count of its messages (anyone's) only
         // says when to read them again; only a new message by a trusted author restarts its clock (an outsider's never).

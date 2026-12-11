@@ -78,6 +78,6 @@ export function examples(now) {
     { name: 'Heure de fin inconnue', text: planLimitMessage({ scope: 'model', family: 'fable', until: null, roles: ['think'], now }) },
     { name: 'Tous les moteurs', text: planLimitMessage({ scope: 'all', family: null, until, roles: [], now }) },
     { name: "Moteur de l'agent qui pilote", text: planLimitMessage({ scope: 'pilot', family: 'fable', until, roles: [], now }) },
-    { name: 'Autre carte touchée', text: otherCardMessage({ firstCard: { repo: 'phoibe/pulsar-wheel', issue: 12 }, repo: 'phoibe/factory' }) },
+    { name: 'Autre carte touchée', text: otherCardMessage({ firstCard: { repo: 'phoibe/atlas-nord', issue: 12 }, repo: 'phoibe/factory' }) },
   ];
 }

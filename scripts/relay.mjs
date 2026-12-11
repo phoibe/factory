@@ -34,10 +34,10 @@ import { agentEndPart } from './relay/agent-end.mjs';
 import { stuckPart } from './relay/stuck.mjs';
 import { contractPart } from './relay/contract.mjs';
 import { suitePart } from './relay/suite.mjs';
-import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
+import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes, plainField } from './relay/shared.mjs';
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
-export { LOCK_MINUTES, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, rateLimitHandled, redoOf, isLiveEnv, linkedIssue, vercelPreview, isDocFile } from './relay/shared.mjs';
+export { DELIVERY_MARKER, RATE_LIMIT_STEP, rateLimitHandled, linkedIssue, vercelPreview } from './relay/shared.mjs';
 import { eventFromPayload, strangerMessage, ignoredEvent } from './relay/events.mjs';
 export { eventFromPayload, strangerMessage, ignoredEvent };
 
@@ -48,15 +48,19 @@ export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now
   return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, answerSave, suiteReport: refilling(suiteReport), deployReport: refilling(deployReport), outputs };
 }
 
-// The smoke check's result file (smoke.mjs --out). A missing or broken file means the check could not run.
-function readResult(file) {
-  try { const r = JSON.parse(readFileSync(file, 'utf8')); if (['passed', 'failed', 'skipped'].includes(r.result)) return r; } catch { /* below */ }
+// The smoke check's result file (smoke.mjs --out). A missing or broken file means the check could not run. Written by a
+// job that runs the project's code: only its verdict and a plain detail are kept (review #813), never a PR or commit.
+export function readResult(file) {
+  try {
+    const r = JSON.parse(readFileSync(file, 'utf8'));
+    if (['passed', 'failed', 'skipped'].includes(r.result)) return { result: r.result, ...(r.detail ? { detail: plainField(r.detail).slice(0, 500) } : {}) };
+  } catch { /* below */ }
   return { result: 'skipped', detail: "la vérification n'a pas pu tourner" };
 }
 
 // The unstable checks the checks job found (its « flaky » output, a JSON list in hex): an unreadable value is none.
-function readFlaky(value) {
-  try { const list = JSON.parse(fromJobOutput(value) || '[]'); return Array.isArray(list) ? list.map(String) : []; } catch { return []; }
+export function readFlaky(value) {
+  try { const list = JSON.parse(fromJobOutput(value) || '[]'); return Array.isArray(list) ? list.map((x) => plainField(x).slice(0, 200)) : []; } catch { return []; }
 }
 
 // The check a dispatch asked for (decide's preview or production output, see lib/job-output.mjs).
@@ -178,7 +182,7 @@ async function main() {
     if (arg('deploy-failed') === 'true') {
       let failure = {};
       try { failure = JSON.parse(fromJobOutput(process.env.DEPLOY_FAILURE) || '{}') || {}; } catch { /* no details */ }
-      await withLock(gh.queueLock, () => relay.deployFailed({ pr: Number(check.pr), sha: check.sha, detail: failure.detail, runId: failure.runId, retried: Boolean(check.deployRetried), release: check.release || null }));
+      await withLock(gh.queueLock, () => relay.deployFailed({ pr: Number(check.pr), sha: check.sha, detail: failure.detail && plainField(failure.detail).slice(0, 500), runId: failure.runId, retried: Boolean(check.deployRetried), release: check.release || null }));
       return;
     }
     // Issue #370: a release reached the production job without any deployment ever observed (no site opened, no
@@ -199,8 +203,6 @@ async function main() {
     let deploy = {};
     try { deploy = JSON.parse(fromJobOutput(process.env.DEPLOY) || '{}') || {}; } catch { /* nothing to report */ }
     await withLock(gh.queueLock, () => relay.deployReport({ release: deploy.release, version: deploy.version, sha: deploy.sha, result: arg('result'), runId: process.env.GITHUB_RUN_ID }));
-  } else if (command === 'dequeue') {
-    await withLock(gh.queueLock, () => relay.dequeue());
   } else {
     throw new Error(`unknown command ${command}`);
   }

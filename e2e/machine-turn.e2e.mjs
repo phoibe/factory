@@ -6,7 +6,7 @@ import { withPanel, issue } from './fixture.mjs';
 import { repoKey } from '../panel/machine.mjs';
 
 const R = await repoKey(1); // o/r
-const W = await repoKey(2); // o/wheel
+const W = await repoKey(2); // o/nord
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
 const pull = (number, title, labels, body) => issue(number, title, labels, { body, pull_request: { url: 'x' }, html_url: `https://github.com/o/r/pull/${number}` });
 const PR = pull(12, 'Exporter en PDF', ['factory:feature', 'factory:checks'], 'Ajoute l\'export.\n\nCloses #5');
@@ -18,8 +18,8 @@ const step = (name, state, min) => (state === 'waiting'
   : { name, status: 'completed', conclusion: 'success', started_at: ago(min + 1), completed_at: ago(min) });
 const job = (turn) => ({ id: 1, status: 'in_progress', started_at: ago(200), steps: [{ name: 'Set up job', status: 'completed', conclusion: 'success' }, turn] });
 const run = (id, branch, turn) => ({ runs: [{ id, status: 'in_progress', head_branch: branch }], jobs: { [id]: [job(turn)] } });
-const repos = ['o/r', 'o/wheel'];
-const names = { 'o/wheel': 'Pulsar Wheel' };
+const repos = ['o/r', 'o/nord'];
+const names = { 'o/nord': 'Atlas Nord' };
 const statusOf = (page) => page.locator('.ticket[data-number="12"] .doing');
 const textOf = (page, sel) => page.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
 const waitText = (page, sel, test, timeout = 30_000) => page.waitForFunction(([s, src, flags]) => new RegExp(src, flags).test(document.querySelector(s)?.textContent ?? ''), [sel, test.source, test.flags], { timeout });
@@ -38,11 +38,11 @@ async function until(page, ok, timeout = 30_000) {
 }
 
 test('une carte dont le passage attend affiche « En attente de la machine » et qui la tient', async () => {
-  const actions = { 'o/r': run(7, 'claude/pdf', step('Machine turn (PR #12)', 'waiting', 5)), 'o/wheel': run(9, 'claude/x', step('Machine turn (PR #629)', 'holding', 3)) };
+  const actions = { 'o/r': run(7, 'claude/pdf', step('Machine turn (PR #12)', 'waiting', 5)), 'o/nord': run(9, 'claude/x', step('Machine turn (PR #629)', 'holding', 3)) };
   await withPanel({ repos, names, issues: [PR], actions, factoryFiles: { 'status.json': status({ [R]: onServer, [W]: onServer }) } }, async ({ page, url }) => {
     await page.goto(url);
     await statusOf(page).waitFor({ timeout: 30_000 });
-    await waitText(page, '.ticket[data-number="12"] .doing', /En attente de la machine, tenue par la PR #629 de Pulsar Wheel/);
+    await waitText(page, '.ticket[data-number="12"] .doing', /En attente de la machine, tenue par la PR #629 de Atlas Nord/);
     assert.equal(await page.locator('.lane-working .ticket[data-number="12"]').count(), 1);
     assert.equal(await page.locator('.lane-yours .ticket[data-number="12"], .you-card .ticket[data-number="12"]').count(), 0);
     assert.equal(await page.locator('.ticket[data-number="12"].blocked, .ticket[data-number="12"] .blocked-tag').count(), 0);
@@ -131,12 +131,12 @@ test('une suite de branche qui attend se voit au-dessus des colonnes', async () 
 // and may still wait for its turn: the card keeps saying so, not that its checks run on GitHub's machines.
 test('serveur presque plein : un passage déjà en file sur le serveur affiche toujours son attente et qui tient la machine', async () => {
   const full = { machine: 'github', reason: 'full' };
-  const actions = { 'o/r': run(7, 'claude/pdf', step('Machine turn (PR #12)', 'waiting', 5)), 'o/wheel': run(9, 'claude/x', step('Machine turn (PR #629)', 'holding', 3)) };
+  const actions = { 'o/r': run(7, 'claude/pdf', step('Machine turn (PR #12)', 'waiting', 5)), 'o/nord': run(9, 'claude/x', step('Machine turn (PR #629)', 'holding', 3)) };
   const st = { ...status({ [R]: full, [W]: full }), disk: { free: 4, low: true, full: true } };
   await withPanel({ repos, names, issues: [PR], actions, factoryFiles: { 'status.json': st } }, async ({ page, url }) => {
     await page.goto(url);
     await statusOf(page).waitFor({ timeout: 30_000 });
-    await waitText(page, '.ticket[data-number="12"] .doing', /En attente de la machine, tenue par la PR #629 de Pulsar Wheel/);
+    await waitText(page, '.ticket[data-number="12"] .doing', /En attente de la machine, tenue par la PR #629 de Atlas Nord/);
     assert.doesNotMatch(await textOf(page, '.ticket[data-number="12"]'), /machines GitHub/);
     // The banner still says the server is almost full.
     await page.locator('#disk-alert').getByText(/presque plein/).waitFor();

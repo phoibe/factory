@@ -60,7 +60,7 @@ export async function refreshRuns() {
         // A project GitHub no longer shows (404) counts no start, as before; it never stops the whole counter.
         const batch = (await cachedGet(`/repos/${p.repo.full_name}/issues/events?per_page=100&page=${page}`).catch((e) => { if (e.status === 404) return { data: [] }; throw e; })).data || [];
         events.push(...batch);
-        if (batch.length < 100 || Date.parse(batch.at(-1).created_at) < from) break;
+        if (!batch.length || Date.parse(batch.at(-1).created_at) < from) break;
       }
       return runsToday(events);
     });
@@ -230,13 +230,14 @@ const named = (pending) => changeTitles(pending, boardTitles());
 const awaitingOf = (repo, list) => (list || []).filter((i) => (i.labels || []).some((l) => (l.name || l) === AWAITING) && !wasSent(`${repo}#${i.number}`))
   .sort((a, b) => Date.parse(a.pull_request?.merged_at || a.closed_at || 0) - Date.parse(b.pull_request?.merged_at || b.closed_at || 0));
 export async function refreshRelease() {
-  const repo = app.current.repo.full_name;
-  if (effectiveProduction(app.current.config, app.current.delivery) !== 'approval') { release.pending = []; return drawRelease(); }
+  const project = app.current;
+  const repo = project.repo.full_name;
+  if (effectiveProduction(project.config, project.delivery) !== 'approval') { release.pending = []; return drawRelease(); }
   const res = await cachedGet(`/repos/${repo}/issues?state=closed&labels=${encodeURIComponent(AWAITING)}&per_page=100`); // one page: this list only names the changes; the relay releases every waiting one (listAwaiting reads all pages)
   if (app.current.repo.full_name !== repo) return;
   release.repo = repo;
   release.pending = awaitingOf(repo, res.data);
-  release.changelog = release.pending.length ? await versionedChangelog(repo, app.current.repo.default_branch || 'main') : null;
+  release.changelog = release.pending.length ? await versionedChangelog(repo, project.repo.default_branch || 'main') : null;
   if (app.current.repo.full_name !== repo) return;
   drawRelease();
 }
@@ -271,8 +272,7 @@ export function drawRelease() {
   btn.setAttribute('aria-disabled', String(b.disabled));
   btn.title = b.hint;
 }
-async function sendRelease(pending, version) {
-  const repo = app.current.repo.full_name;
+async function sendRelease(repo, pending, version) {
   await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify(productionRequest(named(pending), version)) });
   for (const p of pending) release.sent.set(`${repo}#${p.number}`, Date.now());
   release.pending = release.pending.filter((p) => !wasSent(`${repo}#${p.number}`));
@@ -316,7 +316,7 @@ $('release-confirm').addEventListener('click', async () => {
   btn.textContent = 'Envoi…';
   $('release-error').hidden = true;
   try {
-    await sendRelease(release.pending.slice(), version);
+    await sendRelease(app.current.repo.full_name, release.pending.slice(), version);
     $('release-dialog').close();
     toast('Mise en production lancée : suivez-la dans l\'onglet Suivi.');
   } catch (e) {
@@ -331,9 +331,10 @@ $('release-confirm').addEventListener('click', async () => {
 });
 // Switching to « sur mon accord » creates nothing: everything is merged into main and waits for its tag (issue #790).
 // Switching back to « automatique » sends what was waiting at once: otherwise it would stay stuck with no button.
-async function productionModeChanged(was, now) {
+// `project`: the project whose settings were saved, even if the owner opened another one meanwhile (review #813).
+async function productionModeChanged(project, was, now) {
   if (was === now) return 0;
-  const repo = app.current.repo.full_name;
+  const repo = project.repo.full_name;
   if (now === 'approval') {
     await refreshRelease().catch(() => {});
     return 0;
@@ -343,7 +344,7 @@ async function productionModeChanged(was, now) {
   const waiting = awaitingOf(repo, fresh || (release.repo === repo ? release.pending : []));
   let sent = 0;
   if (waiting.length) {
-    try { await sendRelease(waiting); sent = waiting.length; } catch { toast('Les modifications en attente n\'ont pas pu partir. Repassez en « sur mon accord » puis utilisez le bouton.'); }
+    try { await sendRelease(repo, waiting); sent = waiting.length; } catch { toast('Les modifications en attente n\'ont pas pu partir. Repassez en « sur mon accord » puis utilisez le bouton.'); }
   }
   drawRelease();
   return sent;

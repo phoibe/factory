@@ -55,7 +55,7 @@ test('every job that runs steps has a time limit', () => {
   assert.deepEqual(missing, []);
 });
 
-test('no one-line `run:` holds « #» after a space: YAML reads it as a comment and cuts the command (Wheel, 10/12/2026)', () => {
+test('no one-line `run:` holds « #» after a space: YAML reads it as a comment and cuts the command', () => {
   const files = readdirSync(new URL('../.github/workflows/', import.meta.url)).filter((f) => /\.ya?ml$/.test(f));
   assert.ok(files.length > 5, 'the workflows were found');
   for (const f of files) {
@@ -64,4 +64,17 @@ test('no one-line `run:` holds « #» after a space: YAML reads it as a comment 
       if (m) assert.doesNotMatch(m[1], /\s#/, `${f}:${i + 1}: put this command in a block scalar (run: |)`);
     });
   }
+});
+
+// Review #813: `gh api … | base64 -d > file` in GitHub's default shell has no pipefail: GitHub failing left an empty
+// file, and the step failed later with a message about the project instead. A step that pipes gh api says `shell: bash`.
+test('a step that pipes a gh api answer runs in bash with pipefail', () => {
+  const bad = [];
+  for (const f of readdirSync(new URL('../.github/workflows/', import.meta.url)).filter((x) => /\.ya?ml$/.test(x))) {
+    const text = readFileSync(new URL(`../.github/workflows/${f}`, import.meta.url), 'utf8');
+    for (const step of text.split(/\n(?=\s+- (?:name|uses|run|id):)/)) {
+      if (/gh api[^\n|]*\|/.test(step) && !/^\s+shell: bash\s*$/m.test(step)) bad.push(`${f}: ${step.split('\n')[0].trim()}`);
+    }
+  }
+  assert.deepEqual(bad, []);
 });

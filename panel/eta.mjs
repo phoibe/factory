@@ -277,24 +277,11 @@ export function humanMinutes(minutes) {
   return r ? `${h} h ${String(r).padStart(2, '0')}` : `${h} h`;
 }
 
-// One line about time, e.g. « entre 20 et 40 min avant l'étape suivante (hors vos réponses) ».
-export function etaText(e) {
-  const since = e.since !== null && e.since !== undefined ? ` depuis ${humanMinutes(e.since)}` : '';
-  if (e.status === 'queued') return `En file${since} : démarre dès qu'une place se libère`;
-  if (e.status === 'yours') return `Attend votre réponse${since} · ensuite ~${humanMinutes(e.total)} de travail jusqu'à la fin`;
-  if (e.overrun) return `Plus long que prévu · encore environ ${humanMinutes(e.next)} (hors vos réponses)`;
-  return `${rangeText(e.nextLow, e.nextHigh)} avant l'étape suivante (hors vos réponses)`;
-}
-
 // The card's first line, e.g. « Fonctionnalité · petite demande #12 » (issue #381). The size comes from the agent's
 // estimate (see parseEstimate); a PR carries none of its own, and a general review keeps its own route (no size).
 const SIZE_WORDS = { small: 'petite demande', large: 'grosse demande' };
 const SIZED = ['Fonctionnalité', 'Bug'];
-export function kindText(kind, isPr, number, size, issue) {
-  return kindParts(kind, isPr, number, size, issue).map((p) => (typeof p === 'string' ? p : p.size)).join('');
-}
-
-// The same line in pieces, the size apart ({ size }) so the card shows it as a tag that stands out (issue #381:
+// In pieces, the size apart ({ size }) so the card shows it as a tag that stands out (issue #381:
 // in plain grey text the owner could not spot it). A change also names the request it delivers, « · demande #622 »
 // (issue #714), so the owner finds a request by its number; a request card ignores `issue`.
 export function kindParts(kind, isPr, number, size, issue) {

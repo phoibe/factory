@@ -8,6 +8,7 @@ import { WAIT_LABELS, waitingCards, alertText, sendAlert, NOTIFIED_STATE } from 
 import { syncStep } from '../lib/outage.mjs';
 import { waitedFor } from '../lib/waits.mjs';
 import { isTickRun } from '../lib/tick.mjs';
+import { forwardedAnswer } from '../lib/answer.mjs';
 import { ownFingerprint, projectFingerprint, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
 
 // A decision whose job stopped while getting ready (GitHub down: the factory's code or Node not downloaded) never
@@ -303,7 +304,12 @@ export function watchPart(ctx) {
     const reviews = isPr ? ((await gh.listReviews(number)) || [])
       .filter((r) => r.user?.login === ownerLogin && r.body && !r.body.includes(AGENT_MARKER) && after(r.submitted_at))
       .map((r) => ({ at: r.submitted_at, body: r.body })) : [];
-    const all = [...comments, ...reviews].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    // The answers the panel wrote for this PR on its request (review #813): set aside like the PR's own messages.
+    const asked = isPr ? prIssue(await gh.getPr(number)) : null;
+    const forwarded = asked ? ((await gh.listComments(asked)) || [])
+      .filter((c) => c.user?.login === ownerLogin && after(c.created_at) && forwardedAnswer(c.body)?.pr === number)
+      .map((c) => ({ at: c.created_at, body: forwardedAnswer(c.body).text })) : [];
+    const all = [...comments, ...reviews, ...forwarded].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     return all.length ? all.map((m) => m.body).join('\n\n') : null;
   }
 

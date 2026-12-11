@@ -86,6 +86,21 @@ function fetchesThread(url) {
   const u = String(url || '').trim();
   return WEB_THREAD.test(u) || (API_HOST.test(u) && THREAD_ADDRESS.test(u));
 }
+// Security pass #813: the other ways around the lock. A GraphQL query that is not a mutation but hides its text (in a
+// here-document or a file); another program that fetches a thread's address or an issue's web page; a gh api call whose
+// address is a variable. A link written in a here-document (a PR's text) is not a fetch: those bodies are left out.
+const FETCHERS = /(?:^|[\s;&|(])(?:wget|curl|python3?|perl|ruby|lynx|w3m|aria2c|node\s+(?:-e|--eval|-p))\b|(?:^|[\s;&|(])https?(?=\s)/;
+const WEB_THREAD_ANYWHERE = /\bgithub\.com\/[^/\s'"]+\/[^/\s'"]+\/(?:issues|pull)\/\d+(?![\d])/i;
+function otherWays(raw, cmd, calls) {
+  if (/\bgh\s+api\s+graphql\b/.test(raw) && !/\bmutation\b/.test(raw) && (/\b(comments|reviews|reviewThreads|timelineItems)\b/.test(raw) || /query=@/.test(raw))) return true;
+  // The program and the address are looked for outside quoted texts (a link in a commit message or a PR's text is no
+  // fetch; a quoted address alone stays), except in an interpreter's script, whose text is quoted.
+  const bare = cmd.replace(/"[^"]*\s[^"]*"|'[^']*\s[^']*'/g, '""');
+  const where = /(?:^|[\s;&|(])(?:python3?|perl|ruby|node\s+(?:-e|--eval|-p))\b/.test(bare) ? cmd : bare;
+  if (FETCHERS.test(bare) && ((/api\.github\.com/i.test(where) && THREAD_ADDRESS.test(where.replace(/["']/g, ''))) || WEB_THREAD_ANYWHERE.test(where.replace(/api\.github\.com/gi, '')))) return true;
+  return calls.some((c) => /^gh\s+api\s+["']?\$/.test(c) && (!WRITES.test(c) || EXPLICIT_GET.test(c)));
+}
+
 export function readsThread(tool, input = {}) {
   const name = tool || '';
   if (name === 'WebFetch') return fetchesThread(input?.url);
@@ -98,6 +113,7 @@ export function readsThread(tool, input = {}) {
   if (ghCalls(cmd).some((c) => viewsThread.test(c))) return true;
   const calls = apiCalls(cmd).map((c) => withoutCurlFail(ownArgs(c)));
   if (calls.some((c) => /^gh\s+api\s+graphql\b/.test(c) && /\b(comments|reviews|reviewThreads|timelineItems)\b/.test(c) && !/\bmutation\b/.test(c))) return true;
+  if (otherWays(String(input?.command || ''), cmd, calls)) return true;
   // Quotes inside the address (`repos/"$REPO"/issues/'5'/comments`) are the shell's: the address is read without them.
   return calls.some((c) => /^(gh\s+api|curl)\b/.test(c) && !curlElsewhere(c) && THREAD_ADDRESS.test(c.replace(/["']/g, ''))
     && (!WRITES.test(c) || EXPLICIT_GET.test(c)));

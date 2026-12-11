@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Installs the factory into a project: enabled skills -> .claude/skills/<id>, agent instructions -> .factory/.
 // Usage: node scripts/sync.mjs <projectDir>
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveConfig, enabledSkills, parseRawConfig } from './lib/config.mjs';
@@ -84,7 +84,25 @@ const readJson = (p, fallback) => {
 };
 const safeId = (id) => typeof id === 'string' && /^[\w.-]+$/.test(id) && !/^\.+$/.test(id) && !id.includes('..');
 
+// Every place the sync writes, and each folder on the way: a link committed there would make the key runner delete or
+// write outside the project's checkout (security pass #813). The sync refuses instead.
+const WRITTEN = ['factory.config.json', '.claude/skills', '.claude/settings.json', '.claude/settings.local.json', '.factory/stages',
+  '.factory/scripts', '.factory/AGENT.md', '.factory/migrations.json', '.factory/installed-skills.json', '.factory/config.resolved.json',
+  '.factory/synced.json', '.github/ISSUE_TEMPLATE/feature.yml'];
+function refuseLinks(projectDir) {
+  for (const path of WRITTEN) {
+    const parts = path.split('/');
+    for (let i = 1; i <= parts.length; i++) {
+      const at = join(projectDir, ...parts.slice(0, i));
+      let link = false;
+      try { link = lstatSync(at).isSymbolicLink(); } catch { break; } // absent: nothing further down exists
+      if (link) throw new Error(`sync: ${parts.slice(0, i).join('/')} est un lien dans le projet : refusé, rien n'est écrit`);
+    }
+  }
+}
+
 export function sync({ projectDir, factoryDir = FACTORY_DIR }) {
+  refuseLinks(projectDir);
   const catalog = readJson(join(factoryDir, 'packs/catalog.json'));
   const configPath = join(projectDir, 'factory.config.json');
   const parsed = parseRawConfig(existsSync(configPath) ? readFileSync(configPath, 'utf8') : null);
