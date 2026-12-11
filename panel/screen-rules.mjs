@@ -7,6 +7,7 @@ import { advancedSummary, effectiveMachine, ADVANCED_KEY } from './settings.mjs'
 import { FACTORY_REPO, MACHINE_CHOICES, $, store, app, el, toast, copyButton, machineRadios, onReset, onUnsaved, selectTab, boardFirst, provide, call } from './common.mjs';
 import { api } from './github.mjs';
 import { suitesBox, refreshSuites } from './suites.mjs';
+import { contractBox, refreshContract } from './contract-box.mjs';
 
 provide('renderRules', renderRules);
 provide('machineSettings', () => machine.settings);
@@ -85,6 +86,7 @@ export async function loadMachine(project) {
   renderRules();
   if (!status.unreadable) showDisk(status.json);
   refreshSuites(project).catch(() => {}); // issue #783: drawn when read, never awaited
+  refreshContract(project).catch(() => {}); // issue #794: the same
 }
 
 // The banner of the dev server's free space, rebuilt only when its text changes (a screen reader does not hear it
@@ -301,7 +303,7 @@ export function renderRules() {
     el('p', { class: 'rules-more' }, el('button', { type: 'button', class: 'link-button', onclick: (e) => call('openGeneral', e.currentTarget).catch((err) => toast(errorText(err))) }, 'Changer le réglage de tous les projets')),
     engine, checks, commands, extras, packs);
   form.replaceChildren(
-    rulesSection('rules-project', `Ce projet : ${name}`, [production, site, stages, parallel, suitesBox(app.current), ...alert, advanced]),
+    rulesSection('rules-project', `Ce projet : ${name}`, [production, site, stages, parallel, suitesBox(app.current), contractBox(app.current), ...alert, advanced]),
     bar);
   for (const d of form.querySelectorAll('details[data-pack]')) if (open.has(d.dataset.pack)) d.open = true;
 }

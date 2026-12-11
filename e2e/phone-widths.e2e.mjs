@@ -125,6 +125,7 @@ export const SCREENS = [
     await tab(page, 'Paramètres').click();
     await page.locator('#stage-plan').waitFor();
     await page.locator('#suites-alert button').waitFor();
+    await page.locator('#contract-box button').waitFor();
   } },
   { name: 'Réglages généraux', files: ['screen-general.mjs'], open: general },
   { name: 'Consommation', files: ['screen-usage.mjs'], open: async (page, url) => {

@@ -124,6 +124,7 @@ async function refresh() {
     live.issues = issues.data.map((i) => ({ ...i, labels: i.labels.map((l) => l.name) }));
     $('issues-link').textContent = issuesLinkText(openIssueCount(live.issues));
     call('openIssuesRead'); // issue #783: « Paramètres » follows the suites' correction card
+    call('contractIssuesRead'); // issue #794: and the contract card
     // The cards show now; « Terminé » and their details (preview, session, estimate) come in below, in their place.
     if (!live.drawn || !live.synced || issues.changed || ev.changed) drawBoard();
     live.synced = true;
