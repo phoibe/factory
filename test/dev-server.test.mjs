@@ -826,13 +826,13 @@ describe('dev-server.sh', { concurrency: true }, () => {
   // Issue #798: a runner installed by hand (« <machine>-<project> ») beside runner 1 of an earlier version that wanted
   // two code runners. The hand-made one is the project's code runner: runner 1 is the one too many, and goes (unless
   // it runs a job), and the last message counts the runners really there.
-  async function handBesideRunnerOne({ busy = false } = {}) {
+  async function handBesideRunnerOne({ busy = false, handStatus = 'online' } = {}) {
     const first = await run(['phoibe/prive']);
     const dir = join(first.fake, 'elsewhere', 'actions-runner');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, '.runner'), '{\n  "agentName": "devbox-prive",\n  "gitHubUrl": "https://github.com/phoibe/prive"\n}\n');
     writeFileSync(join(dir, 'runsvc.sh'), '#!/usr/bin/env bash\n');
-    let list = first.runners + '77 devbox-prive self-hosted,Linux,X64,factory-dev online\n';
+    let list = first.runners + `77 devbox-prive self-hosted,Linux,X64,factory-dev ${handStatus}\n`;
     if (busy) list = list.replace(/^(\d+ devbox-prive-1 \S+ online)$/m, '$1 true');
     writeFileSync(join(first.fake, 'runners.txt'), list);
     const id = lineOf(first.runners, 'devbox-prive-1').split(' ')[0];
@@ -866,6 +866,22 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(again.code, 0, again.out);
     assert.deepEqual(names(again.runners), ['devbox-prive']);
     assert.match(again.out, /\b2 runners prêts\b/);
+  });
+
+  test('a runner installed by hand that is offline never pushes out runner 1, which works', async () => {
+    const { fake, id } = await handBesideRunnerOne({ handStatus: 'offline' });
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, new RegExp(`DELETE repos/phoibe/prive/actions/runners/${id}$`, 'm'));
+    assert.ok(existsSync(join(fake, 'runners', 'phoibe-prive-1')));
+    assert.deepEqual(names(r.runners), ['devbox-prive', 'devbox-prive-1']);
+  });
+
+  test('with nothing too many, no heading about runners too many is shown', async () => {
+    const first = await run(['phoibe/prive']);
+    const again = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(again.code, 0, again.out);
+    assert.doesNotMatch(again.out, /Runners en trop/);
   });
 
   // Issue #798: the old light runners (a full copy of the runner software each) go before the room is checked, and

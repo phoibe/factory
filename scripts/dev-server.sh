@@ -687,7 +687,7 @@ planned_dir() { exists "$1" || [[ $'\n'"$MADE"$'\n' == *$'\n'"$1"$'\n'* ]]; }
 # « add », « move » and « key-add » lines of this same plan (count_additions), so it counts exactly what the run adds.
 # GitHub's list and the folders change as the plan goes (runners pruned, added, removed) in local copies only.
 plan_runners() {
-  local RUNNER_LIST=$RUNNER_LIST MADE="" count=0 id name labels status busy dir n extras="" here hand low
+  local RUNNER_LIST=$RUNNER_LIST MADE="" count=0 id name labels status busy dir n extras="" here hand=0 low
   local tab='	'
   # Runners left by an install that failed halfway (offline, no folder here): deleted on GitHub first.
   while read -r id name <&3; do
@@ -719,6 +719,8 @@ EOF
     if [ -n "$n" ] && [ "$dir" = "$RUNNER_HOME/$SLUG-$n" ]; then
       extras="$extras$n$tab$id$tab$name$tab${busy:-false}$tab$dir
 "
+    elif [ "$status" = online ]; then
+      hand=$((hand + 1))
     fi
   done 3<<EOF
 $RUNNER_LIST
@@ -736,9 +738,8 @@ EOF
   # code runners than wanted (issue #798: one installed by hand beside runner 1 of a version that wanted two): a
   # runner installed by hand is never removed, so the numbered ones are the ones too many. One busy with a job is
   # left alone, so that no work is cut off.
-  # The runners installed by hand take their places first: of the numbered ones within 1 to $WANTED, the highest that
-  # do not fit beside them are the ones too many.
-  hand=$((count - $(printf '%s' "$extras" | grep -c . || true)))
+  # The runners installed by hand that GitHub sees online take their places first (one offline never pushes out a
+  # working runner): of the numbered ones within 1 to $WANTED, the highest that do not fit beside them are too many.
   low=$(printf '%s' "$extras" | awk -F"$tab" -v w="$WANTED" '$1 <= w { n++ } END { printf "%d", n }')
   [ "$hand" -lt "$WANTED" ] || hand=$WANTED
   low=$((low - (WANTED - hand)))
@@ -1472,6 +1473,7 @@ drop_family_extras() {
     own_family "$name" || continue
     case " $wanted " in *" $name "*) continue ;; esac
     dir=$(local_dir "$name")
+    extras_heading
     if [ -z "$dir" ]; then
       warn "Runner en trop $name pas sur ce serveur : je le laisse chez GitHub"
       continue
@@ -1492,20 +1494,30 @@ EOF
 # project's other runners of the key family. Nothing is added here; one busy with a job stays until the next run.
 drop_extras() {
   local action a b c
-  say "Runners en trop de $REPO"
+  EXTRAS_SAID=0
   RUNNER_LIST=$(list_runners)
   # The plan comes on fd 3: the commands inside the loop keep the terminal as their input.
   while IFS='	' read -r action a b c <&3; do
     case "$action" in
-      prune) gh api -X DELETE "repos/$REPO/actions/runners/$a" >/dev/null
+      prune) extras_heading; gh api -X DELETE "repos/$REPO/actions/runners/$a" >/dev/null
              warn "Runner $b retiré chez GitHub : hors ligne, il n'avait plus de dossier sur ce serveur"; CHANGED=1 ;;
-      drop) remove_runner "$a" "$b" "$c" "Runner en trop $b retiré (un seul runner de code par projet)" ;;
+      drop) extras_heading; remove_runner "$a" "$b" "$c" "Runner en trop $b retiré (un seul runner de code par projet)" ;;
     esac
   done 3<<EOF
 $(plan_runners)
 EOF
   RUNNER_LIST=$(list_runners)
   drop_family_extras
+  EXTRAS_SAID=1
+}
+
+# The heading of drop_extras, shown once and only when it has something to say (EXTRAS_SAID: 1 once shown, and after
+# drop_extras, so that drop_family_extras says nothing more under another heading).
+EXTRAS_SAID=1
+extras_heading() {
+  [ "$EXTRAS_SAID" = 1 ] && return 0
+  say "Runners en trop de $REPO"
+  EXTRAS_SAID=1
 }
 
 # The number of this project's runners that are on this server now (GitHub's list as it is, each with its folder
