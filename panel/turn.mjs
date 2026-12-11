@@ -46,15 +46,8 @@ export function waitText({ since, holder, now }) {
   return minutes < 60 ? `En attente de la machine${by}` : `Attend la machine depuis ${humanMinutes(minutes)}${by}`;
 }
 
-// The board line of a branch suite waiting for the machine; by day the PR go first.
-export function branchWaitText({ branch, since, now, night }) {
-  const line = `La suite de ${branch} attend la machine depuis ${humanMinutes((now - since) / MIN)}`;
-  return night ? line : `${line} : les PR passent d'abord`;
+// The board line of a branch suite waiting for the machine (arrival order at any hour, issue #792).
+export function branchWaitText({ branch, since, now }) {
+  return `La suite de ${branch} attend la machine depuis ${humanMinutes((now - since) / MIN)}`;
 }
 
-// Same rule as agent/scripts/machine-turn.mjs (duplicated on purpose: the command is copied alone into projects):
-// the Paris hour is in [from, to), a window that may cross midnight.
-export function isNight(date, { from, to }) {
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Paris' }).format(date));
-  return from < to ? hour >= from && hour < to : hour >= from || hour < to;
-}

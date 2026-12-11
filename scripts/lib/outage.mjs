@@ -25,28 +25,13 @@ export function writeOutage(body, state) {
   return state ? `${clean}\n\n${OUTAGE_MARKER} ${JSON.stringify(state)} -->` : clean;
 }
 
-// Silent retries after about 2 then 10 minutes, then one every 30 minutes; blocked after 3 hours (owner's rules).
-export const OUTAGE_RETRIES_MS = [2 * MIN, 10 * MIN];
-export const OUTAGE_SLOW_MS = 30 * MIN;
-export const OUTAGE_GIVE_UP_MS = 3 * HOUR;
-export const OUTAGE_TOLD = "GitHub ou le réseau a un problème en ce moment, je réessaie plus tard, rien à faire de votre côté.";
+// Issue #792: one silent replay about 2 minutes later; then the stuck-card detector takes the card.
+export const OUTAGE_RETRY_MS = 2 * MIN;
 // A check the project says can only run on its own machine (exit code CANT_RUN_HERE), on a GitHub machine while that
 // machine is away (Pulsars, 2026-11-10): an outage too, told in its own words.
 export const CANT_RUN_HERE = 75;
-export const SERVER_TOLD = "Votre serveur de développement est déconnecté, et certains contrôles ne tournent que là. Je les relance quand il revient, rien à faire de votre côté.";
 
-// What to do after checks that failed on an outage. `state.tries` counts the retries already started; a state for
-// another commit is ignored (new code, new schedule). `retryInMs`: the retry the report starts itself, shortly.
-export function outageStep(state, { sha, now }) {
-  const s = state && state.sha === sha ? { ...state } : { sha, since: now, tries: 0 };
-  if (now - s.since >= OUTAGE_GIVE_UP_MS) return { state: { ...s, next: null, blocked: true }, action: 'block', retryInMs: null, tell: false };
-  if (s.tries === 0) return { state: { ...s, next: null }, action: 'wait', retryInMs: OUTAGE_RETRIES_MS[0], tell: false };
-  if (s.tries < OUTAGE_RETRIES_MS.length) return { state: { ...s, next: now + OUTAGE_RETRIES_MS[s.tries] }, action: 'wait', retryInMs: null, tell: false };
-  const tell = !s.told;
-  return { state: { ...s, next: now + OUTAGE_SLOW_MS, told: true }, action: 'wait', retryInMs: null, tell };
-}
-
-// The owner's « réessaie » on a card the outage blocked.
+// The owner's « réessaie » on a blocked or red card.
 export const isRetry = (text) => /\b(r[ée]essa(ie|yer?|yez)|relance[rz]?|retry)\b/i.test(String(text || '').normalize('NFC'));
 
 // A project's update to the factory's version: retries spaced out (5 min, 30 min, 2 h, then daily) and one alert after

@@ -40,9 +40,11 @@ export const checksJobMinutes = (minutes) => Math.min(2 * (Number(minutes) || 30
 // Just under that backstop: a cancelled run that lasted this long hit it (a hung step) and was not replaced by a newer
 // run. A pass stopped by its own step limit is reported by the checks job itself (output « timedout »).
 export const checksTimeoutMs = (minutes) => (checksJobMinutes(minutes) - 2) * 60_000;
-// Issue #740: on the dev server a checks pass first waits for the machine (one pass at a time for all projects), up to
-// this long; then it gives up and says so (`transient=machine`), and the relay starts it again MACHINE_RETRY_MS later.
-export const MACHINE_WAIT_MAX_MINUTES = 360;
+// Issue #740: on the dev server a checks pass first waits for the machine (one pass at a time for all projects, in
+// arrival order, issue #792). It never gives up: waiting is not a failure. Only this backstop of the job stops a wait
+// that never ends (a pass killed while waiting reports `transient=machine`, and the relay starts it again
+// MACHINE_RETRY_MS later, never red).
+export const MACHINE_LINE_MINUTES = 1440;
 export const MACHINE_RETRY_MS = 2 * 60_000;
 // The checks job's step that waits for the dev server, named `Machine turn (PR #<n>)` in relay.yml (the same constant
 // as TURN_STEP in panel/turn.mjs, which reads it too): it carries the job's PR, also for a run dispatched on main.
@@ -50,7 +52,7 @@ export const TURN_STEP = 'Machine turn';
 export const turnStepName = (pr) => `${TURN_STEP} (PR #${pr})`;
 // The checks job's backstop when it may wait for the machine: the wait comes on top of its passes. Only used on the dev
 // server, where GitHub's 360-minute cap on its own machines does not apply.
-export const checksWaitJobMinutes = (minutes) => checksJobMinutes(minutes) + MACHINE_WAIT_MAX_MINUTES + 10;
+export const checksWaitJobMinutes = (minutes) => checksJobMinutes(minutes) + MACHINE_LINE_MINUTES + 10;
 // When the run's checks job ended (ms), from GitHub's list of the run's jobs; null when unknown. Called from a reusable
 // workflow, its name carries the caller's prefix (« relay / checks »).
 export function checksEndedAt(jobs) {
@@ -80,9 +82,6 @@ export const MAX_BRANCH_UPDATES = 2;
 export const updateMark = (sha) => `<!-- factory-update-sha:${sha || ''} -->`;
 export const branchUpdates = (comments, sha) => (comments || [])
   .filter((c) => (c.body || '').includes(UPDATE_BRANCH_MARKER) && Boolean(sha) && (c.body || '').includes(updateMark(sha))).length;
-// A building card with no agent, no PR and no question for this long is stuck: the guard relaunches it once.
-export const IDLE_MINUTES = 30;
-export const HEAL_MARKER = '<!-- factory-heal -->';
 // Name of the step relay.yml fails when GitHub's rate limit stopped the relay: the next tick re-runs that run.
 export const RATE_LIMIT_STEP = 'Rate limited: retried at the next tick';
 export const MAX_RATE_LIMIT_ATTEMPTS = 3;
@@ -91,10 +90,8 @@ export const MAX_RATE_LIMIT_ATTEMPTS = 3;
 // line, no hidden note, no mention, no code span (#783, #790).
 export const plainField = (value) => String(value ?? '').replace(/\s+/g, ' ').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/`/g, "'").replace(/@/g, '').trim();
-export const rateLimitHandled = (command) => ['decide', 'release', 'report', 'docs-save', 'answer-save', 'suite-report', 'deploy-report'].includes(command);
-// A retry of checks that hit an outage, started but never reported (the run was lost): the tick starts it again then.
-// Longer than the checks job's default backstop (70 minutes, see checksJobMinutes).
-export const OUTAGE_LOST_MS = 80 * 60_000;
+export const rateLimitHandled = (command) => ['decide', 'release', 'report', 'preview-report', 'docs-save', 'answer-save', 'suite-report', 'deploy-report'].includes(command);
+export { OUTAGE_RETRY_MS } from '../lib/outage.mjs';
 // Saved at the end of a request's description when the agent closes it by itself: the step to resume and its PRs.
 export const REOPEN_MARKER = '<!-- factory-reopen';
 export const REOPEN_LABELS = [L.grilling, L.specReview, L.queued, L.building, L.resumeQueued, L.autoGo];
@@ -108,9 +105,6 @@ export const CLOSE_STATE = { [L.alreadyDone]: 'completed', [L.duplicate]: 'dupli
 export const REVERT_REDO = '<!-- factory-revert-redo #';
 // On a « Remettre en ligne » card: the delivery it redoes (issue #227). Older cards only say it in their text.
 export const REDO_OF = '<!-- factory-redo-of #';
-export const RECHECK_MARKER = '<!-- factory-redo-recheck ';
-export const REDO_STUCK_MS = 60 * 60_000;
-export const STILL_LIVE = '**Mise à jour de la factory :**';
 export function redoOf(body) {
   const text = String(body || '');
   if (!text.includes(PROD_BUG_MARKER)) return null;

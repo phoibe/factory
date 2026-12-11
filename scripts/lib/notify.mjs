@@ -2,7 +2,10 @@
 import { L } from './labels.mjs';
 import { readRelaunch } from './relaunch.mjs';
 
+// Before issue #792 each alert also left « 🔔 Une alerte a été envoyée » on the card (this note): the panel still hides
+// those old messages. The keys of the alerts sent now live in the factory state NOTIFIED_STATE.
 export const NOTIFIED_MARKER = '<!-- factory-notified -->';
+export const NOTIFIED_STATE = 'notified';
 const NTFY_URL = 'https://ntfy.sh';
 
 // What each waiting label asks of the owner. Nothing else ever triggers an alert.
@@ -56,7 +59,3 @@ export async function sendAlert({ topic, message, click, title = 'Factory', fetc
     return false;
   }
 }
-
-// The keys of the waits already announced on a card, read from its hidden comment.
-export const notifiedKeys = (body) => (/<!-- keys:([^>]*)-->/.exec(body || '')?.[1] || '').split(',').map((k) => k.trim()).filter(Boolean);
-export const notifiedComment = (keys) => `${NOTIFIED_MARKER}\n<!-- factory-agent -->\n<!-- keys:${keys.join(',')}-->\n🔔 Une alerte a été envoyée sur votre téléphone.`;

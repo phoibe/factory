@@ -2,7 +2,6 @@
 import { COLUMNS, columnFor } from './lib.mjs';
 import { humanMinutes, rangeText } from './eta.mjs';
 import { readRelaunch } from './relaunch.mjs';
-import { retriedState, frozenLine } from './frozen.mjs';
 
 // Issue #383: the card's launch failed for a moment and the factory starts it again by itself. An answered blocked card
 // counts too; only a launch given up after 3 hours (or refused by a setting) waits for the owner. A card set aside by
@@ -19,18 +18,6 @@ export function planLimitWaits(item) {
   if (!(item.labels || []).includes('factory:relaunch')) return null;
   const state = readRelaunch(item.body);
   return state?.planLimit ? state : null;
-}
-
-// Issue #754: « Relancée automatiquement à 21h43 (essai 2 sur 3) », the card line of a stage the guard started again,
-// or null. Only on a card at work (lane « working ») or a release, never while an agent works on it. A PR's note counts
-// only for the commit it names: `head` is the PR's current head sha (null while unknown: no line rather than a stale one,
-// as after a new commit). A release card is a request, with no head to compare.
-export function retriedLine(item, { lane, running, head, timeZone } = {}) {
-  if (running || (lane !== 'working' && item.column !== 'release')) return null;
-  const state = retriedState(item.body);
-  if (!state) return null;
-  if (item.pull_request && (!head || (state.sha ?? state.check?.sha) !== head)) return null;
-  return frozenLine(state, timeZone);
 }
 
 const STEPS = [

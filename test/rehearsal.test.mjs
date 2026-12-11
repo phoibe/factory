@@ -195,26 +195,29 @@ test('rehearsal: an agent session that vanishes is caught by the guard and the c
   const n = await w.owner.openIssue({ title: 'Fragile', labels: [L.feature] });
   await w.owner.say(n, 'go');
   assert.ok(w.labels(n).includes(L.running), 'the dead session never released its lock');
-  await w.wait(160); // past the lock's time limit
+  await w.wait(80); // an hour unmoved: the stuck-card detector releases the lock and relaunches it (issue #792)
   assert.equal(w.stages().filter((s) => s === 'build').length, 2, 'relaunched once');
   assert.equal(w.fires.at(-1).relaunch, true);
   healthy(w);
 });
 
-test('rehearsal: a build that ends without a PR or a question is relaunched, then set aside with one message', async () => {
-  const w = createWorld({ config: base, agent: { build: () => {} } });
+// Issue #792: relaunched once by the stuck-card detector an hour later, then red 15 minutes after, with one alert and
+// no message on the card.
+test('rehearsal: a build that ends without a PR or a question is relaunched once, then turns red with one alert', async () => {
+  const w = createWorld({ config: base, ntfy: true, agent: { build: () => {} } });
   const n = await w.owner.openIssue({ title: 'Muet', labels: [L.feature] });
   await w.owner.say(n, 'go');
-  await w.wait(35);
+  await w.wait(70);
   assert.equal(w.stages().filter((s) => s === 'build').length, 2);
-  await w.wait(35);
+  await w.wait(30);
   assert.equal(w.stages().filter((s) => s === 'build').length, 2, 'no third run');
-  assert.ok(w.labels(n).includes(L.blocked));
-  const told = w.get(n).comments.filter((c) => c.body.includes(AGENT_MARKER) && /réessaie/.test(c.body));
-  assert.equal(told.length, 1);
+  assert.equal(w.refs.stuck?.[n]?.red, true);
+  assert.equal(w.refs.stuck[n].reason, 'agent');
+  assert.equal(w.alerts.filter((a) => /bloquée/.test(a.message)).length, 1);
+  assert.ok(!w.labels(n).includes(L.blocked), 'red on the board, not « Bloqué » waiting for the owner');
 });
 
-test('rehearsal: an issue left open after its merge is closed by the guard and frees its place', async () => {
+test('rehearsal: an issue left open after its merge is closed by the stuck-card detector and frees its place', async () => {
   const w = createWorld({ config: { ...base, maxParallel: 1 } });
   const a = await w.owner.openIssue({ title: 'A', labels: [L.feature] });
   await w.owner.say(a, 'go');
@@ -225,7 +228,7 @@ test('rehearsal: an issue left open after its merge is closed by the guard and f
   const b = await w.owner.openIssue({ title: 'B', labels: [L.feature] });
   await w.owner.say(b, 'go');
   assert.ok(w.labels(b).includes(L.queued));
-  await w.wait(5);
+  await w.wait(70); // an hour unmoved: the stuck-card detector's merge repair finishes it (issue #792)
   assert.equal(w.get(a).open, false);
   healthy(w);
 });

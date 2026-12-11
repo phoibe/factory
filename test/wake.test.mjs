@@ -19,8 +19,8 @@ function world({ runs = {}, refuse = {} } = {}) {
     const m = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/factory\.yml\/(runs\?.*|dispatches)$/.exec(path);
     if (!m) throw new Error(`unexpected ${method} ${path}`);
     if (refuse[m[1]]) throw new Error(`${method} ${path} -> ${refuse[m[1]]} {"message":"Resource not accessible by ${m[1]}"}`);
+    if (!(m[1] in runs)) throw new Error(`${method} ${path} -> 404 {"message":"Not Found"}`); // no factory.yml
     if (m[2] === 'dispatches') return null;
-    if (!(m[1] in runs)) return null; // 404: no factory.yml
     return { total_count: runs[m[1]] ? 1 : 0, workflow_runs: runs[m[1]] ? [{ created_at: runs[m[1]], event: 'schedule' }] : [] };
   };
   return { calls, request };
@@ -38,33 +38,23 @@ function setup({ repos = [], runs = {}, refuse = {}, key = true } = {}) {
   return { ...w, lines, run, dispatches };
 }
 
-test('every factory project gets one tick dispatch on its default branch', async () => {
-  const s = setup({ repos: [repo(1, 'app'), repo(2, 'site', 'trunk')], runs: { 'pierre/app': ago(30), 'pierre/site': null } });
+test('every factory project gets one tick dispatch on its default branch, even right after a scheduled run, and no run is read', async () => {
+  const s = setup({ repos: [repo(1, 'app'), repo(2, 'site', 'trunk')], runs: { 'pierre/app': ago(1), 'pierre/site': null } });
   const out = await s.run();
   const sent = s.dispatches().filter((c) => c.who === 'key');
   assert.deepEqual(sent.map((c) => [c.path, c.body]), [
     ['/repos/pierre/app/actions/workflows/factory.yml/dispatches', { ref: 'main', inputs: { payload: '{"tick":true}' } }],
     ['/repos/pierre/site/actions/workflows/factory.yml/dispatches', { ref: 'trunk', inputs: { payload: '{"tick":true}' } }],
   ]);
-  const reads = s.calls.filter((c) => c.method === 'GET' && c.who === 'key').map((c) => c.path);
-  assert.ok(reads.every((p) => /\/runs\?.*event=schedule/.test(p) && /per_page=1(&|$)/.test(p)), reads.join('\n'));
+  assert.ok(!s.calls.some((c) => /event=schedule/.test(c.path)), 'the heartbeat never looks at GitHub\'s own schedule');
   assert.equal(out.woken, 3); // both projects and the factory
   assert.equal(out.failed, 0);
-});
-
-test('a project whose scheduled tick ran 3 minutes ago is skipped, 5 minutes ago is woken', async () => {
-  const s = setup({ repos: [repo(1, 'app'), repo(2, 'site')], runs: { 'pierre/app': ago(3), 'pierre/site': ago(5) } });
-  const out = await s.run();
-  const sent = s.dispatches().filter((c) => c.who === 'key').map((c) => c.path);
-  assert.deepEqual(sent, ['/repos/pierre/site/actions/workflows/factory.yml/dispatches']);
-  assert.equal(out.skipped, 1);
 });
 
 test('a repository without factory.yml is skipped', async () => {
   const s = setup({ repos: [repo(1, 'notes'), repo(2, 'app')], runs: { 'pierre/app': ago(10) } });
   const out = await s.run();
-  const sent = s.dispatches().filter((c) => c.who === 'key').map((c) => c.path);
-  assert.deepEqual(sent, ['/repos/pierre/app/actions/workflows/factory.yml/dispatches']);
+  assert.equal(out.woken, 2); // the project and the factory; « notes » answered 404
   assert.equal(out.failed, 0);
 });
 

@@ -7,16 +7,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { github } from '../scripts/lib/github.mjs';
-import { readWatch, writeWatch, watchStep } from '../scripts/lib/watch.mjs';
-import { FROZEN_MS, FROZEN_MAX_TRIES } from '../scripts/lib/frozen.mjs';
-import { retriedState, frozenLine } from '../panel/frozen.mjs';
-import { retriedLine } from '../panel/live.mjs';
 import { WAKE_GUIDE_URL } from '../panel/wake.mjs';
 import { wakeAll } from '../scripts/wake.mjs';
 import { keyClient } from '../scripts/runners.mjs';
 import { eventFromPayload } from '../scripts/relay.mjs';
 import { decide } from '../scripts/lib/decide.mjs';
-import { ALERTS_STATE } from '../scripts/relay/frozen.mjs';
+import { STUCK_STATE } from '../scripts/lib/stuck.mjs';
+import { NOTIFIED_STATE } from '../scripts/lib/notify.mjs';
 
 function walk(dir, out = []) {
   if (!existsSync(dir)) return out;
@@ -36,43 +33,10 @@ test('every GitHub call of the relay exists in the real client, not only in the 
     for (const m of text(f).matchAll(/\bgh\.(\w+)/g)) if (!real.has(m[1])) missing.push(`${f}: gh.${m[1]}`);
   }
   assert.deepEqual([...new Set(missing)], []);
-  // The ones the frozen rule added or leans on.
-  for (const name of ['openRuns', 'runsSince', 'commitJobs', 'jobAnnotations', 'runJobs', 'getJob', 'getCommit', 'listCommentsSince', 'listPulls', 'getState', 'setState', 'assertTurn', 'dispatch']) {
+  // The ones the stuck-card detector (issue #792) leans on.
+  for (const name of ['openRuns', 'commitJobs', 'jobAnnotations', 'runJobs', 'getCommit', 'listOpenIssues', 'listPulls', 'listComments', 'getState', 'setState', 'assertTurn', 'dispatch']) {
     assert.ok(real.has(name), name);
   }
-});
-
-test('nothing outside the frozen rule calls watchStep or reads the limits it replaced, and the watch note has two readers only', () => {
-  const files = ['scripts', 'panel', 'agent', 'server', 'tools', 'outils', 'e2e', 'a11y', '.github', 'defaults', 'schema'].flatMap((d) => walk(d));
-  const using = (re) => files.filter((f) => re.test(text(f))).sort();
-  assert.deepEqual(using(/\bwatchStep\b/), ['scripts/lib/watch.mjs', 'scripts/relay/frozen.mjs']);
-  assert.deepEqual(using(/WATCH_LOST_MS|WATCH_MAX_TRIES/), []);
-  // The note's text is parsed in lib/watch.mjs (the relay) and in panel/frozen.mjs (the card line): nowhere else.
-  assert.deepEqual(using(/factory-watch/), ['panel/frozen.mjs', 'scripts/lib/watch.mjs']);
-});
-
-test('a watch note written by the relay before #754 is carried on by the new rule and shown by the panel', () => {
-  const T = Date.parse('2026-12-10T10:00:00Z');
-  // A preview check noted by the old relay, already started again once (its old limit was 2 tries).
-  const old = { kind: 'preview', sha: 'abc', at: T, tries: 1 };
-  const body = writeWatch('Closes #1', old);
-  assert.deepEqual(readWatch(body), old);
-  assert.equal(watchStep(old, { now: T + 80 * 60_000, running: true, lastEventAt: 0 }).action, 'wait', 'running: never started again');
-  const again = watchStep(old, { now: T + FROZEN_MS, running: false, lastEventAt: 0 });
-  assert.deepEqual([again.action, again.state.tries, again.state.started], ['retry', 2, false]);
-  // At its old limit: one more try under the new one, then the block. Never a block at once.
-  const last = watchStep({ ...old, tries: 2 }, { now: T + FROZEN_MS, running: false, lastEventAt: 0 });
-  assert.deepEqual([last.action, last.state.tries], ['retry', FROZEN_MAX_TRIES]);
-  // A live-site note of the old relay carries no sha of its own: its check's commit counts.
-  const release = { kind: 'production', check: { pr: 4, sha: 'm1', release: { issue: 50 } }, at: T, tries: 0 };
-  const checked = watchStep(release, { now: T + FROZEN_MS, running: false, lastEventAt: 0 });
-  assert.deepEqual([checked.action, checked.state.sha, checked.state.check], ['retry', 'm1', release.check]);
-  // The panel reads the same note: the line on the card, for the PR's current commit only.
-  assert.equal(frozenLine(retriedState(body), 'UTC'), 'Relancée automatiquement à 10h00 (essai 1 sur 3)');
-  const card = { number: 10, body, pull_request: {}, column: 'checks' };
-  assert.equal(retriedLine(card, { lane: 'working', running: false, head: 'abc', timeZone: 'UTC' }), 'Relancée automatiquement à 10h00 (essai 1 sur 3)');
-  assert.equal(retriedLine(card, { lane: 'working', running: false, head: 'other', timeZone: 'UTC' }), null);
-  assert.equal(retriedState(writeWatch('x', { ...old, tries: 0 })), null, 'a check never started again shows no line');
 });
 
 // The hook exactly as every project's agent runs it: the journal hook's own process, which starts the beat in a
@@ -162,42 +126,44 @@ test("the wake-up's dispatch, sent through the real clients, is the tick every p
     sent.push({ method, path: u.pathname + u.search, body: init.body ? JSON.parse(init.body) : null, auth: init.headers?.authorization });
     if (u.pathname === '/user/repos') return json([{ id: 11, full_name: 'o/app', default_branch: 'trunk', private: true }, { id: 12, full_name: 'o/notes', default_branch: 'main', private: true }]);
     const m = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/factory\.yml\/(runs|dispatches)$/.exec(u.pathname);
-    if (m && m[2] === 'dispatches' && method === 'POST') return json(null, 204);
+    if (m && m[2] === 'dispatches' && method === 'POST') return m[1] in runsOf ? json(null, 204) : json({ message: 'Not Found' }, 404);
     if (m && m[2] === 'runs') return m[1] in runsOf ? json({ total_count: runsOf[m[1]].length, workflow_runs: runsOf[m[1]] }) : json({ message: 'Not Found' }, 404);
     return json({ message: 'Not Found' }, 404);
   };
   const lines = [];
   try {
     const gh = github({ token: 'own-token', repo: 'phoibe/factory' });
-    const out = await wakeAll({ keyApi: keyClient('key-token'), own: { repo: 'phoibe/factory', branch: 'main', request: gh.request }, now: () => NOW, log: (l) => lines.push(l) });
-    assert.deepEqual(out, { woken: 2, skipped: 0, failed: 0 });
+    const out = await wakeAll({ keyApi: keyClient('key-token'), own: { repo: 'phoibe/factory', branch: 'main', request: gh.request }, log: (l) => lines.push(l) });
+    assert.deepEqual(out, { woken: 2, failed: 0 });
   } finally { globalThis.fetch = realFetch; }
-  const posts = sent.filter((c) => c.method === 'POST');
+  assert.ok(!sent.some((c) => c.method === 'GET' && /\/runs/.test(c.path)), 'no run is read: the heartbeat always ticks');
+  const posts = sent.filter((c) => c.method === 'POST' && !c.path.includes('o/notes'));
   assert.deepEqual(posts.map((c) => [c.path, c.auth, c.body]), [
     ['/repos/o/app/actions/workflows/factory.yml/dispatches', 'Bearer key-token', { ref: 'trunk', inputs: { payload: '{"tick":true}' } }],
     ['/repos/phoibe/factory/actions/workflows/factory.yml/dispatches', 'Bearer own-token', { ref: 'main', inputs: { payload: '{"tick":true}' } }],
   ]);
-  // Read by the relay as GitHub's own scheduled tick is: the queue check that runs the guard, nothing else.
+  // Read by the relay as the queue check that runs the guard, nothing else.
   for (const p of posts) {
     const ev = eventFromPayload('workflow_dispatch', { inputs: p.body.inputs, repository: { owner: { login: 'o' } } });
     assert.deepEqual([ev.kind, ev.number], ['tick', null]);
-    assert.deepEqual({ ...ev, event: 'schedule' }, eventFromPayload('schedule', { repository: { owner: { login: 'o' } } }), 'the same event, but for the name GitHub gave it');
     assert.equal(decide(ev, { maxParallel: 2, stages: {} }, { inFlight: 0 }).type, 'dequeue');
   }
-  // A repository without factory.yml (o/notes) is read and left alone; no line of the public log names a project.
+  // A repository without factory.yml (o/notes) answers 404 and is left alone; no line of the public log names a project.
   assert.ok(sent.some((c) => c.path.startsWith('/repos/o/notes/')));
-  assert.ok(!posts.some((c) => c.path.includes('o/notes')));
   assert.ok(lines.length >= 2 && !lines.some((l) => /o\/app|o\/notes|\bapp\b|\bnotes\b/.test(l)), lines.join('\n'));
 });
 
-test('the guard notes its passes and its alerts under names no other factory state uses', () => {
+test('the guard notes its stuck cards and its alerts under names no other factory state uses', () => {
   const users = {};
   for (const f of walk('scripts')) {
-    for (const m of text(f).matchAll(/\b[gs]etState(?:\?\.)?\(\s*(?:'([\w-]+)'|(ALERTS_STATE))/g)) (users[m[1] || ALERTS_STATE] ||= new Set()).add(f);
+    for (const m of text(f).matchAll(/\b[gs]etState(?:\?\.)?\(\s*(?:'([\w-]+)'|(STUCK_STATE|NOTIFIED_STATE))/g)) {
+      (users[m[1] || { STUCK_STATE, NOTIFIED_STATE }[m[2]]] ||= new Set()).add(f);
+    }
   }
-  assert.deepEqual([...users.guard].sort(), ['scripts/relay/events.mjs', 'scripts/relay/watch.mjs']);
-  assert.deepEqual([...users[ALERTS_STATE]], ['scripts/relay/frozen.mjs']);
-  assert.deepEqual(Object.keys(users).sort(), [ALERTS_STATE, 'guard', 'hunt', 'preprod-retired', 'suite', 'sync', 'version-tag'].sort());
+  assert.equal(users.guard, undefined, 'no guard note: the heartbeat (wake.yml) is the only wake-up (issue #792)');
+  assert.deepEqual([...users[STUCK_STATE]], ['scripts/relay/stuck.mjs']);
+  assert.deepEqual([...users[NOTIFIED_STATE]], ['scripts/relay/watch.mjs']);
+  assert.deepEqual(Object.keys(users).sort(), [STUCK_STATE, NOTIFIED_STATE, 'hunt', 'preprod-retired', 'suite', 'sync', 'version-tag'].sort());
 });
 
 test("the panel's wake-up line reads the factory's own repository and links to a guide that is in it", () => {

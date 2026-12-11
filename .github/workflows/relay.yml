@@ -392,7 +392,8 @@ jobs:
     runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
     # Each pass of the checks (steps run and retry) has the « Durée maximale des contrôles » of the project's settings
     # (checksMinutes, 30 by default); the job's own limit is only a backstop over both (2 × checksMinutes + 10). On the
-    # dev server, with the machine reserved, it also holds the wait for the machine (up to 6 h, issue #740).
+    # dev server, with the machine reserved, it also holds the wait for the machine (in arrival order, no limit of its
+    # own: issues #740, #792).
     timeout-minutes: ${{ fromJSON(vars.FACTORY_RUNS_ON && needs.decide.outputs.reserveMachine != 'false' && needs.decide.outputs.checksWaitJobMinutes || needs.decide.outputs.checksJobMinutes || '70') }}
     permissions:
       contents: read
@@ -410,8 +411,8 @@ jobs:
       queued: ${{ steps.head.outputs.started }}
       # « true » when the checks failed on a passing outage (network, GitHub), not on the code: see lib/outage.mjs.
       # « denied » when GitHub refused the workflow a right it needs: not a passing outage, the card is blocked.
-      # « machine » when the turn step failed (it waited 6 h for the dev server and gave up, or was killed while waiting):
-      # no pass ran, so it is a wait, started again, never red (as the tick reads it, neverGotMachine).
+      # « machine » when the turn step failed (killed while waiting for the dev server): no pass ran, so it is a wait,
+      # started again, never red.
       transient: ${{ steps.turn.outcome == 'failure' && 'machine' || steps.run.outputs.transient || steps.retry.outputs.transient || steps.outage.outputs.transient }}
       # The checks that failed, then passed when re-run (hex JSON list, lib/job-output.mjs).
       flaky: ${{ steps.retry.outputs.flaky }}
@@ -423,7 +424,7 @@ jobs:
     steps:
       # Issue #754: a full disk on the dev server used to fail the checks as red, and an agent was sent to fix code that
       # had nothing wrong. This step fails first with less than 1 GB free in the workspace: the relay reads it by its
-      # name (DISK_STEP in scripts/lib/frozen.mjs) as « le disque du serveur de dev est plein ».
+      # name (DISK_STEP in scripts/lib/stuck.mjs) as « le disque du serveur de dev est plein ».
       - name: Disk space (dev server)
         if: runner.environment == 'self-hosted'
         run: df -Pk . | awk 'NR==2 { exit ($4 < 1048576) }'
@@ -498,9 +499,9 @@ jobs:
           node-version: 22
       # The dev server runs one pass of checks at a time, for all projects (issue #740): this step waits for the
       # machine, then keeps it until the job ends (agent/scripts/machine-turn.mjs). Its name is read by the panel and
-      # the tick (TURN_STEP): it carries only the PR's number, never the project's name. No time limit of its own: a
-      # wait of 6 h gives up and fails this step (gaveup=true), so the passes are skipped and the relay starts them
-      # again later. The passes below keep their own limits: the wait never counts in them.
+      # the tick (TURN_STEP): it carries only the PR's number, never the project's name. No time limit of its own and
+      # no give-up: the line is served in arrival order (issue #792). The passes below keep their own limits: the wait
+      # never counts in them.
       - id: turn
         name: 'Machine turn (PR #${{ needs.decide.outputs.pr }})'
         if: runner.environment == 'self-hosted' && needs.decide.outputs.reserveMachine != 'false'
@@ -857,6 +858,7 @@ jobs:
           name: smoke-preview
           path: ${{ runner.temp }}/smoke
       - name: Report
+        id: report
         run: node .factory-src/scripts/relay.mjs preview-report --result-file "$RUNNER_TEMP/smoke/smoke.json" --url "$PREVIEW_URL"
         env:
           PREVIEW_URL: ${{ needs.preview-wait.outputs.url }}
@@ -865,6 +867,10 @@ jobs:
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.report.outputs.ratelimited == 'true'
+        run: exit 1
 
   # After a merge: wait for the host to deploy the new version (read-only, no project code). The live site is then
   # opened in production-smoke; if it does not work, the delivery is undone and an urgent bug redoes it

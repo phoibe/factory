@@ -168,7 +168,6 @@ test('server down: a cancelled dispatched tick is not re-run, a dispatched agent
 const keys = [{ status: 'online', labels: [{ name: 'factory-cles' }] }];
 const keysOff = [{ status: 'offline', labels: [{ name: 'factory-cles' }] }];
 const codeOff = [{ status: 'offline', labels: [{ name: 'self-hosted' }] }];
-const oldLight = [{ status: 'online', labels: [{ name: 'factory-leger' }] }];
 const paths = (a) => a.calls.map(([m, p]) => `${m} ${p}`);
 const keysWritten = (a) => a.calls.some(([m, p, b]) => (m === 'POST' && b?.name === 'FACTORY_RUNS_ON_KEYS') || (m === 'PATCH' && p.endsWith('/FACTORY_RUNS_ON_KEYS')));
 
@@ -181,21 +180,6 @@ test('a project with code runners and no key runner is to secure: its key jobs s
   assert.equal(entry.toSecure, true);
   assert.equal(entry.keys, false);
   assert.equal('light' in entry, false);
-});
-
-test('old light runners still online get no job: their variable goes and what waited on them is re-run', async () => {
-  const a = account({
-    repos: [priv('app')],
-    runners: { 'pierre/app': [...online, ...oldLight] },
-    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_LIGHT': '["factory-leger"]' },
-    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'issue_comment' }] },
-    jobs: { 7: [{ status: 'queued', labels: ['factory-leger'] }] },
-  });
-  await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => ({ ok: true }) });
-  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
-  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/cancel'));
-  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
-  assert.equal(keysWritten(a), false, 'the key jobs never go to an old light runner');
 });
 
 test('key runners online: the key jobs get their own variable and the project is no longer to secure', async () => {
@@ -356,27 +340,6 @@ test('key runners gone and the cleanup cut halfway: the key runs are cancelled a
   assert.equal(first.status.projects[key].error, true);
   await run({ keyApi: a.keyApi, store: s });
   assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/21/cancel'));
-});
-
-test('old light variable removed and the cleanup cut halfway: what waited on them is cancelled again at the next check', async () => {
-  const key = await repoKey('101');
-  const a = account({
-    repos: [priv('app')],
-    runners: { 'pierre/app': [...online, ...keys] },
-    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_LIGHT': '["factory-leger"]' },
-    runs: { 'pierre/app': [{ id: 22, status: 'queued', event: 'issue_comment' }] },
-    jobs: { 22: [{ status: 'queued', labels: ['factory-leger'] }] },
-  });
-  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1, keys: true } } } });
-  const request = a.keyApi.request;
-  const flaky = { ...a.keyApi, request: async (m, p, b) => {
-    if (m === 'POST' && p.endsWith('/runs/22/cancel')) throw new Error(`${m} ${p} -> 502`);
-    return request(m, p, b);
-  } };
-  await run({ keyApi: flaky, store: s });
-  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_LIGHT'], undefined);
-  await run({ keyApi: a.keyApi, store: s });
-  assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/22/cancel'));
 });
 
 test('a notification that could not be sent is tried again at the next check', async () => {

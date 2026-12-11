@@ -57,7 +57,7 @@ const make = (gh, statuses = [], { cfg = config, at = 0 } = {}) => {
 const owner = (n, text, labels, kind = 'issue') => ({ kind, event: 'issue_comment', action: 'created', number: n, labels, text, fromOwner: true });
 const names = async (gh, n) => (await gh.getIssue(n)).labels.map((l) => l.name);
 
-// Part: scripts/relay/watch.mjs (conflicts, stale locks, stopped builds, label repair, close on the tick).
+// Part: scripts/relay/watch.mjs (conflicts, stale locks).
 const NOW = Date.parse('2026-11-04T18:00:00Z');
 const minutesAgo = (m) => new Date(NOW - m * MIN).toISOString();
 const tick = { kind: 'tick', event: 'schedule', labels: [], fromOwner: false };
@@ -89,15 +89,6 @@ test('the tick leaves a mergeable PR alone', async () => {
   assert.deepEqual(gh.calls, []);
 });
 
-test('a build that stopped without a PR is relaunched once, quietly, at the tick', async () => {
-  const gh = fakeGh({ issues: [{ number: 7, labels: [L.feature, L.building] }], prs: [], events: { 7: runEvents(60, 40) } });
-  const { relay, sent } = onTick(gh);
-  await relay.handle(tick);
-  const p = payloadOf(sent[0].body);
-  assert.deepEqual([p.stage, p.issue, p.relaunch], ['build', 7, true]);
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('<!-- factory-heal -->')));
-});
-
 // yolivesound #115: a routine session has no time limit. Past 150 min, a recent sign of life keeps the lock.
 const sessionNote = (aliveAgo, login = 'github-actions[bot]') => [{ id: 1, user: { login }, body: `<!-- factory-session -->\nDernier lancement${aliveAgo == null ? '' : `\n<!-- factory-alive ${minutesAgo(aliveAgo)} -->`}` }];
 const longBuild = (labeledAgo, comments) => fakeGh({ issues: [{ number: 7, labels: [L.feature, L.building, L.running] }], prs: [], events: { 7: runEvents(labeledAgo) }, comments: { 7: comments } });
@@ -110,13 +101,13 @@ test('a long build that still gives signs of life keeps its lock: no second agen
   assert.ok(!gh.calls.some((c) => c[0] === 'remove' && c[2] === L.running));
 });
 
+// Its lock is released (repair R3); the build itself is relaunched by the stuck-card detector (relay-stuck).
 test('a long build whose signs of life stopped, or that has none, is taken for dead as before', async () => {
   for (const comments of [sessionNote(45), sessionNote(null), sessionNote(5, 'stranger')]) {
     const gh = longBuild(170, comments);
-    const { relay, sent } = onTick(gh);
+    const { relay } = onTick(gh);
     await relay.handle(tick);
     assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 7 && c[2] === L.running));
-    assert.equal(payloadOf(sent[0].body).relaunch, true);
   }
 });
 
@@ -126,13 +117,6 @@ test('a sign of life older than the lock does not count, and no lock lasts past 
     await onTick(gh).relay.handle(tick);
     assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 7 && c[2] === L.running), `${labeledAgo}/${aliveAgo}`);
   }
-});
-
-test('a build that stopped only a few minutes ago is not relaunched yet', async () => {
-  const gh = fakeGh({ issues: [{ number: 7, labels: [L.feature, L.building] }], prs: [], events: { 7: runEvents(30, 10) } });
-  const { relay, sent } = onTick(gh);
-  await relay.handle(tick);
-  assert.equal(sent.length, 0);
 });
 
 test('an agent lock older than its time limit is released at the tick, a fresh one never', async () => {

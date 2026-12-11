@@ -35,8 +35,9 @@ test('une mise en production en cours : une carte « Mise en production » dans 
   });
 });
 
+// Issue #792: the step is read in the request's watch note (`online`), no label any more.
 test('pendant la vérification du site, l\'étape de la carte passe à « Vérification du site en ligne »', async () => {
-  await withPanel({ config: approval, issues: [releaseIssue(['factory:production', 'factory:release-checking'], '- Ajout du mode sombre (#11)')], comments: { 50: [botComment(note({ state: 'deploying', prs: [{ number: 11, title: 'Ajout du mode sombre' }] }))] } }, async ({ page, url }) => {
+  await withPanel({ config: approval, issues: [releaseIssue(['factory:production'], '- Ajout du mode sombre (#11)\n\n<!-- factory-watch {"kind":"production","online":true} -->')], comments: { 50: [botComment(note({ state: 'deploying', prs: [{ number: 11, title: 'Ajout du mode sombre' }] }))] } }, async ({ page, url }) => {
     await page.goto(url);
     await page.locator('.ticket', { hasText: 'Mise en production' }).first().getByText('Vérification du site en ligne').waitFor();
   });

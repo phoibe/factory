@@ -30,19 +30,19 @@ import { huntPart } from './relay/hunt.mjs';
 import { docsSavePart } from './relay/docs-save.mjs';
 import { answerSavePart } from './relay/answer-save.mjs';
 import { agentEndPart } from './relay/agent-end.mjs';
-import { frozenPart } from './relay/frozen.mjs';
+import { stuckPart } from './relay/stuck.mjs';
 import { suitesPart } from './relay/suites.mjs';
 import { suitePart } from './relay/suite.mjs';
 import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobMinutes } from './relay/shared.mjs';
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
-export { LOCK_MINUTES, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, branchUpdates, IDLE_MINUTES, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, rateLimitHandled, redoOf, isLiveEnv, linkedIssue, vercelPreview, isDocFile } from './relay/shared.mjs';
-import { eventFromPayload, strangerMessage } from './relay/events.mjs';
-export { eventFromPayload, strangerMessage };
+export { LOCK_MINUTES, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, rateLimitHandled, redoOf, isLiveEnv, linkedIssue, vercelPreview, isDocFile } from './relay/shared.mjs';
+import { eventFromPayload, strangerMessage, ignoredEvent } from './relay/events.mjs';
+export { eventFromPayload, strangerMessage, ignoredEvent };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const ctx = { gh, repo, config, env, fetchImpl, now, log, sleep };
-  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart, frozenPart, suitesPart, suitePart]) Object.assign(ctx, part(ctx));
+  for (const part of [statePart, pausePart, launchesPart, deliveryPart, watchPart, eventsPart, takeoverPart, huntPart, docsSavePart, answerSavePart, agentEndPart, stuckPart, suitesPart, suitePart]) Object.assign(ctx, part(ctx));
   const { handle, refilling, report, retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport, deployFailed, releaseChecking, liveUrl, previewWait, docsSave, answerSave, suiteReport, deployReport, outputs } = ctx;
   return { handle, report: refilling(report), retrySoon, relaunchSoon, retryLaunches, dequeue, refill, release, fabrication, notifyWaiting, prodReport: refilling(prodReport), deployFailed: refilling(deployFailed), releaseChecking, liveUrl, previewWait, docsSave, answerSave, suiteReport: refilling(suiteReport), deployReport: refilling(deployReport), outputs };
 }
@@ -104,6 +104,7 @@ async function main() {
     // A stranger's comment, or his own request opened, closed or reopened, decides nothing: it never waits for the lock
     // nor delays the owner's events behind it.
     if (strangerMessage(ev)) console.log("decision: ignore (message ou demande de quelqu'un d'autre que le propriétaire)");
+    else if (ignoredEvent(ev)) console.log('decision: ignore (le battement de la factory vient de wake.yml)');
     // One decision at a time in the whole repository: see lib/lock.mjs.
     else await withLock(gh.queueLock, () => relay.handle(ev, { ownerLogin }));
   } else if (command === 'report') {
@@ -171,11 +172,8 @@ async function main() {
     return;
   } else if (command === 'prod-report') {
     const check = readCheck();
-    // The re-check of a stuck card could not open the site: the card starts (never a re-run of an old version).
-    if (check.redo && arg('deploy-failed') === 'true') {
-      await withLock(gh.queueLock, () => relay.prodReport({ pr: Number(check.pr), sha: check.sha, result: 'skipped', detail: "la version en ligne n'a pas pu être ouverte", redo: check.redo }));
-      return;
-    }
+    // The re-check of a stuck « Remettre en ligne » card is gone (issue #792): one dispatched before reports nothing.
+    if (check.redo) { console.log('re-check of a redo card: no longer used, nothing reported'); return; }
     if (arg('deploy-failed') === 'true') {
       let failure = {};
       try { failure = JSON.parse(fromJobOutput(process.env.DEPLOY_FAILURE) || '{}') || {}; } catch { /* no details */ }
@@ -191,7 +189,7 @@ async function main() {
     const res = readResult(arg('result-file'));
     const dir = arg('dir') || '.';
     const git = (args) => execFileSync('git', args, { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
-    await withLock(gh.queueLock, () => relay.prodReport({ pr: Number(check.pr), sha: check.sha, url: fromJobOutput(arg('url')), ...res, runId: process.env.GITHUB_RUN_ID, git, redo: check.redo || null, release: check.release || null }));
+    await withLock(gh.queueLock, () => relay.prodReport({ pr: Number(check.pr), sha: check.sha, url: fromJobOutput(arg('url')), ...res, runId: process.env.GITHUB_RUN_ID, git, release: check.release || null }));
   } else if (command === 'suite-report') {
     // The end of the « Suite complète » job (issue #790): its verdict on the commit it ran on.
     await withLock(gh.queueLock, () => relay.suiteReport({ sha: arg('sha'), result: arg('result'), transient: arg('transient') === 'true', runId: process.env.GITHUB_RUN_ID }));

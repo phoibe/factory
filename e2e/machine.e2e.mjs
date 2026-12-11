@@ -80,7 +80,7 @@ test('je change le réglage général pour tous les projets', async () => {
     await page.getByText('Réglages généraux enregistrés', { exact: false }).waitFor({ timeout: 5000 });
     const put = writes.find((w) => w.method === 'PUT' && w.path === '/repos/phoibe/factory/contents/settings.json');
     assert.equal(put.body.branch, 'factory-runners');
-    assert.deepEqual(decode(put), { machine: 'github', labels: ['self-hosted'], models: {}, efforts: {}, night: { from: 22, to: 7 } });
+    assert.deepEqual(decode(put), { machine: 'github', labels: ['self-hosted'], models: {}, efforts: {} });
     assert.ok(!writes.some((w) => w.path === '/repos/o/r/contents/factory.config.json'), 'the project rules did not change');
   });
 });

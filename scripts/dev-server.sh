@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Prépare le serveur de dev et y ajoute les 4 runners d'un projet privé de la factory, sous deux comptes séparés :
-#   - 2 runners pour le code du projet (contrôles, aperçus), sous le compte « factory-runner » (ou le compte isolé déjà
+# Prépare le serveur de dev et y ajoute les 2 runners d'un projet privé de la factory, sous deux comptes séparés :
+#   - 1 runner pour le code du projet (contrôles, aperçus), sous le compte « factory-runner » (ou le compte isolé déjà
 #     en place sur le serveur) ;
-#   - 2 runners pour les clés (les petites étapes de la factory, qui tiennent les clés du projet et ne lancent jamais
+#   - 1 runner pour les clés (les petites étapes de la factory, qui tiennent les clés du projet et ne lancent jamais
 #     son code), sous le compte « factory-cles », dont le dossier est fermé à tous les autres comptes.
+# Les autres runners du projet que cette commande a mis sur ce serveur (un deuxième runner du code ou des clés, un
+# ancien runner « léger ») sont retirés : un runner occupé par une tâche reste jusqu'à la prochaine relance.
 # À la fin, il vérifie que le compte du code ne peut pas entrer chez le compte des clés (« Séparation vérifiée »).
 # À lancer dans un terminal du serveur de dev (Linux), pas sur le Mac :
 #
 #   bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) mon-appli
 #
-# Les runners légers des versions précédentes (option « --leger », qui n'existe plus) sont remplacés par les runners des
-# clés : un runner léger occupé par une tâche reste en place jusqu'à la prochaine fois que la commande est lancée.
+# Pour ramener d'un coup tous vos projets privés de la factory à leurs 2 runners :
+#
+#   bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) --tous
 #
 # Sans nom de projet, le script liste vos projets privés de la factory et vous fait choisir.
 # La première fois, il installe ce qu'il faut (GitHub CLI, Node.js, logiciels des contrôles avec navigateur).
@@ -24,17 +27,16 @@ shopt -s inherit_errexit
 
 # The label every factory workflow targets on the dev server (see docs/adr/0001-serveur-de-dev-avec-secours-github.md).
 LABEL=factory-dev
-WANTED=2
+# One runner for the project's code (issue #792): one checks pass at a time on the machine anyway.
+WANTED=1
 # The key runners' only label: registered without the default labels, so no job asking for « self-hosted » or
 # « factory-dev » (project code) ever lands on them; only the factory's short jobs, which hold the keys, ask for it.
 KEY_LABEL=factory-cles
-WANTED_KEYS=2
+WANTED_KEYS=1
 # The second account, that owns and starts the key runners: it never runs project code, and the code account can
 # neither read nor write its folders.
 KEY_USER=factory-cles
 KEY_HOME=${DEV_SERVER_KEY_ROOT:-/home/$KEY_USER/actions-runners}
-# The light runners of earlier versions (one account for everything): only looked for, to be replaced.
-LIGHT_LABEL=factory-leger
 # Room one full copy of the runner software takes (measured at 683 MB: the shared copy, or a runner on another disk),
 # a new runner's own folder before its first job (its bin and externals are links to the shared copy, issue #748), the
 # archive downloaded once (counted only when the cache holds none), and the share of the disk always left free (#745).
@@ -196,12 +198,19 @@ need_gh() {
 }
 
 # ---- Projet -------------------------------------------------------------------------------------
+# The owner's private projects that are in the factory (they hold factory.config.json), one « owner/name » per line.
+private_projects() {
+  local line
+  for line in $(gh repo list "$OWNER_LOGIN" --visibility private --no-archived --limit 100 --json nameWithOwner --jq '.[].nameWithOwner' 2>/dev/null || true); do
+    gh api "repos/$line/contents/factory.config.json" >/dev/null 2>&1 && printf '%s\n' "$line"
+  done
+  return 0
+}
+
 choose_project() {
-  local list i=0 c line
-  list=$(gh repo list "$OWNER_LOGIN" --visibility private --no-archived --limit 100 --json nameWithOwner --jq '.[].nameWithOwner' 2>/dev/null || true)
+  local i=0 c line
   say "Pour quel projet privé ajouter les runners ?"
-  for line in $list; do
-    gh api "repos/$line/contents/factory.config.json" >/dev/null 2>&1 || continue
+  for line in $(private_projects); do
     i=$((i + 1)); printf '  %2d) %s\n' "$i" "${line#*/}"
     eval "CHOICE_$i=\$line"
   done
@@ -690,9 +699,10 @@ $(dead_runners)
 EOF
   while read -r id name labels status busy <&3; do
     [ -n "$id" ] || continue
-    # Key runners and old light runners are not among the two: never counted, never given the factory label
-    # (ensure_key_runners).
-    case ",$labels," in *",$KEY_LABEL,"*|*",$LIGHT_LABEL,"*) continue ;; esac
+    # Key runners (and the project's other runners of their family, removed by ensure_key_runners) are not code
+    # runners: never counted, never given the factory label.
+    case ",$labels," in *",$KEY_LABEL,"*) continue ;; esac
+    own_family "$name" && continue
     dir=$(local_dir "$name")
     if [ -z "$dir" ]; then
       if [ "$status" = online ]; then status="en ligne"; else status="hors ligne"; fi
@@ -813,14 +823,12 @@ runner_names() {
   RUNNER_LIST=$(list_runners)
 }
 
-# The runner name this command gives the folder called $1 (« <slug>-<n> », « <slug>-leger », « <slug>-leger-<n> »);
-# fails for any other folder name, other projects' included. The name is rebuilt, never read from a file.
+# The runner name this command gives the folder called $1 (« <slug>-<n> »); fails for any other folder name, other
+# projects' included. The name is rebuilt, never read from a file.
 name_for() {
   local suffix=${1#"$SLUG"-}
   [ "$suffix" != "$1" ] || return 1
   case "$suffix" in
-    leger) ;;
-    leger-*) case "${suffix#leger-}" in ''|*[!0-9]*) return 1 ;; esac ;;
     ''|*[!0-9]*) return 1 ;;
   esac
   printf '%s%s' "$PREFIX" "$suffix"
@@ -860,17 +868,15 @@ drop_half_installed() {
 }
 
 # Runners of this project whose install was cut (marker left by add_runner): removed entirely before anything is
-# added, unless GitHub sees them online (the install did finish: only the marker goes). The first light runner cut
-# before the markers existed (folder without a name, runner offline or absent on GitHub) is removed the same way;
-# numbered runners cut then are clean_leftovers' work.
+# added, unless GitHub sees them online (the install did finish: only the marker goes). Runners cut before the markers
+# existed are clean_leftovers' work.
 clean_half_installed() {
   local f base name dir id rname labels status busy mrepo mname
   while IFS= read -r f <&3; do
     [ -n "$f" ] || continue
     base=${f##*/.installing-}
     name=$(name_for "$base") || continue
-    # Only a marker that names this project and this runner: « X-leger »'s runner n has the folder and the name of
-    # « X »'s light runner n.
+    # Only a marker that names this project and this runner.
     read -r mrepo mname <<EOF
 $(root cat "$f" 2>/dev/null | head -1 || true)
 EOF
@@ -887,20 +893,6 @@ EOF
   done 3<<EOF
 $(root find "$RUNNER_HOME" -mindepth 1 -maxdepth 1 -type f -name '.installing-*' 2>/dev/null || true)
 EOF
-  # Only the first light runner's folder (« <slug>-leger »): no other project's folder can bear that name, whereas
-  # « <slug>-leger-<n> » is also the folder of project « X-leger »'s runner n, which nothing here can tell apart.
-  base="$SLUG-leger"
-  name=$(name_for "$base")
-  dir="$RUNNER_HOME/$base"
-  if exists "$dir" && [ -z "$(runner_name "$dir")" ] && ! exists "$(marker_for "$base")"; then
-    read -r id rname labels status busy <<EOF
-$(github_line "$name")
-EOF
-    # Offline on GitHub, or never registered there (cut while the archive was unpacked).
-    if [ "$status" != online ] && [ "$busy" != true ] && ! left_alone "$name" "$dir"; then
-      drop_half_installed "$name" "$dir" "$id"
-    fi
-  fi
 }
 
 # The number of runners this run will add, key runners included: the « add », « move » and « key-add » lines of the very plan
@@ -1416,10 +1408,11 @@ cleanup_off() {
 key_name() { if [ "$1" = 1 ]; then printf '%scles' "$PREFIX"; else printf '%scles-%s' "$PREFIX" "$1"; fi; }
 key_dir() { if [ "$1" = 1 ]; then printf '%s/%s-cles' "$KEY_HOME" "$SLUG"; else printf '%s/%s-cles-%s' "$KEY_HOME" "$SLUG" "$1"; fi; }
 
-# The key runners of the project on this server, owned and started by the key account: added once, then kept and started
-# on boot. Two, so that a short job waiting for something (the queue lock, a preview) never holds them all. Then the
-# light runners of earlier versions go. Their folder was open to the code account: nothing of them is moved or kept,
-# the key runners were unpacked fresh above; a light runner busy with a job stays until the next run.
+# The key runner of the project on this server, owned and started by the key account: added once, then kept and started
+# on boot. Then the project's other runners of that family on this server go (issue #792: two runners per project, one
+# for the code, one for the keys): a second key runner, an old light runner of earlier versions. Their folders were
+# open to their own account only, or to the code account: nothing of them is moved or kept; one busy with a job stays
+# until the next run.
 ensure_key_runners() {
   say "Runners des clés de $REPO (compte séparé)"
   local n name dir here id labels status busy
@@ -1449,19 +1442,22 @@ ensure_key_runners() {
   done
   RUNNER_LIST=$(list_runners)
   # The list comes on fd 3: the commands inside the loop keep the terminal as their input.
+  local wanted=""
+  for n in $(seq 1 "$WANTED_KEYS"); do wanted="$wanted $(key_name "$n")"; done
   while read -r id name labels status busy <&3; do
     [ -n "$id" ] || continue
-    case ",$labels," in *",$LIGHT_LABEL,"*) ;; *) continue ;; esac
+    own_family "$name" || continue
+    case " $wanted " in *" $name "*) continue ;; esac
     dir=$(local_dir "$name")
     if [ -z "$dir" ]; then
-      warn "Ancien runner léger $name pas sur ce serveur : je le laisse chez GitHub"
+      warn "Runner en trop $name pas sur ce serveur : je le laisse chez GitHub"
       continue
     fi
     if [ "$busy" = true ]; then
-      warn "Ancien runner léger $name occupé par une tâche : je le laisse, relancez la commande un peu plus tard pour le retirer"
+      warn "Runner en trop $name occupé par une tâche : je le laisse, relancez la commande un peu plus tard pour le retirer"
       continue
     fi
-    remove_runner "$id" "$name" "$dir" "Ancien runner léger $name retiré (remplacé par les runners des clés)"
+    remove_runner "$id" "$name" "$dir" "Runner en trop $name retiré (un seul runner des clés par projet)"
   done 3<<EOF
 $RUNNER_LIST
 EOF
@@ -2048,25 +2044,47 @@ main() {
   trap 'on_exit $?' EXIT
   check_machine
   take_run_lock
-  local old_light=0 no_cleanup=0 arg
-  local additions key_additions switches
+  local all=0 arg failed=""
+  NO_CLEANUP=0
   REPO=""
   for arg in "$@"; do
     case "$arg" in
-      --leger) old_light=1 ;;
-      --sans-menage) no_cleanup=1 ;;
-      -*) die "Option inconnue : $arg (la commande se lance avec le nom du projet, et --sans-menage pour arrêter le ménage automatique)" ;;
+      --sans-menage) NO_CLEANUP=1 ;;
+      --tous) all=1 ;;
+      -*) die "Option inconnue : $arg (la commande se lance avec le nom du projet, --tous pour tous vos projets privés, et --sans-menage pour arrêter le ménage automatique)" ;;
       *) REPO=$arg ;;
     esac
   done
   # The off switch of the cleanup: alone, it does only that; with a project, the install goes on without the cleanup.
-  if [ "$no_cleanup" = 1 ]; then
+  if [ "$NO_CLEANUP" = 1 ]; then
     cleanup_off
-    [ -n "$REPO" ] || exit 0
+    [ -n "$REPO" ] || [ "$all" = 1 ] || exit 0
   fi
   need_gh
-  if [ "$old_light" = 1 ]; then ok "L'option --leger n'est plus nécessaire : la commande installe maintenant tout ce qu'il faut d'elle-même"; fi
+  # Issue #792: every private factory project brought to its two runners, one after another (the run lock is taken
+  # once). Each in a subshell of its own: a project that stops (refused, not admin) never stops the others.
+  if [ "$all" = 1 ]; then
+    [ -z "$REPO" ] || die "--tous se lance sans nom de projet"
+    local line rc
+    for line in $(private_projects); do
+      say "Projet ${line#*/}"
+      # Not « ( … ) || … »: bash would then turn « set -e » off inside the subshell, and a failed step would go on.
+      set +e
+      ( set -e; REPO=$line; one_project )
+      rc=$?
+      set -e
+      [ "$rc" = 0 ] || failed="$failed ${line#*/}"
+    done
+    if [ -n "$failed" ]; then warn "Pas terminé pour :$failed (le message de chacun est plus haut). Relancez la commande avec son nom."; exit 1; fi
+    return
+  fi
   if [ -z "$REPO" ]; then choose_project; else case "$REPO" in */*) ;; *) REPO="$OWNER_LOGIN/$REPO" ;; esac; fi
+  one_project
+}
+
+# The whole install of one project ($REPO): its two runners on this server, nothing more, nothing less.
+one_project() {
+  local additions key_additions switches
   check_project
   CHANGED=0
   pick_user
@@ -2084,7 +2102,7 @@ main() {
   install_disk_report
   # The cleanup too, for the same reason: a server too full to add runners is the one that most needs it. On a new
   # server its accounts do not exist yet: it is then set up at the end of the run.
-  if [ "$no_cleanup" = 0 ]; then setup_cleanup; fi
+  if [ "$NO_CLEANUP" = 0 ]; then setup_cleanup; fi
   # The latest version of the runner software, asked of GitHub once (kept in LATEST for the steps below).
   latest_version >/dev/null
   # No runner is written on the server, and none registered, before the room for the whole set is known.
@@ -2101,7 +2119,7 @@ main() {
   ensure_key_runners
   switch_runners
   verify_separation
-  if [ "$no_cleanup" = 0 ]; then setup_cleanup last; fi
+  if [ "$NO_CLEANUP" = 0 ]; then setup_cleanup last; fi
   local here=$((WANTED + KEYS_HERE)) missing=$((WANTED_KEYS - KEYS_HERE))
   if [ "$CHANGED" = 0 ]; then ok "Rien à ajouter : le projet a déjà ses $here runners sur ce serveur"; fi
   say "C'est prêt 🎉 $here runners prêts sur ce serveur pour ${REPO#*/}"
@@ -2113,7 +2131,7 @@ main() {
     fi
   fi
   echo "  Ils apparaissent « Idle » (connectés) dans les réglages du projet : https://github.com/$REPO/settings/actions/runners"
-  echo "  Ils redémarrent tout seuls avec le serveur. Pour un autre projet privé, relancez la même commande avec son nom."
+  echo "  Ils redémarrent tout seuls avec le serveur. Pour un autre projet privé, relancez la même commande avec son nom (ou --tous)."
 }
 
 if [ "${DEV_SERVER_TEST:-}" != 1 ]; then main "$@"; fi

@@ -34,8 +34,6 @@ export const L = {
   // Issue #294: a merged PR whose project waits for the owner's « Mise en production », and the panel's request to send them.
   awaitingProd: 'factory:awaiting-production',
   production: 'factory:production',
-  // Issue #370: the release request's second step, once the new version is online and the live site is being opened.
-  releaseChecking: 'factory:release-checking',
   // Issue #383: the agent's launch failed for a passing reason; the factory starts it again by itself.
   relaunch: 'factory:relaunch',
 };
@@ -46,8 +44,8 @@ export const CLOSE_REASONS = [L.alreadyDone, L.duplicate, L.obsolete];
 export const closeReason = (labels) => CLOSE_REASONS.find((l) => (labels || []).includes(l)) || null;
 
 // Labels the factory no longer uses, deleted from each project by the sync (issue #788: the skills alert lives in the
-// PR's « Fabrication » alone).
-export const OBSOLETE_LABELS = ['factory:skills-alert'];
+// PR's « Fabrication » alone; issue #792: the release's second step lives in its watch note, `online`).
+export const OBSOLETE_LABELS = ['factory:skills-alert', 'factory:release-checking'];
 
 // Colors and French descriptions, used to create the labels in a project.
 export const LABEL_DEFS = [
@@ -82,7 +80,6 @@ export const LABEL_DEFS = [
   [L.kept, 'c2e0c6', "Idée de l'agent gardée par le propriétaire : la factory peut la prendre"],
   [L.awaitingProd, 'c5def5', 'Modification validée et intégrée : elle attend votre « Mise en production »'],
   [L.production, '0e8a16', 'Mise en production demandée depuis le tableau de bord'],
-  [L.releaseChecking, '5319e7', 'Mise en production : vérification du site en ligne'],
   [L.relaunch, 'bfdadc', "Le lancement de l'agent a échoué un instant : la factory le relance toute seule"],
 ];
 

@@ -78,7 +78,7 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // « github_pat_autre » (account `x`) is also a full token of the panel: it signs in, and the key is not its to read.
 // « github_pat_sansdroit » (account `o`) too: the owner's token made without the key's right (refused by the card).
 // `revoked` (read at each request): the tokens deleted on GitHub, answered 401 everywhere (a journey may add one).
-export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {}, revoked = [], suite = null }, journey) {
+export async function withPanel({ root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {}, revoked = [], suite = null, stuck = null }, journey) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     try {
@@ -370,6 +370,9 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       // Issue #790: the « Suite complète » result the relay keeps in refs/factory/state-suite (commit message = JSON).
       if (path === '/repos/o/r/git/ref/factory/state-suite') return suite ? json({ object: { sha: 'suite-state' } }) : json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/git/commits/suite-state') return json({ message: JSON.stringify(suite) });
+      // Issue #792: the stuck-card detector's clocks, in refs/factory/state-stuck (commit message = JSON).
+      if (path === '/repos/o/r/git/ref/factory/state-stuck') return stuck ? json({ object: { sha: 'stuck-state' } }) : json({ message: 'Not Found' }, 404);
+      if (path === '/repos/o/r/git/commits/stuck-state') return json({ message: JSON.stringify(stuck) });
       // refs/factory/live: the commit the site's version tag names (issue #372), kept by the relay.
       if (path === '/repos/o/r/git/ref/factory/live') return deploy?.liveRef ? json({ object: { sha: deploy.liveRef } }) : json({ message: 'Not Found' }, 404);
       const ref = /^\/repos\/o\/r\/git\/ref\/heads\/(.+)$/.exec(path)?.[1];

@@ -39,6 +39,11 @@ function fakeGh(state, clock) {
     listClosedPulls: async () => [],
     listIssues: async ({ labels }) => [...state.issues, ...state.prs.map((p) => ({ ...p, pull_request: {} }))]
       .filter((i) => i.open !== false && (i.labels || []).includes(labels)).map((i) => ({ ...i, labels: i.labels.map((name) => ({ name })) })),
+    listOpenIssues: async () => [...state.issues, ...state.prs.map((p) => ({ ...p, pull_request: {} }))]
+      .filter((i) => i.open !== false).map((i) => ({ ...i, labels: (i.labels || []).map((name) => ({ name })) })),
+    // The factory's states (lib/github.mjs getState): the phone alerts already sent, the stuck cards' clocks.
+    getState: async (name) => (state.refs ||= {})[name] ?? null,
+    setState: async (name, value) => { state.refs ||= {}; if (value) state.refs[name] = value; else delete state.refs[name]; },
     listComments: async (n) => state.comments[n] || [],
     listEvents: async (n) => state.events[n] || [],
     comment: async (n, body) => {
@@ -290,11 +295,12 @@ test('a set-aside build keeps its place and is not counted as a stop before fini
   clock.t = UNTIL;
   await relay.retryLaunches();
   assert.equal(sent.length, 1);
-  // The resumed agent dies without a word: the usual relaunch, once, not « deux fois ».
-  clock.t = UNTIL + 151 * MIN;
-  await relay.handle({ kind: 'tick', event: 'schedule', number: null, labels: [], fromOwner: false });
+  // The resumed agent dies without a word: its lock is released (R3), then the stuck-card detector relaunches it once,
+  // an hour later (issue #792), never « deux fois ».
+  const tick = { kind: 'tick', event: 'schedule', number: null, labels: [], fromOwner: false };
+  for (const m of [151, 156, 217]) { clock.t = UNTIL + m * MIN; await relay.handle(tick); }
   assert.equal(payloadOf(sent[1].body).issue, 7);
-  assert.equal(comments(gh, 7, /s'était arrêté avant d'avoir fini/).length, 1);
+  assert.equal(comments(gh, 7, /s'était arrêté sans finir/).length, 1);
   assert.ok(!(await labelsOf(gh, 7)).includes(L.blocked));
 });
 

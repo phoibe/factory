@@ -52,19 +52,6 @@ function runsOn(expr, vars) {
 // A job is taken when an online runner carries every label it asks for (GitHub's machines always answer).
 const taken = (labels, runners) => labels[0] === 'ubuntu-24.04' || runners.some((r) => r.status === 'online' && labels.every((l) => r.labels.some((x) => x.name.toLowerCase() === l.toLowerCase())));
 
-test('a project still on the relay.yml of before #734 keeps a runner for every job after the new check', async () => {
-  for (const [what, runners] of [['light runner online', [CODE, LIGHT]], ['key runners already there', [CODE, KEYS]], ['code runners only', [CODE]], ['server off', [{ ...CODE, status: 'offline' }, { ...LIGHT, status: 'offline' }]]]) {
-    const gh = github({ runners, vars: { FACTORY_RUNS_ON: '["self-hosted"]', FACTORY_RUNS_ON_LIGHT: '["factory-leger"]' } });
-    await check(gh, store());
-    assert.equal(gh.state.vars.FACTORY_RUNS_ON_LIGHT, undefined, what);
-    for (const expr of [OLD_SHORT, OLD_LONG]) {
-      const labels = runsOn(expr, gh.state.vars);
-      assert.ok(!labels.includes('factory-leger') && !labels.includes('factory-cles'), `${what}: ${labels}`);
-      assert.ok(taken(labels, runners), `${what}: no runner for ${labels}`);
-    }
-  }
-});
-
 test('a status.json written before #734 (field « light ») is taken over without a false alert, and the panel reads both', async () => {
   const k = await repoKey('101');
   const old = { checkedAt: new Date(NOW - 15 * 60_000).toISOString(), key: 'ok', general: 'dev-server', labels: ['self-hosted'], projects: { [k]: { machine: 'dev-server', reason: 'online', online: 2, light: true, since: '2026-12-01T00:00:00.000Z' } } };

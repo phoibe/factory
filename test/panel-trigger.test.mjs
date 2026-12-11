@@ -39,15 +39,27 @@ test('an old project trigger drops « Garder » (factory:kept): it is seen as ou
   assert.deepEqual(missingWakeLabels(PULSARWHEEL), ['factory:stack', 'factory:kept', 'factory:blocked', 'factory:ui-polish']);
 });
 
-test('the upgrade adds only the missing labels and keeps the owner\'s own changes', () => {
+test('the upgrade adds only the missing labels, drops the project\'s own schedule and keeps the owner\'s other changes', () => {
   const up = upgradeTrigger(PULSARWHEEL);
   assert.deepEqual(missingWakeLabels(up), []);
   assert.match(up, /github\.event\.label\.name == 'factory:audit' \|\| github\.event\.label\.name == 'factory:stack' \|\| github\.event\.label\.name == 'factory:kept' \|\| github\.event\.label\.name == 'factory:blocked' \|\| github\.event\.label\.name == 'factory:ui-polish'\) &&\n/);
-  assert.match(up, /cron: '7 \* \* \* \*'/);
-  assert.match(up, /décision de Pierre/);
-  assert.equal(up.split('\n').length, PULSARWHEEL.split('\n').length, 'no line added or removed');
+  assert.doesNotMatch(up, /schedule:|cron:|décision de Pierre/, 'the heartbeat comes from the factory (wake.yml), never from the project');
+  assert.match(up, /^ {2}workflow_dispatch:$/m);
+  assert.match(up, /^ {4}types: \[opened, labeled, unlabeled, closed\]$/m);
+  assert.equal(up.split('\n').length, PULSARWHEEL.split('\n').length - 3, 'only the schedule and its comment go');
   assert.match(up, /github\.event\.label\.name == 'factory:checks'\) &&/, 'the pull request filter is untouched');
   assert.doesNotMatch(up.split('\n').find((l) => l.includes("'factory:checks'")), /factory:kept/);
+});
+
+test('a trigger with every label but its own schedule is upgraded: the schedule goes', () => {
+  const withCron = factoryTrigger.replace('  workflow_dispatch:\n', "  # Safety net.\n  schedule:\n    - cron: '*/5 * * * *'\n  workflow_dispatch:\n");
+  assert.notEqual(withCron, factoryTrigger);
+  const up = upgradeTrigger(withCron);
+  assert.equal(up, factoryTrigger);
+});
+
+test('the factory\'s own trigger has no schedule', () => {
+  assert.doesNotMatch(factoryTrigger, /^\s*schedule:/m);
 });
 
 test('a filter written on one line gets the labels in its issues clause, never in the pull request one', () => {

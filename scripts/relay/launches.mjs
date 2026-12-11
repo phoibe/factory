@@ -374,29 +374,6 @@ export function launchesPart(ctx) {
     }
   }
 
-  // A « relaunch » label with no readable saved launch (lost body edit, launch cleared by hand) would keep the card out of
-  // every automatic path for good: it is removed, unless an agent works on the card.
-  async function dropStaleRelaunchLabels() {
-    for (const item of (await gh.listIssues({ labels: L.relaunch })) || []) {
-      if (names(item.labels).includes(L.running)) continue;
-      try {
-        const saved = readRelaunch(item.body);
-        if (saved?.of) {
-          // A PR's copy: kept while its open request still holds the launch for this PR, cleared with its label otherwise.
-          const request = await gh.getIssue(saved.of);
-          const held = request?.state !== 'closed' && readRelaunch(request?.body);
-          if (held && (held.pr === item.number || held.after?.pr === item.number)) continue;
-          await gh.updateIssue(item.number, { body: writeRelaunch(item.body, null) });
-        } else if (saved) continue;
-        await gh.removeLabel(item.number, L.relaunch);
-        log(`#${item.number}: stale « relaunch » label removed (no saved launch)`);
-      } catch (e) {
-        if (isRateLimited(e)) throw e;
-        log(`#${item.number}: stale « relaunch » check skipped (${e.message})`); // one bad card never stops the others
-      }
-    }
-  }
-
   // An owner's message on a card whose launch waits. A message that moves the card (« go », « ok ») replaces the saved
   // launch: the usual handling goes on. Any other (« réessaie », a remark) starts the saved launch at once; the agent
   // reads the new message with the others. Returns true when the event is handled this way.
@@ -627,6 +604,5 @@ export function launchesPart(ctx) {
     }
   }
 
-
-  return { fireAgent, noteSession, launch, setAsideRefused, sameLaunch, launchOf, afterLaunch, takesPlace, waitRelaunch, copyOnPr, clearRelaunch, retryLaunch, waitingLaunches, retryLaunches, dropStaleRelaunchLabels, relaunchOnMessage, fireOrBlock, wakeWaiters, dequeue, autoPick };
+  return { fireAgent, noteSession, launch, setAsideRefused, sameLaunch, launchOf, afterLaunch, takesPlace, waitRelaunch, copyOnPr, clearRelaunch, retryLaunch, waitingLaunches, retryLaunches, relaunchOnMessage, fireOrBlock, wakeWaiters, dequeue, autoPick };
 }

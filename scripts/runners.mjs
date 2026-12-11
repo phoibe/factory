@@ -13,7 +13,7 @@ import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
 import { isTickRun } from './lib/tick.mjs';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, readCleanup, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, readCleanup, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -202,15 +202,6 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
           // Almost full, then the key runners went off: no variable is left, but what was queued on them is stuck there.
           log(`${k}: key jobs now on GitHub's machines`);
           await moveStuck([KEY_LABEL], (jobs) => labelStuckJobs(jobs, KEY_LABEL));
-        }
-        // The old light runners ran under the code account: their variable goes, and what waited on them is re-run.
-        const legacy = (await api('GET', `/repos/${r}/actions/variables/${LEGACY_LIGHT_VAR}`))?.value ?? null;
-        if (legacy !== null || was.error) {
-          if (legacy !== null) {
-            await api('DELETE', `/repos/${r}/actions/variables/${LEGACY_LIGHT_VAR}`);
-            log(`${k}: old light runner variable removed`);
-          }
-          await moveStuck([LEGACY_LIGHT_LABEL], (jobs) => labelStuckJobs(jobs, LEGACY_LIGHT_LABEL));
         }
         if (rerun.length) rerun = await rerunStopped(api, r, rerun, { sleep, now, log, budget, tag: k });
       } catch (e) {

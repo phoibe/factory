@@ -34,10 +34,6 @@ async function until(fn, limit = 30_000) {
   }
 }
 
-// The current hour in Paris, to place the night window around it (or away from it).
-const parisHour = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
-const DAY = () => { const h = parisHour(); return `${(h + 3) % 24}-${(h + 5) % 24}`; };
-const NIGHT = () => { const h = parisHour(); return `${(h + 23) % 24}-${(h + 2) % 24}`; };
 
 const REPO = 'o/r';
 const FILE = '.github/workflows/tests.yml';
@@ -90,7 +86,7 @@ async function fakeGitHub() {
 }
 
 // A machine of its own: a temp lock, a dummy job process per command, the fake GitHub on GITHUB_API_URL.
-async function machine(night = NIGHT()) {
+async function machine() {
   assert.ok(HAS_FLOCK, 'flock(1) is required on Linux');
   const dir = mkdtempSync(join(tmpdir(), 'branch-suites-'));
   const gh = await fakeGitHub();
@@ -98,7 +94,6 @@ async function machine(night = NIGHT()) {
     ...process.env,
     FACTORY_MACHINE_LOCK: join(dir, 'machine.lock'),
     FACTORY_MACHINE_POLL_MS: '50',
-    FACTORY_MACHINE_NIGHT: night,
     GITHUB_API_URL: gh.url,
     RUNNER_ENVIRONMENT: 'self-hosted',
   };
@@ -164,27 +159,9 @@ const reserved = (r) => /^reserved=true$/m.test(r.output);
 const parseEnv = (text) => Object.fromEntries(text.split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 const within = (promise, ms, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what}: not in time`)), ms))]);
 
-test('une suite et une PR arrivent en même temps le jour : la PR d\'abord', NEEDS_FLOCK, async () => {
-  const m = await machine(DAY());
-  const first = await m.reserve('pr', 'holder').done;
-  const suite = m.suite('branch', 10);
-  await until(() => m.status().queue.length === 1);
-  const pr = m.reserve('pr', 'PR');
-  await until(() => m.status().queue.length === 2);
-  await m.release(first);
-  const r = await pr.done;
-  assert.ok(reserved(r));
-  assert.equal(m.holderLabel(), 'PR');
-  assert.equal(suite.ended(), false, 'the suite still waits');
-  await m.release(r);
-  const s = await suite.done;
-  assert.equal(s.code, 0);
-  assert.ok(reserved(s));
-  await m.release(s);
-});
-
-test('la nuit : ordre d\'arrivée', NEEDS_FLOCK, async () => {
-  const m = await machine(NIGHT());
+// Issue #792: one pass at a time, in arrival order, at any hour: no PR priority, no night.
+test('ordre d\'arrivée, de jour comme de nuit : la suite arrivée avant la PR passe avant', NEEDS_FLOCK, async () => {
+  const m = await machine();
   const first = await m.reserve('pr', 'holder').done;
   const suite = m.suite('branch', 10);
   await until(() => m.status().queue.length === 1);
@@ -228,32 +205,8 @@ test('une suite qui échoue rend la machine', NEEDS_FLOCK, async () => {
   await until(() => m.free());
 });
 
-test('une suite avant mise en ligne passe au rang des PR le jour', NEEDS_FLOCK, async () => {
-  const m = await machine(DAY());
-  const first = await m.reserve('pr', 'holder').done;
-  const branch = m.reserve('branch', 'branch suite');
-  await until(() => m.status().queue.length === 1);
-  const deploy = m.reserve('deploy', 'deploy suite');
-  await until(() => m.status().queue.length === 2);
-  const pr = m.reserve('pr', 'PR');
-  await until(() => m.status().queue.length === 3);
-  await m.release(first);
-  const d = await deploy.done;
-  assert.ok(reserved(d));
-  assert.equal(m.holderLabel(), 'deploy suite');
-  assert.equal(branch.ended(), false, 'the branch suite still waits');
-  assert.equal(pr.ended(), false);
-  await m.release(d);
-  const p = await pr.done;
-  assert.equal(branch.ended(), false, 'the branch suite still waits');
-  await m.release(p);
-  const b = await branch.done;
-  assert.ok(reserved(b));
-  await m.release(b);
-});
-
 test('de deux lancements de la même suite qui attendent, seul le plus récent teste, et l\'ancien n\'est jamais vu comme réussi', NEEDS_FLOCK, async () => {
-  const m = await machine(NIGHT());
+  const m = await machine();
   const first = await m.reserve('pr', 'holder').done;
   const older = m.suite('branch', 10);
   await until(() => m.status().queue.length === 1);
@@ -283,24 +236,28 @@ test('de deux lancements de la même suite qui attendent, seul le plus récent t
   assert.equal(m.gh.cancels().length, 1);
 });
 
-test('une attente de plus de 6 heures ne fait jamais échouer une suite', NEEDS_FLOCK, async () => {
+// Issue #792: no wait limit at all, for a suite nor for a PR: each waits its turn in arrival order.
+test('une longue attente ne fait jamais échouer une suite ni une PR', NEEDS_FLOCK, async () => {
   const m = await machine();
   const first = await m.reserve('pr', 'holder').done;
-  const seven = { FACTORY_MACHINE_WAITED_MS: '25200000' };
+  const seven = { FACTORY_MACHINE_WAITED_MS: '25200000', FACTORY_MACHINE_MAX_WAIT_MS: '100' };
   const suite = m.suite('branch', 10, seven);
   await until(() => /Waiting for the machine/.test(suite.text()));
-  const pr = await m.reserve('pr', 'PR', seven).done;
-  assert.equal(pr.code, 1);
-  assert.match(pr.output, /^gaveup=true$/m);
+  const pr = m.reserve('pr', 'PR', seven);
+  await until(() => m.status().queue.length === 2);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(pr.ended(), false, 'the PR still waits');
   assert.equal(suite.ended(), false, 'the suite still waits');
-  assert.doesNotMatch(suite.output(), /gaveup/);
   await m.release(first);
   const s = await suite.done;
   assert.equal(s.code, 0);
   assert.ok(reserved(s));
   await m.release(s);
+  const p = await pr.done;
+  assert.ok(reserved(p));
+  assert.doesNotMatch(p.output, /gaveup/);
+  await m.release(p);
 });
-
 // A ticket file kept locked by a process of its own, as a live waiter's would be: written and locked under a hidden
 // name, then moved in place (never seen unlocked, or a waiter would clean it up as dead).
 function forgedTicket(m, data) {
@@ -431,7 +388,7 @@ test('le gardien de la machine ne garde aucun jeton de la tâche', NEEDS_FLOCK, 
 // Several jobs of one run (matrix legs, or other jobs of the same workflow) each wait their turn: cancelling the run
 // stops them all, so a run that already tests is never cancelled; its waiting job tests before the newer run.
 async function ownRunTests({ holderJob, waiterJob, released }) {
-  const m = await machine(NIGHT());
+  const m = await machine();
   const start = (run, job, label) => {
     const r = m.reserve('branch', label, suiteEnv(run, { GITHUB_JOB: job }));
     m.gh.processes.set(run, r.child);
@@ -479,7 +436,7 @@ test('un lancement dont une tâche a déjà testé n\'est jamais annulé', NEEDS
 });
 
 test('deux tâches du même lancement qui attendent ne demandent rien à GitHub l\'une sur l\'autre', NEEDS_FLOCK, async () => {
-  const m = await machine(NIGHT());
+  const m = await machine();
   const first = await m.reserve('pr', 'holder').done;
   const legA = m.reserve('branch', 'leg a', suiteEnv(10));
   await until(() => m.status().queue.length === 1);
@@ -504,7 +461,7 @@ test('deux tâches du même lancement qui attendent ne demandent rien à GitHub 
 // of the same run (another job name, first in line) would take it, and be stopped by the cancel while it tests.
 test('une tâche du lancement qu\'on annule ne prend jamais la machine', NEEDS_FLOCK, async () => {
   for (const latency of [1500, 0]) {
-    const m = await machine(NIGHT());
+    const m = await machine();
     const start = (run, job, label) => m.reserve('branch', label, suiteEnv(run, { GITHUB_JOB: job }));
     const other = start(5, 'lint', 'run 5');
     const held = await other.done;

@@ -1,8 +1,8 @@
 // Issue #342: the « Avancé » block of the settings, folded with a one-line summary.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advancedSummary, effectiveMachine, ADVANCED_KEY, readNight as panelNight } from '../panel/settings.mjs';
-import { readNight, DEFAULT_NIGHT } from '../scripts/lib/runners.mjs';
+import { advancedSummary, effectiveMachine, ADVANCED_KEY } from '../panel/settings.mjs';
+import * as panelSettings from '../panel/settings.mjs';
 
 test('the folded line names the machine, the checks on and the savoir-faire on', () => {
   assert.equal(advancedSummary({ machine: 'dev-server', checksOn: 7, checksTotal: 7, packsOn: 3 }),
@@ -27,9 +27,7 @@ test('the open state is remembered under one key', () => {
   assert.equal(ADVANCED_KEY, 'factory.advanced');
 });
 
-test('the panel reads the night (issue #740) exactly as the factory does', () => {
-  for (const raw of [undefined, null, 'x', {}, { from: 23, to: 6 }, { from: 0, to: 23 }, { from: 5, to: 5 }, { from: 24, to: 6 }, { from: -1, to: 6 }, { from: 1.5, to: 6 }, { from: '22', to: 7 }]) {
-    assert.deepEqual(panelNight(raw), readNight(raw), JSON.stringify(raw));
-  }
-  assert.deepEqual(panelNight(undefined), DEFAULT_NIGHT);
+test('the night of the branch suites is gone (issue #792)', () => {
+  assert.equal(panelSettings.readNight, undefined);
+  assert.equal(panelSettings.DEFAULT_NIGHT, undefined);
 });

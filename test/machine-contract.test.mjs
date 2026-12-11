@@ -61,7 +61,6 @@ function machine() {
     ...process.env,
     FACTORY_MACHINE_LOCK: join(dir, 'machine.lock'),
     FACTORY_MACHINE_POLL_MS: '50',
-    FACTORY_MACHINE_NIGHT: '22-7',
     FACTORY_MACHINE_OWNER_PID: String(jobProcess.pid),
     RUNNER_ENVIRONMENT: 'self-hosted',
   };
@@ -178,25 +177,30 @@ function world() {
 }
 
 test('une attente longue ne rend jamais un contrôle rouge', NEEDS_FLOCK, async () => {
-  // (a) The machine is held: the wait gives up and says so, with a failed step (the passes are then skipped).
+  // (a) The machine is held: the wait never gives up (issue #792), whatever an old limit variable says.
   const m = machine();
   const first = await m.reserve();
-  const late = await m.reserve({ FACTORY_MACHINE_MAX_WAIT_MS: '200' });
-  assert.notEqual(late.code, 0, 'the waiting step fails, so the passes after it are skipped');
-  assert.match(late.output, /^gaveup=true$/m);
-  assert.doesNotMatch(late.env, /FACTORY_MACHINE_RESERVED/);
+  const late = m.reserve({ FACTORY_MACHINE_MAX_WAIT_MS: '200' });
+  const outcome = await Promise.race([late.then(() => 'ended'), new Promise((r) => setTimeout(() => r('waiting'), 800))]);
+  assert.equal(outcome, 'waiting', 'still in line');
   await m.run(['release'], { FACTORY_MACHINE_HOLDER: first.holder });
+  const got = await late;
+  assert.equal(got.code, 0);
+  assert.match(got.output, /^reserved=true$/m);
+  assert.doesNotMatch(got.output, /gaveup=/);
+  await m.run(['release'], { FACTORY_MACHINE_HOLDER: got.holder });
 
-  // (b) The workflow tells the give-up as a wait, never as red checks; the wait counts in no pass's limit.
+  // (b) The workflow tells a turn step killed while waiting as a wait, never as red checks; the wait counts in no
+  // pass's limit.
   const checks = job('checks');
   assert.match(checks, /transient: \$\{\{ steps\.turn\.outcome == 'failure' && 'machine' \|\|/);
   const turn = stepById('turn');
   assert.doesNotMatch(turn, /timeout-minutes/);
-  assert.doesNotMatch(turn, /continue-on-error/, 'a give-up must end the step in failure');
+  assert.doesNotMatch(turn, /continue-on-error/, 'a killed wait must end the step in failure');
   for (const id of ['run', 'retry']) {
     assert.match(stepById(id), /timeout-minutes: \$\{\{ fromJSON\(needs\.decide\.outputs\.checksMinutes \|\| '30'\) \}\}/, id);
   }
-  // The outage step that would say « true » runs after a failure before the passes: the give-up wins in the output.
+  // The outage step that would say « true » runs after a failure before the passes: the wait wins in the output.
   const transient = /transient: \$\{\{ ([^\n]*) \}\}/.exec(checks)[1];
   assert.ok(transient.indexOf("'machine'") < transient.indexOf('steps.outage.outputs.transient'));
 
@@ -212,7 +216,7 @@ test('une attente longue ne rend jamais un contrôle rouge', NEEDS_FLOCK, async 
   assert.deepEqual(w.gh.calls.filter((c) => c[0] === 'comment'), [], 'no comment');
   assert.ok(!w.gh.calls.some((c) => c[0] === 'add' && c.includes(L.blocked)), 'not blocked');
   assert.ok(relay.outputs.retryInMs > 0, 'started again shortly');
-  assert.equal(readOutage(w.pr.body)?.sha, 'abc', 'a retry is planned');
+  assert.equal(readOutage(w.pr.body), null, 'a wait is no outage: nothing noted');
 });
 
 // A GitHub expression of the job outputs, run in JS (same `&&`, `||`, `==` on strings; a missing output is '').
@@ -228,7 +232,7 @@ test('une attente annulée ne passe jamais pour un contrôle bloqué', async () 
   assert.ok(expr, 'a started output');
   const head = { outcome: 'success', outputs: { started: '1000' } };
   assert.equal(evaluate(expr, { head, turn: { outcome: 'cancelled', outputs: {} } }), '', 'cancelled while waiting: no start');
-  assert.equal(evaluate(expr, { head, turn: { outcome: 'failure', outputs: { gaveup: 'true' } } }), '', 'gave up: no start');
+  assert.equal(evaluate(expr, { head, turn: { outcome: 'failure', outputs: {} } }), '', 'killed while waiting: no start');
   assert.equal(evaluate(expr, { head, turn: { outcome: 'success', outputs: { reserved: 'true', started: '5000' } } }), '5000', 'reserved: its start');
   assert.equal(evaluate(expr, { head, turn: { outcome: 'success', outputs: { started: '5000' } } }), '5000', 'went on unreserved: its start');
   assert.equal(evaluate(expr, { head, turn: { outcome: 'skipped', outputs: {} } }), '1000', 'GitHub machine or box unticked: the head step');
@@ -250,7 +254,6 @@ test('une attente annulée ne passe jamais pour un contrôle bloqué', async () 
 test('un tour de machine qui échoue est toujours une attente, jamais un rouge', () => {
   const expr = /transient: \$\{\{ ([^\n]*) \}\}/.exec(job('checks'))?.[1];
   assert.ok(expr, 'a transient output');
-  assert.equal(evaluate(expr, { turn: { outcome: 'failure', outputs: { gaveup: 'true' } }, outage: { outputs: { transient: 'true' } } }), 'machine', 'gave up');
   assert.equal(evaluate(expr, { turn: { outcome: 'failure', outputs: {} }, outage: { outputs: { transient: 'true' } } }), 'machine', 'killed while waiting');
   assert.equal(evaluate(expr, { turn: { outcome: 'success', outputs: {} }, run: { outputs: { transient: 'true' } } }), 'true', 'a pass that ran keeps its outage');
   assert.equal(evaluate(expr, { turn: { outcome: 'skipped', outputs: {} }, outage: { outputs: { transient: 'true' } } }), 'true', 'no turn: as before');

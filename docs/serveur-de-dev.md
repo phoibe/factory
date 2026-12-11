@@ -23,8 +23,8 @@ Les deux familles ne se mélangent jamais : chacune a ses runners, sous son prop
 code** fait tourner le code des projets ; le **compte des clés** fait les tâches qui utilisent vos clés, et le compte
 du code ne peut pas entrer chez lui. Ainsi, un code de projet qui se comporterait mal ne peut jamais lire vos clés.
 
-Chaque projet privé a donc **4 runners** sur le serveur : 2 pour le code et 2 pour les clés, pour qu'une tâche
-n'attende pas la fin d'une autre.
+Chaque projet privé a donc **2 runners** sur le serveur : 1 pour le code et 1 pour les clés. Un seul passage de
+contrôles tourne à la fois sur la machine, dans l'ordre d'arrivée : un deuxième runner du code n'y gagnerait rien.
 
 ## 1. Créer la clé d'accès des runners (une seule fois)
 
@@ -69,6 +69,17 @@ un projet privé : il suffit de la coller.
 Si vous ne mettez pas de nom de projet, la commande vous montre la liste de vos projets privés de la factory et vous
 choisissez par numéro.
 
+Pour ramener d'un coup tous vos projets privés de la factory à leurs 2 runners (par exemple après une mise à jour de
+la factory qui en retire), lancez une seule fois :
+
+```
+bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) --tous
+```
+
+La commande passe vos projets un par un : elle ajoute ce qui manque et retire les runners en trop qu'elle avait mis sur
+ce serveur (un deuxième runner du code ou des clés, un ancien runner « léger »). Un runner occupé par une tâche reste
+jusqu'à la prochaine fois ; un projet qui ne passe pas est nommé à la fin, les autres continuent.
+
 ### Ce que fait la commande
 
 1. **La première fois seulement**, la commande vous demande de vous connecter à GitHub : elle affiche un code.
@@ -103,7 +114,7 @@ choisissez par numéro.
 Ouvrez la page des runners du projet (remplacez `mon-appli`) :
 `https://github.com/phoibe/mon-appli/settings/actions/runners`
 
-Vous devez y voir 4 runners avec un point vert et le mot **« Idle »** : ils sont connectés et attendent du travail.
+Vous devez y voir 2 runners avec un point vert et le mot **« Idle »** : ils sont connectés et attendent du travail.
 Quand une tâche tourne, ils affichent « Active ».
 
 Au plus tard 15 minutes après, le panneau (onglet « Paramètres », « Avancé », section « Machine des tâches ») affiche
@@ -231,15 +242,15 @@ tient à la fois, tous projets confondus. Les autres attendent leur tour, dans l
   Mon-site ». Dès que le passage commence, elle affiche « Contrôles automatiques en cours », et son temps repart
   de zéro.
 - **Attendre n'est jamais un échec.** Une modification qui attend la machine n'a pas de contrôle rouge, ne part pas
-  en correction, et ce temps ne compte pas dans la « Durée maximale des contrôles ». Si l'attente dépasse 6 heures,
-  le passage est arrêté puis relancé tout seul quelques minutes plus tard, sans rien vous demander.
+  en correction, et ce temps ne compte pas dans la « Durée maximale des contrôles ». L'attente n'a pas de limite :
+  le passage attend son tour, aussi longtemps qu'il le faut.
 - **Les suites de branche.** Les suites que vos projets lancent eux-mêmes (sur `main`, `preprod` ou à heure fixe)
-  attendent leur tour, comme les modifications : le jour, elles passent après les modifications qui attendent. Une
-  ligne discrète au-dessus des colonnes le dit : « La suite de main attend la machine depuis 2 h 10 : les PR passent
-  d'abord ». Une suite qui attend n'échoue jamais à cause de l'attente. Si deux lancements de la même suite attendent,
+  attendent leur tour, comme les modifications, dans l'ordre d'arrivée, à toute heure. Une ligne discrète au-dessus
+  des colonnes le dit pour chaque suite de branche qui attend : « La suite de main attend la machine depuis
+  2 h 10 ». Une suite qui attend n'échoue jamais à cause de l'attente. Si deux lancements de la même suite attendent,
   seul le plus récent teste : l'ancien apparaît annulé, jamais réussi. Une suite déjà commencée n'est jamais arrêtée.
-- **La suite avant mise en ligne.** Les tests dont une mise en ligne attend le résultat passent, le jour, au même rang
-  que les modifications, dans l'ordre d'arrivée : la mise en ligne n'est pas repoussée à la nuit. La mise en ligne
+- **La suite avant mise en ligne.** Les tests dont une mise en ligne attend le résultat passent eux aussi dans l'ordre
+  d'arrivée. La mise en ligne
   elle-même, un aperçu ou la remise à jour d'un environnement de dev ne testent rien : ils partent aussitôt.
 - **Un projet dont les suites n'attendent pas encore leur tour.** Dans « Paramètres », section « Ce projet », une
   ligne le dit pour chaque suite : « Les tests « Tests » de main de ce projet prennent le serveur sans attendre
@@ -248,9 +259,6 @@ tient à la fois, tous projets confondus. Les autres attendent leur tour, dans l
   « Correction demandée : #<n> » la remplace ensuite. La factory ouvre d'ailleurs cette demande d'elle-même, une seule
   fois, quand elle remarque une telle suite. Rien n'est jamais bloqué en attendant : l'avertissement disparaît quand
   la suite suivante a attendu son tour.
-- **La nuit.** De 22 h à 7 h (heure de Paris), une suite de branche prend la machine à son tour, dans l'ordre
-  d'arrivée, sans laisser passer les modifications. La plage se règle dans « Réglages généraux », section « Nuit des
-  suites de branche », la même pour tous les projets.
 - **La case à décocher.** Dans « Paramètres », section « Contrôles automatiques », la case « Réserver le serveur de
   dev pendant les contrôles » est cochée par défaut. Décochée, ce projet ne réserve plus rien et n'attend plus
   personne : ses contrôles partent aussitôt, quitte à tourner en même temps que d'autres.
@@ -315,16 +323,16 @@ seulement l'étiquette de la factory, et installe sur le serveur ce que les cont
 vous propose de les faire passer à la copie partagée du logiciel des runners, et ne le fait qu'après votre « oui »
 (voir « Une seule copie du logiciel des runners »). Ce
 compte protégé reste le compte du code : les runners du code qui manquent le rejoignent, derrière les mêmes
-protections. Seul le compte des clés est ajouté, avec ses 2 runners. Un compte qui aurait accès à l'administrateur ou
+protections. Seul le compte des clés est ajouté, avec son runner. Un compte qui aurait accès à l'administrateur ou
 à Docker n'est jamais repris, ni pour le code ni pour les clés : la commande s'arrête et le dit.
 
 **Un runner qui n'est pas sur ce serveur (un ancien, ou sur une autre machine) ?** La commande le laisse tel quel chez
-GitHub, mais ne le compte pas : elle installe 4 runners sur le serveur. Vous pouvez le supprimer depuis la page des runners.
+GitHub, mais ne le compte pas : elle installe 2 runners sur le serveur. Vous pouvez le supprimer depuis la page des runners.
 
-**Les runners sont numérotés 2 et 3, ou un runner « hors ligne » de ce serveur traîne dans la liste ?** C'est la trace
+**Le runner du code est numéroté 2 ou 3, ou un runner « hors ligne » de ce serveur traîne dans la liste ?** C'est la trace
 d'une installation interrompue. Relancez la commande : elle retire d'abord le runner resté à moitié installé (elle
 vous dit lequel), et chez GitHub le runner hors ligne qui n'a plus de
-dossier sur le serveur, puis remet les runners sous leurs numéros 1 et 2 (le nouveau est ajouté avant que l'ancien parte).
+dossier sur le serveur, puis remet le runner du code sous le numéro 1 (le nouveau est ajouté avant que l'ancien parte).
 Si la place manque toujours, elle s'arrête avec les trois chiffres. Un runner occupé par une tâche n'est pas touché : relancez simplement la commande un peu
 plus tard.
 
@@ -454,7 +462,7 @@ même commande.
 - Une installation en cours pose dans le dossier des runners un repère `.installing-<dossier du runner>` qui
   contient le projet et le nom du runner, retiré à la fin. À la relance, un repère restant de ce projet désigne le
   runner à moitié installé que la commande retire (jamais un runner en ligne chez GitHub, occupé, installé à la main,
-  hors de ce dossier ou d'un autre projet, même si son dossier porte le même nom, comme « X » et « X-leger ») ; si le
+  hors de ce dossier ou d'un autre projet, même si son dossier porte le même nom) ; si le
   runner est en fait en ligne, seul le repère est retiré. Ce ménage, et celui des dossiers laissés par une version
   plus ancienne, passent avant la mesure de la place : la place qu'ils libèrent est comptée. Le relevé de la place
   est installé avant ce contrôle, même quand l'ajout est ensuite refusé (il n'écrit que de petits fichiers de
@@ -486,11 +494,9 @@ même commande.
   la machine lui-même. Le panneau lit l'étape `Machine turn` des tâches en cours pour afficher l'attente.
 - Sans `flock`, ou sans droit d'écrire dans `/run/lock`, les contrôles tournent sans réservation, avec un
   avertissement. Sur les machines GitHub (`RUNNER_ENVIRONMENT` différent de `self-hosted`) ou case décochée
-  (`"reserveMachine": false` dans `factory.config.json`), rien n'est réservé. Après 6 h d'attente, l'étape échoue
-  avec `gaveup=true` ; la tâche rapporte `transient=machine` et le relais relance les contrôles 2 minutes plus tard,
-  sans rouge ni compteur.
-- La nuit est le champ `night` de `settings.json` (`{ "from": 22, "to": 7 }`, heures de Paris) ;
-  `FACTORY_MACHINE_NIGHT` (par exemple `22-7`) le remplace pour un essai.
+  (`"reserveMachine": false` dans `factory.config.json`), rien n'est réservé. L'attente n'a pas de limite (issue
+  #792) : seul le garde-fou de la tâche (`MACHINE_LINE_MINUTES`, 24 h) l'arrête ; une étape arrêtée pendant l'attente
+  rapporte `transient=machine` et le relais relance les contrôles 2 minutes plus tard, sans rouge ni compteur.
 - Suite de branche d'un projet (issue #783, ADR 0061) : sur `main`, `preprod`, la branche par défaut ou à heure fixe,
   la tâche qui teste sur le serveur prend son tour avec deux étapes, à recopier telles quelles :
 
@@ -520,9 +526,8 @@ jobs:
         run: node .factory/scripts/machine-turn.mjs release
 ```
 
-  - Rangs : `--kind deploy` passe le jour au rang des PR (dans l'ordre d'arrivée), `--kind branch` seulement quand
-    aucune PR ni suite avant mise en ligne n'attend ; la nuit, tout passe dans l'ordre d'arrivée. Ni l'un ni l'autre
-    n'a de limite d'attente (`--kind pr` garde ses 6 h).
+  - Rangs : tout passe dans l'ordre d'arrivée, quel que soit le genre (`pr`, `branch`, `deploy`) et l'heure (issue
+    #792). Aucun n'a de limite d'attente.
   - Lancement remplacé : de deux lancements qui attendent de la même suite (dépôt, fichier du workflow, tâche,
     branche), le plus récent reprend la place de l'ancien, et l'ancien vérifie auprès de GitHub, avec le jeton de sa
     tâche, que le plus récent existe bien dans ce dépôt, puis s'annule lui-même

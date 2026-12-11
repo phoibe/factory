@@ -98,7 +98,7 @@ test('enregistrer des réglages d avant n écrit plus que Réfléchir et Exécut
     await save(page);
     const puts = settingsPuts(writes);
     assert.equal(puts.length, 1);
-    assert.deepEqual(decode(puts[0]), { machine: 'dev-server', labels: ['self-hosted'], models: { think: 'opus', execute: 'sonnet' }, efforts: { think: 'xhigh', execute: 'low' }, night: { from: 22, to: 7 } });
+    assert.deepEqual(decode(puts[0]), { machine: 'dev-server', labels: ['self-hosted'], models: { think: 'opus', execute: 'sonnet' }, efforts: { think: 'xhigh', execute: 'low' } });
   });
 });
 
@@ -107,7 +107,7 @@ test('un effort changé, enregistré puis rechargé est conservé ; remis à sa 
     await openPage(page, url);
     await page.locator('#effort-execute').selectOption({ label: 'Faible' });
     await save(page);
-    assert.deepEqual(decode(settingsPuts(writes)[0]), { machine: 'dev-server', models: {}, efforts: { execute: 'low' }, night: { from: 22, to: 7 } });
+    assert.deepEqual(decode(settingsPuts(writes)[0]), { machine: 'dev-server', models: {}, efforts: { execute: 'low' } });
   });
   await withPanel({ factoryFiles: { 'settings.json': { machine: 'dev-server', efforts: { execute: 'low' } } } }, async ({ page, url, writes }) => {
     await openPage(page, url);
@@ -140,7 +140,7 @@ test('un modèle changé est enregistré avec la machine et les autres réglages
     const puts = writes.filter((w) => w.method === 'PUT' && w.path === '/repos/phoibe/factory/contents/settings.json');
     assert.equal(puts.length, 1);
     assert.equal(puts[0].body.branch, 'factory-runners');
-    assert.deepEqual(decode(puts[0]), { machine: 'github', labels: ['self-hosted'], models: { execute: 'sonnet' }, efforts: {}, night: { from: 22, to: 7 } });
+    assert.deepEqual(decode(puts[0]), { machine: 'github', labels: ['self-hosted'], models: { execute: 'sonnet' }, efforts: {} });
     assert.ok(writes.some((w) => w.method === 'POST' && w.path === '/repos/phoibe/factory/actions/workflows/runners.yml/dispatches'));
     assert.ok(!writes.some((w) => w.path === '/repos/o/r/contents/factory.config.json'), 'the project rules did not change');
   });
@@ -323,7 +323,7 @@ test('Fable choisi pour Exécuter est enregistré seul, gardé après rechargeme
     await openPage(page, url);
     await page.getByRole('combobox', { name: 'Exécuter', exact: true }).selectOption('fable');
     await save(page);
-    assert.deepEqual(JSON.parse(file.text), { machine: 'dev-server', models: { think: 'sonnet', execute: 'fable' }, efforts: {}, night: { from: 22, to: 7 } });
+    assert.deepEqual(JSON.parse(file.text), { machine: 'dev-server', models: { think: 'sonnet', execute: 'fable' }, efforts: {} });
     assert.ok(!writes.some((w) => w.path.endsWith('/runners.yml/dispatches')));
     await openPage(page, url);
     assert.deepEqual(await chosen(page), ['sonnet', 'fable'].map(labelOf));

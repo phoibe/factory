@@ -1,23 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readCleanup, diskStep, diskAlerts, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, LEGACY_LIGHT_LABEL, LEGACY_LIGHT_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readCleanup, diskStep, diskAlerts, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
 test('settings default to the dev server with the self-hosted label', () => {
-  const night = { from: 22, to: 7 };
-  assert.deepEqual(readSettings(null), { machine: 'dev-server', labels: DEFAULT_LABELS, night });
-  assert.deepEqual(readSettings({ machine: 'github', labels: ['self-hosted', 'factory'] }), { machine: 'github', labels: ['self-hosted', 'factory'], night });
-  assert.deepEqual(readSettings({ machine: 'moon', labels: [] }), { machine: 'dev-server', labels: DEFAULT_LABELS, night });
-});
-
-test('the night defaults to 22-7 and a wrong one falls back', () => {
-  assert.deepEqual(readSettings({}).night, { from: 22, to: 7 });
-  assert.deepEqual(readSettings({ night: { from: 23, to: 6 } }).night, { from: 23, to: 6 });
-  assert.deepEqual(readSettings({ night: { from: 0, to: 23 } }).night, { from: 0, to: 23 });
-  for (const bad of [{ from: 24, to: 7 }, { from: 7, to: 7 }, '22', { from: -1, to: 7 }, { from: 22.5, to: 7 }, { from: '22', to: '7' }, null]) {
-    assert.deepEqual(readSettings({ night: bad }).night, { from: 22, to: 7 }, JSON.stringify(bad));
-  }
+  assert.deepEqual(readSettings(null), { machine: 'dev-server', labels: DEFAULT_LABELS });
+  assert.deepEqual(readSettings({ machine: 'github', labels: ['self-hosted', 'factory'] }), { machine: 'github', labels: ['self-hosted', 'factory'] });
+  assert.deepEqual(readSettings({ machine: 'moon', labels: [] }), { machine: 'dev-server', labels: DEFAULT_LABELS });
+  // Issue #792: the night of the branch suites is gone; an old saved one is ignored.
+  assert.deepEqual(readSettings({ machine: 'github', night: { from: 23, to: 6 } }), { machine: 'github', labels: DEFAULT_LABELS });
 });
 
 test('only online runners carrying every label count, labels compared without case', () => {
@@ -62,8 +54,6 @@ test('stuck jobs are the unfinished ones waiting for a self-hosted runner', () =
 test('the names shared with the workflows and the install command', () => {
   assert.equal(KEY_LABEL, 'factory-cles');
   assert.equal(KEYS_VAR, 'FACTORY_RUNS_ON_KEYS');
-  assert.equal(LEGACY_LIGHT_LABEL, 'factory-leger');
-  assert.equal(LEGACY_LIGHT_VAR, 'FACTORY_RUNS_ON_LIGHT');
 });
 
 test('registered runners count whatever their status', () => {

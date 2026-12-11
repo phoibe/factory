@@ -124,7 +124,7 @@ test('decide tells the checks job whether to reserve the machine and its backsto
   const r = runRelay('decide', { repository: { owner: { login: 'o' } } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.outputs, /^reserveMachine<<(\S+)\ntrue\n\1$/m);
-  assert.match(r.outputs, /^checksWaitJobMinutes<<(\S+)\n440\n\1$/m);
+  assert.match(r.outputs, /^checksWaitJobMinutes<<(\S+)\n1520\n\1$/m);
 });
 
 test('the machine is not reserved only when the project unticked it', async () => {
@@ -132,6 +132,6 @@ test('the machine is not reserved only when the project unticked it', async () =
   assert.equal(checksOutputs({ reserveMachine: false }).reserveMachine, 'false');
   assert.equal(checksOutputs({ reserveMachine: true }).reserveMachine, 'true');
   assert.equal(checksOutputs({}).reserveMachine, 'true');
-  assert.deepEqual(checksOutputs({ checksMinutes: 30 }), { checksMinutes: '30', checksJobMinutes: '70', checksWaitJobMinutes: '440', reserveMachine: 'true' });
-  assert.equal(checksOutputs({ checksMinutes: 180 }).checksWaitJobMinutes, '730');
+  assert.deepEqual(checksOutputs({ checksMinutes: 30 }), { checksMinutes: '30', checksJobMinutes: '70', checksWaitJobMinutes: '1520', reserveMachine: 'true' });
+  assert.equal(checksOutputs({ checksMinutes: 180 }).checksWaitJobMinutes, '1810');
 });

@@ -36,9 +36,6 @@ async function until(page, ok, timeout = 30_000) {
     await page.waitForTimeout(100);
   }
 }
-// A day in Paris for the branch line, whatever the hour the test runs at.
-const parisHour = () => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Paris' }).format(new Date()));
-const dayNight = () => ({ from: (parisHour() + 2) % 24, to: (parisHour() + 4) % 24 });
 
 test('une carte dont le passage attend affiche « En attente de la machine » et qui la tient', async () => {
   const actions = { 'o/r': run(7, 'claude/pdf', step('Machine turn (PR #12)', 'waiting', 5)), 'o/wheel': run(9, 'claude/x', step('Machine turn (PR #629)', 'holding', 3)) };
@@ -84,7 +81,7 @@ test('au-delà d\'une heure la carte le dit', async () => {
 // focus kept, nothing redrawn) while the minutes go by.
 test('le temps d\'attente avance sans redessiner la carte ni la ligne de la suite', async () => {
   const actions = { 'o/r': { runs: [{ id: 7, status: 'in_progress', head_branch: 'claude/pdf' }, { id: 8, status: 'in_progress', head_branch: 'main' }], jobs: { 7: [job(step('Machine turn (PR #12)', 'waiting', 69.6))], 8: [job(step('Machine turn', 'waiting', 129.6))] } } };
-  const factoryFiles = { 'status.json': status({ [R]: onServer }), 'settings.json': { machine: 'dev-server', night: dayNight() } };
+  const factoryFiles = { 'status.json': status({ [R]: onServer }), 'settings.json': { machine: 'dev-server' } };
   await withPanel({ repos, names, issues: [PR], actions, factoryFiles }, async ({ page, url }) => {
     await page.clock.install();
     await page.goto(url);
@@ -111,12 +108,12 @@ test('sans qui la tient connu, la carte dit seulement « En attente de la machin
 
 test('une suite de branche qui attend se voit au-dessus des colonnes', async () => {
   const actions = { 'o/r': run(8, 'main', step('Machine turn', 'waiting', 129.6)) };
-  const factoryFiles = { 'status.json': status({ [R]: onServer }), 'settings.json': { machine: 'dev-server', night: dayNight() } };
+  const factoryFiles = { 'status.json': status({ [R]: onServer }), 'settings.json': { machine: 'dev-server' } };
   await withPanel({ repos, names, issues: [PR], actions, factoryFiles }, async ({ page, url }) => {
     await page.goto(url);
     const line = page.locator('.machine-wait');
     await line.waitFor({ timeout: 30_000 });
-    assert.equal((await line.textContent()).trim(), 'La suite de main attend la machine depuis 2 h 10 : les PR passent d\'abord');
+    assert.equal((await line.textContent()).trim(), 'La suite de main attend la machine depuis 2 h 10');
     // Its time moves every minute: not a live region, or a screen reader would read it out again every minute.
     assert.equal(await line.getAttribute('role'), null);
     assert.equal(await line.getAttribute('aria-live'), null);

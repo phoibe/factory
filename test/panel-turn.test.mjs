@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { TURN_STEP, turnOf, holderText, waitText, branchWaitText, isNight } from '../panel/turn.mjs';
+import { TURN_STEP, turnOf, holderText, waitText, branchWaitText } from '../panel/turn.mjs';
 
 const T0 = Date.parse('2026-11-03T18:00:00Z');
 const iso = (min) => new Date(T0 + min * 60_000).toISOString();
@@ -55,31 +55,7 @@ test('after an hour the card says since when', () => {
 });
 
 test('the branch line', () => {
-  assert.equal(branchWaitText({ branch: 'main', since: T0, now: T0 + 130 * MIN, night: false }), "La suite de main attend la machine depuis 2 h 10 : les PR passent d'abord");
-  assert.equal(branchWaitText({ branch: 'main', since: T0, now: T0 + 130 * MIN, night: true }), 'La suite de main attend la machine depuis 2 h 10');
+  // Issue #792: arrival order at any hour, the PRs never go first.
+  assert.equal(branchWaitText({ branch: 'main', since: T0, now: T0 + 130 * MIN }), 'La suite de main attend la machine depuis 2 h 10');
 });
 
-// The command is copied alone into every project, so it keeps its own copy of the rule: both must agree.
-const CLI = new URL('../agent/scripts/machine-turn.mjs', import.meta.url);
-test('the panel and the command agree on the night', { skip: !existsSync(CLI) && 'machine-turn.mjs comes with task 1' }, async () => {
-  const cli = await import(CLI.href);
-  for (const night of [{ from: 22, to: 7 }, { from: 1, to: 5 }, { from: 7, to: 22 }]) {
-    for (const base of [Date.UTC(2026, 0, 15), Date.UTC(2026, 6, 15)]) {
-      for (let h = 0; h < 24; h++) {
-        const date = new Date(base + h * 60 * MIN + 30 * MIN);
-        assert.equal(isNight(date, night), cli.isNight(date, night), `${night.from}-${night.to} at ${date.toISOString()}`);
-      }
-    }
-  }
-});
-
-test('the night is read in Paris time and may cross midnight', () => {
-  const night = { from: 22, to: 7 };
-  // January: Paris = UTC+1; July: Paris = UTC+2.
-  assert.equal(isNight(new Date('2026-01-15T22:00:00Z'), night), true); // 23:00 Paris
-  assert.equal(isNight(new Date('2026-01-15T05:59:00Z'), night), true); // 06:59 Paris
-  assert.equal(isNight(new Date('2026-01-15T06:00:00Z'), night), false); // 07:00 Paris
-  assert.equal(isNight(new Date('2026-07-15T19:59:00Z'), night), false); // 21:59 Paris
-  assert.equal(isNight(new Date('2026-07-15T20:00:00Z'), night), true); // 22:00 Paris
-  assert.equal(isNight(new Date('2026-07-15T12:00:00Z'), { from: 7, to: 22 }), true); // 14:00 Paris
-});
