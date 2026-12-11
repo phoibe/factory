@@ -121,6 +121,8 @@ export function deliveryPart(ctx) {
     if (issue) for (const l of [L.building, L.blocked, L.running]) await done(`label ${l} off #${issue}`, () => gh.removeLabel(issue, l));
     // A merge made with the workflow's token does not close the issues the PR names (« Closes #n »): close it here.
     if (issue) await gh.closeIssue(issue).catch((e) => log(`close #${issue}: ${e.message}`));
+    // Issue #801: its traversal, for the board's mean (best effort, never replayed).
+    if (issue) await ctx.recordTraversal(issue, prNumber, (await gh.getPr(prNumber).catch(() => null))?.merged_at || new Date(now()).toISOString()).catch((e) => log(`traversal #${issue}: ${e.message}`));
     await dequeue({ freed: issue });
     await unstickConflicts().catch((e) => log(`conflicts: ${e.message}`));
   }

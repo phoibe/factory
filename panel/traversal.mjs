@@ -1,7 +1,7 @@
 // The traversal of a delivered request (issue #801, GLOSSARY « Traversée »): from its first `factory:building` label to
 // the merge of its PR, without the time its card waited for the owner (captures to validate, recette); the machine's
-// queue counts. Pure and shared with the panel (stamped next to it): the relay records each one in the factory state
-// `traversal`, the board shows the mean of the latest TRAVERSAL_KEEP.
+// queue counts. Pure, shared with the relay (scripts/relay/traversal.mjs), which records each one in the factory state
+// `traversal`; the board shows the mean of the latest TRAVERSAL_KEEP (panel/suite.mjs).
 export const TRAVERSAL_STATE = 'traversal';
 export const TRAVERSAL_KEEP = 20;
 export const TRAVERSAL_GOAL_MIN = 30;

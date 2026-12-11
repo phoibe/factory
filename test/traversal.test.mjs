@@ -2,7 +2,7 @@
 // time its card waited for the owner) and the mean the board shows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { traversalMinutes, addTraversal, meanTraversal, traversalLine, TRAVERSAL_KEEP } from '../scripts/lib/traversal.mjs';
+import { traversalMinutes, addTraversal, meanTraversal, traversalLine, TRAVERSAL_KEEP } from '../panel/traversal.mjs';
 
 const ev = (event, name, at) => ({ event, label: { name }, created_at: at });
 const T = (min) => new Date(Date.UTC(2026, 0, 1, 10, 0) + min * 60_000).toISOString();
