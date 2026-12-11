@@ -4,7 +4,7 @@
 // done, so that a run replayed halfway finishes the takeover without a second copy.
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { isRateLimited } from '../lib/ratelimit.mjs';
-import { visibleText } from '../lib/trust.mjs';
+import { visibleText, trustedAuthor } from '../lib/trust.mjs';
 import { say, names } from './shared.mjs';
 
 // First line of the copy, and the note in the factory's word on the original.
@@ -138,7 +138,9 @@ export function takeoverPart(ctx) {
     // The copy never started: it starts (or queues) like a request of the owner.
     const made = await gh.getIssue(copy);
     const labels = names(made?.labels);
-    const fresh = made && made.state !== 'closed' && !(made.comments > 0) && labels.every((l) => KINDS.includes(l) || l === L.kept);
+    // Never spoken to by a trusted author: an outsider's message on the copy does not keep it from starting (hunt #813).
+    const spoken = made?.comments ? ((await gh.listComments(copy)) || []).some((c) => trustedAuthor(c, ownerLogin)) : false; // raw count: only says whether to read the thread
+    const fresh = made && made.state !== 'closed' && !spoken && labels.every((l) => KINDS.includes(l) || l === L.kept);
     if (fresh) {
       await handleEvent({ kind: 'issue', event: 'issues', action: 'opened', number: copy, labels: await liveLabels(copy), fromOwner: true, fromAgent: false, openedRecently: false }, { ownerLogin });
     }
