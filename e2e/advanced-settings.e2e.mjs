@@ -20,7 +20,7 @@ test('en ouvrant « Paramètres », je vois les cinq choix et un bloc « Avancé
   await withPanel({}, async ({ page, url }) => {
     await openSettings(page, url);
     const legends = (await page.locator('#rules > .rules-section > fieldset > legend').allTextContents()).map((t) => t.trim());
-    assert.deepEqual(legends, ['Mise en production', 'Site en ligne', 'Étapes', 'Demandes en parallèle']);
+    assert.deepEqual(legends, ['Mise en production', 'Site en ligne', 'Étapes', 'Demandes en parallèle', 'Contrat de la factory']);
     assert.equal(await page.getByRole('checkbox', { name: 'Prendre une demande ouverte quand une place se libère' }).isVisible(), true);
     assert.equal(await page.getByLabel('Fonctionnalités construites en même temps').isVisible(), true);
     assert.equal(await advanced(page).evaluate((d) => d.open), false);
