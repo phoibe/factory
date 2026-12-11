@@ -37,3 +37,29 @@ test('other web pages go through', () => {
     assert.ok(!readsThread('WebFetch', { url, prompt: 'résume' }), url);
   }
 });
+
+// Security pass #813: the thread was still readable around the lock with another HTTP client, a query kept in a
+// here-document or a file, the issue's web page through curl, or an address given by a variable.
+const bash = (command) => readsThread('Bash', { command });
+test('reading a thread with another client, a hidden query or an address in a variable is spotted', () => {
+  for (const c of [
+    'wget -qO- https://api.github.com/repos/o/r/issues/5/comments',
+    `python3 -c "import urllib.request as u; print(u.urlopen('https://api.github.com/repos/o/r/issues/5/comments').read())"`,
+    'curl -s https://github.com/o/r/issues/5',
+    'curl -s https://github.com/o/r/pull/5/files',
+    `gh api graphql -f query="$(cat <<'EOF'\nquery { repository(owner:"o", name:"r") { issue(number: 5) { comments(first: 50) { nodes { body } } } } }\nEOF\n)"`,
+    'gh api graphql -F query=@q.graphql',
+    'U=repos/o/r/issues/5/comments; gh api $U',
+    'gh api "$URL" --jq ".[].body"',
+  ]) assert.ok(bash(c), c);
+});
+
+test('writing a link to a request, or reading the request itself, still goes through', () => {
+  for (const c of [
+    "cat > pr.md <<'EOF'\nCloses #5, voir https://github.com/o/r/issues/5\nEOF\ngh api repos/o/r/pulls -f title=x -f head=b -f base=main -F body=@pr.md",
+    "gh api repos/o/r/issues/5 --jq '{state, labels: [.labels[].name]}'",
+    'node .factory/scripts/thread.mjs 5',
+    'gh api repos/o/r/issues/5/comments -F body=@c.md',
+    `gh api graphql -f query='mutation { addReaction(input: {subjectId: "x", content: EYES}) { reaction { content } } }'`,
+  ]) assert.ok(!bash(c), c);
+});
