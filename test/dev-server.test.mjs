@@ -823,6 +823,83 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.doesNotMatch(again.log, /DELETE/);
   });
 
+  // Issue #798: a runner installed by hand (« <machine>-<project> ») beside runner 1 of an earlier version that wanted
+  // two code runners. The hand-made one is the project's code runner: runner 1 is the one too many, and goes (unless
+  // it runs a job), and the last message counts the runners really there.
+  async function handBesideRunnerOne({ busy = false, handStatus = 'online' } = {}) {
+    const first = await run(['phoibe/prive']);
+    const dir = join(first.fake, 'elsewhere', 'actions-runner');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '.runner'), '{\n  "agentName": "devbox-prive",\n  "gitHubUrl": "https://github.com/phoibe/prive"\n}\n');
+    writeFileSync(join(dir, 'runsvc.sh'), '#!/usr/bin/env bash\n');
+    let list = first.runners + `77 devbox-prive self-hosted,Linux,X64,factory-dev ${handStatus}\n`;
+    if (busy) list = list.replace(/^(\d+ devbox-prive-1 \S+ online)$/m, '$1 true');
+    writeFileSync(join(first.fake, 'runners.txt'), list);
+    const id = lineOf(first.runners, 'devbox-prive-1').split(' ')[0];
+    return { fake: first.fake, id };
+  }
+
+  test('a runner installed by hand beside runner 1: runner 1 goes, the hand-made one stays, two runners are counted', async () => {
+    const { fake, id } = await handBesideRunnerOne();
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(names(r.runners), ['devbox-prive']);
+    assert.match(r.log, new RegExp(`^gh api -X DELETE repos/phoibe/prive/actions/runners/${id}$`, 'm'));
+    assert.ok(!existsSync(join(fake, 'runners', 'phoibe-prive-1')));
+    assert.ok(existsSync(join(fake, 'elsewhere', 'actions-runner', '.runner')), 'the hand-made runner is never removed');
+    assert.equal(keyRunners(r.runners).length, 1);
+    assert.equal(codeConfigs(r.log), 0);
+    assert.match(r.out, /devbox-prive-1 retiré \(un seul runner de code par projet\)/);
+    assert.match(r.out, /\b2 runners prêts\b/);
+  });
+
+  test('a runner 1 too many that runs a job stays until the next run, and the message counts the three runners there', async () => {
+    const { fake, id } = await handBesideRunnerOne({ busy: true });
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, new RegExp(`DELETE repos/phoibe/prive/actions/runners/${id}$`, 'm'));
+    assert.ok(existsSync(join(fake, 'runners', 'phoibe-prive-1')));
+    assert.match(r.out, /devbox-prive-1 occupé par une tâche/);
+    assert.match(r.out, /\b3 runners prêts\b/);
+    writeFileSync(join(fake, 'runners.txt'), r.runners.replace(/^(\d+ devbox-prive-1 .*) true$/m, '$1'));
+    const again = await run(['phoibe/prive'], { fake });
+    assert.equal(again.code, 0, again.out);
+    assert.deepEqual(names(again.runners), ['devbox-prive']);
+    assert.match(again.out, /\b2 runners prêts\b/);
+  });
+
+  test('a runner installed by hand that is offline never pushes out runner 1, which works', async () => {
+    const { fake, id } = await handBesideRunnerOne({ handStatus: 'offline' });
+    const r = await run(['phoibe/prive'], { fake });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, new RegExp(`DELETE repos/phoibe/prive/actions/runners/${id}$`, 'm'));
+    assert.ok(existsSync(join(fake, 'runners', 'phoibe-prive-1')));
+    assert.deepEqual(names(r.runners), ['devbox-prive', 'devbox-prive-1']);
+  });
+
+  test('with nothing too many, no heading about runners too many is shown', async () => {
+    const first = await run(['phoibe/prive']);
+    const again = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(again.code, 0, again.out);
+    assert.doesNotMatch(again.out, /Runners en trop/);
+  });
+
+  // Issue #798: the old light runners (a full copy of the runner software each) go before the room is checked, and
+  // the room they give back is counted.
+  test('the light runners go before the room is checked: the room they free lets the key runner in', async () => {
+    const first = await run(['phoibe/prive']);
+    lightRunners(first.fake);
+    // 72 GB, shared copy there: the key runner needs 50 MB + 3.6 GB kept free; 3.6 GB free until the light runners go.
+    disk(72 * GB, Math.floor(3.6 * GB), first.fake);
+    writeFileSync(join(first.fake, 'df-freed'), ['leger', 'leger-2'].map((s) => `${join(first.fake, 'runners', `phoibe-prive-${s}`)} ${700 * 1024}\n`).join(''));
+    const r = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, /Pas assez de place/);
+    assert.doesNotMatch(r.runners, /factory-leger/);
+    assert.equal(keyRunners(r.runners).length, 1, r.runners);
+    assert.match(r.out, /\b2 runners prêts\b/);
+  });
+
   test('run from a real terminal, the runners already there are recognised and kept', { skip: !existsSync('/usr/bin/script') }, async () => {
     const first = await run(['phoibe/prive']);
     const fake = first.fake;
@@ -1093,11 +1170,12 @@ describe('dev-server.sh', { concurrency: true }, () => {
 
   test('a runner beyond the one wanted that takes a job while the command runs is left alone', async () => {
     const fake = await threeRunners();
-    // The job starts while the first free space reading is sent (the command waits for it).
+    // The job starts after the command first read GitHub's list, before the runners too many go (issue #798: they go
+    // before the room is checked): the list is read again then.
     const hooks = join(fake, 'hooks');
     mkdirSync(hooks);
-    writeFileSync(join(hooks, 'systemctl'), `#!/usr/bin/env bash\nif [ "$1" = start ] && [ "$2" = factory-dev-disk.service ]; then sed -i 's/^333 \\(.*\\) online$/333 \\1 online true/' "$FAKE/runners.txt"; fi\nexec ${STUBS}/systemctl "$@"\n`);
-    chmodSync(join(hooks, 'systemctl'), 0o755);
+    writeFileSync(join(hooks, 'gh'), `#!/usr/bin/env bash\nif [ "$1 $2" = "api repos/phoibe/prive/actions/runners" ]; then echo x >> "$FAKE/lists"; if [ "$(wc -l < "$FAKE/lists")" = 2 ]; then sed -i 's/^333 \\(.*\\) online$/333 \\1 online true/' "$FAKE/runners.txt"; fi; fi\nexec ${STUBS}/gh "$@"\n`);
+    chmodSync(join(hooks, 'gh'), 0o755);
     const r = await run(['phoibe/prive'], { fake, env: { PATH: `${hooks}:${STUBS}:/usr/bin:/bin` } });
     assert.equal(r.code, 0, r.out);
     assert.match(r.runners, /^333 devbox-prive-3 .* online true$/m);
