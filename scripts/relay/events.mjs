@@ -359,7 +359,7 @@ export function eventsPart(ctx) {
       outputs.heads = await cardHeads(ev.payload);
       return { action: { type: 'agent' }, outputs };
     }
-    if (ev.kind === 'suite') { await ctx.startSuite({ release: ev.release || null }); return { action: { type: 'suite' }, outputs }; }
+    if (ev.kind === 'suite') { await part.startSuite({ release: ev.release || null }); return { action: { type: 'suite' }, outputs }; }
     if (ev.kind === 'contract-card') { await part.ensureContractCard(); return { action: { type: 'contract-card' }, outputs }; }
     if (ev.kind === 'preview-check' || ev.kind === 'prod-check') {
       const which = ev.kind === 'preview-check' ? 'preview' : 'production';
