@@ -3,7 +3,7 @@
   "runner": "claude-cloud",
   "machine": "default",
   "maxParallel": 2,
-  "autoPick": false,
+  "autoPick": true,
   "maxQuestions": 2,
   "checksMinutes": 30,
   "reserveMachine": true,
