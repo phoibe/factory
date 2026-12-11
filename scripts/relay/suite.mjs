@@ -5,6 +5,10 @@
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { trustedCard } from '../lib/trust.mjs';
 import { checksJobMinutes, inPlace, PROJECT_WORKFLOW, names } from './shared.mjs';
+import { isGitHubDown, isRateLimited } from '../lib/ratelimit.mjs';
+
+// A state read that fails on GitHub's side stops the step (it is replayed); anything else reads as no state.
+const stopOnOutage = (e) => { if (isGitHubDown(e) || isRateLimited(e)) throw e; return null; };
 
 export const SUITE_STATE = 'suite';
 // The invisible line of the urgent request, so that a second red result never opens a second one.
@@ -23,7 +27,7 @@ export function suitePart(ctx) {
     const def = (await gh.getRepo())?.default_branch || 'main';
     const sha = (await gh.getBranch(def))?.object?.sha || null;
     if (!sha) { log('suite: default branch not found'); return null; }
-    const cur = await gh.getState(SUITE_STATE).catch(() => null);
+    const cur = await gh.getState(SUITE_STATE).catch(stopOnOutage);
     const fresh = cur?.state === 'running' && cur.sha === sha && now() - Number(cur.at || 0) < checksJobMinutes(config.checksMinutes) * 60_000;
     if (fresh) {
       // The release joins the pass already running: its report goes on with it.
@@ -55,7 +59,7 @@ export function suitePart(ctx) {
   // The suite job's end (suite-report). An outage or a cancelled job leaves no verdict: the state goes, the button can
   // start it again. Green with a release waiting: the release goes on. Red: the urgent request, and the release ends.
   async function suiteReport({ sha, result, transient = false, runId = null }) {
-    const cur = await gh.getState(SUITE_STATE).catch(() => null);
+    const cur = await gh.getState(SUITE_STATE).catch(stopOnOutage);
     if (!sha || (cur && cur.sha !== sha && cur.state === 'running')) { log(`suite: report for ${sha} ignored (another pass is running)`); return; }
     const release = cur?.sha === sha ? cur.release || null : null;
     if (transient || !['success', 'failure'].includes(result)) {
@@ -65,7 +69,8 @@ export function suitePart(ctx) {
       return;
     }
     const state = result === 'success' ? 'pass' : 'fail';
-    await gh.setState(SUITE_STATE, { sha, state, at: now(), ...(runId ? { runId: String(runId) } : {}) });
+    // The waiting release stays in the verdict: a report stopped by GitHub after this write goes on with it on its replay.
+    await gh.setState(SUITE_STATE, { sha, state, at: now(), ...(runId ? { runId: String(runId) } : {}), ...(release ? { release } : {}) });
     log(`suite: ${state} on ${String(sha).slice(0, 7)}`);
     // The verdict is written: what follows is finished in place, never replayed (a replay would start nothing).
     if (state === 'fail') {
@@ -79,7 +84,9 @@ export function suitePart(ctx) {
     const issue = await gh.getIssue(release).catch(() => null);
     if (!issue || issue.state !== 'open' || !names(issue.labels).includes(L.production)) return log(`suite: #${release} is not an open release, nothing goes on`);
     delete outputs.suite;
-    await inPlace(ctx, 'suite green, release goes on', () => ctx.releaseToProduction(release));
+    // Not retried in place: releaseToProduction ends its request itself when it fails, and a replay of this report
+    // finds the request closed (above) instead of telling the owner twice.
+    await ctx.releaseToProduction(release);
     // Main moved while the suite ran: the release started it again on the new head. This job has no suite job after
     // it, so the factory's workflow is dispatched to run it.
     if (outputs.suite) {

@@ -91,3 +91,32 @@ test('main moved while the suite ran for a release: it is dispatched again on th
   assert.equal(w.dispatched.length, 1);
   assert.deepEqual(JSON.parse(w.dispatched[0].payload), { suite: { release: 7 } });
 });
+
+// Review of #790: a single failed GitHub call never loses a release waiting on the suite.
+const down = () => Object.assign(new Error('GitHub 502'), { githubDown: true });
+
+test('the suite and deploy reports are replayed by the tick after an outage', async () => {
+  const { retriedLater } = await import('../scripts/relay.mjs');
+  for (const c of ['suite-report', 'deploy-report']) assert.equal(retriedLater(c, down()), true, c);
+});
+
+test('a state read that fails during the report stops it for the replay, which goes on with the release', async () => {
+  const w = world();
+  await w.ctx.startSuite({ release: 7 });
+  const getState = w.ctx.gh.getState;
+  let fail = true;
+  w.ctx.gh.getState = async (k) => { if (fail) { fail = false; throw down(); } return getState(k); };
+  await assert.rejects(w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'success' }));
+  await w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'success' });
+  assert.deepEqual(w.continued, [7]);
+});
+
+test('a release that fails while it goes on after a green suite is replayed with its release, never told twice', async () => {
+  const w = world();
+  await w.ctx.startSuite({ release: 7 });
+  let fail = true;
+  w.ctx.releaseToProduction = async (n) => { if (fail) { fail = false; throw down(); } w.continued.push(n); };
+  await assert.rejects(w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'success' }));
+  await w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'success' });
+  assert.deepEqual(w.continued, [7]);
+});

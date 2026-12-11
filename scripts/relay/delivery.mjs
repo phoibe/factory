@@ -11,7 +11,7 @@ import { deliveryOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
 import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink } from '../../panel/lib.mjs';
-import { PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
+import { plainField, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, RECHECK_MARKER, REDO_STUCK_MS, STILL_LIVE, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
 
 // The framing under way holds the automatic cards back: only the project's own framing card, never an outsider's
 // issue opened with the framing form (it puts the label for any author, issue #732).
@@ -188,9 +188,9 @@ export function deliveryPart(ctx) {
       if (!(e instanceof MergeConflict)) throw e;
       if ((await gh.getState('preprod-retired').catch(() => null))?.card) return;
       const body = [AGENT_MARKER,
-        `La factory n'a plus qu'une branche : \`${def}\`. L'ancienne branche \`${PREPROD}\` doit y être ramenée une fois, mais les deux ont modifié les mêmes fichiers : ${e.files.slice(0, 10).map((f) => `\`${f}\``).join(', ')}.`, '',
-        `Fusionne \`${PREPROD}\` dans \`${def}\` en réglant ces conflits, dans une PR vers \`${def}\`. La factory supprimera \`${PREPROD}\` d'elle-même ensuite.`].join('\n');
-      const card = await gh.createIssue(`Ramener ${PREPROD} dans ${def}`, body, [L.bug, L.kept]);
+        `La factory n'a plus qu'une branche : « ${plainField(def)} ». L'ancienne branche « ${PREPROD} » doit y être ramenée une fois, mais les deux ont modifié les mêmes fichiers : ${e.files.slice(0, 10).map((f) => `« ${plainField(f)} »`).join(', ')}.`, '',
+        `Fusionne « ${PREPROD} » dans « ${plainField(def)} » en réglant ces conflits, dans une PR vers cette branche. La factory supprimera « ${PREPROD} » d'elle-même ensuite.`].join('\n');
+      const card = await gh.createIssue(`Ramener ${PREPROD} dans la branche principale`, body, [L.bug, L.kept]);
       await gh.setState('preprod-retired', { card: card?.number || true });
       return log(`${PREPROD}: conflict with ${def}, card #${card?.number} opened`);
     }
@@ -311,7 +311,9 @@ export function deliveryPart(ctx) {
       const suite = await gh.getState('suite').catch(() => null);
       if (!(suite?.state === 'pass' && suite.sha === at)) {
         await ctx.startSuite({ release: issueNumber });
-        await gh.comment(issueNumber, say(`Je lance d'abord la suite complète sur cette version du projet (\`${String(at).slice(0, 7)}\`). Si elle est verte, la version ${version} part en production toute seule ; je vous le dis ici.`));
+        // The suite is asked (its state written): the message is retried in place, never by a replay that would find
+        // the pass « already running » and start no job (review of #790).
+        await inPlace(ctx, `release #${issueNumber}, suite asked`, () => gh.comment(issueNumber, say(`Je lance d'abord la suite complète sur cette version du projet (\`${String(at).slice(0, 7)}\`). Si elle est verte, la version ${version} part en production toute seule ; je vous le dis ici.`)));
         return;
       }
     }
@@ -330,7 +332,7 @@ export function deliveryPart(ctx) {
       from = (await gh.getBranch(PROD_BRANCH).catch(() => null))?.object?.sha || null;
       // A host that publishes a branch: `production` moves forward to the released commit (created the first time).
       if (!deploy && (from || version)) { created = !from; await moveProduction(head); }
-      from ||= head;
+      // `from`: what was live before, for a rollback. A branch created now had nothing before: null, no rollback.
     } catch (e) {
       if (issueNumber) {
         await endRelease(issueNumber, `Je n'ai pas pu mettre en production (GitHub répond : « ${String(e.message || e).slice(0, 200)} »). Rien n'a changé en ligne ; recliquez sur « Mise en production » dans quelques minutes.`,
@@ -382,7 +384,7 @@ export function deliveryPart(ctx) {
   // The end of the project's « Déployer » command (deploy job of relay.yml), which got the version. Green: the release
   // goes on as any other (live check when it is on). Red: the release ends failed, nothing is rolled back (the project's
   // command and its emergency stop are the project's), and an urgent request fixes it.
-  async function deployReport({ release, version, result, runId = null }) {
+  async function deployReport({ release, version, sha = null, result, runId = null }) {
     if (!release?.issue) return;
     const done = (what, write) => inPlace(ctx, `deploy of ${version}, ${what}`, write);
     const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
@@ -396,7 +398,6 @@ export function deliveryPart(ctx) {
         { state: 'failed', reason: 'La commande de déploiement du projet a échoué.', todo: 'Recliquez sur « Mise en production » une fois le déploiement réparé.' }));
       return;
     }
-    const sha = (await gh.getTagRef(`v${version}`).catch(() => null))?.object?.sha || null;
     const checking = config.checks?.liveCheck === true && release.prs?.length
       ? await checkLive(release.prs.at(-1), sha, { release }).catch((e) => { log(`live check not started: ${e.message}`); return false; })
       : false;
@@ -458,15 +459,15 @@ export function deliveryPart(ctx) {
     const prs = release.prs || [];
     // Production is only put back when it is still at the released commit: a delivery made since would be erased.
     const head = (await gh.getBranch(ref).catch(() => null))?.object?.sha;
-    if (!legacy || (head && sha && head !== sha)) {
+    if (!legacy || !release.from || (head && sha && head !== sha)) {
       const body = [AGENT_MARKER,
         `Après la mise en production${release.issue ? ` (#${release.issue})` : ''}, la version en ligne ne marchait plus : ${detail}${link}.`, '',
-        legacy
+        legacy && release.from
           ? `La factory n'a pas remis la version d'avant en ligne : la branche \`${ref}\` a avancé depuis la mise en production (elle est à \`${head}\`, la mise en production était \`${sha}\`), et la remettre en arrière effacerait ce qui a été livré depuis. Répare directement la version en ligne.`
           : "La factory n'a pas remis la version d'avant en ligne : le projet n'a pas de branche « production » qu'elle pourrait remettre en arrière. Répare directement la version en ligne.", '',
-        `Les modifications parties sont : ${prs.map((n) => `#${n}`).join(', ') || 'aucune'} ; l'ancienne version en ligne était \`${release.from}\`. Trouve ce qui casse la version en ligne, corrige-le, et vérifie la version déployée de ta PR avant de la rendre.`].join('\n');
+        `Les modifications parties sont : ${prs.map((n) => `#${n}`).join(', ') || 'aucune'}${release.from ? ` ; l'ancienne version en ligne était \`${release.from}\`` : ''}. Trouve ce qui casse la version en ligne, corrige-le, et vérifie la version déployée de ta PR avant de la rendre.`].join('\n');
       const bug = await gh.createIssue("Corriger la mise en production : le site en ligne ne marchait plus", body, [L.bug, L.urgent, L.kept]);
-      await endRelease(release.issue, `Après cette mise en production, le site en ligne ne marchait plus : ${detail}${link}.\n\nJe n'ai pas pu remettre la version d'avant en ligne${legacy ? ' : d\'autres livraisons sont passées depuis et seraient effacées' : ''}. La demande #${bug?.number} répare directement le site. Rien à faire de votre côté pour l'instant.`,
+      await endRelease(release.issue, `Après cette mise en production, le site en ligne ne marchait plus : ${detail}${link}.\n\nJe n'ai pas pu remettre la version d'avant en ligne${legacy && release.from ? ' : d\'autres livraisons sont passées depuis et seraient effacées' : ''}. La demande #${bug?.number} répare directement le site. Rien à faire de votre côté pour l'instant.`,
         { state: 'broken', fix: bug?.number || null, reason: detail }, { checking: true });
       if (bug?.number) await startRedo(bug.number).catch((e) => log(`correction not started: ${e.message}`));
       return log(`release broke the live site, not rolled back (${legacy ? `${ref} moved on to ${String(head).slice(0, 7)}` : 'no production branch'})`);

@@ -199,7 +199,7 @@ async function main() {
     // The end of the project's « Déployer » command (issue #790), which got the version of a release.
     let deploy = {};
     try { deploy = JSON.parse(fromJobOutput(process.env.DEPLOY) || '{}') || {}; } catch { /* nothing to report */ }
-    await withLock(gh.queueLock, () => relay.deployReport({ release: deploy.release, version: deploy.version, result: arg('result'), runId: process.env.GITHUB_RUN_ID }));
+    await withLock(gh.queueLock, () => relay.deployReport({ release: deploy.release, version: deploy.version, sha: deploy.sha, result: arg('result'), runId: process.env.GITHUB_RUN_ID }));
   } else if (command === 'dequeue') {
     await withLock(gh.queueLock, () => relay.dequeue());
   } else {
