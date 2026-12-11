@@ -3,7 +3,7 @@
  "title": "Le bottleneck de la factory aujourd'hui est la phase de contrôle.…",
  "state": "open",
  "created": "2026-12-11T16:43:59Z",
- "updated": "2026-12-11T16:43:59Z",
+ "updated": "2026-12-11T16:46:08Z",
  "messages": [
   {
    "who": "me",
@@ -21,6 +21,26 @@
      "kind": "feature",
      "title": "Voir la pile de contrôle et réordonner les demandes par glisser-déposer",
      "body": "Demande du propriétaire : le goulot de la factory est la phase de contrôle, car le nombre de demandes qui peuvent y passer en même temps est limité. Il voudrait une vue jolie et visuelle de la pile : quelles demandes sont à l'intérieur, quelles sont les suivantes et dans quel ordre. Idéalement, un glisser-déposer pour changer la priorité entre les demandes et en faire passer certaines avant d'autres.\n\nContexte trouvé : un maximum de demandes en parallèle est déjà réglé par projet (2 d'après la fiche produit). Les demandes en trop reçoivent l'état « en file d'attente » et démarrent toutes seules quand une place se libère. Il n'existe aujourd'hui ni écran montrant cette pile, ni ordre de passage réglable, ni glisser-déposer. L'ordre actuel de reprise des demandes en attente est à vérifier, probablement l'ordre d'arrivée.\n\nAttendu : une vue avec « en cours » (places occupées sur le maximum) et « suivantes » dans l'ordre. Le glisser-déposer change l'ordre de passage et la factory le respecte quand une place se libère. Les demandes déjà en cours ne sont pas interrompues.",
+     "state": "pending"
+    }
+   ]
+  },
+  {
+   "who": "me",
+   "text": "Non, tu ne m'as pas compris. C'est la pile des demandes en attente de contrôle que je veux pouvoir modifier. Elle va rassembler des demandes de différents projets qui se partagent la pile des runners sur le serveur de dev.",
+   "images": [],
+   "at": "2026-12-11T16:46:08Z"
+  },
+  {
+   "who": "agent",
+   "text": "Merci, j'avais mal compris. Vous parlez de la pile des demandes qui attendent leur contrôle sur le serveur de dev, avec des demandes de plusieurs projets mélangées.\n\nAujourd'hui, cette pile n'existe pas chez nous. Les contrôles des projets privés partent sur les runners du serveur de dev, et la factory sait seulement compter combien sont en ligne. Elle repère aussi les contrôles bloqués faute de runner. Quand tous les runners sont occupés, les contrôles en trop attendent dans la file de GitHub. C'est GitHub qui décide de leur ordre de passage, et la factory ne peut ni le voir en détail ni le changer. Je n'ai trouvé aucun écran qui rassemble ces demandes entre projets, ni aucun ordre de priorité.\n\nLa fiche pourrait donc demander :\n- Une vue unique, tous projets confondus, avec les contrôles en cours sur les runners (places occupées sur le total) puis les suivants dans leur ordre de passage. Chaque ligne indiquerait le projet et la demande.\n- Un glisser-déposer pour faire passer une demande avant une autre.\n- Un déplacement qui ne coupe jamais un contrôle déjà démarré.\n\n⚠️ Pour que l'ordre choisi soit vraiment respecté, la factory devra elle-même décider quand lancer chaque contrôle. Aujourd'hui, elle les envoie tous à GitHub, qui les range à sa façon. Cette partie est la plus lourde de la demande, et je l'ai mise dans la fiche.\n\nMa certitude : lu dans le code et couvert par des tests pour le comptage des runners et les contrôles bloqués. L'absence de vue et de priorité vient de mes recherches, qui ne m'ont rien montré de tel.\n\n➡️ Relisez la carte ci-dessous, cliquez sur « Créer cette demande » si elle vous convient, et dites-moi ce qu'il faut changer. Elle remplace la précédente : ignorez l'ancienne.",
+   "at": "2026-12-11T16:46:08Z",
+   "proposals": [
+    {
+     "id": "603ca2ab-0",
+     "kind": "feature",
+     "title": "Pile des contrôles partagée entre projets, réordonnable par glisser-déposer",
+     "body": "Demande du propriétaire : le goulot de la factory est la phase de contrôle, car le nombre de contrôles simultanés est limité. Ils veulent une vue jolie et visuelle de la pile des demandes en attente de contrôle, et pouvoir changer leur priorité par glisser-déposer.\n\nPrécision importante : cette pile rassemble des demandes de plusieurs projets, qui se partagent les runners du serveur de dev. La vue doit donc être commune à tous les projets, et pas propre à un seul.\n\nCe qui est attendu :\n- Une vue avec les contrôles en cours (places de runners occupées sur le total en ligne), puis les suivants dans leur ordre de passage. Chaque ligne indique le projet et la demande.\n- Un glisser-déposer pour réordonner les suivants : la demande placée en tête passe en premier dès qu'un runner se libère.\n- Un déplacement qui ne coupe jamais un contrôle déjà en cours.\n\nContexte trouvé : la factory sait compter les runners en ligne et repérer les contrôles bloqués faute de runner, mais elle n'a aucune vue de la pile ni aucune priorité. Les contrôles en trop attendent dans la file de GitHub, qui décide seule de l'ordre. Pour respecter une priorité choisie, la factory devra décider elle-même quand lancer chaque contrôle au lieu de tous les envoyer d'un coup.",
      "state": "pending"
     }
    ]
