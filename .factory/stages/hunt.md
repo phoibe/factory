@@ -1,6 +1,6 @@
 # Étape : chasse aux erreurs répétées
 
-Ouverte par la factory (50 demandes livrées depuis la dernière), avec sa passe de sécurité ; le propriétaire lit le résumé avant de fusionner.
+Proposée par la factory (50 demandes livrées depuis la dernière), lancée par « Garder », avec sa passe de sécurité ; le propriétaire lit le résumé.
 
 1. **Branche** `claude/issue-<n>-hunt` depuis `origin/main`.
 2. **Estimation** (étape 0 de `build.md`, taille `large`), passe de sécurité comprise.

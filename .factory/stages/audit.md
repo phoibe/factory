@@ -29,7 +29,7 @@ Une remise à niveau de toute l'appli : deux passes (design, puis code), chacune
 
 ## Chasse aux erreurs répétées
 
-Les erreurs que les agents refont, chacune avec une protection prouvée ; aussi lancée seule (`.factory/stages/hunt.md`).
+Les erreurs que les agents refont, chacune avec une protection prouvée ; aussi proposée seule dans « Idées à trier » (`.factory/stages/hunt.md`).
 
 1. **Historique à lire.** Les modifications livrées (branche `claude/…` du projet), les PR de documents (`claude/docs-…`) ne comptent pas :
    `gh api --paginate "R/pulls?state=closed&base=main&per_page=100" --jq '.[] | select(.merged_at != null and (.head.ref | startswith("claude/")) and (.head.ref | startswith("claude/docs-") | not) and .head.repo.full_name == .base.repo.full_name) | "\(.merged_at) #\(.number) \(.head.ref) \(.title)"' | sort -r`.
@@ -65,7 +65,7 @@ Les erreurs que les agents refont, chacune avec une protection prouvée ; aussi 
 7. **Entretien de la liste**, à chaque chasse : retire les règles dont l'erreur ne peut plus arriver, remets les protections perdues, fusionne les
    règles qui se contredisent ou font doublon, change une « consigne seulement » en contrôle si possible ; un commit à part, que le propriétaire peut refuser.
 8. **Erreurs venues de la factory** (`.factory/`, skills installés) : n'y touche pas ; ouvre une idée dans la factory (dépôt `factory` du payload), sans
-   `factory:kept`, en français simple, avec les liens des cas, texte commençant par `<!-- factory-agent -->` puis `<!-- factory-hunt-idea -->`, label
+   `factory:kept`, en français simple, sans nom ni lien d'un projet, texte commençant par `<!-- factory-agent -->` puis `<!-- factory-hunt-idea -->`, label
    `factory:feature` ; création refusée par GitHub : dis-le dans le résumé et continue. Jamais deux fois pour la même erreur, jamais une idée déjà refusée :
    `gh api --paginate "repos/<factory>/issues?labels=factory:feature&state=all&per_page=100" --jq '.[] | select((.body // "" | contains("<!-- factory-hunt-idea -->")) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "\(.user.login) #\(.number) \(.state) \(.state_reason) \(.title)" | gsub("[\r\n\u2028\u2029]"; " ")' | node .factory/scripts/writers.mjs --repo <factory>`.
    Sauf pour la factory elle-même (`repo` et `factory` du payload sont le même dépôt) : corrige alors la source dans `agent/` ou `scripts/`, jamais `.factory/`.
@@ -76,7 +76,7 @@ Les erreurs que les agents refont, chacune avec une protection prouvée ; aussi 
 
 ## Passe de sécurité
 
-Après chaque chasse, dans la même PR : chaque trouvaille devient une règle des « Pièges connus » dès le premier cas, avec une protection prouvée.
+Après chaque chasse : chaque trouvaille non corrigée devient une idée à trier (point 5) ; la demande gardée suit les points 2 à 4, règle dès le premier cas.
 
 1. **Lecture** de tout le code (pas un diff) par des sous-agents neufs `[role:think] [kind:security] Passe de sécurité : <partie>`
    (`models.think`), un par grande partie, en même temps : accès sans droit, données d'un autre visibles, injection, secrets, force brute.
@@ -88,7 +88,7 @@ Après chaque chasse, dans la même PR : chaque trouvaille devient une règle de
    sur le commit qui précède sa correction (`git worktree`, point 5 de la chasse). Un sous-agent `[role:think] [kind:security]` vérifie chaque
    preuve. Seule une consigne possible : « consigne seulement ».
 4. **Liste « Pièges connus »** (point 6 de la chasse). Crée cette partie si besoin ; `Cas :` sa demande ; elle dit quoi faire, jamais comment exploiter.
-5. **Trop gros pour être corrigé ici** : une demande à part, comme à l'étape 4 « Hors périmètre », sans `factory:kept` (elle attend dans
+5. **Idée à trier**, pour chaque trouvaille : une demande à part, comme à l'étape 4 « Hors périmètre », sans `factory:kept` (elle attend dans
    « Idées à trier »), titre commençant par « Sécurité : », même si elle ressemble à une idée refusée. Avant, celles déjà ouvertes :
    `gh api --paginate "R/issues?state=all&per_page=100" --jq '.[] | select(.pull_request == null and (.title | startswith("Sécurité : ")) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "\(.user.login) #\(.number) \(.state) \(.state_reason // "") \([.labels[].name] | join(",")) \(.title)" | gsub("[\r\n\u2028\u2029]"; " ")' | node .factory/scripts/writers.mjs`,
    et le fil des proches avec `node .factory/scripts/thread.mjs <numéro>`. Encore ouverte : pas ouverte une deuxième fois. Fermée `not_planned` sans
