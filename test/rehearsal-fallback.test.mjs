@@ -68,7 +68,7 @@ test('fallback rehearsal: a fix asked during the recette is checked before the Â
   healthy(w);
 });
 
-test('fallback rehearsal: an agent that skipped the code review catches up once, then it goes live', async () => {
+test('fallback rehearsal: an agent that skipped the code review gets no catch-up run, and it still goes live (issue #788)', async () => {
   const { w, checked } = world({
     agent: {
       build: (r, { openPr, addLabels, as }) => {
@@ -81,7 +81,7 @@ test('fallback rehearsal: an agent that skipped the code review catches up once,
   });
   const n = await w.owner.openIssue({ title: 'Sans revue', labels: [L.feature] });
   await w.owner.say(n, 'go');
-  assert.equal(w.stages().filter((s) => s === 'skills-fix').length, 1);
+  assert.ok(!w.stages().includes('skills-fix'));
   assert.ok(w.get(w.prOf(n)).merged_at);
   assert.equal(checked.at(-1), w.get(w.prOf(n)).sha);
   healthy(w);

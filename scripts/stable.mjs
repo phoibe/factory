@@ -53,6 +53,9 @@ async function api(path) {
   return res.json();
 }
 
+// The cards that hold the promotion when updated since the changes (issue #788: the skills alert label is gone).
+export const TROUBLE_LABELS = ['factory:blocked'];
+
 async function ready(git) {
   git('fetch', '--quiet', 'origin', 'stable');
   // The panel's sync commits change nothing in the factory's code: they neither count nor restart the hour.
@@ -66,9 +69,9 @@ async function ready(git) {
   const runs = (await api(`/commits/${head}/check-runs?check_name=test`)).check_runs || [];
   const since = changes.length ? Math.min(...changes.map((c) => c.at)) : Date.now();
   const troubles = [];
-  for (const label of ['factory:blocked', 'factory:skills-alert']) {
+  for (const label of TROUBLE_LABELS) {
     for (const i of await api(`/issues?state=open&labels=${encodeURIComponent(label)}&sort=updated&direction=desc&per_page=50`)) { // one page: latest updates first, and one card updated since the changes is enough to hold the promotion
-      if (Date.parse(i.updated_at) >= since) troubles.push(`#${i.number} ${label === 'factory:blocked' ? 'bloquée' : 'alerte de skills'}`);
+      if (Date.parse(i.updated_at) >= since) troubles.push(`#${i.number} bloquée`);
     }
   }
   return readyToPromote({

@@ -3,22 +3,19 @@
 import { MODEL_FAMILIES, MODEL_ROLES } from './models.mjs';
 import { clockText, atText } from '../../panel/relaunch.mjs';
 
-// Each role as it reads after « utilisé pour » / « pour », in the order of MODEL_ROLES.
+// Each role as it reads after « utilisé pour » / « pour », in the order of MODEL_ROLES (issue #788).
 export const ROLE_PHRASES = {
-  plan: 'Plans et organisation',
-  code: "l'Écriture du code",
-  review: 'la Revue',
-  audit: "les Relectures d'une review générale",
-  simple: 'les Tâches simples',
+  think: '« Réfléchir »',
+  execute: '« Exécuter »',
 };
 
-// The roles whose model is `family`, from resolveModels() ({ plan: { model, effort }, … }).
+// The roles whose model is `family`, from resolveModels() ({ think: { model, effort }, execute }).
 export function rolesUsing(family, models) {
   if (!family || !models) return [];
   return MODEL_ROLES.map((r) => r.id).filter((id) => models[id]?.model === family);
 }
 
-// 'A', 'A et pour B', 'A, pour B et pour C'.
+// 'A', or 'A et pour B' when both roles use the family (issue #788: two roles; a longer list reads 'A, pour B et pour C').
 export function rolesText(ids) {
   const phrases = ids.map((id) => ROLE_PHRASES[id]).filter(Boolean);
   if (phrases.length <= 1) return phrases[0] || '';
@@ -77,8 +74,8 @@ export function otherCardMessage({ firstCard, repo }) {
 export function examples(now) {
   const until = now + 3 * 3600_000;
   return [
-    { name: 'Heure de fin connue', text: planLimitMessage({ scope: 'model', family: 'fable', until, roles: ['plan', 'review'], now }) },
-    { name: 'Heure de fin inconnue', text: planLimitMessage({ scope: 'model', family: 'fable', until: null, roles: ['plan', 'review'], now }) },
+    { name: 'Heure de fin connue', text: planLimitMessage({ scope: 'model', family: 'fable', until, roles: ['think'], now }) },
+    { name: 'Heure de fin inconnue', text: planLimitMessage({ scope: 'model', family: 'fable', until: null, roles: ['think'], now }) },
     { name: 'Tous les moteurs', text: planLimitMessage({ scope: 'all', family: null, until, roles: [], now }) },
     { name: "Moteur de l'agent qui pilote", text: planLimitMessage({ scope: 'pilot', family: 'fable', until, roles: [], now }) },
     { name: 'Autre carte touchée', text: otherCardMessage({ firstCard: { repo: 'phoibe/pulsar-wheel', issue: 12 }, repo: 'phoibe/factory' }) },

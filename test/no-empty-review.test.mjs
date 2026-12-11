@@ -14,7 +14,7 @@ test('the screenshots stage never asks to validate when no screen changed', () =
 
 // Issue #455: the agent never puts the card in « Captures à valider » itself; the factory does, once it posted the
 // captures. So no screen changed (nothing posted) never asks for a validation either.
-for (const stage of ['build.md', 'bugfix.md', 'acceptance-fix.md', 'audit.md', 'skills-fix.md', 'foundation.md']) {
+for (const stage of ['build.md', 'bugfix.md', 'acceptance-fix.md', 'audit.md', 'foundation.md']) {
   test(`${stage}: no « captures à valider » when no screen changed`, () => {
     const s = read(stage).replace(/\s+/g, ' ');
     assert.match(s, /pose elle-même `factory:visual-review`|jamais `factory:visual-review` toi-même|met elle-même la carte en « Captures à valider »/i);

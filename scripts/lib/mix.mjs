@@ -5,7 +5,7 @@
 import { noEffectPath } from './config-core.mjs';
 
 // All that scripts/sync.mjs writes in a project besides factory.config.json.
-export const FACTORY_FILES = ['.factory/', '.claude/skills/', '.claude/settings.json', '.claude/settings.local.json'];
+export const FACTORY_FILES = ['.factory/', '.claude/skills/', '.claude/settings.json', '.claude/settings.local.json', '.github/ISSUE_TEMPLATE/feature.yml'];
 // The project's factory settings: never without effect (a project's checks may depend on them).
 export const CONFIG_FILE = 'factory.config.json';
 // GitHub lists at most 300 files in a comparison, without saying it cut the list.

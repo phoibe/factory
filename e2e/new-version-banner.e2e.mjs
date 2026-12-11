@@ -201,7 +201,7 @@ test('un réglage général non enregistré : Recharger ne recharge pas et dit d
     await open(page, url);
     await page.getByRole('button', { name: 'Réglages généraux' }).click();
     await page.locator('#general:not([aria-busy])').waitFor();
-    await page.getByRole('combobox', { name: 'Écriture du code', exact: true }).selectOption('sonnet');
+    await page.getByRole('combobox', { name: 'Exécuter', exact: true }).selectOption('sonnet');
     await newVersion(page, v);
     await banner(page).waitFor();
     await reloadButton(page).click();

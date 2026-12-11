@@ -10,3 +10,5 @@ Choix faits en connaissance de cause :
 - La passe design et les captures avant/après ne sont pas allégées, puisque c'est ce que le propriétaire voit et valide : l'objectif de 15 à 30 min vaut sans écran modifié, 30 à 45 min avec.
 - Une demande qui s'avère plus grosse en cours de route (plus de 3 fichiers, cause différente de celle annoncée) reprend le parcours habituel toute seule.
 - Aucun réglage n'est ajouté au tableau de bord et les modèles par rôle ne changent pas (0012) : la voie rapide s'applique toute seule, sur tous les projets.
+
+Remplacée par 0062 (#788) : plus de voie rapide ; une petite demande suit le même parcours court, avec une seule relecture finale.

@@ -236,7 +236,7 @@ test('a general review issue from the panel is built right away, or queued when 
 test('the owner answering a blocked item takes the label off as the agent starts', () => {
   const a = decide(ev({ labels: [L.feature, L.building, L.blocked], text: 'voici la clé' }), config, ctx);
   assert.deepEqual([a.stage, a.remove], ['resume', [L.blocked]]);
-  const pr = decide(ev({ kind: 'pr', labels: [L.blocked, L.skillsAlert], text: 'ok' }), config, ctx);
+  const pr = decide(ev({ kind: 'pr', labels: [L.blocked, 'factory:skills-alert'], text: 'ok' }), config, ctx);
   assert.deepEqual([pr.type, pr.stage, pr.remove], ['fire', 'resume', [L.blocked]]);
 });
 
@@ -248,7 +248,7 @@ test('an approval in recette merges even if the PR was also marked blocked', () 
 
 test('an agent run that leaves an open PR at no step sends it back to the checks', () => {
   const end = (o) => ev({ kind: 'pr', event: 'pull_request', action: 'unlabeled', removedLabel: L.running, open: true, ...o });
-  const a = decide(end({ labels: [L.skillsAlert] }), config, ctx);
+  const a = decide(end({ labels: ['factory:skills-alert'] }), config, ctx);
   assert.deepEqual([a.type, a.add], ['checks', [L.checks]]);
   assert.equal(decide(end({ labels: [L.acceptance] }), config, ctx).type, 'ignore');
   assert.equal(decide(end({ labels: [L.blocked] }), config, ctx).type, 'ignore');

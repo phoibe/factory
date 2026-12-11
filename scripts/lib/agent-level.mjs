@@ -10,8 +10,8 @@ export const STAGE_LEVELS = Object.freeze({
   question: 'answer',
   grilling: 'prepare', spec: 'prepare', framing: 'prepare', stack: 'prepare', docs: 'prepare',
   build: 'build', bugfix: 'build', 'fix-checks': 'build', audit: 'build', hunt: 'build', foundation: 'build',
-  'ui-polish': 'build', 'visual-fix': 'build', 'acceptance-fix': 'build', 'update-branch': 'build', 'skills-fix': 'build',
-  screenshots: 'build', 'code-review': 'build', 'design-pass': 'build', readme: 'build',
+  'ui-polish': 'build', 'visual-fix': 'build', 'acceptance-fix': 'build', 'update-branch': 'build',
+  screenshots: 'build', 'code-review': 'build', 'design-pass': 'build', sensitive: 'build',
   resume: 'phase', feedback: 'phase',
 });
 

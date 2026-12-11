@@ -94,3 +94,21 @@ test('the texts said on the request and on the card', () => {
   assert.equal(rerunCardText({ kind: 'bogus' }), null);
   assert.equal(rerunCardText(undefined), null);
 });
+
+// Issue #788: the sync also installs the factory's feature form in the project; FACTORY_FILES lists everything it writes.
+test('the feature form installed by the sync has no effect on the checks', () => {
+  assert.equal(noEffectFile('.github/ISSUE_TEMPLATE/feature.yml'), true);
+  assert.equal(noEffectFile('.github/ISSUE_TEMPLATE/bug.yml'), false, 'a form of the project itself still counts');
+});
+
+test('every path scripts/sync.mjs writes in a project is in FACTORY_FILES (or the factory settings file)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { FACTORY_FILES, CONFIG_FILE } = await import('../scripts/lib/mix.mjs');
+  const src = readFileSync(new URL('../scripts/sync.mjs', import.meta.url), 'utf8');
+  const written = [...src.matchAll(/join\(projectDir, '([^']+)'\)/g)].map((m) => m[1]);
+  assert.ok(written.includes('.github/ISSUE_TEMPLATE/feature.yml'), JSON.stringify(written));
+  for (const path of written) {
+    const covered = path === CONFIG_FILE || FACTORY_FILES.some((p) => (p.endsWith('/') ? `${path}/`.startsWith(p) : path === p || p.startsWith(`${path}/`)));
+    assert.ok(covered, path);
+  }
+});

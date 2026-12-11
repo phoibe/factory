@@ -28,55 +28,58 @@ function setup(runner, settings, log = quiet) {
 }
 
 for (const runner of ['github-actions', 'claude-cloud']) {
-  test(`${runner}: the payload carries the models saved in the factory's settings`, async () => {
-    const t = setup(runner, b64({ machine: 'github', models: { code: 'sonnet' } }));
+  // Issue #788: two roles, plus the five old names for the projects whose instructions are not synced yet.
+  test(`${runner}: the payload carries models.think and models.execute and no economy`, async () => {
+    const t = setup(runner, b64({ machine: 'github', models: { execute: 'sonnet' }, economy: false }));
     await t.fire();
     assert.deepEqual(t.requests, [['GET', '/repos/phoibe/factory/contents/settings.json?ref=factory-runners']]);
+    const payload = t.payload();
+    assert.deepEqual(payload.models.think, { model: 'fable', effort: 'high' });
+    assert.deepEqual(payload.models.execute, { model: 'sonnet', effort: 'medium' });
+    assert.equal('economy' in payload, false);
+  });
+
+  test(`${runner}: the old role names are sent too, plan, review and audit as Réfléchir, code and simple as Exécuter`, async () => {
+    const t = setup(runner, b64({ models: { think: 'opus', execute: 'haiku' }, efforts: { think: 'xhigh', execute: 'low' } }));
+    await t.fire();
     const { models } = t.payload();
-    assert.equal(models.code.model, 'sonnet');
-    assert.deepEqual(models.plan, { model: 'fable', effort: 'high' });
-    assert.deepEqual(models.audit, { model: 'opus', effort: 'high' });
+    for (const id of ['plan', 'review', 'audit']) assert.deepEqual(models[id], models.think, id);
+    for (const id of ['code', 'simple']) assert.deepEqual(models[id], models.execute, id);
+    assert.deepEqual(models.think, { model: 'opus', effort: 'xhigh' });
+    assert.deepEqual(models.execute, { model: 'haiku', effort: 'low' });
   });
 
   test(`${runner}: the payload carries a very high effort and never max`, async () => {
-    const t = setup(runner, b64({ efforts: { plan: 'xhigh', review: 'max' } }));
+    const t = setup(runner, b64({ efforts: { think: 'xhigh', execute: 'max' } }));
     await t.fire();
     const { models } = t.payload();
-    assert.deepEqual(models.plan, { model: 'fable', effort: 'xhigh' });
-    assert.deepEqual(models.review, { model: 'fable', effort: 'high' });
+    assert.deepEqual(models.think, { model: 'fable', effort: 'xhigh' });
+    assert.deepEqual(models.execute, { model: 'opus', effort: 'medium' });
   });
 
-  test(`${runner}: the payload carries the engine saved for the general-review reviews`, async () => {
-    const t = setup(runner, b64({ models: { audit: 'fable' } }));
+  test(`${runner}: an old settings file is carried over to the two roles`, async () => {
+    const t = setup(runner, b64({ models: { review: 'opus', simple: 'haiku' }, efforts: { review: 'low' } }));
     await t.fire();
     const { models } = t.payload();
-    assert.deepEqual(models.audit, { model: 'fable', effort: 'high' });
-    assert.deepEqual(Object.keys(models), ['plan', 'code', 'review', 'audit', 'simple']);
+    assert.deepEqual(models.think, { model: 'opus', effort: 'low' });
+    assert.deepEqual(models.execute, { model: 'haiku', effort: 'medium' });
   });
 
   for (const [name, settings] of [['a failing read', () => { throw new Error('boom'); }], ['a missing file', null], ['bad JSON', b64('{nope')]]) {
     test(`${runner}: ${name} still launches, with the default models`, async () => {
       const t = setup(runner, settings);
       await t.fire();
-      assert.deepEqual(t.payload().models.simple, { model: 'sonnet', effort: 'low' });
-      assert.deepEqual(t.payload().models.code, { model: 'opus', effort: 'medium' });
-      assert.equal(t.payload().economy, true);
+      assert.deepEqual(t.payload().models.think, { model: 'fable', effort: 'high' });
+      assert.deepEqual(t.payload().models.execute, { model: 'opus', effort: 'medium' });
     });
   }
-
-  test(`${runner}: the payload carries the saved efforts and economy mode`, async () => {
-    const t = setup(runner, b64({ efforts: { review: 'low' }, economy: false }));
-    await t.fire();
-    assert.deepEqual(t.payload().models.review, { model: 'fable', effort: 'low' });
-    assert.equal(t.payload().economy, false);
-  });
 
   test(`${runner}: no settings file yet is not a problem: nothing logged, the default models`, async () => {
     const logs = [];
     const t = setup(runner, null, (m) => logs.push(m));
     await t.fire();
     assert.deepEqual(logs.filter((m) => /models settings/.test(m)), []);
-    assert.deepEqual(t.payload().models.code, { model: 'opus', effort: 'medium' });
+    assert.deepEqual(t.payload().models.execute, { model: 'opus', effort: 'medium' });
   });
 
   test(`${runner}: a settings file that cannot be read is logged once, and the default models are used`, async () => {
@@ -84,13 +87,13 @@ for (const runner of ['github-actions', 'claude-cloud']) {
     const t = setup(runner, b64('{nope'), (m) => logs.push(m));
     await t.fire();
     assert.equal(logs.filter((m) => /models settings not read/.test(m)).length, 1);
-    assert.deepEqual(t.payload().models.code, { model: 'opus', effort: 'medium' });
+    assert.deepEqual(t.payload().models.execute, { model: 'opus', effort: 'medium' });
   });
 
   test(`${runner}: extra can override the models`, async () => {
-    const t = setup(runner, b64({ models: { code: 'sonnet' } }));
-    await t.fire({ models: { code: { model: 'haiku', effort: 'low' } } });
-    assert.equal(t.payload().models.code.model, 'haiku');
+    const t = setup(runner, b64({ models: { execute: 'sonnet' } }));
+    await t.fire({ models: { execute: { model: 'haiku', effort: 'low' } } });
+    assert.equal(t.payload().models.execute.model, 'haiku');
   });
 }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchFiles, noteReminder, report } from '../agent/scripts/journal-check.mjs';
+import { branchFiles, report } from '../agent/scripts/journal-check.mjs';
 
 const j = (...entries) => entries.map((e) => JSON.stringify(e)).join('\n');
 const stages = { plan: true, tdd: true, review: true, designPass: true };
@@ -27,10 +27,10 @@ test('branchFiles joins the diff with main and the new untracked files', () => {
 test('the command line checks the latest run with its own stage', async () => {
   const { runOptions } = await import('../agent/scripts/journal-check.mjs');
   const old = j({ t: '2026-11-01T10:00:00Z', kind: 'run', stage: 'build' });
-  const now = j({ t: '2026-11-02T10:00:00Z', kind: 'run', stage: 'skills-fix' });
+  const now = j({ t: '2026-11-02T10:00:00Z', kind: 'run', stage: 'bugfix' });
   const files = ['.factory/journal/a.jsonl', '.factory/journal/b.jsonl', 'x.js'];
   const read = (f) => (f.endsWith('a.jsonl') ? old : f.endsWith('b.jsonl') ? now : null);
-  assert.deepEqual(runOptions(files, read), { stage: 'skills-fix', current: now });
+  assert.deepEqual(runOptions(files, read), { stage: 'bugfix', current: now });
   assert.deepEqual(runOptions(['x.js'], read), {});
 });
 
@@ -53,20 +53,6 @@ test('branchFiles diffs against the closest of origin/preprod, origin/HEAD and o
   assert.deepEqual(files, ['mine.txt']);
 });
 
-test('a build branch without its archived spec is told to save it', () => {
-  const journal = j({ t: '1', kind: 'run', stage: 'build', issue: 42 }, ...['writing-plans', 'test-driven-development', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name })));
-  const opts = { stage: 'build', current: journal };
-  const without = report(['lib/x.ts', '.factory/journal/s1.jsonl', 'docs/specs/README.md'], () => journal, stages, opts);
-  assert.match(without, /spec rangée : lance `node \.factory\/scripts\/specs\.mjs save 42`/);
-  const withSpec = report(['lib/x.ts', '.factory/journal/s1.jsonl', 'docs/specs/42-reserver.md'], () => journal, stages, opts);
-  assert.doesNotMatch(withSpec, /spec rangée/);
-  const otherSpec = report(['lib/x.ts', '.factory/journal/s1.jsonl', 'docs/specs/12-ancienne.md'], () => journal, stages, opts);
-  const deleted = report(['lib/x.ts', '.factory/journal/s1.jsonl', 'docs/specs/42-reserver.md'], (f) => (f.endsWith('.jsonl') ? journal : null), stages, opts);
-  assert.match(deleted, /spec rangée/, 'a deleted spec does not count');
-  assert.match(otherSpec, /spec rangée/, 'an older spec marked « Modifiée par » is not this request\'s spec');
-  assert.doesNotMatch(report(['lib/x.ts', '.factory/journal/s1.jsonl'], () => journal, stages, { stage: 'bugfix', current: journal }), /spec rangée/);
-});
-
 test('the lock covers « Amélioration UI » runs (issue #462)', async () => {
   const { GATED } = await import('../agent/scripts/journal-check.mjs');
   assert.ok(GATED.includes('ui-polish'));
@@ -77,31 +63,6 @@ test('the lock no longer asks for the design pass on a declared petite retouche,
   const done = [{ t: '1', kind: 'run', stage: 'build' }, ...['test-driven-development', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name }))];
   assert.match(report(files, () => j(...done), stages), /passe design : suis `.factory\/stages\/design-pass.md`[^\n]*design-scope\.mjs retouche/);
   assert.match(report(files, () => j(...done, { t: '9', kind: 'design', scope: 'retouche' }), stages), /rien ne manque/);
-});
-
-test('a build or bugfix branch without its end note is reminded to write it (issue #708)', () => {
-  const read = () => 'x';
-  for (const stage of ['build', 'bugfix']) {
-    const journal = j({ t: '1', kind: 'run', stage, issue: 12 });
-    const opts = { stage, current: journal };
-    assert.equal(noteReminder(['lib/x.ts', 'docs/notes/12.md'], opts, read), null, stage);
-    assert.equal(noteReminder(['lib/x.ts'], opts, read), 'note de fin de demande : écris `docs/notes/12.md` (« Note de fin de demande » dans AGENT.md)');
-    assert.match(noteReminder(['lib/x.ts', 'docs/notes/12.md'], opts, () => null), /docs\/notes\/12\.md/, 'a deleted note does not count');
-    assert.match(noteReminder(['lib/x.ts', 'docs/notes/7.md'], opts, read), /docs\/notes\/12\.md/, 'another request\'s note does not count');
-  }
-  const noIssue = { stage: 'bugfix', current: j({ t: '1', kind: 'run', stage: 'bugfix' }) };
-  assert.equal(noteReminder(['lib/x.ts', 'docs/notes/3.md'], noIssue, read), null, 'a run without issue number accepts any note');
-  assert.match(noteReminder(['lib/x.ts'], noIssue, read), /docs\/notes\/<n>\.md/);
-  for (const stage of ['audit', 'ui-polish', 'hunt', 'fix-checks']) {
-    assert.equal(noteReminder(['lib/x.ts'], { stage, current: j({ t: '1', kind: 'run', stage, issue: 12 }) }, read), null, stage);
-  }
-});
-
-test('report() lists the end-note reminder (issue #708)', () => {
-  const journal = j({ t: '1', kind: 'run', stage: 'bugfix', issue: 12 });
-  const opts = { stage: 'bugfix', current: journal };
-  assert.match(report(['lib/x.ts', '.factory/journal/s1.jsonl'], () => journal, {}, opts), /- note de fin de demande : écris `docs\/notes\/12\.md`/);
-  assert.doesNotMatch(report(['lib/x.ts', '.factory/journal/s1.jsonl', 'docs/notes/12.md'], () => journal, {}, opts), /note de fin de demande/);
 });
 
 test('baseRef names the closest base branch, and throws when none exists (issue #731)', async () => {
@@ -115,4 +76,26 @@ test('baseRef names the closest base branch, and throws when none exists (issue 
   assert.equal(baseRef(fake({ 'origin/HEAD': 5, 'origin/main': 5 })), 'origin/HEAD');
   assert.equal(baseRef(fake({ 'origin/main': 5 })), 'origin/main');
   assert.throws(() => baseRef(fake({})));
+});
+
+test('report() asks for neither the saved spec nor an end note any more', () => {
+  const journal = j({ t: '1', kind: 'run', stage: 'bugfix', issue: 12 }, ...['systematic-debugging', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name })),
+    { t: '5', kind: 'test', ok: false }, { t: '6', kind: 'test', ok: true });
+  const read = (f) => (f.endsWith('.jsonl') ? journal : null);
+  assert.match(report(['lib/x.ts', '.factory/journal/s1.jsonl'], read, stages, { stage: 'bugfix', current: journal }), /rien ne manque/);
+});
+
+// Issue #788 (review M5): the changelog entry goes to changelog.d/<n>.md only in a project that gathers its entries
+// (a « Non publié » or « Unreleased » section, approval mode); any other project writes it in its CHANGELOG itself.
+test('the missing changelog entry names the CHANGELOG itself when the project does not gather its entries', () => {
+  const journal = j({ t: '1', kind: 'run', stage: 'bugfix', issue: 12 }, ...['systematic-debugging', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name })),
+    { t: '5', kind: 'test', ok: false }, { t: '6', kind: 'test', ok: true });
+  const line = (project) => report(['lib/x.ts', '.factory/journal/s1.jsonl'], (f) => (f.endsWith('.jsonl') ? journal : project[f] ?? null), stages,
+    { stage: 'bugfix', current: journal }).split('\n').find((l) => /journal des changements/.test(l)) || '';
+  const plain = line({ 'CHANGELOG.md': '# Changelog\n\n## 1.0.0\n' });
+  assert.match(plain, /`CHANGELOG\.md`/);
+  assert.doesNotMatch(plain, /changelog\.d/);
+  const gathered = line({ 'docs/CHANGELOG.md': '# Journal\n\n## [Unreleased]\n' });
+  assert.match(gathered, /`docs\/changelog\.d\/12\.md`/);
+  assert.match(gathered, /`docs\/CHANGELOG\.md`/, 'a project on its default branch still writes in the CHANGELOG itself');
 });

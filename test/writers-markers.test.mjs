@@ -1,5 +1,5 @@
 // Issue #738, task 4: the agent's scripts that look for a factory marker in comments (« Dernier lancement », the
-// hand-back, the spec, the upstream proof) read the comments through the write permission check first. On an
+// hand-back, the spec, the round marker) read the comments through the write permission check first. On an
 // organisation's project, a member who can only read is an outsider: his markers never count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,8 +9,7 @@ import { join } from 'node:path';
 import { beat, SESSION_MARKER } from '../agent/scripts/alive.mjs';
 import { noteCard } from '../agent/scripts/plan-limit.mjs';
 import { releaseRun } from '../agent/scripts/release.mjs';
-import { READ_ONLY, saveSpec, writerCheck, DIR } from '../agent/scripts/specs.mjs';
-import { trustedComments } from '../agent/scripts/journal-check.mjs';
+import { saveSpec, writerCheck, DIR } from '../agent/scripts/specs.mjs';
 
 const REPO = 'acme/app';
 const ORG = { full_name: REPO, private: false, owner: { login: 'acme', type: 'Organization' } };
@@ -67,18 +66,21 @@ test("a read-only member's « Dernier lancement » comment is never updated", ()
   assert.equal(noteBoss.posted(), 0);
 });
 
+const markerCard = (login, marker) => argsGh({
+  events: { 5: [{ event: 'labeled', label: { name: 'factory:running' }, created_at: '2026-12-02T10:00:00Z' }] },
+  labels: { 5: ['factory:feature', 'factory:blocked', 'factory:running'] },
+  comments: { 5: [by(login, marker, { created_at: '2026-12-02T10:05:00Z' })] },
+});
+const markedRun = { repo: REPO, stage: 'build', issue: 5, pr: null };
+
 test("a read-only member's marker never ends the run", () => {
-  const lock = { event: 'labeled', label: { name: 'factory:running' }, created_at: '2026-12-02T10:00:00Z' };
-  const run = { repo: REPO, stage: 'build', issue: 5, pr: null };
-  const card = (login) => argsGh({
-    events: { 5: [lock] },
-    labels: { 5: ['factory:feature', 'factory:blocked', 'factory:running'] },
-    comments: { 5: [by(login, '<!-- factory-upstream stage=grilling -->', { created_at: '2026-12-02T10:05:00Z' })] },
-  });
-  const reader = card('reader');
-  assert.deepEqual(releaseRun(run, reader.gh), [], 'the lock stays');
-  const boss = card('boss');
-  assert.deepEqual(releaseRun(run, boss.gh), [5]);
+  assert.deepEqual(releaseRun(markedRun, markerCard('reader', '<!-- factory-upstream stage=grilling -->').gh), [], 'the lock stays');
+  assert.deepEqual(releaseRun(markedRun, markerCard('boss', '<!-- factory-upstream stage=grilling -->').gh), [5]);
+});
+
+test("a read-only member's factory-round never ends the run", () => {
+  assert.deepEqual(releaseRun(markedRun, markerCard('reader', '<!-- factory-round -->').gh), [], 'the lock stays');
+  assert.deepEqual(releaseRun(markedRun, markerCard('boss', '<!-- factory-round -->').gh), [5]);
 });
 
 test("a read-only member's spec is never saved", async () => {
@@ -91,20 +93,4 @@ test("a read-only member's spec is never saved", async () => {
   await assert.rejects(saveSpec({ dir, repo: REPO, n: 5, gh: asyncGh('reader'), check: check() }), /aucune spec validée/);
   const file = await saveSpec({ dir, repo: REPO, n: 5, gh: asyncGh('boss'), check: check() });
   assert.ok(readdirSync(join(dir, DIR)).some((f) => file.endsWith(f) && f.startsWith('5-')));
-});
-
-test('the upstream proof reads comments through the permission check', () => {
-  const calls = [];
-  const gh = (path) => {
-    calls.push(path);
-    if (path === `repos/${REPO}/issues/5/comments`) return [by('reader', 'x'), by('boss', 'y'), by('acme', 'z', { author_association: 'OWNER' })];
-    const known = byPath(path);
-    if (known === undefined) throw new Error(`unexpected ${path}`);
-    return known;
-  };
-  const list = trustedComments(REPO, 5, gh);
-  assert.equal(list.find((c) => c.user.login === 'reader').author_association, READ_ONLY);
-  assert.equal(list.find((c) => c.user.login === 'boss').author_association, 'MEMBER');
-  assert.equal(list.find((c) => c.user.login === 'acme').author_association, 'OWNER');
-  assert.ok(calls.includes(permPath('reader')));
 });

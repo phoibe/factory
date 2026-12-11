@@ -136,6 +136,9 @@ export function sync({ projectDir, factoryDir = FACTORY_DIR }) {
   }
   // Every agent script: the hooks import each other statically, so a missing one would switch the lock off.
   for (const f of readdirSync(join(factoryDir, 'agent/scripts')).filter((x) => x.endsWith('.mjs'))) cpSync(join(factoryDir, 'agent/scripts', f), join(outDir, 'scripts', f));
+  // The factory's feature form, with its « Je veux explorer » box (issue #788): the agent reads that line.
+  mkdirSync(join(projectDir, '.github/ISSUE_TEMPLATE'), { recursive: true });
+  cpSync(join(factoryDir, '.github/ISSUE_TEMPLATE/feature.yml'), join(projectDir, '.github/ISSUE_TEMPLATE/feature.yml'));
   const settingsPath = join(projectDir, '.claude/settings.json');
   writeFileSync(settingsPath, JSON.stringify(withoutAccountSkills(withJournalHook(readJson(settingsPath, {}))), null, 2) + '\n');
   const localPath = join(projectDir, '.claude/settings.local.json');

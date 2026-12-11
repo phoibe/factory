@@ -609,11 +609,7 @@ function card(c, lane, hist, now, moved) {
     // No agent works on a card whose launch waits: no estimate of its work until it starts.
     retried ? el('p', { class: 'eta', 'data-time': '' }, retried)
       : c.column === 'release' || relaunch || planLimit ? null : el('p', { class: 'eta', 'data-time': '' }, c.waits?.length ? waitsEta(c) : timeLine(e)),
-    c.labels.includes('factory:auto-picked') ? el('p', { class: 'eta' }, 'Piochée automatiquement') : null,
-    // Only on a card that waits for you (as the « À vous » list always showed it): while an agent catches the step up,
-    // there is nothing for you to see.
-    c.labels.includes('factory:skills-alert') && (lane === 'yours' || waiting)
-      ? el('p', { class: 'alert' }, 'Une étape attendue manque (voir « Fabrication » dans la PR).') : null);
+    c.labels.includes('factory:auto-picked') ? el('p', { class: 'eta' }, 'Piochée automatiquement') : null);
   article.dataset.sig = withoutTimes(article.outerHTML); // the moved halo is not part of the signature
   if (moved) article.classList.add('moved');
   return article;
@@ -942,7 +938,7 @@ function drawBoard() {
             : el('p', { class: 'finished' }, el('span', { 'aria-hidden': 'true' }, '✓ '), 'Terminée', el('span', { class: 'when', 'data-time': '' }, ` · ${doneAgo(d.mergedAt, now)}`))))))
         : el('p', { class: 'lane-empty' }, "Rien de livré pour l'instant."),
       doneShown.hidden ? el('p', { class: 'done-more' }, olderNote(doneShown.hidden)) : null)];
-  const yoursSig = JSON.stringify([held.pending.map((c) => [c.number, c.title]), ...yours.map((c) => [c.number, c.title, c.reply, c.column, live.targets.get(c.number), live.previews.get(c.number), c.labels.includes('factory:skills-alert')])]);
+  const yoursSig = JSON.stringify([held.pending.map((c) => [c.number, c.title]), ...yours.map((c) => [c.number, c.title, c.reply, c.column, live.targets.get(c.number), live.previews.get(c.number)])]);
   const holder = el('div', {}, ...fresh);
   const freshCards = cardsOf(holder);
   live.answering = new Set([...holder.querySelectorAll('.lane-yours .ticket[data-number] > .card-actions:not([aria-hidden])')].map((r) => Number(r.parentNode.dataset.number)));

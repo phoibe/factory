@@ -7,7 +7,7 @@ import { mirrorAttachments } from '../lib/attachments.mjs';
 import { isRetry, isNetworkFailure } from '../lib/outage.mjs';
 import { readRelaunch, writeRelaunch, relaunchStep, isTransientStatus, RELAUNCH_TOLD, RELAUNCH_BLOCKED, QUESTION_RETRY_MS, QUESTION_BUSY } from '../lib/relaunch.mjs';
 import { waitedFor, mergedWaits, mergedMarker, requestState, WAITS_DONE_MARKER, RESUMED_MARKER } from '../lib/waits.mjs';
-import { resolveModels, economyOn } from '../lib/models.mjs';
+import { payloadModels } from '../lib/models.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
 import { planLimitOf } from '../../agent/scripts/plan-limit.mjs';
 import { PROJECT_WORKFLOW, prIssue, say, names, linkedIssue, inPlace } from './shared.mjs';
@@ -46,7 +46,7 @@ export function launchesPart(ctx) {
       const file = await gh.request('GET', `/repos/${FACTORY_REPO}/contents/settings.json?ref=factory-runners`);
       if (file) settings = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
     } catch (e) { log(`models settings not read (${String(e.message || e).slice(0, 80)})`); }
-    const payload = { repo, issue, pr: pr || null, stage, factory: FACTORY_REPO, models: resolveModels(settings), economy: economyOn(settings), ...(attachments.length ? { attachments } : {}), ...extra };
+    const payload = { repo, issue, pr: pr || null, stage, factory: FACTORY_REPO, models: payloadModels(settings), ...(attachments.length ? { attachments } : {}), ...extra };
     log(`fire ${stage} ${JSON.stringify(payload)}`);
     const fail = async (message, error) => {
       for (const n of targets) await gh.removeLabel(n, L.running);

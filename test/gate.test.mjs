@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, handsOver, MAX_DENIALS, readsThread, THREAD_REFUSAL } from '../agent/scripts/gate.mjs';
+import { decide, handsOver, MAX_DENIALS, opensPr, readsThread, THREAD_REFUSAL } from '../agent/scripts/gate.mjs';
 import { scenario } from './fixtures/git-repo.mjs';
 
 const j = (...entries) => entries.map((e) => JSON.stringify(e)).join('\n');
@@ -8,7 +8,9 @@ const stages = { plan: true, tdd: true, review: true, designPass: true };
 const run = (stage) => ({ t: '1', kind: 'run', stage });
 const skill = (name) => ({ t: '2', kind: 'skill', name });
 const bash = (command) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
-const env = (sessionText, files = ['app/page.tsx', '.factory/journal/s.jsonl']) => ({ files, read: () => sessionText, stages, sessionText });
+// The journal files read the session's text; any other file of the project does not exist (no CHANGELOG).
+const env = (sessionText, files = ['app/page.tsx', '.factory/journal/s.jsonl'], project = {}) => ({
+  files, read: (f) => (f.startsWith('.factory/journal/') ? sessionText : project[f] ?? null), stages, sessionText });
 
 test('handsOver spots opening a PR and handing it to the next step', () => {
   for (const c of ['gh api repos/o/r/pulls -f title=x -f head=b -f base=main -F body=@pr.md', 'gh pr create --fill',
@@ -21,6 +23,19 @@ test('handsOver spots opening a PR and handing it to the next step', () => {
   assert.ok(!handsOver('mcp__github__issue_write', { labels: ['factory:building'] }));
 });
 
+// Moved from test/real-check.test.mjs (issue #788): opening a PR is told from reading the pull requests, so the lock
+// asks for the captures only when the PR is handed to its checks.
+test('opensPr tells reading the pull requests from opening one', () => {
+  for (const c of ['gh api -X GET repos/o/r/pulls -f state=closed', 'gh api repos/o/r/pulls --method GET -f head=o:b', 'gh api --method=GET repos/o/r/pulls -f state=closed',
+    "n=$(gh api 'repos/o/r/pulls?head=o:b' --jq '.[0].number'); gh api repos/o/r/issues/$n/labels -f 'labels[]=factory:checks'",
+    "gh api repos/o/r/issues/$(gh api 'repos/o/r/pulls?head=o:b' --jq '.[0].number')/labels -f 'labels[]=factory:checks'"]) assert.equal(opensPr('Bash', { command: c }), false, c);
+  for (const c of [`curl -s -X POST -H "Authorization: token $T" -d '{"title":"Corrige A ; B"}' https://api.github.com/repos/o/r/pulls`,
+    "gh api -f title='A ; B' -f head=b -F body=@pr.md repos/o/r/pulls", "gh api -X POST -f title='A ; B' repos/o/r/pulls -f head=b",
+    "gh api repos/o/r/pulls -H 'X: a;b' -f title=x", 'curl -X POST -d @pr.json https://api.github.com/repos/o/r/pulls', 'gh pr create --title x --body-file pr.md',
+    `n=$(gh api repos/o/r/pulls -X GET -f head=o:b --jq '.[0].number'); [ -z "$n" ] && gh api repos/o/r/pulls -f title=x -F body=@pr.md`,
+    'gh api repos/o/r/pulls -X GET -f head=o:b; gh api repos/o/r/pulls -f title=x -F body=@pr.md']) assert.equal(opensPr('Bash', { command: c }), true, c);
+});
+
 test('a build run cannot open its PR while a step is missing', () => {
   const text = j(run('build'), skill('writing-plans'), skill('test-driven-development'), { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true });
   const res = decide(bash('gh pr create --fill'), env(text));
@@ -31,7 +46,7 @@ test('a build run cannot open its PR while a step is missing', () => {
 test('a build run with every step goes through', () => {
   const text = j(run('build'), ...['writing-plans', 'test-driven-development', 'requesting-code-review', 'impeccable'].map(skill),
     { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true });
-  assert.equal(decide(bash('gh pr create --body "Essayé en vrai : la page en ligne."'), env(text)), null);
+  assert.equal(decide(bash('gh pr create --fill'), env(text)), null);
 });
 
 test('TDD without a red test then a green one is refused', () => {
@@ -39,16 +54,9 @@ test('TDD without a red test then a green one is refused', () => {
   assert.match(decide(bash('gh pr create'), env(text)).out.hookSpecificOutput.permissionDecisionReason, /preuve TDD/);
 });
 
-test('other runs are not locked, and a catch-up run only for what it catches up', () => {
+test('other runs are not locked', () => {
   assert.equal(decide(bash('gh pr create'), env(j(run('fix-checks')))), null);
   assert.equal(decide(bash('gh pr create'), env('')), null); // not a factory run
-  const build = j(run('build'), skill('test-driven-development'));
-  const fix = j(run('skills-fix'));
-  const files = ['app/page.tsx', '.factory/journal/b.jsonl', '.factory/journal/s.jsonl'];
-  const res = decide(bash('gh api repos/o/r/issues/3/labels -f "labels[]=factory:checks"'),
-    { files, read: (f) => (f.endsWith('b.jsonl') ? build : fix), stages, sessionText: fix });
-  assert.doesNotMatch(res.out.hookSpecificOutput.permissionDecisionReason, /plan/);
-  assert.match(res.out.hookSpecificOutput.permissionDecisionReason, /revue de code/);
 });
 
 test('the lock gives way after a few refusals so a run is never stuck', () => {
@@ -66,7 +74,7 @@ test('stopping early is sent back once, and only when something was built', () =
 test('a general review cannot open its PR without both passes', () => {
   const res = decide(bash('gh pr create'), env(j(run('audit'), skill('impeccable')), ['lib/x.ts', '.factory/journal/s.jsonl']));
   assert.match(res.out.hookSpecificOutput.permissionDecisionReason, /revue de code/);
-  assert.equal(decide(bash('gh pr create --body "Pas vérifié en vrai : rien à essayer."'), env(j(run('audit'), skill('impeccable'), skill('requesting-code-review')))), null);
+  assert.equal(decide(bash('gh pr create --fill'), env(j(run('audit'), skill('impeccable'), skill('requesting-code-review')))), null);
 });
 
 test('a command continued on the next line with a backslash still hands over', async () => {
@@ -100,44 +108,49 @@ test('only a command that posts is checked for a broken screenshots table', () =
   assert.equal(decide(bash('node --test'), e), null);
 });
 
-// Issue #550: a build whose spec does not carry the upstream proof cannot open its PR.
-test('a build whose spec has no upstream proof is refused', () => {
-  const models = { plan: 'fable', review: 'fable' };
-  const text = j({ t: '1', kind: 'run', stage: 'build', issue: 42, models }, ...['writing-plans', 'test-driven-development', 'requesting-code-review', 'impeccable'].map(skill),
-    { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true }, { t: '5', kind: 'upstream', doc: 'spec', status: 'unproved', by: [] });
-  const res = decide(bash('gh pr create --fill'), env(text));
+// Issue #788: the lock is the only step guard: the changelog entry and the published captures.
+const SKILLS = ['writing-plans', 'test-driven-development', 'requesting-code-review', 'impeccable'];
+const fullBuild = (...more) => j({ t: '1', kind: 'run', stage: 'build', issue: 42 }, ...SKILLS.map(skill),
+  { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true }, ...more);
+const toChecks = bash('gh api repos/o/r/issues/9/labels -f "labels[]=factory:checks"');
+const reason = (res) => res?.out?.hookSpecificOutput?.permissionDecisionReason || '';
+
+test('a build in a project without CHANGELOG opens its PR without a changelog entry', () => {
+  assert.equal(decide(bash('gh pr create --fill'), env(fullBuild())), null);
+});
+
+test('a build in a project with docs/CHANGELOG.md is refused until docs/changelog.d/<n>.md exists', () => {
+  const project = { 'docs/CHANGELOG.md': '# Journal\n\n## [Non publié]\n' };
+  const res = decide(bash('gh pr create --fill'), env(fullBuild(), ['app/page.tsx', '.factory/journal/s.jsonl'], project));
   assert.equal(res.out.hookSpecificOutput.permissionDecision, 'deny');
-  assert.match(res.out.hookSpecificOutput.permissionDecisionReason, /questions et fiche : la fiche publiée n'a pas de preuve valable/);
+  assert.match(reason(res), /journal des changements/);
+  assert.match(reason(res), /docs\/changelog\.d\/42\.md/);
+  assert.equal(decide(bash('gh pr create --fill'), env(fullBuild(), ['app/page.tsx', 'docs/changelog.d/42.md', '.factory/journal/s.jsonl'], project)), null);
+  const bug = j({ t: '1', kind: 'run', stage: 'bugfix', issue: 7 }, ...['systematic-debugging', 'requesting-code-review', 'impeccable'].map(skill),
+    { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true });
+  assert.match(reason(decide(bash('gh pr create --fill'), env(bug, ['app/page.tsx', '.factory/journal/s.jsonl'], { 'CHANGELOG.md': '# x' }))), /journal des changements[\s\S]*`CHANGELOG\.md`/);
+  const audit = j(run('audit'), skill('impeccable'), skill('requesting-code-review'));
+  assert.equal(decide(bash('gh pr create --fill'), env(audit, ['app/page.tsx', '.factory/journal/s.jsonl'], project)), null, 'only a build or a bugfix writes an entry');
 });
 
-// Review #556 (D1): the upstream line the agent may not be able to fix is refused once per run, so it never uses up
-// the refusals that keep the other guards on.
-const unprovedBuild = (skills = ['writing-plans', 'test-driven-development', 'requesting-code-review', 'impeccable']) => [
-  { t: '1', kind: 'run', stage: 'build', issue: 42, models: { plan: 'fable', review: 'fable' } }, ...skills.map(skill),
-  { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true }, { t: '5', kind: 'upstream', doc: 'spec', status: 'unproved', by: [] }];
-const upstreamGate = { t: '6', kind: 'gate', event: 'PreToolUse', cause: 'upstream' };
-const TRIED = 'gh pr create --body "Essayé en vrai : la page en ligne."';
-
-test('a refusal caused only by the unproved upstream line records its cause and is given once', () => {
-  const first = decide(bash(TRIED), env(j(...unprovedBuild())));
-  assert.equal(first.out.hookSpecificOutput.permissionDecision, 'deny');
-  assert.equal(first.cause, 'upstream');
-  assert.equal(decide(bash(TRIED), env(j(...unprovedBuild(), upstreamGate))), null);
+test('handing a PR with a changed screen to factory:checks is refused until shots.mjs publish ran', () => {
+  const res = decide(toChecks, env(fullBuild()));
+  assert.equal(res.out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(reason(res), /captures/);
+  assert.equal(decide(toChecks, env(fullBuild({ t: '5', kind: 'shots', step: 'capture' }))).out.hookSpecificOutput.permissionDecision, 'deny', 'taking them is not publishing them');
+  assert.equal(decide(toChecks, env(fullBuild({ t: '5', kind: 'shots', step: 'publish' }))), null);
+  assert.equal(decide(toChecks, env(fullBuild(), ['lib/x.ts', '.factory/journal/s.jsonl'])), null, 'no screen changed');
+  assert.equal(decide(toChecks, { ...env(fullBuild()), stages: { ...stages, screenshots: false } }), null, 'captures turned off');
+  assert.equal(decide(toChecks, env(j(run('fix-checks')))), null, 'not a building run');
 });
 
-test('after the upstream refusal, the other guards still hold', () => {
-  const after = j(...unprovedBuild(), upstreamGate);
-  const shots = { ...env(after), readFile: () => BAD_SHOTS, cwd: '/w' };
-  assert.equal(decide(bash('gh api repos/o/r/issues/3/comments -F body=@c.md'), shots).out.hookSpecificOutput.permissionDecision, 'deny');
-  assert.match(decide(bash('gh pr create --fill'), env(after)).out.hookSpecificOutput.permissionDecisionReason, /Essayé en vrai/);
-  const noReview = j(...unprovedBuild(['writing-plans', 'test-driven-development', 'impeccable']), upstreamGate);
-  assert.match(decide(bash(TRIED), env(noReview)).out.hookSpecificOutput.permissionDecisionReason, /revue de code/);
+test('opening the PR does not ask for the captures', () => {
+  assert.equal(decide(bash('gh pr create --fill'), env(fullBuild())), null);
 });
 
-test('with another step missing too, the refusal lists both and has no upstream-only cause', () => {
-  const res = decide(bash(TRIED), env(j(...unprovedBuild(['writing-plans', 'test-driven-development', 'impeccable']))));
-  assert.match(res.out.hookSpecificOutput.permissionDecisionReason, /revue de code[\s\S]*questions et fiche/);
-  assert.equal(res.cause, undefined);
+test('a PR body without « Essayé en vrai » is no longer refused', () => {
+  assert.equal(decide(bash('gh pr create --title x --body "Ajoute le bouton."'), env(fullBuild())), null);
+  assert.equal(decide(bash('gh pr create --fill'), env(j(run('audit'), skill('impeccable'), skill('requesting-code-review')))), null);
 });
 
 // Issue #565: the messages of a thread are read only through thread.mjs, which leaves outsiders' messages aside.
@@ -288,15 +301,6 @@ test('a corrupt configuration does not let a thread read through', () => {
 test('a run stopped by the plan limit may end with steps missing', () => {
   const text = j(run('build'), skill('writing-plans'), { t: '3', kind: 'plan-limit' });
   assert.equal(decide({ hook_event_name: 'Stop' }, env(text)), null);
-});
-
-test('the lock refuses the PR while a short check stands for a full review outside the fast lane', () => {
-  const text = j(run('build'), ...['writing-plans', 'test-driven-development', 'requesting-code-review', 'impeccable'].map(skill),
-    { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true },
-    { t: '5', kind: 'agent', role: 'review', task: 'short-check', label: 'Contrôle court' });
-  const res = decide(bash('gh pr create --body "Essayé en vrai : la page en ligne."'), env(text));
-  assert.equal(res.out.hookSpecificOutput.permissionDecision, 'deny');
-  assert.match(res.out.hookSpecificOutput.permissionDecisionReason, /un contrôle court ne suffit que sur la voie rapide/);
 });
 
 // Issue #733: the hook leaves its witness, even in a session that is not a factory run (no journal).

@@ -17,15 +17,13 @@ provide('closeUsage', closeUsage);
 const USAGE_REF = 'claude/factory-usage';
 const runnersFile = (path) => readRunnersFile(api, path);
 const DAY = 24 * 3600e3;
-const SIZES = [['all', 'Toutes les demandes'], ['small', 'Petites'], ['medium', 'Moyennes'], ['large', 'Grandes']];
-// Issue #630: the runs made with « Revues allégées » (the `economy` field, renamed in #643), or not (the
-// records from before it count as off).
-const ECONOMY = [['all', 'Tous'], ['on', 'Allumé'], ['off', 'Éteint']];
+// Issue #788: two sizes; a run of a « medium » request recorded before counts as large (panel/consumption.mjs).
+const SIZES = [['all', 'Toutes les demandes'], ['small', 'Petites'], ['large', 'Grosses']];
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const OUTSIDE_HELP = 'En dehors de la factory : vos discussions sur claude.ai, vos propres sessions, vos tâches planifiées et l\'onglet « Agent ».';
 const EMPTY = 'Aucune mesure pour l\'instant. Les chiffres arrivent à la fin du prochain lancement de la factory.';
 
-const fresh = () => ({ seq: 0, runs: [], missing: [], quota: emptyQuota(), unreadable: false, period: null, size: 'all', economy: 'all', open: new Set(),
+const fresh = () => ({ seq: 0, runs: [], missing: [], quota: emptyQuota(), unreadable: false, period: null, size: 'all', open: new Set(),
   reset: { all: { day: '', hour: '' }, fable: { day: '', hour: '' } }, reading: { all: '', fable: '' }, error: '', resetError: '', asking: null, message: '', saving: null, focus: null, editReset: false, confirmDelete: false });
 const emptyQuota = () => ({ reset: { all: null, fable: null }, readings: [], calibration: null });
 const usage = fresh();
@@ -113,8 +111,10 @@ function closeUsage(back = false) {
 // ---- The table ------------------------------------------------------------------------------------------------------
 const rowKey = (r) => JSON.stringify([r.type, r.family, r.version, r.effort]);
 // « tarif inconnu » in place of the dollars is a phrase: small and grey, as in `fig`.
+// On a phone the tokens may go on two lines (style.css): « 1,5 M » then « de tokens », never inside one of them.
+const tokensText = (tokens) => { const [, n, space, unit] = fmtTokens(tokens).match(/^(.*\d(?: M)?)( ?)(.*)$/); return [el('span', { class: 'nowrap' }, n), space, el('span', { class: 'nowrap' }, unit)]; };
 const money = (dollars, tokens) => el('td', { class: 'fig' }, dollars === null ? el('span', { class: 'usage-word' }, fmtDollars(dollars)) : fmtDollars(dollars),
-  el('small', {}, fmtTokens(tokens)));
+  el('small', {}, ...tokensText(tokens)));
 // A figure cell; a phrase in place of a figure (« trop peu de mesures », « tarif inconnu », « — ») stays in the text's
 // font, small and grey: only digits are mono (numbers.mjs).
 const fig = (text) => el('td', { class: 'fig' }, /\d/.test(text) || text === '' ? text : el('span', { class: 'usage-word' }, text));
@@ -122,9 +122,10 @@ const fig = (text) => el('td', { class: 'fig' }, /\d/.test(text) || text === '' 
 function table(rows, total, perPoint, periodId) {
   const span = weeks(periodId);
   const share = (dollars, per) => (dollars === null ? 'tarif inconnu' : fmtShare(dollars / per / span));
-  // The plan columns, each once its gauge is calibrated: (row, isFable) → the cell's text.
+  // The plan columns, each once its gauge is calibrated: (row, isFable) → the cell's text. A row of another engine has
+  // no Fable share to show: a dash, not a measure of « 0 % » (design critique of #788); the total keeps its figure.
   const gauges = [
-    perPoint.fable != null && { name: 'Semaine Fable', cell: (dollars, fable, isFable) => (isFable && dollars === null ? 'tarif inconnu' : fmtShare(fable / perPoint.fable / span)) },
+    perPoint.fable != null && { name: 'Semaine Fable', cell: (dollars, fable, isFable, total = false) => (!isFable && !total ? '—' : isFable && dollars === null ? 'tarif inconnu' : fmtShare(fable / perPoint.fable / span)) },
     perPoint.all != null && { name: 'Semaine tous moteurs', cell: (dollars) => share(dollars, perPoint.all) },
   ].filter(Boolean);
   const head = el('thead', {}, el('tr', {}, ...['Type de tâche', 'Moteur · effort', 'Tâches', 'Total', 'En moyenne', ...gauges.map((g) => g.name)]
@@ -148,7 +149,7 @@ function table(rows, total, perPoint, periodId) {
       ...gauges.map((g) => fig(g.cell(k.dollars, isFable ? k.dollars ?? 0 : 0, isFable))))));
   });
   body.append(el('tr', { class: 'usage-total' }, el('th', { scope: 'row' }, 'Total'), el('td', { class: 'usage-engine' }, ''), fig(String(total.tasks)), money(total.dollars, total.tokens), fig(''),
-    ...gauges.map((g) => fig(g.cell(total.dollars, total.fableDollars, false)))));
+    ...gauges.map((g) => fig(g.cell(total.dollars, total.fableDollars, false, true)))));
   // A region that scrolls sideways on a phone: reachable with the keyboard, named for screen readers.
   // `more`: columns lie beyond the right edge, which then fades (style.css) to show the frame scrolls.
   // The frame keeps its border; only the scrolling content inside it fades.
@@ -427,7 +428,7 @@ function render() {
   const periods = periodOptions(now, usage.quota.reset.all);
   const period = periods.find((p) => p.id === usage.period) || periods[0];
   usage.period = period.id;
-  const { rows, total } = aggregate(usage.runs, { from: period.from, to: period.to, size: usage.size, economy: usage.economy, cost });
+  const { rows, total } = aggregate(usage.runs, { from: period.from, to: period.to, size: usage.size, cost });
   const perPoint = livePerPoint(usage.quota, quotaCost);
   const priced = new Date(`${PRICES_DATE}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   $('usage').removeAttribute('aria-busy');
@@ -438,8 +439,7 @@ function render() {
     // replaceChildren would print a null as the text « null »: absent parts are left out.
     ...[measured ? el('div', { class: 'usage-filters' },
       select('usage-period', 'Période', periods.map((p) => [p.id, p.label]), period.id, (v) => { disarm(); usage.period = v; render(); }, false),
-      select('usage-size', 'Taille', SIZES, usage.size, (v) => { disarm(); usage.size = v; render(); }, false),
-      select('usage-economy', 'Revues allégées', ECONOMY, usage.economy, (v) => { disarm(); usage.economy = v; render(); }, false)) : null,
+      select('usage-size', 'Taille', SIZES, usage.size, (v) => { disarm(); usage.size = v; render(); }, false)) : null,
     rows.length ? table(rows, total, perPoint, period.id) : el('p', { class: 'usage-empty' }, EMPTY),
     measured ? el('p', { class: 'muted usage-note' }, `Équivalent au tarif public de Claude du ${priced}. Ce n'est pas une facture.`) : null,
     plan(now), qualityBlock()].filter(Boolean));

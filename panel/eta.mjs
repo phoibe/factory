@@ -9,11 +9,14 @@ export const FLOW = ['grilling', 'spec', 'building', 'visual', 'checks', 'accept
 // Starting values (minutes of agent or machine work per step) until the project has its own history (issue #770:
 // the durations measured on the factory, rounded).
 export const DEFAULT_MINUTES = { grilling: 2, spec: 1, building: 25, visual: 9, checks: 5, acceptance: 2, blocked: 5 };
-// Starting building times per request size (minutes), until the project has its own history.
-export const BUILD_DEFAULTS = { small: 12, medium: 25, large: 45 };
+// Starting building times per request size (minutes), until the project has its own history (issue #788: two sizes).
+// Without a size, DEFAULT_MINUTES.building.
+export const BUILD_DEFAULTS = { small: 20, large: 45 };
 // The history keeps the last 50 finished stays of each comparison group, whatever their age.
 export const HISTORY = 50;
 const SIZES = Object.keys(BUILD_DEFAULTS);
+// A size as the board reads it: an estimate posted before issue #788 may say « medium », now a large request.
+const sizeOf = (size) => (size === 'medium' ? 'large' : size);
 const labelOf = (col) => COLUMNS.find((c) => c.id === col)?.label;
 
 // [{start, end}] in ms while `label` was on item `number`, from repository issue events (any order).
@@ -69,7 +72,7 @@ export function history(events, now, { sizes = {}, groups = {} } = {}) {
         if (stay.open) continue;
         const w = workIn(col, stay, runs);
         if (!(w > 0)) continue;
-        const key = `${group}:${col}:${col === 'building' && SIZES.includes(sizes[n]) ? sizes[n] : ''}`;
+        const key = `${group}:${col}:${col === 'building' && SIZES.includes(sizeOf(sizes[n])) ? sizeOf(sizes[n]) : ''}`;
         if (!found.has(key)) found.set(key, []);
         found.get(key).push({ end: stay.end, w });
       }
@@ -88,11 +91,11 @@ const SPREAD_MAX = 1 / 3;
 // [0.15, 1/3] from 4 stays on, else 1/3. In « building » without a known size, every size of the group counts. Only
 // requests are compared by size: a review, a hunt… is compared with all its own kind (the board records no size for them).
 export function typicalOf(hist, group, col, size = null) {
-  if (group !== 'request') size = null;
+  size = group === 'request' ? sizeOf(size) : null;
   const samples = col === 'building' && !SIZES.includes(size)
     ? [...hist].filter(([k]) => k.startsWith(`${group}:building:`)).flatMap(([, xs]) => xs)
     : hist.get(`${group}:${col}:${col === 'building' ? size : ''}`) || [];
-  const fallback = col === 'building' ? BUILD_DEFAULTS[SIZES.includes(size) ? size : 'medium'] : DEFAULT_MINUTES[col] ?? DEFAULT_MINUTES.blocked;
+  const fallback = col === 'building' ? (SIZES.includes(size) ? BUILD_DEFAULTS[size] : DEFAULT_MINUTES.building) : DEFAULT_MINUTES[col] ?? DEFAULT_MINUTES.blocked;
   const minutes = samples.length >= 2 ? median(samples) : fallback;
   let spread = SPREAD_MAX;
   if (samples.length >= 4) {
@@ -145,12 +148,12 @@ export function parseEstimate(comments) {
   for (const c of comments || []) {
     if (!(c.body || '').includes('<!-- factory-agent -->') || c.body.includes('<!-- factory-notified -->')) continue; // only the agent's own comments
     const m = MARKER.exec(c.body || '');
-    if (!m || !SIZES.includes(m[1])) continue;
+    if (!m || !SIZES.includes(sizeOf(m[1]))) continue;
     const at = Date.parse(c.created_at);
     if (!Number.isFinite(at) || (best && at < best.at)) continue;
     const lo = Math.min(480, Math.max(1, Math.min(+m[2], +m[3])));
     const hi = Math.min(480, Math.max(1, Math.max(+m[2], +m[3])));
-    best = { size: m[1], min: lo, max: Math.min(hi, lo * 2), at };
+    best = { size: sizeOf(m[1]), min: lo, max: Math.min(hi, lo * 2), at };
   }
   return best;
 }
@@ -285,7 +288,7 @@ export function etaText(e) {
 
 // The card's first line, e.g. « Fonctionnalité · petite demande #12 » (issue #381). The size comes from the agent's
 // estimate (see parseEstimate); a PR carries none of its own, and a general review keeps its own route (no size).
-const SIZE_WORDS = { small: 'petite demande', medium: 'demande moyenne', large: 'grande demande' };
+const SIZE_WORDS = { small: 'petite demande', large: 'grosse demande' };
 const SIZED = ['Fonctionnalité', 'Bug'];
 export function kindText(kind, isPr, number, size, issue) {
   return kindParts(kind, isPr, number, size, issue).map((p) => (typeof p === 'string' ? p : p.size)).join('');
@@ -295,7 +298,7 @@ export function kindText(kind, isPr, number, size, issue) {
 // in plain grey text the owner could not spot it). A change also names the request it delivers, « · demande #622 »
 // (issue #714), so the owner finds a request by its number; a request card ignores `issue`.
 export function kindParts(kind, isPr, number, size, issue) {
-  const sized = !isPr && SIZED.includes(kind) && SIZE_WORDS[size];
+  const sized = !isPr && SIZED.includes(kind) && SIZE_WORDS[sizeOf(size)];
   if (sized) return [`${kind} · `, { size: sized }, ` #${number}`];
   const delivered = isPr && issue ? ` · demande #${issue}` : '';
   return [`${kind} · ${isPr ? 'modification' : 'demande'} #${number}${delivered}`];

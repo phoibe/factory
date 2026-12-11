@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseJournal, summarize, routeLine, uiChanged, guardLine, FABRICATION_MARKER } from '../scripts/lib/fabrication.mjs';
+import { parseJournal, summarize, routeLine, uiChanged, guardLine, FABRICATION_MARKER, FAMILIES, changelogExpected, changelogDone } from '../scripts/lib/fabrication.mjs';
+import { MODEL_FAMILIES } from '../scripts/lib/models.mjs';
 
 const j = (...entries) => entries.map((e) => JSON.stringify(e)).join('\n');
 const stages = { plan: true, tdd: true, review: true, designPass: true };
@@ -77,29 +78,20 @@ const buildRun = (...skills) => parseJournal([j(
   ...skills.map((name, i) => ({ t: `2026-11-13T10:0${i + 1}`, kind: 'skill', name })),
 )]);
 
-test('a build with a plan is a medium route even when it touched few files', () => {
-  const runs = buildRun('superpowers:writing-plans', 'test-driven-development');
-  assert.equal(routeLine(runs, { small: true }), "**Parcours** : demande moyenne, plan exécuté d'une traite avec une seule relecture finale");
+test('the route says grosse demande when a plan was written', () => {
+  for (const runs of [buildRun('superpowers:writing-plans', 'test-driven-development'), buildRun('writing-plans', 'superpowers:subagent-driven-development')]) {
+    assert.equal(routeLine(runs, { small: true }), '**Parcours** : grosse demande, avec un plan écrit');
+  }
 });
 
 test('a big build without a plan claims no plan', () => {
-  assert.equal(routeLine(buildRun('test-driven-development'), { small: false }), "**Parcours** : sans plan écrit, construite d'une traite avec une seule relecture finale");
+  assert.equal(routeLine(buildRun('test-driven-development'), { small: false }), '**Parcours** : sans plan écrit');
 });
 
 test('a small build shows the light route', () => {
   const runs = buildRun('test-driven-development');
-  assert.equal(routeLine(runs, { small: true }), "**Parcours** : petite demande, sans plan, construite d'une traite avec une seule relecture finale");
+  assert.equal(routeLine(runs, { small: true }), '**Parcours** : petite demande, sans plan');
   assert.match(summarize(runs, { stages, small: true }).body, /\*\*Parcours\*\* : petite demande/);
-});
-
-test('a medium build shows its plan executed in one go', () => {
-  const runs = buildRun('writing-plans', 'executing-plans');
-  assert.equal(routeLine(runs, { small: false }), "**Parcours** : demande moyenne, plan exécuté d'une traite avec une seule relecture finale");
-});
-
-test('a large build shows its plan executed task by task', () => {
-  const runs = buildRun('writing-plans', 'superpowers:subagent-driven-development');
-  assert.equal(routeLine(runs, { small: false }), '**Parcours** : grande demande, plan exécuté tâche par tâche, chaque tâche relue');
 });
 
 test('a PR without a build run has no route line', () => {
@@ -174,4 +166,29 @@ test('without merge guard entries nothing about it is shown', () => {
   const other = parseJournal([j(guardRun()[0], { t: '2026-12-09T10:05', kind: 'unrelated' })]);
   assert.equal(guardLine(plain), null);
   assert.equal(summarize(plain, { stages }).body, summarize(other, { stages }).body);
+});
+
+test('FAMILIES equals the display names of MODEL_FAMILIES', () => {
+  assert.deepEqual([...FAMILIES].sort(), MODEL_FAMILIES.map((f) => f.name).sort());
+});
+
+test('summarize alerts a missing changelog entry and missing captures, and says nothing when unknown (null)', () => {
+  const runs = parseJournal([j({ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'requesting-code-review' })]);
+  const quiet = { stages: { plan: false, tdd: false, review: true, designPass: false }, ui: true };
+  const missing = summarize(runs, { ...quiet, changelog: false, captures: false });
+  assert.ok(missing.alerts.some((a) => /journal des changements/i.test(a)));
+  assert.ok(missing.alerts.some((a) => /captures/i.test(a)));
+  const done = summarize(runs, { ...quiet, changelog: true, captures: true });
+  assert.deepEqual(done.alerts, []);
+  const unknown = summarize(runs, { ...quiet, changelog: null, captures: null });
+  assert.deepEqual(unknown.alerts, []);
+  assert.doesNotMatch(unknown.body, /journal des changements|captures/i);
+});
+
+test('a changelog entry is expected only where the project keeps a CHANGELOG, and counts in either place', () => {
+  assert.equal(changelogExpected(() => null), false);
+  assert.equal(changelogExpected((f) => (f === 'CHANGELOG.md' ? '# x' : null)), true);
+  assert.equal(changelogExpected((f) => (f === 'docs/CHANGELOG.md' ? '# x' : null)), true);
+  for (const f of ['CHANGELOG.md', 'docs/CHANGELOG.md', 'changelog.d/12.md', 'docs/changelog.d/12.md']) assert.equal(changelogDone(['src/a.js', f]), true, f);
+  assert.equal(changelogDone(['src/a.js', 'docs/changelog.d/README.txt', 'other/changelog.d/1.md']), false);
 });

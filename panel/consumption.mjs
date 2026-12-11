@@ -2,28 +2,34 @@
 // agent/scripts/usage.mjs) per task type, model, effort and kind, and formats the figures. Pure: no DOM, prices injected
 // (`cost(tokens, modelId) → dollars|null`).
 
-// The type names repeat MODEL_ROLES (scripts/lib/models.mjs; a test keeps them equal), plus the agent that pilots.
+// The type names repeat MODEL_ROLES (scripts/lib/models.mjs; a test keeps them equal). Issue #788: two roles; the
+// agent that pilots counts as « Exécuter », and the records of before are read through taskType.
 const other = { id: 'other', name: 'autres' };
 export const TASK_TYPES = [
-  { id: 'plan', name: 'Plans et organisation', kinds: [
-    { id: 'questions', name: 'questions et fiche' }, { id: 'plan', name: 'plan' }, { id: 'bug', name: 'analyse d’un bug' },
-    { id: 'framing', name: 'cadrage d’un projet' }, other] },
-  { id: 'code', name: 'Écriture du code', kinds: [
-    { id: 'build', name: 'construction' }, { id: 'task-review', name: 'relectures de tâche' }, { id: 'design-critique', name: 'critique du design' },
-    { id: 'review-fix', name: 'corrections après relecture' }, { id: 'owner-fix', name: 'corrections après vos retours (captures, recette)' },
-    { id: 'checks-fix', name: 'corrections après les contrôles automatiques' }, other] },
-  { id: 'review', name: 'Revue', kinds: [
-    { id: 'final-review', name: 'relecture finale' }, { id: 'review-round', name: 'relectures 2 et 3' }, { id: 'short-check', name: 'contrôle court (voie rapide)' },
-    { id: 'scope-check', name: 'vérification de portée' },
-    { id: 'security', name: 'revue de sécurité' }, { id: 'audit', name: 'review générale' },
-    { id: 'questions', name: 'questions et fiche' }, other] },
-  { id: 'audit', name: 'Relectures d’une review générale', kinds: [
-    { id: 'parts', name: 'code partie par partie' }, { id: 'history', name: 'historique du projet' }, other] },
-  { id: 'simple', name: 'Tâches simples', kinds: [{ id: 'research', name: 'recherches' }, { id: 'screenshots', name: 'captures' }, other] },
-  { id: 'pilot', name: 'Agent qui pilote', kinds: [
+  { id: 'think', name: 'Réfléchir', kinds: [
+    { id: 'plan', name: 'plan' }, { id: 'final-review', name: 'relecture finale' }, { id: 'review-round', name: 'relectures après correction' },
+    { id: 'scope-check', name: 'vérification de portée' }, { id: 'security', name: 'revue de sécurité' }, { id: 'audit', name: 'relecture générale' },
+    { id: 'questions', name: 'questions et fiche (anciennes mesures)' }, other] },
+  { id: 'execute', name: 'Exécuter', kinds: [
     { id: 'questions', name: 'questions et fiche' }, { id: 'build', name: 'construction' }, { id: 'fixes', name: 'corrections' },
-    { id: 'audit', name: 'review générale, amélioration UI et chasse aux erreurs répétées' }, other] },
+    { id: 'design-critique', name: 'critique du design' }, { id: 'audit', name: 'relecture générale et retouches' },
+    { id: 'research', name: 'recherches' }, { id: 'screenshots', name: 'captures' }, other] },
 ];
+
+// The roles and kinds of the records written before issue #788, as they read now.
+const OLD_TYPES = { plan: 'think', review: 'think', audit: 'think', code: 'execute', simple: 'execute', pilot: 'execute' };
+const OLD_KINDS = { 'short-check': 'review-round', parts: 'audit', history: 'audit', bug: 'questions', framing: 'questions',
+  'task-review': 'build', 'review-fix': 'fixes', 'owner-fix': 'fixes', 'checks-fix': 'fixes' };
+
+// The type and kind a recorded task shows under: an unknown type is « Exécuter », an unknown kind « autres ».
+export function taskType({ type, kind } = {}) {
+  const t = TASK_TYPES.find((x) => x.id === type) || TASK_TYPES.find((x) => x.id === (OLD_TYPES[type] || 'execute'));
+  const k = OLD_KINDS[kind] || kind;
+  return { type: t.id, kind: t.kinds.some((x) => x.id === k) ? k : 'other' };
+}
+
+// The size a record counts under: an old « medium » is a large request (issue #788).
+const sizeOf = (run) => (run?.size === 'medium' ? 'large' : run?.size);
 
 export const EFFORT_NAMES = { low: 'faible', medium: 'moyen', high: 'élevé', xhigh: 'très élevé' };
 
@@ -75,16 +81,15 @@ function add(b, key, u, dollars) {
 
 const typeOrder = (id) => { const i = TASK_TYPES.findIndex((t) => t.id === id); return i < 0 ? TASK_TYPES.length : i; };
 
-// `economy` (issue #630): 'on' keeps the runs made in economy mode, 'off' the others (old records without the field too).
-export function aggregate(runs, { from, to, size = 'all', economy = 'all', cost }) {
-  const kept = (runs || []).filter((r) => (size === 'all' || r?.size === size)
-    && (economy === 'all' || (economy === 'on') === (r?.economy === true)));
+export function aggregate(runs, { from, to, size = 'all', cost }) {
+  const kept = (runs || []).filter((r) => size === 'all' || sizeOf(r) === size);
   const rows = new Map();
   const total = bucket();
   const taskIds = new Map(); // a task is the pair (run, index)
   for (const u of uses(kept, from, to)) {
-    const t = u.run.tasks?.[u.taskIndex];
-    if (!t) continue;
+    const recorded = u.run.tasks?.[u.taskIndex];
+    if (!recorded) continue;
+    const t = { ...recorded, ...taskType(recorded) };
     if (!taskIds.has(u.run)) taskIds.set(u.run, new Map());
     const perRun = taskIds.get(u.run);
     if (!perRun.has(u.taskIndex)) perRun.set(u.taskIndex, {});
@@ -94,8 +99,7 @@ export function aggregate(runs, { from, to, size = 'all', economy = 'all', cost 
     const key = JSON.stringify([t.type, family, version, effort]);
     if (!rows.has(key)) rows.set(key, { type: t.type, family, version, effort, ...bucket(), kinds: new Map() });
     const row = rows.get(key);
-    const type = TASK_TYPES.find((x) => x.id === t.type);
-    const kind = type?.kinds.some((k) => k.id === t.kind) ? t.kind : 'other';
+    const { kind } = t;
     if (!row.kinds.has(kind)) row.kinds.set(kind, bucket());
     const dollars = cost(u.tokens, u.model) ?? null;
     add(row, id, u, dollars);

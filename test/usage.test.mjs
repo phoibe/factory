@@ -22,7 +22,7 @@ test('the fixture session gives the pilot and each sub-agent with tokens, per ho
   assert.deepEqual(tasks, [
     { type: 'pilot', kind: 'build', model: 'claude-opus-5-5', effort: 'medium' },
     { type: 'review', kind: 'review-round', model: 'claude-fable-5', effort: 'high' },
-    { type: 'code', kind: 'build', model: 'claude-opus-5-5', effort: 'low' },
+    { type: 'execute', kind: 'build', model: 'claude-opus-5-5', effort: 'low' },
   ]);
   assert.deepEqual(use, [
     ['2026-11-28T10', 0, 'claude-opus-5-5', 10, 0, 100, 1000, 5],
@@ -104,20 +104,39 @@ test('role and kind come from the description, derived from the stage without a 
   assert.equal(kindOf({ role: 'review', label: '[kind:build] x', stage: 'build' }), 'other', 'a kind of another role is ignored');
   assert.equal(kindOf({ role: 'code', label: '[kind:other] x', stage: 'build' }), 'other');
   const plain = usageFromTranscript({ main: [], subagents: [{ lines: [line('a', '2026-11-28T10:00:00Z', usage(1, 0, 0, 0))], meta: { description: 'Recherche' } }], stage: 'build' });
-  assert.deepEqual(plain.tasks[1], { type: 'code', kind: 'build', model: 'claude-opus-5-5', effort: null });
+  assert.deepEqual(plain.tasks[1], { type: 'execute', kind: 'build', model: 'claude-opus-5-5', effort: null });
+});
+
+// Issue #788: two roles, « Réfléchir » (think) and « Exécuter » (execute); the five old ids are still read as written.
+const tagged = (description, stage = 'build') => usageFromTranscript({ main: [], subagents: [{ lines: [line('a', '2026-11-28T10:00:00Z', usage(1, 0, 0, 0))], meta: { description } }], stage }).tasks[1];
+
+test('[role:think] [kind:final-review] is recorded as think/final-review', () => {
+  assert.deepEqual([tagged('[role:think] [kind:final-review] Relecture finale').type, tagged('[role:think] [kind:final-review] x').kind], ['think', 'final-review']);
+  assert.deepEqual([tagged('[role:execute] [kind:research] Recherche').type, tagged('[role:execute] [kind:research] x').kind], ['execute', 'research']);
+  assert.equal(tagged('[role:execute] [kind:final-review] x').kind, 'build', 'a kind of the other role is ignored');
+  assert.equal(tagged('[role:review] [kind:final-review] x').type, 'review', 'an old id is kept as written');
+});
+
+test('the two roles: their kinds, and the stage gives one without a kind tag', () => {
+  assert.deepEqual(KINDS.think, ['plan', 'final-review', 'review-round', 'scope-check', 'security', 'audit', 'questions', 'other']);
+  assert.deepEqual(KINDS.execute, ['questions', 'build', 'fixes', 'design-critique', 'audit', 'research', 'screenshots', 'other']);
+  // Review M14 of #788: think's « questions » only reads the records of before (« avant ce changement ») and the questions
+  // are the pilot's own work: an untagged think sub-agent of the upstream stages is « other », an execute one helps the questions.
+  for (const stage of ['grilling', 'spec', 'bugfix', 'framing']) assert.equal(kindOf({ role: 'think', label: 'x', stage }), 'other', stage);
+  for (const stage of ['grilling', 'spec']) assert.equal(kindOf({ role: 'execute', label: 'x', stage }), 'questions', stage);
+  assert.equal(kindOf({ role: 'think', label: 'x', stage: 'audit' }), 'audit');
+  assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'fix-checks' }), 'fixes');
+  assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'bugfix' }), 'build');
+  assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'screenshots' }), 'screenshots');
+  assert.equal(kindOf({ role: 'execute', label: 'x', stage: 'question' }), 'other');
 });
 
 test('the pilot kind follows the stage', () => {
-  assert.deepEqual(['grilling', 'spec', 'build', 'bugfix', 'foundation', 'feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume', 'skills-fix', 'audit', 'ui-polish', 'hunt', 'question', 'docs'].map(pilotKind),
-    ['questions', 'questions', 'build', 'build', 'build', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'audit', 'audit', 'audit', 'other', 'other']);
-  assert.deepEqual(KINDS, {
-    plan: ['questions', 'plan', 'bug', 'framing', 'other'],
-    code: ['build', 'task-review', 'design-critique', 'review-fix', 'owner-fix', 'checks-fix', 'other'],
-    review: ['final-review', 'review-round', 'short-check', 'scope-check', 'security', 'audit', 'questions', 'other'],
-    audit: ['parts', 'history', 'other'],
-    simple: ['research', 'screenshots', 'other'],
-    pilot: ['questions', 'build', 'fixes', 'audit', 'other'],
-  });
+  assert.deepEqual(['grilling', 'spec', 'build', 'bugfix', 'foundation', 'feedback', 'fix-checks', 'visual-fix', 'acceptance-fix', 'update-branch', 'resume', 'audit', 'ui-polish', 'hunt', 'question', 'docs'].map(pilotKind),
+    ['questions', 'questions', 'build', 'build', 'build', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'fixes', 'audit', 'audit', 'audit', 'other', 'other']);
+  assert.equal(pilotKind('skills-fix'), 'other', 'the skills step is gone (#788)');
+  assert.deepEqual(KINDS.pilot, ['questions', 'build', 'fixes', 'audit', 'other']);
+  assert.deepEqual(KINDS.review, ['final-review', 'review-round', 'short-check', 'scope-check', 'security', 'audit', 'questions', 'other'], 'old ids keep their kinds');
 });
 
 test('the size is the last estimate of a feature, nothing for a bug', () => {
@@ -150,13 +169,19 @@ test('months older than 3 before this month expire', () => {
 test('AGENT.md lists every kind and the stages tag their sub-agents', () => {
   const read = (f) => readFileSync(new URL(`../agent/${f}`, import.meta.url), 'utf8');
   const agent = read('AGENT.md').replace(/\s+/g, ' ');
-  for (const [role, ids] of Object.entries(KINDS)) for (const id of ids) assert.ok(agent.includes(`\`${id}\``), `${role}: ${id}`);
-  assert.ok(agent.includes('`[role:<rôle>] [kind:<id>] <libellé>`'));
-  assert.ok(agent.includes("juste avant : `node .factory/scripts/usage.mjs` depuis le dossier du projet (s'il échoue, continue)"));
-  const build = read('stages/build.md');
+  // Issue #788: the two roles name the kinds a sub-agent announces (the others are read from the stage).
+  const said = { think: ['plan', 'final-review', 'review-round', 'scope-check', 'security', 'audit', 'other'],
+    execute: ['build', 'design-critique', 'research', 'screenshots', 'other'] };
+  for (const [role, ids] of Object.entries(said)) for (const id of ids) {
+    assert.ok(KINDS[role].includes(id), `${role}: ${id} is a kind of the page`);
+    assert.ok(agent.includes(`\`${id}\``), `${role}: ${id}`);
+  }
+  assert.ok(agent.includes('`[role:think|execute] [kind:<id>] …`'));
+  assert.ok(agent.includes("`node .factory/scripts/usage.mjs` depuis le dossier du projet (s'il échoue, continue), puis retirer `factory:running`"));
+  const build = read('stages/build.md') + read('stages/sensitive.md');
   for (const k of ['[kind:final-review]', '[kind:review-round]', '[kind:scope-check]', '[kind:security]', '[kind:plan]']) assert.ok(build.includes(k), k);
   const question = read('stages/question.md');
-  assert.ok(question.indexOf('node .factory/scripts/usage.mjs') > question.indexOf('5. **Dernière action**'), 'the chat records it in its last step');
+  assert.ok(question.indexOf('node .factory/scripts/usage.mjs') > question.indexOf('4. **Dernière action**'), 'the chat records it in its last step');
   assert.ok(question.indexOf('node .factory/scripts/usage.mjs') < question.indexOf('DELETE repos/<repo>/issues/<n>/labels/factory:running'), 'before removing the lock');
 });
 
@@ -184,7 +209,7 @@ test('the record is pushed to claude/factory-usage, once per session, and expire
   assert.equal(dry.run.issue, 12);
   assert.equal(dry.run.size, 'large');
   assert.equal(dry.run.stage, 'build');
-  assert.equal(dry.run.economy, false, 'the fixture payload has no economy field');
+  assert.ok(!('economy' in dry.run), 'economy mode is gone (#788)');
   assert.throws(() => git(['ls-remote', '--exit-code', bare, 'claude/factory-usage']), 'the dry run pushes nothing');
 
   recordUsage(opts);
@@ -269,15 +294,6 @@ test('the command never fails the run: one line and exit 0 when nothing can be r
   const out = `${res.stdout}${res.stderr}`.split('\n').filter(Boolean);
   assert.equal(out.length, 1, out.join('\n'));
   assert.match(out[0], /^Consommation : /);
-});
-
-test('a run launched in economy mode records it', () => {
-  const { opts } = project();
-  const file = join(opts.projectsDir, '-repo', 'session-1.jsonl');
-  const text = readFileSync(file, 'utf8');
-  assert.ok(text.includes('\\"stage\\":\\"build\\"'));
-  writeFileSync(file, text.replace('\\"stage\\":\\"build\\"', '\\"stage\\":\\"build\\",\\"economy\\":true'));
-  assert.equal(recordUsage({ ...opts, dryRun: true }).run.economy, true);
 });
 
 test('a sub-agent run at xhigh keeps its effort in the record, a max meta is ignored', () => {

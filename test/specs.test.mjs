@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  slug, specFileName, latestSpec, cleanSpec, renderSpec, parseSpec, addModifiedBy, renderIndex, saveSpec, markModified, trusted, defaultGh,
+  slug, specFileName, latestSpec, cleanSpec, renderSpec, parseSpec, addModifiedBy, renderIndex, saveSpec, markModified, defaultGh,
 } from '../agent/scripts/specs.mjs';
 
 const REPO = 'phoibe/demo';
@@ -213,22 +213,23 @@ test('save never files a spec only a stranger wrote', async () => {
   await assert.rejects(saveSpec({ dir, repo: REPO, n: 5, gh }), /aucune spec/);
 });
 
-test('journal-check and shots read the repository from the remote like specs does (dotted names, proxy remotes)', async () => {
+test('shots reads the repository from the remote like specs does (dotted names, proxy remotes)', async () => {
   const { readFileSync } = await import('node:fs');
-  for (const f of ['journal-check.mjs', 'shots.mjs']) {
+  for (const f of ['shots.mjs']) {
     const src = readFileSync(new URL(`../agent/scripts/${f}`, import.meta.url), 'utf8');
     assert.match(src, /repoFromRemote/, `${f} uses repoFromRemote`);
     assert.doesNotMatch(src, /github\\\.com\[/, `${f} has no regex of its own`);
   }
 });
 
-// Issue #550: the upstream proof line ends the spec comment but never reaches the saved spec; upstream.mjs reuses the trust rule.
-test('the upstream proof line is not kept in the saved spec, and the trust rule is shared', () => {
-  const body = `<!-- factory-agent -->\n<!-- factory-spec -->\n## Spec (version 1)\n\n- Une règle.\n\n<!-- factory-upstream stage=spec model=fable role=plan -->\n\n---\n_Généré par Claude Code_`;
-  assert.doesNotMatch(cleanSpec(body), /factory-upstream/);
-  assert.equal(trusted({ user: { login: 'O' } }, 'o'), true);
-  assert.equal(trusted({ user: { login: 'x' }, author_association: 'NONE' }, 'o'), false);
-  assert.equal(typeof defaultGh, 'function');
+// Issue #788: the round marker ends the spec comment (an older one ends with the upstream proof line); neither
+// reaches the saved spec.
+test('a hidden round marker is not kept in the saved spec', () => {
+  for (const marker of ['<!-- factory-round -->', '<!-- factory-upstream stage=spec model=fable role=plan -->']) {
+    const body = `<!-- factory-agent -->\n<!-- factory-spec -->\n## Spec (version 1)\n\n- Une règle.\n\n${marker}\n\n---\n_Généré par Claude Code_`;
+    assert.doesNotMatch(cleanSpec(body), /factory-(round|upstream)/, marker);
+    assert.match(cleanSpec(body), /Une règle/);
+  }
 });
 
 test('defaultGh gives up after a time limit instead of hanging the check', () => {

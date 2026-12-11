@@ -4,23 +4,33 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { entriesFor, entryFor, runFromPrompt, isTestCommand, ROLE_DEFAULTS } from '../agent/scripts/journal.mjs';
-import { MODEL_ROLES } from '../scripts/lib/models.mjs';
+import { agentEntry, entriesFor, entryFor, runFromPrompt, isTestCommand } from '../agent/scripts/journal.mjs';
 
 const now = new Date('2026-11-03T10:00:00Z');
 
 test('runFromPrompt reads the run JSON from the routine prompt', () => {
-  assert.deepEqual(runFromPrompt('Voici le JSON :\n{"repo":"o/r","issue":5,"pr":null,"stage":"build","factory":"phoibe/factory"}\nLis AGENT.md'), { stage: 'build', issue: 5, pr: null, repo: 'o/r', models: { plan: 'fable', review: 'fable' } });
+  assert.deepEqual(runFromPrompt('Voici le JSON :\n{"repo":"o/r","issue":5,"pr":null,"stage":"build","factory":"phoibe/factory"}\nLis AGENT.md'), { stage: 'build', issue: 5, pr: null, repo: 'o/r' });
   assert.equal(runFromPrompt('bonjour'), null);
   // With the owner's screenshots the JSON holds nested objects.
-  assert.deepEqual(runFromPrompt('{"repo":"o/r","issue":5,"stage":"build","attachments":[{"path":"a/1.png","source":"x"}]}'), { stage: 'build', issue: 5, pr: null, repo: 'o/r', models: { plan: 'fable', review: 'fable' } });
+  assert.deepEqual(runFromPrompt('{"repo":"o/r","issue":5,"stage":"build","attachments":[{"path":"a/1.png","source":"x"}]}'), { stage: 'build', issue: 5, pr: null, repo: 'o/r' });
 });
 
-test('runFromPrompt keeps the models of the plan and review roles, else their defaults', () => {
-  assert.deepEqual(runFromPrompt('{"issue":5,"stage":"grilling","models":{"plan":{"model":"opus","effort":"high"},"review":{"model":"fable"}}}').models, { plan: 'opus', review: 'fable' });
-  assert.deepEqual(runFromPrompt('{"issue":5,"stage":"grilling"}').models, { plan: 'fable', review: 'fable' });
-  assert.deepEqual(runFromPrompt('{"issue":5,"stage":"grilling","models":{"plan":"opus","review":{"model":"sonnet"}}}').models, { plan: 'opus', review: 'sonnet' });
-  assert.deepEqual(ROLE_DEFAULTS, Object.fromEntries(MODEL_ROLES.filter((r) => ['plan', 'review'].includes(r.id)).map((r) => [r.id, r.default])));
+test('the run entry carries neither models nor economy', () => {
+  const run = runFromPrompt('{"issue":5,"stage":"build","models":{"think":{"model":"fable","effort":"high"},"execute":{"model":"opus"}},"economy":true}');
+  assert.ok(!('models' in run));
+  assert.ok(!('economy' in run));
+});
+
+test('[role:think] and [role:execute] are read', () => {
+  const agent = (description) => agentEntry({ tool_name: 'Agent', tool_input: { description, model: 'opus' } });
+  assert.equal(agent('[role:think] [kind:final-review] Relecture').role, 'think');
+  assert.equal(agent('[role:execute] [kind:research] Cherche').role, 'execute');
+  assert.equal(agent('[role:execute] [kind:research] Cherche').task, 'research');
+  assert.equal(agent('[role:execute] Cherche').label, 'Cherche');
+  for (const old of ['plan', 'code', 'review', 'audit', 'simple']) assert.equal(agent(`[role:${old}] Tâche`).role, old);
+  assert.equal(agent('[role:plan:amont] Questions').role, null);
+  assert.ok(!('up' in agent('[role:plan:amont] Questions')));
+  assert.ok(!('copy' in agentEntry({ tool_name: 'Agent', tool_input: { description: '[role:execute] T', isolation: 'worktree' } })));
 });
 
 test('records skills, red and green test runs, and ignores the rest', () => {
@@ -72,12 +82,6 @@ test('runFromPrompt keeps the start of the plan-limit pause the run resumes', ()
   assert.ok(!('planLimit' in runFromPrompt('{"repo":"o/r","issue":3,"stage":"build"}')));
 });
 
-test('runFromPrompt notes economy mode only when the payload turns it on', () => {
-  assert.equal(runFromPrompt('{"stage":"build","issue":5,"economy":true}').economy, true);
-  assert.ok(!('economy' in runFromPrompt('{"stage":"build","issue":5,"economy":false}')));
-  assert.ok(!('economy' in runFromPrompt('{"stage":"build","issue":5}')));
-});
-
 // Issue #679 review: the design declaration chained with the tests must not hide the test run.
 const DECLARE = 'node .factory/scripts/design-scope.mjs retouche';
 const bashCall = (command, tool_response, ev = 'PostToolUse') => ({ hook_event_name: ev, tool_name: 'Bash', tool_input: { command }, tool_response });
@@ -104,8 +108,13 @@ test('the hook writes both entries of one chained call to the journal', () => {
 });
 
 // Issue #770: the screenshots give the board its « captures » phase.
-test('a screenshot capture is a « shots » entry, publishing them is not', () => {
-  assert.deepEqual(entriesFor(bashCall('node .factory/scripts/shots.mjs capture --base-url http://localhost:3000 --routes / --out /tmp/shots/after', { stdout: 'ok', exitCode: 0 }), now).map((e) => e.kind), ['shots']);
-  assert.deepEqual(entriesFor(bashCall('node .factory/scripts/shots.mjs publish --pr 9 --after /tmp/shots/after', { stdout: 'ok', exitCode: 0 }), now), []);
+test('a screenshot capture is a « shots » entry with its step', () => {
+  assert.deepEqual(entriesFor(bashCall('node .factory/scripts/shots.mjs capture --base-url http://localhost:3000 --routes / --out /tmp/shots/after', { stdout: 'ok', exitCode: 0 }), now).map((e) => [e.kind, e.step]), [['shots', 'capture']]);
   assert.deepEqual(entriesFor(bashCall("cat <<'EOF' > notes.md\nnode .factory/scripts/shots.mjs capture\nEOF", { stdout: '', exitCode: 0 }), now), []);
+});
+
+test('shots publish is journaled with its step', () => {
+  const publish = 'node .factory/scripts/shots.mjs publish --pr 9 --after /tmp/shots/after > /tmp/shots.md';
+  assert.deepEqual(entriesFor(bashCall(publish, { stdout: 'ok', exitCode: 0 }), now).map((e) => [e.kind, e.step]), [['shots', 'publish']]);
+  assert.deepEqual(entriesFor(bashCall(publish, null, 'PostToolUseFailure'), now), [], 'a publish that failed published nothing');
 });
