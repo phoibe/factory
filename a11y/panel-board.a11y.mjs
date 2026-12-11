@@ -30,7 +30,7 @@ test('active cards stay visible when the board redraws with nothing changed', as
     let listed = 0;
     await page.route('https://api.github.com/**', (route) => {
       const path = new URL(route.request().url()).pathname;
-      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(Array.isArray(body) && Number(new URL(route.request().url()).searchParams.get('page') || 1) > 1 ? [] : body) }); // a whole list is GitHub's first page: the next ones are empty (review #813)
       if (path === '/user/repos') return json([{ full_name: 'o/r', name: 'r', owner: { login: 'o' }, private: true, html_url: 'http://x/o/r', homepage: '' }]);
       if (path.endsWith('/contents/factory.config.json')) return json({ content: Buffer.from('{}').toString('base64'), encoding: 'base64' });
       if (path.endsWith('/contents/PRODUCT.md')) return json({}, 404);

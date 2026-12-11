@@ -405,3 +405,7 @@ test('the copy keeps only what the owner could see of the outsider\'s request', 
   assert.match(body, /Visible/);
   assert.match(body, /Fin/);
 });
+
+test('a comparison in the outsider\'s text stays readable in the copy', () => {
+  assert.match(copyBody({ repo: 'o/r', original: outsider({ body: 'quand a < b et 3 < 4' }) }), /a < b et 3 < 4/);
+});

@@ -39,8 +39,9 @@ test('j\'ouvre un projet lent juste après un autre : il ne dit pas « à jour �
     await page.locator('.ticket', { hasText: 'Carte alpha' }).waitFor();
     assert.equal(await status(page).textContent(), 'En direct · mise à jour…');
     assert.equal(await page.locator('.live.pending').count(), 1, 'a grey dot, not the green one, until it is read');
-    // A board's first read goes in two rounds (its open cards first, then « Terminé » and the details): 2 × 5 s here.
-    await status(page).filter({ hasText: "à jour à l'instant" }).waitFor({ timeout: 15000 });
+    // A board's first read goes in two rounds (its open cards first, then « Terminé » and the details), each list read
+    // until its empty page (review #813): 3 × 5 s here.
+    await status(page).filter({ hasText: "à jour à l'instant" }).waitFor({ timeout: 25000 });
   });
 });
 

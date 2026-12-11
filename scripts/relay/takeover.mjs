@@ -75,9 +75,9 @@ function ownerText(message) {
 }
 
 // What GitHub shows the owner of an outsider's text (security pass #813): no element it hides, no Markdown link
-// reference (never rendered), and no HTML left to hide anything else.
+// reference (never rendered), and no HTML tag left to hide anything else.
 const shownText = (text) => text.replace(/<(\w+)[^>]*\shidden\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').replace(/^[ \t]*\[[^\]\n]+\]:[^\n]*$/gm, '')
-  .replace(/</g, '&lt;').replace(/\n{3,}/g, '\n\n').trim();
+  .replace(/<(?=[A-Za-z/!?])/g, '&lt;').replace(/\n{3,}/g, '\n\n').trim(); // an HTML tag only: « a < b » stays
 
 // The copy's description: its marker, where it comes from (the login without @: nobody is notified), the visible text
 // of the original quoted, then the owner's message when he wrote one, unquoted.
