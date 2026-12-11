@@ -553,3 +553,13 @@ _À éviter_ : retry, nouvelle tentative manuelle
 **Échec de réglage** :
 Un lancement qui échoue pour une raison qui ne passera pas seule (secrets de la routine absents, factory pas installée dans le projet) ; il n'y a pas de relance automatique, le propriétaire est prévenu tout de suite.
 _À éviter_ : erreur de config
+
+## Documents d'un projet
+
+**Spec rangée** :
+Le document, enregistré dans le projet, qui garde la spec validée d'une feature ou d'un bug telle qu'elle a été livrée ; c'est la trace de ce qui a été décidé à ce moment-là, qu'une demande plus récente ne réécrit pas mais signale par un renvoi.
+_À éviter_ : cahier des charges, PRD
+
+**Sommaire des specs** :
+La liste, en tête du dossier des specs rangées, de toutes les specs d'un projet (numéro, titre, une phrase, date), tenue à jour à chaque nouvelle spec.
+_À éviter_ : index, table des matières
