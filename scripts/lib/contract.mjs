@@ -6,6 +6,8 @@ import { trustedCard } from './trust.mjs';
 export const CONTRACT_TITLE = 'Se conformer au contrat de la factory';
 export const CONTRACT_MARKER = '<!-- factory-contract -->';
 export const CONTRACT_PAYLOAD = '{"contractCard":true}';
+// A card the factory opened already decided: it starts alone, without questions (agent/stages/grilling.md).
+export const DECIDED_MARKER = '<!-- factory-decided -->';
 
 // The project's contract card, open or closed (a card done or refused is never opened again), by a trusted author only:
 // anyone can open an issue with the note in a public project.

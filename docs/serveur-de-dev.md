@@ -252,13 +252,6 @@ tient à la fois, tous projets confondus. Les autres attendent leur tour, dans l
 - **La suite avant mise en ligne.** Les tests dont une mise en ligne attend le résultat passent eux aussi dans l'ordre
   d'arrivée. La mise en ligne
   elle-même, un aperçu ou la remise à jour d'un environnement de dev ne testent rien : ils partent aussitôt.
-- **Un projet dont les suites n'attendent pas encore leur tour.** Dans « Paramètres », section « Ce projet », une
-  ligne le dit pour chaque suite : « Les tests « Tests » de main de ce projet prennent le serveur sans attendre
-  leur tour ». Le bouton « Demander la correction » ouvre dans ce projet la demande « Faire attendre
-  leur tour aux suites de tests sur le serveur de dev », qui démarre seule, sans question ni spec à valider ; le lien
-  « Correction demandée : #<n> » la remplace ensuite. La factory ouvre d'ailleurs cette demande d'elle-même, une seule
-  fois, quand elle remarque une telle suite. Rien n'est jamais bloqué en attendant : l'avertissement disparaît quand
-  la suite suivante a attendu son tour.
 - **La case à décocher.** Dans « Paramètres », section « Contrôles automatiques », la case « Réserver le serveur de
   dev pendant les contrôles » est cochée par défaut. Décochée, ce projet ne réserve plus rien et n'attend plus
   personne : ses contrôles partent aussitôt, quitte à tourner en même temps que d'autres.
@@ -550,10 +543,4 @@ jobs:
     l'`env` de la tâche ni dans une étape de test ; le checkout garde `persist-credentials: false`, et le gardien de
     la machine, qui vit pendant les tests, ne reçoit aucune variable de jeton : le code testé n'en trouve aucun.
   - Ce qui ne teste rien : un workflow de mise en ligne, d'aperçu ou de remise à jour d'un environnement de dev reste
-    tel quel, et son nom de fichier va dans `nonTestWorkflows` de `factory.config.json` (par exemple
-    `"nonTestWorkflows": ["deploy.yml"]`) : il n'attend pas et n'est jamais signalé.
-  - Une suite qui prend le serveur sans son étape `Machine turn` est signalée dans « Paramètres » et le relais ouvre
-    une fois dans le projet la demande d'alignement (repère `<!-- factory-machine-suites -->`), qui demande ces mêmes
-    étapes. Elle n'est ouverte et démarrée qu'une fois le projet à jour de cette version de la factory
-    (`.factory/synced.json`) : une copie plus ancienne ne connaît pas `--kind deploy`. Le bouton du panneau, s'il est
-    pressé avant, est gardé et fait une fois le projet à jour.
+    tel quel : il n'attend pas.
