@@ -378,3 +378,20 @@ test('the owner own plugins, overrides and permissions are kept', () => {
   sync({ projectDir: dir });
   assert.equal(readFileSync(join(dir, '.claude/settings.json'), 'utf8'), first, 'a second sync gives the same file');
 });
+
+// Security pass #813: the sync runs on the key runner, in the project's checkout. A link committed in the project
+// (`.claude/skills`, `.factory`, a settings file) made it delete and write outside the checkout. It now refuses.
+test('a link committed where the sync writes is refused, and nothing outside the project is touched', async () => {
+  const { symlinkSync } = await import('node:fs');
+  for (const where of ['.claude/skills', '.factory', '.claude/settings.json', '.github/ISSUE_TEMPLATE']) {
+    const dir = project();
+    const victim = mkdtempSync(join(tmpdir(), 'victim-'));
+    writeFileSync(join(victim, 'precious'), 'x');
+    mkdirSync(join(dir, where, '..'), { recursive: true });
+    symlinkSync(where.endsWith('.json') ? join(victim, 'precious') : victim, join(dir, where));
+    if (where === '.factory') writeFileSync(join(victim, 'installed-skills.json'), JSON.stringify({ skills: ['precious'] }));
+    assert.throws(() => sync({ projectDir: dir }), /lien|link/i, where);
+    assert.equal(readFileSync(join(victim, 'precious'), 'utf8'), 'x', where);
+    assert.deepEqual(readdirSync(victim).sort(), where === '.factory' ? ['installed-skills.json', 'precious'] : ['precious'], where);
+  }
+});
