@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -21,7 +21,7 @@ function run(args, answers, extraEnv = {}) {
   // Async, so the tests run side by side: `script` alone waits about 2 s before it exits.
   return new Promise((done, fail) => {
     const child = execFile('script', ['-qec', `bash ${SCRIPT} ${args.join(' ')}`.trim(), '/dev/null'], { env, encoding: 'utf8', timeout: 60_000 }, (err, out, stderr) => {
-      if (err) return fail(Object.assign(err, { stdout: out, stderr }));
+      if (err) return fail(Object.assign(err, { stdout: out, stderr, remote }));
       done({ out, log: readFileSync(log, 'utf8'), remote, cfg: join(dir, 'cfg') });
     });
     child.stdin.end(answers.join('\n') + '\n');
@@ -43,6 +43,52 @@ test('adopter installs the factory files, secrets, sync and framing issue', asyn
   assert.match(log, /workflow run factory-sync.yml -R phoibe\/mon-appli/);
   assert.match(log, /issue create -R phoibe\/mon-appli --title Cadrage : mon-appli --label factory:project/);
   assert.match(readFileSync(join(cfg, 'factory/routines/phoibe_mon-appli'), 'utf8'), /FACTORY_ROUTINE_TOKEN=sk-secret/);
+});
+
+test('adopting a project that already has the factory says so once, never « ajoutés »', async () => {
+  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_ALREADY_INSTALLED: '1' });
+  assert.equal(out.match(/déjà installée/g)?.length, 1, 'exactly one message about the install');
+  assert.doesNotMatch(out, /Fichiers de la factory ajoutés/);
+  assert.match(out, /C'est prêt/);
+});
+
+test('when GitHub refuses the push (protected branch), it explains in French what to do and stops', async () => {
+  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_PUSH_REJECTED: '1' }).then(() => null, (e) => e);
+  assert.ok(err, 'the install must stop');
+  const out = err.stdout + err.stderr;
+  assert.match(out, /GitHub a refusé l'envoi : la branche main de phoibe\/mon-appli est protégée\. Rien n'a été modifié/);
+  assert.match(out, /Settings → Branches/);
+  assert.doesNotMatch(out, /GH006|remote: error/, 'no raw English git error');
+  assert.doesNotMatch(out, /Fichiers de la factory ajoutés|C'est prêt/);
+  // The remote never received a branch: GitHub is left untouched.
+  assert.equal(execFileSync('git', ['--git-dir', err.remote, 'branch', '--list'], { encoding: 'utf8' }), '', 'nothing reached GitHub');
+});
+
+test('when the push fails for another reason, it never blames branch protection', async () => {
+  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_PUSH_REJECTED: 'other' }).then(() => null, (e) => e);
+  assert.ok(err, 'the install must stop');
+  const out = err.stdout + err.stderr;
+  assert.match(out, /L'envoi des fichiers de la factory vers GitHub a échoué\. Rien n'a été modifié/);
+  assert.match(out, /Détail technique : .*Permission/);
+  assert.doesNotMatch(out, /protégée|Settings → Branches|C'est prêt/);
+});
+
+// Review #556 (D7): an empty repository has no default branch to clone.
+test('adopting an empty repository says so in French, with no raw git error, and leaves no temporary folder', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'factory-sh-tmp-'));
+  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_EMPTY_REPO: '1', TMPDIR: tmp }).then(() => null, (e) => e);
+  assert.ok(err, 'the install must stop');
+  const out = err.stdout + err.stderr;
+  assert.match(out, /Le dépôt phoibe\/mon-appli est vide/);
+  assert.doesNotMatch(out, /fatal|Remote branch|C'est prêt/);
+  assert.deepEqual(readdirSync(tmp), [], 'the temporary folder is removed');
+});
+
+test('an adoption that stops on an error leaves no temporary folder', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'factory-sh-tmp-'));
+  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_CLONE_FAILS: '1', TMPDIR: tmp }).then(() => null, (e) => e);
+  assert.ok(err, 'the install must stop');
+  assert.deepEqual(readdirSync(tmp), []);
 });
 
 test('nouveau creates the repository from the template', async () => {
@@ -252,10 +298,16 @@ test('a private project is reminded to run the dev-server command, filled in for
   assert.match(out, /docs\/serveur-de-dev\.md/);
 });
 
+test('a private project is reminded to tick it in the « factory runners » key, with the link (issue #504)', async () => {
+  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', '']);
+  assert.match(out, /Pensez à cocher ce projet dans la clé factory runners, sinon il tournera sur les machines GitHub payantes/);
+  assert.match(out, /https:\/\/github\.com\/settings\/personal-access-tokens/);
+});
+
 test('a public project gets no dev-server reminder', async () => {
   const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_PUBLIC: 'phoibe/mon-appli' });
   assert.match(out, /C'est prêt/);
-  assert.doesNotMatch(out, /dev-server\.sh|serveur de dev/);
+  assert.doesNotMatch(out, /dev-server\.sh|serveur de dev|factory runners/);
 });
 
 });

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advancedSummary, effectiveMachine, ADVANCED_KEY } from '../panel/settings.mjs';
+import * as panelSettings from '../panel/settings.mjs';
 
 test('the folded line names the machine, the checks on and the savoir-faire on', () => {
   assert.equal(advancedSummary({ machine: 'dev-server', checksOn: 7, checksTotal: 7, packsOn: 3 }),
@@ -24,4 +25,9 @@ test('the machine actually used: public projects always on GitHub, « default »
 
 test('the open state is remembered under one key', () => {
   assert.equal(ADVANCED_KEY, 'factory.advanced');
+});
+
+test('the night of the branch suites is gone (issue #792)', () => {
+  assert.equal(panelSettings.readNight, undefined);
+  assert.equal(panelSettings.DEFAULT_NIGHT, undefined);
 });

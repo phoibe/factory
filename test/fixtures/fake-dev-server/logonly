@@ -1,2 +1,2 @@
 #!/usr/bin/env bash
-echo "$(basename "$0") $*" >> "$FAKE/log"
+echo "${0##*/} $*" >> "$FAKE/log"

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Stand-in for « chown -R ACCOUNT: DIR »: logs, and writes the new owner in DIR/.owner (read by the stat stand-in).
+# With -R it walks DIR as the real one would (never following a link) and logs « chown-reached-shared ACCOUNT FILE »
+# for every file it reaches that is the same file as one of the shared copy of the runner software ($DEV_SERVER_SHARED):
+# the real one would give that file, run by every runner of the server, to ACCOUNT.
+echo "chown $*" >> "$FAKE/log"
+owner="" dir="" recursive=""
+for a in "$@"; do case "$a" in -R) recursive=1 ;; -*) ;; *) if [ -z "$owner" ]; then owner=${a%%:*}; else dir=$a; fi ;; esac; done
+if [ -n "$recursive" ] && [ -d "$dir" ] && [ -n "${DEV_SERVER_SHARED:-}" ] && [ -d "$DEV_SERVER_SHARED" ]; then
+  shared=$(find "$DEV_SERVER_SHARED" -mindepth 2 -type f ! -path "$DEV_SERVER_SHARED/.stage/*" -printf '%i\n' 2>/dev/null | sort -u)
+  if [ -n "$shared" ]; then
+    find "$dir" -type f -printf '%i %p\n' 2>/dev/null | while read -r ino path; do
+      if printf '%s\n' "$shared" | grep -qx "$ino"; then echo "chown-reached-shared $owner $path" >> "$FAKE/log"; fi
+    done
+  fi
+fi
+[ -d "$dir" ] && echo "$owner" > "$dir/.owner"
+exit 0

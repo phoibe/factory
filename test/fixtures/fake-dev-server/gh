@@ -1,23 +1,69 @@
 #!/usr/bin/env bash
 # Stand-in for the GitHub CLI used by test/dev-server.test.mjs. GitHub's runner list lives in $FAKE/runners.txt
-# (one « id name labels status [busy] » line per runner); each call is logged in $FAKE/log.
+# (one « id name labels status [busy] » line per runner; « - » for no label); each call is logged in $FAKE/log.
 echo "gh $*" >> "$FAKE/log"
+# A call matching the regex in $FAKE/fail-once fails, once (a GitHub call cut off).
+if [ -f "$FAKE/fail-once" ] && printf '%s\n' "gh $*" | grep -Eq -f "$FAKE/fail-once"; then rm -f "$FAKE/fail-once"; echo "HTTP 502" >&2; exit 1; fi
+# The default labels among a comma-separated list (GitHub keeps them when the custom ones are removed or replaced).
+defaults() { printf '%s\n' "$1" | tr ',' '\n' | grep -xE 'self-hosted|Linux|X64|ARM64|ARM' || true; }
+# Labels given one per line, as the list shows them (« - » for none).
+joined() { local l; l=$(grep -v '^$' | paste -sd, -); printf '%s' "${l:--}"; }
 case "$*" in
   "auth status"*) exit 0 ;;
+  # Fails when told to, or when the only GitHub login is a token in the terminal ($FAKE/no-stored-login) and none is given.
+  "variable set "*)
+    if [ -n "${FAKE_VARIABLE_FAILS:-}" ] || { [ -f "$FAKE/no-stored-login" ] && [ -z "${GH_TOKEN:-}" ]; }; then
+      echo "HTTP 401: Bad credentials" >&2; exit 1
+    fi ;;
   "api user --jq .login") echo phoibe ;;
   "auth setup-git"*) exit 0 ;;
   "repo list"*) printf 'phoibe/prive\nphoibe/autre\n' ;;
   *"repos/phoibe/prive/contents/factory.config.json"*|*"repos/phoibe/prive-web/contents/factory.config.json"*) echo "{}" ;;
   *"/contents/factory.config.json"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
-  "api repos/actions/runner/releases/latest"*) echo v2.329.0 ;;
+  "api repos/actions/runner/releases/latest"*) echo "v${FAKE_RUNNER_VERSION:-2.329.0}" ;;
   *"actions/runners/registration-token"*) echo REGTOKEN ;;
   *"actions/runners/"*"/labels"*)
     id=$(printf '%s' "$*" | sed -E 's#.*actions/runners/([0-9]+)/labels.*#\1#')
-    awk -v id="$id" '$1==id { $3 = $3 ",factory-dev" } { print }' "$FAKE/runners.txt" > "$FAKE/r.tmp" && mv "$FAKE/r.tmp" "$FAKE/runners.txt" ;;
+    line=$(awk -v id="$id" '$1==id' "$FAKE/runners.txt")
+    name=$(printf '%s' "$line" | awk '{ print $2 }')
+    labels=$(printf '%s' "$line" | awk '{ print $3 }')
+    case "$*" in
+      # Every custom label removed; the reads of the list that follow are counted from here (busy-from).
+      "api -X DELETE "*)
+        labels=$(defaults "$labels" | joined)
+        if [ -n "$name" ]; then mkdir -p "$FAKE/reads-since"; echo 0 > "$FAKE/reads-since/$name"; fi ;;
+      # The custom labels given (-f 'labels[]=…', once each) replace the others.
+      "api -X PUT "*)
+        labels=$({ defaults "$labels"; for a in "$@"; do case "$a" in 'labels[]='*) printf '%s\n' "${a#labels[]=}" ;; esac; done; } | joined) ;;
+      *) labels="$labels,factory-dev" ;;
+    esac
+    awk -v id="$id" -v l="$labels" '$1==id { $3 = l } { print }' "$FAKE/runners.txt" > "$FAKE/r.tmp" && mv "$FAKE/r.tmp" "$FAKE/runners.txt" ;;
   "api -X DELETE "*"actions/runners/"*)
     id=${!#}; id=${id##*/}
     awk -v id="$id" '$1!=id' "$FAKE/runners.txt" > "$FAKE/r.tmp" && mv "$FAKE/r.tmp" "$FAKE/runners.txt" ;;
-  *"actions/runners"*) cat "$FAKE/runners.txt" ;;
+  # The list. $FAKE/busy/<name> holds how many more reads show that runner busy (-1: always); $FAKE/busy-from/<name>
+  # holds « k n »: reads k to k+n-1 after its labels were removed show it busy (a job taken just before the drain).
+  *"actions/runners"*)
+    while read -r id name labels status busy; do
+      [ -n "$id" ] || continue
+      busy=${busy:-false}
+      if [ -f "$FAKE/busy/$name" ]; then
+        left=$(cat "$FAKE/busy/$name")
+        if [ "$left" != 0 ]; then busy=true; [ "$left" -lt 0 ] || echo $((left - 1)) > "$FAKE/busy/$name"; fi
+      fi
+      if [ -f "$FAKE/busy-from/$name" ] && [ -f "$FAKE/reads-since/$name" ]; then
+        read -r k n < "$FAKE/busy-from/$name"
+        c=$(($(cat "$FAKE/reads-since/$name") + 1))
+        echo "$c" > "$FAKE/reads-since/$name"
+        if [ "$c" -ge "$k" ] && [ "$c" -lt $((k + n)) ]; then busy=true; fi
+      fi
+      # $FAKE/stays-online/<name>: how many more reads still show that runner online once it is stopped (GitHub lags).
+      if [ "$status" = offline ] && [ -f "$FAKE/stays-online/$name" ]; then
+        left=$(cat "$FAKE/stays-online/$name")
+        if [ "$left" -gt 0 ]; then status=online; echo $((left - 1)) > "$FAKE/stays-online/$name"; fi
+      fi
+      echo "$id $name $labels $status $busy"
+    done < "$FAKE/runners.txt" ;;
   "api repos/phoibe/inconnu"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   "api repos/"*"--jq "*".private"*)
     # GitHub ignores case and answers with the real spelling (all lower case here).

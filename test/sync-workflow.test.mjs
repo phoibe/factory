@@ -21,15 +21,21 @@ const staged = (gitignore) => {
   writeFileSync(join(dir, '.claude/skills/tdd/SKILL.md'), 'skill');
   writeFileSync(join(dir, '.claude/skills/tdd/data/ref.md'), 'data');
   writeFileSync(join(dir, '.claude/settings.json'), '{}');
-  writeFileSync(join(dir, '.claude/settings.local.json'), '{"secret":1}');
+  writeFileSync(join(dir, '.claude/settings.local.json'), '{"syncClaudeAiSkills":false}');
+  writeFileSync(join(dir, '.claude/history.jsonl'), '{"secret":1}');
   writeFileSync(join(dir, '.claude/worktrees/x/file'), 'local');
   writeFileSync(join(dir, '.factory/AGENT.md'), 'agent');
   writeFileSync(join(dir, 'factory.config.json'), '{}');
+  mkdirSync(join(dir, '.github/ISSUE_TEMPLATE'), { recursive: true });
+  writeFileSync(join(dir, '.github/ISSUE_TEMPLATE/feature.yml'), 'name: form');
+  writeFileSync(join(dir, '.github/ISSUE_TEMPLATE/bug.yml'), 'name: own form');
   for (const line of addLines) sh(line);
   return sh('git diff --cached --name-only').trim().split('\n').sort();
 };
 
-const factoryFiles = ['.claude/settings.json', '.claude/skills/tdd/SKILL.md', '.claude/skills/tdd/data/ref.md', '.factory/AGENT.md', 'factory.config.json'];
+// settings.local.json is committed (issue #638: the only project file where Claude Code reads syncClaudeAiSkills).
+// The feature form is the factory's (issue #788); the project's other forms stay its own.
+const factoryFiles = ['.claude/settings.json', '.claude/settings.local.json', '.claude/skills/tdd/SKILL.md', '.claude/skills/tdd/data/ref.md', '.factory/AGENT.md', '.github/ISSUE_TEMPLATE/feature.yml', 'factory.config.json'];
 
 test('a project that ignores .claude/ still receives the factory files', () => {
   assert.deepEqual(staged('.claude/\ndata/\n'), factoryFiles);

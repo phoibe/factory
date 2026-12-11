@@ -1,0 +1,355 @@
+// Part of the relay engine (scripts/relay.mjs): watching (conflicts, closing/reopening cards, rate limit replays, stale locks, waiting messages, the guard).
+// Its functions reach the other parts through the shared context `ctx` built by createRelay.
+import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, UPDATE_BRANCH_MARKER } from '../lib/labels.mjs';
+import { isRateLimited } from '../lib/ratelimit.mjs';
+import { isLostTurn } from '../lib/lock.mjs';
+import { readWatch, writeWatch } from '../lib/watch.mjs';
+import { WAIT_LABELS, waitingCards, alertText, sendAlert, NOTIFIED_STATE } from '../lib/notify.mjs';
+import { syncStep } from '../lib/outage.mjs';
+import { waitedFor } from '../lib/waits.mjs';
+import { isTickRun } from '../lib/tick.mjs';
+import { ownFingerprint, projectFingerprint, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
+
+// A decision whose job stopped while getting ready (GitHub down: the factory's code or Node not downloaded) never
+// read its event: re-run like a rate limit (issue #490). A failure of the relay step itself is the code's: not re-run.
+const SETUP_STEP = /^(Set up job|Run actions\/(checkout|setup-node)@)/;
+// How long a fresh numbered version holds the sync while it is the tip of main: the project's deploy window (#615).
+const RELEASE_HOLD_MS = 6 * 3600_000;
+
+export function watchPart(ctx) {
+  const { gh, repo, env, fetchImpl, now, log } = ctx;
+  const liveLabels = (...a) => ctx.liveLabels(...a);
+  const fromFork = (...a) => ctx.fromFork(...a);
+  const cardComments = (...a) => ctx.cardComments(...a);
+  const lockStart = (...a) => ctx.lockStart(...a);
+  const lockFresh = (...a) => ctx.lockFresh(...a);
+  const clearRelaunch = (...a) => ctx.clearRelaunch(...a);
+  const retryLaunches = (...a) => ctx.retryLaunches(...a);
+  const fireOrBlock = (...a) => ctx.fireOrBlock(...a);
+  const dequeue = (...a) => ctx.dequeue(...a);
+  const retirePreprod = (...a) => ctx.retirePreprod(...a);
+  const settledPr = (...a) => ctx.settledPr(...a);
+  const syncVersionTag = (...a) => ctx.syncVersionTag(...a);
+  const ensureContractCard = (...a) => ctx.ensureContractCard(...a);
+  const ensureStackSheet = (...a) => ctx.ensureStackSheet(...a);
+  const ensureHunt = (...a) => ctx.ensureHunt(...a);
+  const handle = (...a) => ctx.handle(...a);
+  const watchStuck = (...a) => ctx.watchStuck(...a);
+
+  // GitHub runs no pull_request workflow for a PR in conflict with main: a PR waiting for its checks would
+  // wait forever. Checked right after every merge (that is when a PR falls into conflict) and on every event.
+  async function unstickConflicts() {
+    const waiting = ((await gh.listIssues({ labels: L.checks })) || []).filter((i) => i.pull_request);
+    for (const item of waiting) {
+      if (names(item.labels).includes(L.running) || names(item.labels).includes(L.relaunch)) continue; // its launch waits
+      const pr = await settledPr(item.number);
+      if (pr?.state !== 'open' || pr.mergeable_state !== 'dirty') continue;
+      if (!(await liveLabels(item.number)).includes(L.checks)) continue; // another relay run took it
+      const updates = branchUpdates(await gh.listComments(item.number), pr.head?.sha);
+      const issue = prIssue(pr);
+      if (updates >= MAX_BRANCH_UPDATES) {
+        await gh.removeLabel(item.number, L.checks);
+        if (issue) await gh.addLabels(issue, [L.blocked]);
+        await gh.comment(issue || item.number, say(`La PR #${item.number} est en conflit avec la version en ligne et l'agent n'a pas réussi à la remettre à jour. Répondez « réessaie » ici pour une nouvelle tentative.`));
+        continue;
+      }
+      await fireOrBlock({ stage: 'update-branch', issue, pr: item.number, why: 'La branche est en conflit avec la version en ligne', then: {
+        labels: [{ n: item.number, remove: [L.checks], add: [L.fixing] }],
+        comments: [{ n: item.number, body: `${UPDATE_BRANCH_MARKER}\n${updateMark(pr.head?.sha)}\n${say("Les contrôles ne pouvaient pas démarrer : la branche est en conflit avec la version en ligne (une autre feature est passée entre-temps). L'agent la met à jour, puis les contrôles repartent. Rien à faire de votre côté pour l'instant.")}` }],
+      } });
+    }
+  }
+
+  // The owner gave up on a card (PR or issue): close it with its PR or issue, and free its place. The agent's run is
+  // refused closing anything, so it only asks for it with factory:close and the factory does it here.
+  async function dropCard(n, owner) {
+    const item = await gh.getIssue(n);
+    if (!item || item.state !== 'open') return;
+    const isPr = Boolean(item.pull_request);
+    const pr = isPr ? await gh.getPr(n) : null;
+    const issue = isPr ? prIssue(pr) : n;
+    const prs = isPr ? [n] : ((await gh.listPulls?.().catch(() => null)) || []).filter((p) => !fromFork(p) && (linkedIssue(p.body) === n || branchIssue(p) === n)).map((p) => p.number);
+    // The agent closing by itself (already done, duplicate, obsolete: issue #203). Only a feature or a bug; its own
+    // message is the only one, and the card's state is saved so that a message from the owner brings it back.
+    const it0 = issue ? (issue === n ? item : await gh.getIssue(issue)) : null;
+    const reason = closeReason(names(item.labels)) || closeReason(names(it0?.labels));
+    if (reason) {
+      const kinds = names(it0?.labels);
+      if (!it0 || it0.state !== 'open' || ![L.feature, L.bug].some((l) => kinds.includes(l))) {
+        for (const k of new Set([n, issue].filter(Boolean))) for (const l of [L.close, ...CLOSE_REASONS]) await gh.removeLabel(k, l);
+        log(`drop: #${n} refused, the agent only closes a feature or a bug by itself`);
+        await gh.comment(issue || n, say("La factory ne ferme pas seule ce type de demande : elle reste ouverte. Dites « fermer » ici si vous voulez l'abandonner."));
+        return;
+      }
+      // The owner wrote during the run (on the request or its PR): his message wins, nothing is closed.
+      const cards = [...new Set([issue, ...prs])];
+      const waiting = [];
+      for (const k of cards) if ((await liveLabels(k)).includes(L.pending)) waiting.push(k);
+      if (waiting.length) {
+        for (const k of cards) for (const l of [L.close, ...CLOSE_REASONS]) await gh.removeLabel(k, l);
+        log(`drop: #${n} not closed, the owner wrote meanwhile`);
+        for (const k of waiting) await handle({ kind: 'replay', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: k, labels: [] }, { ownerLogin: owner });
+        return;
+      }
+      if (!kinds.includes(reason)) await gh.addLabels(issue, [reason]);
+      const prSteps = [];
+      for (const p of prs) prSteps.push({ n: p, labels: (await liveLabels(p)).filter((l) => REOPEN_PR_LABELS.includes(l)) });
+      const saved = { labels: kinds.filter((l) => REOPEN_LABELS.includes(l)), prs: prSteps };
+      await gh.updateIssue(issue, { body: `${stripReopen(it0.body)}\n\n${REOPEN_MARKER} ${JSON.stringify(saved)} -->`.replace(/^\n\n/, '') });
+    }
+    const dropLabels = async (k) => {
+      await clearRelaunch(k); // a launch that waited must never start on a closed card
+      for (const l of (await liveLabels(k)).filter((x) => [L.building, L.blocked, L.running, L.queued, L.pending, L.fixing, L.grilling, L.specReview, L.visualReview, L.checks, L.acceptance, L.close, L.resumeQueued].includes(x))) await gh.removeLabel(k, l);
+    };
+    for (const p of prs) {
+      await gh.closePr(p);
+      await dropLabels(p);
+      // The reason lives on the request only: a closed PR keeping it would start the agent on a message.
+      for (const l of CLOSE_REASONS) if ((await liveLabels(p)).includes(l)) await gh.removeLabel(p, l);
+    }
+    if (issue) {
+      const it = issue === n ? item : await gh.getIssue(issue);
+      await dropLabels(issue);
+      if (it?.state === 'open') await gh.closeIssue(issue, CLOSE_STATE[reason] || 'not_planned');
+    }
+    if (reason) { log(`drop: #${n} closed by the agent (${reason})`); return dequeue({ freed: issue }); }
+    const what = isPr ? (issue ? `cette PR est abandonnée et la demande #${issue} est fermée` : 'cette PR est abandonnée')
+      : (prs.length ? `cette demande est fermée, avec sa PR #${prs[0]}` : 'cette demande est fermée');
+    await gh.comment(n, say(`C'est fait : ${what}. Rien n'a été mis en ligne. Pour reprendre le sujet plus tard, rouvrez-la.`));
+    log(`drop: #${n} closed`);
+    await dequeue({ freed: issue || null });
+  }
+
+  // The owner wrote in a request the agent closed by itself: it opens again with its PRs, at the step it was at, and
+  // blocked, so the usual « blocked card answered » path resumes it (or queues it when the factory is full).
+  async function reopenCard(n) {
+    const item = await gh.getIssue(n);
+    const m = new RegExp(`${REOPEN_MARKER} (\\{.*?\\}) -->`).exec(item?.body || '');
+    let saved = { labels: [], prs: [] };
+    try { if (m) saved = { ...saved, ...JSON.parse(m[1]) }; } catch { /* a damaged marker: reopen with no state */ }
+    if (item?.state === 'closed') await gh.reopenIssue(n);
+    if (m) await gh.updateIssue(n, { body: stripReopen(item.body) });
+    for (const l of CLOSE_REASONS) if (names(item?.labels).includes(l)) await gh.removeLabel(n, l);
+    // A card closed in the queue comes back as building: blocked, the answered path starts it or queues it again.
+    const step = [...new Set(saved.labels.filter((l) => REOPEN_LABELS.includes(l)).map((l) => ([L.queued, L.resumeQueued].includes(l) ? L.building : l)))];
+    // No saved step (never started, or closed by hand with the label): it starts like a new request.
+    if (step.length) await gh.addLabels(n, [...step, L.blocked]);
+    let stepless = null;
+    for (const p of saved.prs || []) {
+      const { n: number, labels = [] } = typeof p === 'number' ? { n: p } : p;
+      try {
+        await gh.reopenPr(number);
+        const back = labels.filter((l) => REOPEN_PR_LABELS.includes(l));
+        if (back.length) await gh.addLabels(number, back);
+        else stepless = number;
+      } catch (e) { log(`reopen PR #${number}: ${e.message}`); }
+    }
+    log(`reopen: #${n} (${step.join(', ') || 'no saved step'})`);
+    return { stepless };
+  }
+
+  // The guard, run on every heartbeat (issue #792): the replays of a step a GitHub failure stopped (a run, a launch),
+  // the stale locks released (repair R3), then the stuck-card detector (stuck.mjs), which holds the two other repairs
+  // (a stopped agent relaunched, a merge redone) and turns red what none of them moves. Then the regular work no event
+  // starts (the sync, the cards opened once, the conflicts).
+  async function heal(ownerLogin) {
+    await retryRateLimited().catch((e) => log(`rate-limited runs: ${e.message}`));
+    await retryLaunches().catch((e) => { if (isRateLimited(e)) throw e; log(`relaunches: ${e.message}`); });
+    const closed = (await gh.listClosedPulls?.().catch(() => null)) || [];
+    await releaseStaleLocks(ownerLogin);
+    // An error in one part no longer skips the rest of the guard; a rate limit or a lost turn still ends it.
+    const goOn = (what) => (e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`${what}: ${e.message}`); };
+    await watchStuck(ownerLogin, closed).catch(goOn('stuck cards'));
+    await syncIfBehind();
+    await ensureStackSheet().catch((e) => log(`stack sheet: ${e.message}`));
+    await ensureHunt(closed).catch((e) => log(`hunt: ${e.message}`));
+    await retirePreprod().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`preprod: ${e.message}`); });
+    await syncVersionTag().catch((e) => log(`version tag: ${e.message}`));
+    // Issue #794: the request that brings the project back to the factory's contract, opened once.
+    await ensureContractCard().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`contract: not checked (${errorCode(e)})`); });
+  }
+
+  // A relay run stopped by GitHub's « too many requests » or an outage (issue #490) left its event undone: re-running its failed jobs replays
+  // the very same event, now that the limit has passed. Runs of the last day only, a few attempts each.
+  async function retryRateLimited() {
+    if (!gh.failedRuns) return;
+    const since = now() - 24 * 3600_000;
+    // A primary limit lasts at most an hour and ticks run late: a run is looked at for 2 h after it last moved, then
+    // its jobs are no longer read at every tick.
+    const moved = now() - 2 * 60 * 60_000;
+    for (const run of await gh.failedRuns(PROJECT_WORKFLOW)) {
+      if (isTickRun(run)) continue; // a stopped tick (scheduled or dispatched): the next one does the same work
+      if (Date.parse(run.created_at) < since || (run.run_attempt || 1) >= MAX_RATE_LIMIT_ATTEMPTS) continue;
+      if (run.updated_at && Date.parse(run.updated_at) < moved) continue;
+      const jobs = await gh.runJobs(run.id);
+      // Re-running a run re-runs all its failed or cancelled jobs: never one whose agent ran and did not succeed (a
+      // second agent, issue #490). Its lock and the owner's messages are then freed and replayed by releaseStaleLocks.
+      // The agent job is « agent », or one of its rights levels « agent-answer », « agent-prepare », « agent-build » (#735).
+      if (jobs.some((j) => /(^|\/ )agent(-answer|-prepare|-build)?$/.test(j.name || '') && j.conclusion && !['success', 'skipped'].includes(j.conclusion))) continue;
+      const stopped = jobs.filter((j) => (j.steps || []).some((st) => st.conclusion === 'failure' && (st.name === RATE_LIMIT_STEP || (/(^|\/ )decide$/.test(j.name || '') && SETUP_STEP.test(st.name || '')))));
+      if (!stopped.length) continue;
+      await gh.rerunFailed(run.id);
+      log(`guard: run ${run.id} stopped by GitHub (rate limit or outage), re-run`);
+    }
+  }
+
+  // Issue #396: a preview or live-site check started by the factory whose report never came (its run stopped on a
+  // GitHub limit, a time limit, a lost runner) left the card « en contrôle » until the owner wrote. The tick starts it
+  // again under the frozen rule (issue #754, frozen.mjs frozenWatch): nothing running for it and nothing moved for 10
+  // minutes, 3 tries for its commit, then the card is blocked with the cause until the owner's « réessaie ». Re-checking
+  // the live site never deploys again. Never while an agent works on the PR, once it is in recette, nor on changed code.
+  // Ended by the factory: closed, and its live-check note cleared by endRelease.
+  async function releaseOver(n) {
+    const issue = await gh.getIssue(n).catch(() => null);
+    return issue?.state === 'closed' && !readWatch(issue.body);
+  }
+  async function noteWatch(n, state, body) {
+    if (!gh.updateIssue) return;
+    const current = body ?? (await gh.getIssue(n))?.body;
+    await gh.updateIssue(n, { body: writeWatch(current, state) });
+  }
+
+  // The project's agent instructions come from its last sync, which only ran on a config change or weekly: a fix to
+  // the agent's rules (« never close, add factory:close ») reached the relay at once but the agent a week later.
+  // When the project's synced fingerprint differs from this factory version's, the sync is started now.
+  // Issue #615: a numbered version is put online by the project only while its tag is the tip of main (for 6 hours).
+  // The sync commits on main: started right after « Mise en production », it buried the version 47 seconds later.
+  // While the latest release, published less than RELEASE_HOLD_MS ago, is still the tip of the default branch, the
+  // sync waits; it starts as soon as main moves on or the hold is over.
+  async function versionWaiting() {
+    if (!gh.latestRelease || !gh.resolveCommit || !gh.getBranch) return false;
+    const rel = await gh.latestRelease().catch(() => null);
+    const at = Date.parse(rel?.published_at || '');
+    if (!rel?.tag_name || !(now() - at < RELEASE_HOLD_MS)) return false;
+    const def = (await gh.getRepo().catch(() => null))?.default_branch || 'main';
+    const head = (await gh.getBranch(def).catch(() => null))?.object?.sha;
+    const tagged = (await gh.resolveCommit(rel.tag_name).catch(() => null))?.sha;
+    return Boolean(head && tagged && head === tagged);
+  }
+
+  async function syncIfBehind() {
+    if (!gh.getContent) return;
+    let mine;
+    try { mine = ownFingerprint(); } catch { return; }
+    const theirs = await projectFingerprint(gh); // unreadable: resync
+    // A held sync is not a failed one: it returns before the retry state, so it counts no try and raises no alert.
+    if (theirs !== mine && await versionWaiting()) { log('sync held: the latest version is still the tip of main (issue #615)'); return; }
+    // A sync that cannot be pushed used to be started again every 5 minutes forever: the retries are spaced out and
+    // the owner gets one alert after a day for the same version (issue #213). The state lives in a ref, see github.mjs.
+    const state = gh.getState ? await gh.getState('sync').catch(() => null) : null;
+    const step = syncStep(state, { mine, theirs, now: now() });
+    // A phone alert is not a GitHub write: the turn is asked explicitly, before the alert is marked sent (a run stopped
+    // in between would lose it for good).
+    if (step.alert) gh.assertTurn?.();
+    if (step.changed && gh.setState) await gh.setState('sync', step.state).catch((e) => { if (isLostTurn(e)) throw e; log(`sync state: ${e.message}`); });
+    if (step.alert) {
+      const project = repo.split('/')[1] || repo;
+      const sent = await sendAlert({ topic: (env.NTFY_TOPIC || '').trim(), message: `La mise à jour du projet ${project} ne passe pas depuis hier. Je continue à réessayer une fois par jour.`, click: `https://github.com/${repo}/actions/workflows/factory-sync.yml`, fetchImpl });
+      log(`sync failing for a day: alert ${sent ? 'sent' : 'not sent'}`);
+    }
+    if (!step.dispatch) return;
+    const ref = (await gh.getRepo())?.default_branch || 'main';
+    try { await gh.dispatch('factory-sync.yml', ref, {}); log(`sync started: project at ${theirs || 'unknown'}, factory at ${mine}`); }
+    catch (e) { log(`sync not started (${String(e.message || e).slice(0, 80)})`); }
+  }
+
+  // A merge GitHub did not follow with « Closes #n » (bot merge, lost event): the issue stays open and holds a place.
+  // Finished by the stuck-card detector's merge repair (issue #792), and on the PR's own « closed » event.
+  // One read of the open issues instead of one per recently closed PR: a finished card costs nothing.
+  async function closeMerged(closed) {
+    const merged = closed.filter((p) => p.merged_at);
+    if (!merged.length) return;
+    const open = gh.listOpenIssues ? new Map(((await gh.listOpenIssues()) || []).map((i) => [i.number, i])) : null;
+    for (const pr of merged) {
+      const n = prIssue(pr);
+      if (!n || (open && !open.has(n))) continue;
+      const issue = open ? open.get(n) : await gh.getIssue(n);
+      if (!issue || issue.state !== 'open' || issue.pull_request) continue;
+      const labels = names(issue.labels);
+      if (!labels.some((l) => l.startsWith('factory:'))) continue;
+      // Reopened by the owner after the merge: there is more to do on it.
+      const events = (await gh.listEvents(n)) || [];
+      if (events.some((e) => e.event === 'reopened' && Date.parse(e.created_at) > Date.parse(pr.merged_at))) continue;
+      for (const l of [L.building, L.blocked, L.running, L.queued, L.pending]) if (labels.includes(l)) await gh.removeLabel(n, l);
+      await gh.closeIssue(n);
+      log(`guard: #${n} closed, its PR #${pr.number} was merged`);
+    }
+  }
+
+  // A lock older than the agent's time limit on any other card (grilling, PR fix…), or left behind by an agent that
+  // handed its card over (issues #658, #674): the agent is gone. Released the way the agent would have, so messages
+  // written meanwhile are handled: replayed here on the tick; after any other event, in a fresh run of the relay
+  // (`dispatch`), so that the event's own outputs (checks, agent job) are not overwritten by the replay's.
+  async function releaseStaleLocks(ownerLogin, { dispatch = false } = {}) {
+    for (const item of (await gh.listIssues({ labels: L.running })) || []) {
+      const labels = await liveLabels(item.number);
+      if (!labels.includes(L.running) || (await lockFresh(item.number, labels))) continue;
+      await gh.removeLabel(item.number, L.running);
+      log(`guard: stale lock released on #${item.number}`);
+      if (dispatch) {
+        const ref = (await gh.getRepo())?.default_branch || 'main';
+        await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ replay: item.number }) }).catch((e) => log(`replay of #${item.number} not started: ${e.message}`));
+      } else await handle({ kind: 'replay', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: item.number, labels: [] }, { ownerLogin });
+    }
+  }
+
+  // Owner messages (comments and PR reviews) written since the lock was taken, joined into one, or null.
+  async function deferredMessage(number, ownerLogin, isPr) {
+    const since = await lockStart(number);
+    const after = (t) => since === null || Date.parse(t) >= since;
+    const comments = ((await gh.listComments(number)) || [])
+      .filter((c) => c.user?.login === ownerLogin && !(c.body || '').includes(AGENT_MARKER) && after(c.created_at))
+      .map((c) => ({ at: c.created_at, body: c.body }));
+    const reviews = isPr ? ((await gh.listReviews(number)) || [])
+      .filter((r) => r.user?.login === ownerLogin && r.body && !r.body.includes(AGENT_MARKER) && after(r.submitted_at))
+      .map((r) => ({ at: r.submitted_at, body: r.body })) : [];
+    const all = [...comments, ...reviews].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    return all.length ? all.map((m) => m.body).join('\n\n') : null;
+  }
+
+  // Phone alert (ntfy) for each card that starts waiting for the owner: the factory's only channel (issue #792). One per
+  // wait, no reminder: the wait is identified by the label's latest « labeled » event, kept in the factory state
+  // NOTIFIED_STATE (never on the card: a message there would mail the owner a second time). Without NTFY_TOPIC in the
+  // project, nothing happens. Never throws.
+  async function notifyWaiting() {
+    const topic = (env.NTFY_TOPIC || '').trim();
+    if (!topic || !gh.getState || !gh.setState) return;
+    try {
+      const items = [];
+      for (const label of WAIT_LABELS) items.push(...((await gh.listIssues({ labels: label })) || []));
+      const project = repo.split('/')[1] || repo;
+      const cards = waitingCards(items);
+      const sent = (await gh.getState(NOTIFIED_STATE)) || {};
+      const kept = {};
+      // The latest label events of the whole repository in one read; a card whose wait began earlier reads its own.
+      const recent = cards.length && gh.listRepoEvents ? ((await gh.listRepoEvents().catch((e) => { if (isRateLimited(e)) throw e; return null; })) || []) : [];
+      const isWait = (card) => (e) => e.event === 'labeled' && e.label?.name === card.label;
+      for (const card of cards) {
+        try {
+          const keys = Array.isArray(sent[card.number]) ? sent[card.number] : [];
+          kept[card.number] = keys;
+          // A card that only waits for another request's merge needs nothing from the owner (issue #298). If that
+          // request is abandoned the link is used up, and this same wait is announced then.
+          if (card.label === L.blocked && waitedFor(await cardComments(card)).length) continue;
+          const newest = (list) => list.reduce((a, e) => (!a || Number(e.id) > Number(a.id) ? e : a), null);
+          const wait = newest(recent.filter((e) => e.issue?.number === card.number && isWait(card)(e)))
+            || newest(((await gh.listEvents(card.number)) || []).filter(isWait(card)));
+          const key = `${card.label}@${wait?.id ?? 'x'}`;
+          if (keys.includes(key)) continue;
+          // The key is written first: a run stopped after the send would otherwise repeat the alert forever.
+          gh.assertTurn?.();
+          kept[card.number] = [...keys, key].slice(-10);
+          await gh.setState(NOTIFIED_STATE, { ...sent, ...kept });
+          if (!(await sendAlert({ topic, message: alertText(project, card.label), click: card.url, fetchImpl }))) {
+            log(`alert #${card.number} not sent`);
+            kept[card.number] = keys; // retried at the next heartbeat
+          }
+        } catch (e) { if (isLostTurn(e)) throw e; log(`alert #${card.number}: ${e.message}`); }
+      }
+      // Only the cards still waiting keep their keys.
+      if (JSON.stringify(kept) !== JSON.stringify(sent)) await gh.setState(NOTIFIED_STATE, Object.keys(kept).length ? kept : null);
+    } catch (e) { log(`alerts: ${e.message}`); }
+  }
+
+  return { unstickConflicts, dropCard, reopenCard, heal, retryRateLimited, releaseOver, noteWatch, syncIfBehind, versionWaiting, closeMerged, releaseStaleLocks, deferredMessage, notifyWaiting };
+}

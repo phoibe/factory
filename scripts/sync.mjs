@@ -5,9 +5,9 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveConfig, enabledSkills, parseRawConfig } from './lib/config.mjs';
-import { workBranch } from './lib/config-core.mjs';
 import { hookCommand } from '../agent/scripts/run-root.mjs';
 import { syncFingerprint } from './lib/fingerprint.mjs';
+import { effectiveProduction } from './lib/config-core.mjs';
 
 const FACTORY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STAGE_LABELS = {
@@ -15,12 +15,14 @@ const STAGE_LABELS = {
   screenshots: 'captures avant/après', checks: 'contrôles automatiques', acceptance: 'recette',
 };
 
-// The journal records what the agent does; the gate refuses to let a PR move on while a step is missing.
+// The journal records what the agent does; the gate refuses to let a PR move on while a step is missing; plan-limit
+// stops the run when Claude refuses the pilot's own model because the plan is full (issue #633).
 const FACTORY_HOOKS = [
   ['UserPromptSubmit', null, 'journal.mjs'], ['PostToolUse', 'Skill|Bash|Agent|Task', 'journal.mjs'], ['PostToolUseFailure', 'Bash', 'journal.mjs'],
-  ['PreToolUse', 'Bash|mcp__github__.*', 'gate.mjs'], ['Stop', null, 'gate.mjs'],
+  ['PreToolUse', 'Bash|WebFetch|mcp__.*', 'gate.mjs'], ['PreToolUse', 'Agent|Task', 'journal.mjs'], ['Stop', null, 'gate.mjs'],
+  ['StopFailure', 'rate_limit', 'plan-limit.mjs'],
 ];
-const isFactoryHook = (g) => (g.hooks || []).some((h) => /\.factory\/scripts\/(journal|gate)\.mjs/.test(String(h.command || '')));
+const isFactoryHook = (g) => (g.hooks || []).some((h) => /\.factory\/scripts\/(journal|gate|plan-limit)\.mjs/.test(String(h.command || '')));
 
 // Adds the factory hooks to the project's Claude Code settings, keeping everything else in the file.
 export function withJournalHook(settings = {}) {
@@ -30,6 +32,29 @@ export function withJournalHook(settings = {}) {
     hooks[event] = [...(hooks[event] || []), { ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: hookCommand(script) }] }];
   }
   return { ...settings, hooks };
+}
+
+// Issue #630: the generic skills of the owner's Claude account are kept out of the factory's runs (the superpowers
+// module tells to load a skill before any answer, against the factory's rules; office files, browsers and documents
+// are of no use here). Generic names only: a personal skill is never named, the projects can be public.
+export const ACCOUNT_SKILLS_OFF = ['artifact-emulator', 'built-in-browser', 'chrome-browser', 'computer-use', 'deep-research', 'docs', 'docx',
+  'google-workspace', 'grilling', 'import-memory', 'morning', 'pdf', 'pptx', 'skill-creator', 'xlsx'];
+// Switches them off in the project's Claude Code settings, keeping the owner's own entries and everything else.
+export function withoutAccountSkills(settings = {}) {
+  return {
+    ...settings,
+    enabledPlugins: { ...settings.enabledPlugins, 'superpowers@synced': false },
+    skillOverrides: { ...settings.skillOverrides, ...Object.fromEntries(ACCOUNT_SKILLS_OFF.map((n) => [`anthropic-skills:${n}`, 'off'])) },
+  };
+}
+
+// Issue #638: the personal skills of the account cannot be named and `anthropic-skills:*` does nothing, so every
+// claude.ai skill is switched off with `syncClaudeAiSkills: false`. Claude Code ignores that key in
+// `.claude/settings.json` and reads it in `.claude/settings.local.json`: it goes there, beside whatever the file holds.
+// The project's own skills (.claude/skills) are kept. The list above stays, for older Claude Code versions.
+export function withoutClaudeAiSync(local = {}) {
+  const base = local && typeof local === 'object' && !Array.isArray(local) ? local : {};
+  return { ...base, syncClaudeAiSkills: false };
 }
 
 // One-off changes to a project's own config. `docs-grilling`: grill-with-docs (and the domain-modeling skill it
@@ -94,8 +119,10 @@ export function sync({ projectDir, factoryDir = FACTORY_DIR }) {
   }
 
   const vars = {
-    // The branch the agent starts from and opens its PRs against: preprod on « Sur mon accord », main otherwise.
-    base: workBranch(config.production, 'main'),
+    // Whether the project releases on the owner's approval (issue #790): the changelog entries then wait in changelog.d.
+    production: effectiveProduction(config, null) === 'approval' ? 'sur mon accord' : 'automatique',
+    // The branch the agent starts from and opens its PRs against: always main since issue #790 (no preprod any more).
+    base: 'main',
     stack: config.stack,
     maxLoops: config.review.maxLoops,
     stages: Object.entries(config.stages).map(([k, on]) => `${STAGE_LABELS[k]} ${on ? '✅' : '❌'}`).join(', '),
@@ -109,10 +136,15 @@ export function sync({ projectDir, factoryDir = FACTORY_DIR }) {
   for (const f of readdirSync(join(factoryDir, 'agent/stages'))) {
     writeFileSync(join(outDir, 'stages', f), render(readFileSync(join(factoryDir, 'agent/stages', f), 'utf8'), vars));
   }
-  cpSync(join(factoryDir, 'agent/scripts/shots.mjs'), join(outDir, 'scripts/shots.mjs'));
-  for (const f of ['journal.mjs', 'fabrication.mjs', 'journal-check.mjs', 'gate.mjs', 'run-root.mjs', 'transcript.mjs']) cpSync(join(factoryDir, 'agent/scripts', f), join(outDir, 'scripts', f));
+  // Every agent script: the hooks import each other statically, so a missing one would switch the lock off.
+  for (const f of readdirSync(join(factoryDir, 'agent/scripts')).filter((x) => x.endsWith('.mjs'))) cpSync(join(factoryDir, 'agent/scripts', f), join(outDir, 'scripts', f));
+  // The factory's feature form, with its « Je veux explorer » box (issue #788): the agent reads that line.
+  mkdirSync(join(projectDir, '.github/ISSUE_TEMPLATE'), { recursive: true });
+  cpSync(join(factoryDir, '.github/ISSUE_TEMPLATE/feature.yml'), join(projectDir, '.github/ISSUE_TEMPLATE/feature.yml'));
   const settingsPath = join(projectDir, '.claude/settings.json');
-  writeFileSync(settingsPath, JSON.stringify(withJournalHook(readJson(settingsPath, {})), null, 2) + '\n');
+  writeFileSync(settingsPath, JSON.stringify(withoutAccountSkills(withJournalHook(readJson(settingsPath, {}))), null, 2) + '\n');
+  const localPath = join(projectDir, '.claude/settings.local.json');
+  writeFileSync(localPath, JSON.stringify(withoutClaudeAiSync(readJson(localPath, {})), null, 2) + '\n');
   writeFileSync(donePath, JSON.stringify({ done: evaluated || done.length ? [...new Set([...done, ...MIGRATIONS.map((m) => m.id)])] : done }, null, 2) + '\n');
   writeFileSync(manifestPath, JSON.stringify({ skills: skills.map((s) => s.id) }, null, 2) + '\n');
   writeFileSync(join(outDir, 'config.resolved.json'), JSON.stringify(config, null, 2) + '\n');

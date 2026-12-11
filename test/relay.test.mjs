@@ -1,28 +1,43 @@
+import { payloadModels } from '../scripts/lib/models.mjs';
 import { test } from 'node:test';
 import { fromJobOutput } from '../scripts/lib/job-output.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRelay, writeOutputs, eventFromPayload, linkedIssue, DELIVERY_MARKER } from '../scripts/relay.mjs';
-import { L, AGENT_MARKER, CHECKS_FAILED_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PROD_BUG_MARKER, VISUAL_OK_MARKER, UPDATE_BRANCH_MARKER } from '../scripts/lib/labels.mjs';
+import { createRelay, writeOutputs, eventFromPayload, linkedIssue, DELIVERY_MARKER, ignoredEvent } from '../scripts/relay.mjs';
+import { L, AGENT_MARKER, CHECKS_FAILED_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PROD_BUG_MARKER, VISUAL_OK_MARKER, UPDATE_BRANCH_MARKER, ENGINE_GROWS_MARKER } from '../scripts/lib/labels.mjs';
 import { RateLimited } from '../scripts/lib/ratelimit.mjs';
+import { readWatch } from '../scripts/lib/watch.mjs';
+
+import { LostTurnError } from '../scripts/lib/lock.mjs';
 import { answerForPr, forwardedAnswer } from '../scripts/lib/answer.mjs';
 
-const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 } };
+const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 
 // ---- « Mise en production » with a version number (Pulsar alignment) ----
 const CHANGELOG = ['# Changelog', '', '## [Non publié]', '', '- Ajout du mode sombre', '', '## [0.17.0] - 2026-11-01', '', '- Avant', ''].join('\n');
-function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = [] } = {}) {
+function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = [], entries = {} } = {}) {
   const awaiting = [{ number: 11, title: 'Ajout du mode sombre', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
-  const made = prodGh({ awaiting, branches: { main: 'm1', preprod: 'p1' }, issues: [{ number: 50, labels: [L.production], body }] });
+  const made = prodGh({ awaiting, branches: { main: 'p1' }, issues: [{ number: 50, labels: [L.production], body }] });
   const { gh } = made;
-  const files = { preprod: changelog };
-  gh.getContent = async (path, ref) => (path === 'docs/CHANGELOG.md' && files[ref] ? { content: Buffer.from(files[ref]).toString('base64') } : null);
+  const files = { main: changelog };
+  // Issue #790: everything is on main. Reads by branch name or by its sha; `entries` (name → text, null for a
+  // sub-folder) is docs/changelog.d on main.
+  const dir = 'docs/changelog.d';
+  gh.getContent = async (path, ref) => {
+    gh.calls.push(['getContent', path, ref]);
+    const on = files[ref] !== undefined ? ref : Object.keys(gh.branches).find((b) => gh.branches[b] === ref);
+    if (on !== 'main') return null;
+    if (path === 'docs/CHANGELOG.md') return files[on] ? { content: Buffer.from(files[on]).toString('base64') } : null;
+    if (path === dir) return Object.keys(entries).length ? Object.entries(entries).map(([name, t]) => ({ name, path: `${dir}/${name}`, type: t === null ? 'dir' : 'file' })) : null;
+    const name = path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : null;
+    return typeof entries[name] === 'string' ? { content: Buffer.from(entries[name]).toString('base64'), encoding: 'base64' } : null;
+  };
   gh.getCommit = async (sha) => ({ sha, tree: { sha: `tree-${sha}` } });
   gh.createTree = async (base, tree) => { gh.calls.push(['createTree', base, tree]); return { sha: 't2' }; };
   gh.createGitCommit = async (msg, tree, parents) => { gh.calls.push(['createGitCommit', msg, tree, parents]); files.cut = gh.calls.at(-2)[2][0].content; return { sha: 'p2' }; };
-  gh.mergeBranches = async (base, head, msg) => { gh.calls.push(['mergeBranches', base, head, msg]); files.main = files.cut || files.preprod; return { sha: 'm2' }; };
+  gh.updateRef = async (name, sha) => { gh.calls.push(['updateRef', name, sha]); gh.branches[name] = sha; if (name === 'main' && files.cut) files.main = files.cut; };
   gh.getTagRef = async (tag) => (tags.includes(tag) ? { object: { sha: 'x' } } : null);
   gh.createTagObject = async (tag, msg, sha) => { gh.calls.push(['tag', tag, sha]); return { sha: 'tagobj' }; };
   gh.createTagRef = async (tag, sha) => gh.calls.push(['tagRef', tag, sha]);
@@ -31,7 +46,7 @@ function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = []
 }
 const askRelease = (relay) => relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
 
-test('« Mise en production » with a version cuts the CHANGELOG on preprod, sends it to main, then tags what went live', async () => {
+test('« Mise en production » with a version cuts the CHANGELOG on main, then tags that commit (issue #790)', async () => {
   const { gh, relay, files } = versionGh();
   await askRelease(relay);
   const tree = gh.calls.find((c) => c[0] === 'createTree');
@@ -39,17 +54,16 @@ test('« Mise en production » with a version cuts the CHANGELOG on preprod, sen
   assert.equal(tree[2][0].path, 'docs/CHANGELOG.md');
   assert.match(files.cut, /## \[Non publié\]\n\n## \[0\.18\.0\] - \d{4}-\d\d-\d\d\n\n- Ajout du mode sombre/);
   assert.deepEqual(gh.calls.find((c) => c[0] === 'createGitCommit').slice(1), ['chore(release): v0.18.0', 't2', ['p1']]);
-  assert.deepEqual(gh.calls.find((c) => c[0] === 'updateRef'), ['updateRef', 'preprod', 'p2']);
-  const order = gh.calls.map((c) => c[0]);
-  assert.ok(order.indexOf('updateRef') < order.indexOf('mergeBranches'), 'cut before the merge');
-  assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v0.18.0', 'm2']);
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'updateRef'), ['updateRef', 'main', 'p2']);
+  assert.ok(!gh.calls.some((c) => c[0] === 'mergeBranches'));
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v0.18.0', 'p2']);
   assert.deepEqual(gh.calls.find((c) => c[0] === 'tagRef'), ['tagRef', 'v0.18.0', 'tagobj']);
   assert.deepEqual(gh.calls.find((c) => c[0] === 'release'), ['release', 'v0.18.0', '- Ajout du mode sombre']);
-  assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /Version 0\.18\.0 : le tag `v0\.18\.0` est posé/);
+  assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /^Version 0\.18\.0 envoyée : /m);
 });
 
 test('a version number that does not fit (or whose tag exists) is refused: nothing cut, merged or tagged', async () => {
-  for (const [opts, said] of [[{ body: 'Version : 0.16.0' }, /pas supérieur à la dernière version \(0\.17\.0\)/], [{ tags: ['v0.18.0'] }, /le tag v0\.18\.0 existe déjà/], [{ changelog: '# rien' }, /pas de CHANGELOG/]]) {
+  for (const [opts, said] of [[{ body: 'Version : 0.16.0' }, /pas supérieur à la dernière version \(0\.17\.0\)/], [{ tags: ['v0.18.0'] }, /le tag v0\.18\.0 existe déjà/], [{ body: 'Demandé depuis le tableau de bord.' }, /numéro de version manque/]]) {
     const { gh, relay } = versionGh(opts);
     await askRelease(relay);
     assert.ok(!gh.calls.some((c) => ['createTree', 'mergeBranches', 'tag', 'remove'].includes(c[0])), JSON.stringify(opts));
@@ -62,15 +76,109 @@ test('the same version again after a cut that did not go live: no second cut, th
   const { gh, relay } = versionGh({ changelog: CHANGELOG.replace('## [Non publié]\n', '## [Non publié]\n\n## [0.18.0] - 2026-11-10\n') });
   await askRelease(relay);
   assert.ok(!gh.calls.some((c) => c[0] === 'createTree'));
-  assert.ok(gh.calls.some((c) => c[0] === 'mergeBranches'));
   assert.deepEqual(gh.calls.find((c) => c[0] === 'release'), ['release', 'v0.18.0', '- Ajout du mode sombre']);
 });
 
-test('without a version line, « Mise en production » touches no CHANGELOG and no tag', async () => {
-  const { gh, relay } = versionGh({ body: 'Demandé depuis le tableau de bord.' });
+test('a project without a versioned CHANGELOG is still tagged: the number lives in the tag alone (issue #790)', async () => {
+  const { gh, relay } = versionGh({ changelog: '# rien' });
   await askRelease(relay);
-  assert.ok(gh.calls.some((c) => c[0] === 'mergeBranches'));
-  assert.ok(!gh.calls.some((c) => ['createTree', 'tag', 'release'].includes(c[0])));
+  assert.ok(!gh.calls.some((c) => c[0] === 'createTree'));
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v0.18.0', 'p1']);
+});
+
+// ---- Issue #701: changelog entry files gathered at « Mise en production » ----
+const EMPTY_LOG = CHANGELOG.replace('- Ajout du mode sombre\n\n', '');
+const removed = (gh) => gh.calls.find((c) => c[0] === 'createTree')[2].slice(1);
+const gone = (name) => ({ path: `docs/changelog.d/${name}`, mode: '100644', type: 'blob', sha: null });
+const readsEntries = (gh) => gh.calls.filter((c) => c[0] === 'getContent' && c[1].startsWith('docs/changelog.d'));
+
+test('« Mise en production » with a version gathers the entry files under the version and removes them in the same commit', async () => {
+  const { gh, relay, files } = versionGh({ entries: { '20.md': '### Ajouté\n\n- Vingt\n', '15.md': '### Corrigé\n\n- Quinze\n', '12.md': '### Ajouté\n\n- Douze\n' } });
+  await askRelease(relay);
+  assert.match(files.cut, /## \[Non publié\]\n\n## \[0\.18\.0\] - \d{4}-\d\d-\d\d\n\n- Ajout du mode sombre\n\n### Ajouté\n\n- Douze\n- Vingt\n\n### Corrigé\n\n- Quinze\n\n## \[0\.17\.0\]/);
+  assert.deepEqual(removed(gh), [gone('12.md'), gone('15.md'), gone('20.md')]);
+  assert.equal(gh.calls.filter((c) => c[0] === 'createTree').length, 1);
+  assert.equal(gh.calls.filter((c) => c[0] === 'createGitCommit').length, 1);
+  assert.equal(gh.calls.find((c) => c[0] === 'createTree')[1], 'tree-p1');
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'release'), ['release', 'v0.18.0', '- Ajout du mode sombre\n\n### Ajouté\n\n- Douze\n- Vingt\n\n### Corrigé\n\n- Quinze']);
+});
+
+test('an empty « Non publié » with one entry file is released', async () => {
+  const { gh, relay, files } = versionGh({ changelog: EMPTY_LOG, entries: { '12.md': '- Douze\n' } });
+  await askRelease(relay);
+  assert.ok(gh.calls.some((c) => c[0] === 'tag'));
+  assert.match(files.cut, /## \[0\.18\.0\] - [\d-]+\n\n- Douze\n\n## \[0\.17\.0\]/);
+  assert.deepEqual(removed(gh), [gone('12.md')]);
+});
+
+test('an empty « Non publié » and no entry file: refused, nothing to publish', async () => {
+  for (const opts of [{ changelog: EMPTY_LOG }, { changelog: EMPTY_LOG, entries: { '4.md': '\n<!-- vide -->\n' } }]) {
+    const { gh, relay } = versionGh(opts);
+    await askRelease(relay);
+    assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /rien à publier/, JSON.stringify(opts));
+    assert.ok(!gh.calls.some((c) => ['createTree', 'mergeBranches', 'tag', 'remove'].includes(c[0])), JSON.stringify(opts));
+  }
+});
+
+test('a refused version number leaves the entry files where they are', async () => {
+  for (const opts of [{ body: 'Version : 0.16.0' }, { tags: ['v0.18.0'] }]) {
+    const { gh, relay } = versionGh({ ...opts, entries: { '12.md': '- Douze\n' } });
+    await askRelease(relay);
+    assert.ok(!gh.calls.some((c) => ['createTree', 'updateRef'].includes(c[0])), JSON.stringify(opts));
+  }
+});
+
+test('without a version line, the entry files are not even read', async () => {
+  const { gh, relay } = versionGh({ body: 'Demandé depuis le tableau de bord.', entries: { '12.md': '- Douze\n' } });
+  await askRelease(relay);
+  assert.ok(!gh.calls.some((c) => c[0] === 'createTree'));
+  assert.deepEqual(readsEntries(gh), []);
+});
+
+test('no entry file: the cut commit holds the CHANGELOG alone', async () => {
+  const { gh, relay } = versionGh();
+  await askRelease(relay);
+  assert.equal(gh.calls.find((c) => c[0] === 'createTree')[2].length, 1);
+});
+
+test('the folder’s README, hidden files, other files and sub-folders are neither gathered nor removed; unnumbered entries follow the numbered ones', async () => {
+  const { gh, relay, files } = versionGh({ entries: { 'README.md': '# Mode d’emploi', '.gitkeep': '', 'notes.txt': 'x', vieux: null, 'zeta.md': '- Z\n', 'alpha.md': '- A\n', '9.md': '- Neuf\n' } });
+  await askRelease(relay);
+  assert.deepEqual(removed(gh), [gone('9.md'), gone('alpha.md'), gone('zeta.md')]);
+  assert.match(files.cut, /- Ajout du mode sombre\n- Neuf\n- A\n- Z\n/);
+  assert.ok(!gh.calls.some((c) => c[0] === 'getContent' && c[1] === 'docs/changelog.d/README.md'));
+});
+
+test('a file holding a « ## [ » heading is left out and left in place', async () => {
+  const { gh, relay, files } = versionGh({ entries: { '5.md': '## [9.9.9]\n\n- piège\n', '6.md': '- Six\n' } });
+  await askRelease(relay);
+  assert.deepEqual(removed(gh), [gone('6.md')]);
+  assert.doesNotMatch(files.cut, /piège/);
+});
+
+test('a file the contents API does not give in base64 (too big: « encoding: none ») is neither gathered nor removed', async () => {
+  const { gh, relay, files } = versionGh({ entries: { '7.md': '- Sept\n', '8.md': '- Huit\n' } });
+  const read = gh.getContent;
+  gh.getContent = async (path, ref) => (path.endsWith('/7.md') ? { ...(await read(path, ref)), encoding: 'none' } : read(path, ref));
+  await askRelease(relay);
+  assert.deepEqual(removed(gh), [gone('8.md')]);
+  assert.doesNotMatch(files.cut, /Sept/);
+});
+
+test('the same version asked again after a cut: a file merged since stays for the next version', async () => {
+  const { gh, relay } = versionGh({ changelog: CHANGELOG.replace('## [Non publié]\n', '## [Non publié]\n\n## [0.18.0] - 2026-11-10\n'), entries: { '30.md': '- Trente\n' } });
+  await askRelease(relay);
+  assert.ok(!gh.calls.some((c) => c[0] === 'createTree'));
+  assert.ok(gh.calls.some((c) => c[0] === 'tag'));
+});
+
+test('the CHANGELOG and the files are read at the commit the cut is built on', async () => {
+  const { gh, relay } = versionGh({ entries: { '12.md': '- Douze\n' } });
+  await askRelease(relay);
+  const before = gh.calls.slice(0, gh.calls.findIndex((c) => c[0] === 'updateRef'));
+  const reads = before.filter((c) => c[0] === 'getContent' && (c[1] === 'docs/CHANGELOG.md' || c[1].startsWith('docs/changelog.d')));
+  assert.ok(reads.some((c) => c[1] === 'docs/changelog.d/12.md'));
+  assert.ok(reads.every((c) => c[2] === 'p1'), JSON.stringify(reads));
 });
 
 function fakeGh(state) {
@@ -132,8 +240,11 @@ test('eventFromPayload trusts pushes by the Claude app on PRs', () => {
   assert.equal(ev.fromOwner, true);
 });
 
-test('a scheduled event becomes a tick', () => {
-  assert.equal(eventFromPayload('schedule', {}).kind, 'tick');
+test('a scheduled event of an old project trigger decides nothing: the heartbeat comes from wake.yml', () => {
+  const ev = eventFromPayload('schedule', {});
+  assert.notEqual(ev.kind, 'tick');
+  assert.equal(ignoredEvent(ev), true);
+  assert.equal(ignoredEvent(eventFromPayload('workflow_dispatch', { inputs: { payload: '{"tick":true}' } })), false);
 });
 
 test('a grilling answer fires the routine with the payload and locks the issue', async () => {
@@ -145,7 +256,7 @@ test('a grilling answer fires the routine with the payload and locks the issue',
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 5 && c[2] === L.running));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].init.headers['anthropic-beta'], 'experimental-cc-routine-2026-04-01');
-  assert.deepEqual(payloadOf(sent[0].init.body), { repo: 'phoibe/app', issue: 5, pr: null, stage: 'grilling', factory: 'phoibe/factory' });
+  assert.deepEqual(payloadOf(sent[0].init.body), { repo: 'phoibe/app', issue: 5, pr: null, stage: 'grilling', factory: 'phoibe/factory', models: payloadModels(null) });
 });
 
 test('a fresh lock defers the comment with a reaction', async () => {
@@ -223,12 +334,25 @@ test('github-actions runner dispatches the project workflow with the payload', a
 test('the dispatched run hands the payload to the agent job', async () => {
   const relay = createRelay({ gh: fakeGh({ issues: [], prs: [] }), repo: 'r', config, env, log: quiet });
   const { outputs } = await relay.handle({ kind: 'dispatch', payload: '{"stage":"build"}' });
-  assert.deepEqual([outputs.agent, outputs.payload], ['true', '{"stage":"build"}']);
+  assert.equal(outputs.agent, 'true');
+  // Written in hex, like the preview and production values: GitHub drops a job output that spells a secret (a project
+  // named like its ntfy topic), and the agent would start on an empty JSON.
+  assert.match(outputs.payload, /^hex:[0-9a-f]+$/);
+  assert.equal(fromJobOutput(outputs.payload), '{"stage":"build"}');
+});
+
+test('a manual run with no payload starts no agent job', async () => {
+  for (const payload of ['', undefined]) {
+    const relay = createRelay({ gh: fakeGh({ issues: [], prs: [] }), repo: 'r', config, env, log: quiet });
+    const { action, outputs } = await relay.handle({ kind: 'dispatch', payload });
+    assert.notEqual(outputs.agent, 'true', String(payload));
+    assert.equal(action.type, 'ignore');
+  }
 });
 
 test('a failed fire leaves the state labels untouched so the same answer works again', async () => {
   const gh = fakeGh({ issues: [{ number: 3, labels: [L.feature, L.specReview] }], prs: [] });
-  const failing = async () => ({ ok: false, status: 429, text: async () => 'limit' });
+  const failing = async () => ({ ok: false, status: 401, text: async () => 'bad token' });
   const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: failing, log: quiet });
   await assert.rejects(relay.handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 3, labels: [], text: 'go', fromOwner: true }));
   assert.deepEqual((await gh.getIssue(3)).labels.map((l) => l.name), [L.feature, L.specReview]);
@@ -284,10 +408,11 @@ Spec v1`, created_at: new Date(Date.now() - 5 * 60_000).toISOString() },
   assert.ok(!(await gh.getIssue(3)).labels.some((l) => l.name === L.pending));
 });
 
-test('release does nothing when the agent already removed its lock', async () => {
+test('release takes off no lock the agent already removed, and still replays the card (its token starts no workflow, #735)', async () => {
   const gh = fakeGh({ issues: [{ number: 3, labels: [L.specReview, L.pending] }], prs: [] });
   await createRelay({ gh, repo: 'r', config, env, log: quiet }).release({ issue: 3, pr: null });
-  assert.equal(gh.calls.length, 0);
+  assert.equal(gh.calls.filter((c) => c[0] === 'remove').length, 0);
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'dispatch').map((c) => JSON.parse(c[3].payload)), [{ replay: 3 }]);
 });
 
 test('a permanent merge refusal blocks with an explanation instead of looping', async () => {
@@ -302,7 +427,7 @@ test('a permanent merge refusal blocks with an explanation instead of looping', 
 
 test('a failed fix-checks fire parks the issue as blocked', async () => {
   const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }], comments: { 10: [] } });
-  const failing = async () => ({ ok: false, status: 429, text: async () => 'limit' });
+  const failing = async () => ({ ok: false, status: 401, text: async () => 'bad token' });
   await createRelay({ gh, repo: 'r', config, env, fetchImpl: failing, log: quiet }).report({ result: 'failure', pr: 10 });
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 1 && c[2] === L.blocked));
   assert.ok(gh.calls.some((c) => c[0] === 'comment' && /réessaie/.test(c[2])));
@@ -344,7 +469,7 @@ test('missing routine secrets explain the fix in French and release the lock', a
 });
 
 test('green checks on a feature: the factory opens the preview first, then opens acceptance with its link', async () => {
-  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }] });
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }] });
   const relay = createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => {} });
   await relay.report({ result: 'success', pr: 10 });
   const d = gh.calls.find((c) => c[0] === 'dispatch');
@@ -357,7 +482,7 @@ test('green checks on a feature: the factory opens the preview first, then opens
 });
 
 test('a preview the host protects (skipped) still goes to the recette', async () => {
-  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }] });
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }] });
   await createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10, sha: 'abc', preview: { result: 'skipped', url: 'https://p.example' } });
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance));
 });
@@ -384,6 +509,35 @@ test('a PR the agent marks « nothing to test » goes live on green checks, with
   assert.ok(!gh.calls.some((c) => c[0] === 'dispatch' && /previewCheck/.test(c[3]?.payload || '')));
 });
 
+// Issue #801: a PR that grows the engine (it raises the ceiling, or says it adds a setting or a mechanism) is never
+// merged alone, even when nothing changes on screen, when it is a bug fix or when the project has no preview.
+test('a PR that grows the engine waits for the owner\'s « ok », whatever would have merged it alone', async () => {
+  const cases = [
+    { labels: [L.feature, L.building], body: `Closes #1\n${NOTHING_TO_TEST_MARKER}\n${ENGINE_GROWS_MARKER}`, files: [{ filename: 'scripts/x.mjs' }] },
+    { labels: [L.bug, L.building], body: 'Closes #1', files: [{ filename: 'engine-ceiling.json' }, { filename: 'scripts/x.mjs' }] },
+    { labels: [L.feature, L.building], body: `Closes #1\n${ENGINE_GROWS_MARKER}`, files: [{ filename: 'scripts/x.mjs' }] },
+  ];
+  for (const c of cases) {
+    const gh = fakeGh({ issues: [{ number: 1, labels: c.labels }], prs: [{ number: 10, body: c.body, head: { sha: 'abc' }, labels: [L.checks] }], files: { 10: c.files } });
+    gh.getContent = async () => null;
+    const conf = { ...config, checks: { ...config.checks, preview: false } }; // the factory has no preview
+    await createRelay({ gh, repo: 'r', config: conf, env, log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
+    assert.ok(!gh.calls.some((c2) => c2[0] === 'merge'), c.body);
+    assert.ok(gh.calls.some((c2) => c2[0] === 'add' && c2[1] === 10 && c2[2] === L.acceptance), c.body);
+  }
+});
+
+test('a PR that raises the ceiling still waits when its files could not be read once', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.bug, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }], files: { 10: [{ filename: 'engine-ceiling.json' }] } });
+  gh.getContent = async () => null;
+  const real = gh.listPrFiles;
+  let failed = false;
+  gh.listPrFiles = async (n) => { if (!failed) { failed = true; throw new Error('502 Bad Gateway'); } return real(n); };
+  await createRelay({ gh, repo: 'r', config: { ...config, checks: { ...config.checks, preview: false } }, env, log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.acceptance));
+});
+
 test('« nothing to test » is ignored when a screen changed', async () => {
   const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: `Closes #1\n${NOTHING_TO_TEST_MARKER}`, head: { sha: 'abc' } }], files: { 10: [{ filename: 'src/App.tsx' }] } });
   gh.getContent = async () => null;
@@ -391,8 +545,32 @@ test('« nothing to test » is ignored when a screen changed', async () => {
   assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
 });
 
+// Pulsar Wheel publishes its own previews as GitHub deployments; one whose last word is a failure (« aperçu
+// indisponible ») will never turn into a preview: the job no longer waits its full 5 minutes for it.
+test('a preview deployment that ended in failure stops the wait at once', async () => {
+  for (const ended of ['failure', 'error', 'inactive']) {
+    const gh = fakeGh({ issues: [], prs: [{ number: 10, body: '', head: { sha: 'abc' } }] });
+    gh.deploymentStatuses = async () => [{ state: ended, description: 'aperçu indisponible' }, { state: 'in_progress' }];
+    let waited = 0;
+    const relay = createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => { waited++; } });
+    assert.equal(await relay.previewWait({ pr: 10, sha: 'abc' }), null, ended);
+    assert.equal(waited, 0, `${ended}: no wait`);
+  }
+});
+
+test('a deployment still starting, or a failed one beside another in progress, is still waited for', async () => {
+  const gh = fakeGh({ issues: [], prs: [{ number: 10, body: '', head: { sha: 'abc' } }] });
+  let polls = 0;
+  gh.deployments = async () => [{ id: 1 }, { id: 2 }];
+  gh.deploymentStatuses = async (id) => (id === 1 ? [{ state: 'failure' }] : ++polls < 3 ? [{ state: 'in_progress' }] : [{ state: 'success', environment_url: 'https://late.example' }]);
+  let waited = 0;
+  const relay = createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => { waited++; } });
+  assert.equal(await relay.previewWait({ pr: 10, sha: 'abc' }), 'https://late.example');
+  assert.ok(waited >= 2);
+});
+
 test('when no preview shows up, the acceptance message names no host in particular', async () => {
-  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }] });
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }] });
   gh.deploymentStatuses = async () => [{ state: 'pending' }];
   const relay = createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => {} });
   await relay.report({ result: 'success', pr: 10 });
@@ -461,7 +639,7 @@ test('vercelPreview reads the preview link from the Vercel bot comment once read
   assert.equal(vercelPreview([{ user: { login: 'someone' }, body: row('Ready') }]), null);
 });
 
-test('report posts the Fabrication comment from the journal and flags missing skills', async () => {
+test('report posts the Fabrication comment from the journal and lists missing skills as alerts', async () => {
   const gh = fakeGh({ issues: [{ number: 5, labels: [L.building] }], prs: [{ number: 10, labels: [L.checks], head: { sha: 'abc' }, body: 'Closes #5' }] });
   const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }].map((e) => JSON.stringify(e)).join('\n');
   gh.getContent = async (path, ref) => {
@@ -472,11 +650,12 @@ test('report posts the Fabrication comment from the journal and flags missing sk
   gh.listPrFiles = async () => [{ filename: 'src/lib/x.ts' }, { filename: '.factory/journal/s1.jsonl', status: 'added' }];
   gh.updateComment = async () => assert.fail('no previous comment');
   const relay = createRelay({ gh, repo: 'r', config: { ...config, stages: { ...config.stages, plan: true, tdd: true, review: true } }, env, log: quiet });
-  const alerts = await relay.fabrication(10, await gh.getPr(10));
-  assert.equal(alerts.length, 2); // TDD and review missing
+  const { ui } = await relay.fabrication(10, await gh.getPr(10));
+  assert.equal(ui, false);
   const posted = gh.calls.find((c) => c[0] === 'comment' && c[1] === 10);
   assert.match(posted[2], /## Fabrication/);
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[2] === L.skillsAlert));
+  assert.match(posted[2], /Alertes[\s\S]*requesting-code-review/);
+  assert.ok(!gh.calls.some((c) => ['add', 'remove'].includes(c[0]) && c.includes('factory:skills-alert')), 'no label');
 });
 
 function prWithSkippedSteps(comments = []) {
@@ -491,63 +670,48 @@ function prWithSkippedSteps(comments = []) {
 const SHOTS = { body: '<!-- factory-agent -->\n| Écran | ![x](https://github.com/r/blob/claude/factory-assets/pr-10/a.png) |', user: { login: 'claude[bot]' } };
 const allStages = { ...config, stages: { ...config.stages, plan: true, tdd: true, review: true, designPass: true } };
 
-test('green checks after a skipped review and design pass start one catch-up run instead of acceptance', async () => {
+test('a PR whose journal lacks the review gets its Fabrication alert, no label and no catch-up run', async () => {
   const gh = prWithSkippedSteps([SHOTS]);
   const sent = [];
-  await createRelay({ gh, repo: 'r', config: allStages, env, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
-  assert.equal(sent.length, 1);
-  const text = JSON.parse(sent[0].init.body).text;
-  assert.match(text, /"stage":"skills-fix"/);
-  assert.match(text, /"missing":\["requesting-code-review","impeccable"\]/);
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.fixing));
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 10 && /factory-skills-fix/.test(c[2]) && /les rattrape/.test(c[2])));
-  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance));
+  await createRelay({ gh, repo: 'r', config: allStages, env, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10, preview: { result: 'passed', url: 'https://p.example' } });
+  assert.ok(!sent.some((x) => /"stage":"skills-fix"/.test(JSON.parse(x.init.body).text)), 'no catch-up run');
+  const fab = gh.calls.find((c) => c[0] === 'comment' && c[1] === 10 && /## Fabrication/.test(c[2]));
+  assert.match(fab[2], /Alertes[\s\S]*requesting-code-review/);
+  assert.ok(!gh.calls.some((c) => c.includes('factory:skills-alert')), 'no label');
+  assert.ok(!gh.calls.some((c) => c[0] === 'comment' && /factory-skills-fix/.test(c[2])));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance), 'the PR goes on to the recette');
 });
 
-test('green checks on a visible change with no captures shown start a captures catch-up (PR 90)', async () => {
-  const gh = prWithSkippedSteps();
-  const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }, { t: '3', kind: 'skill', name: 'test-driven-development' },
-    { t: '4', kind: 'skill', name: 'requesting-code-review' }, { t: '5', kind: 'skill', name: 'impeccable' }, { t: '6', kind: 'test', ok: false }, { t: '7', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
-  gh.getContent = async () => ({ content: Buffer.from(journal).toString('base64') });
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config: allStages, env: { ...env }, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
-  assert.equal(sent.length, 1);
-  assert.match(JSON.parse(sent[0].init.body).text, /"missing":\["screenshots"\]/);
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && /les captures avant\/après/.test(c[2])));
-  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance));
-});
-
-test("a stranger naming the captures branch does not stand for the captures (issue #339)", async () => {
+test('green checks on a visible change with no captures shown: an alert in the Fabrication, no catch-up run', async () => {
   const gh = prWithSkippedSteps([{ body: 'see claude/factory-assets', user: { login: 'stranger' }, author_association: 'NONE' }]);
   const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }, { t: '3', kind: 'skill', name: 'test-driven-development' },
     { t: '4', kind: 'skill', name: 'requesting-code-review' }, { t: '5', kind: 'skill', name: 'impeccable' }, { t: '6', kind: 'test', ok: false }, { t: '7', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
-  gh.getContent = async () => ({ content: Buffer.from(journal).toString('base64') });
+  gh.getContent = async (path) => (path.startsWith('.factory/journal/') ? { content: Buffer.from(journal).toString('base64') } : null);
   const sent = [];
   await createRelay({ gh, repo: 'r', config: allStages, env: { ...env }, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
-  assert.equal(sent.length, 1);
-  assert.match(JSON.parse(sent[0].init.body).text, /"missing":\["screenshots"\]/);
+  assert.ok(!sent.some((x) => /"stage":"skills-fix"/.test(JSON.parse(x.init.body).text)));
+  const fab = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 10 && /## Fabrication/.test(c[2])).at(-1);
+  assert.match(fab[2], /Alertes[\s\S]*[Cc]aptures/, "a stranger naming the captures branch does not stand for the captures");
 });
 
-test('no captures catch-up when the screenshots step is off or the change is not visual', async () => {
-  const full = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }, { t: '3', kind: 'skill', name: 'test-driven-development' },
-    { t: '4', kind: 'skill', name: 'requesting-code-review' }, { t: '5', kind: 'skill', name: 'impeccable' }, { t: '6', kind: 'test', ok: false }, { t: '7', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
-  for (const [cfg, files] of [[{ ...allStages, stages: { ...allStages.stages, screenshots: false } }, null], [allStages, [{ filename: 'scripts/x.mjs' }]]]) {
-    const gh = prWithSkippedSteps();
-    gh.getContent = async () => ({ content: Buffer.from(full).toString('base64') });
-    if (files) gh.listPrFiles = async () => files;
-    const sent = [];
-    await createRelay({ gh, repo: 'r', config: cfg, env: { ...env }, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
-    assert.equal(sent.length, 0);
-  }
-});
-
-test('the catch-up happens once: afterwards the PR goes on to acceptance with the alert', async () => {
-  const gh = prWithSkippedSteps([SHOTS, { body: '<!-- factory-skills-fix -->\nrattrapage' }]);
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config: allStages, env, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10, preview: { result: 'passed', url: 'https://p.example' } });
-  assert.equal(sent.length, 0);
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance));
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[2] === L.skillsAlert));
+test('the Fabrication alerts a build without its changelog entry in a project that keeps a CHANGELOG, and only there', async () => {
+  const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'test-driven-development' }, { t: '3', kind: 'skill', name: 'requesting-code-review' },
+    { t: '4', kind: 'test', ok: false }, { t: '5', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
+  const body = async (changelog, files = []) => {
+    const gh = fakeGh({ issues: [{ number: 5, labels: [L.building] }], prs: [{ number: 10, labels: [L.checks], head: { sha: 'abc' }, base: { sha: 'b0' }, body: 'Closes #5' }] });
+    gh.getContent = async (path, ref) => {
+      if (path.startsWith('.factory/journal/')) return { content: Buffer.from(journal).toString('base64') };
+      if (changelog === 'throws') throw new Error('500');
+      return path === changelog && ref === 'b0' ? { content: Buffer.from('# Journal').toString('base64') } : null;
+    };
+    gh.listPrFiles = async () => [{ filename: 'lib/x.ts' }, ...files.map((filename) => ({ filename })), { filename: '.factory/journal/s1.jsonl', status: 'added' }];
+    await createRelay({ gh, repo: 'r', config: { ...config, stages: { ...config.stages, tdd: true, review: true } }, env, log: quiet }).fabrication(10, await gh.getPr(10));
+    return gh.calls.find((c) => c[0] === 'comment' && c[1] === 10)[2];
+  };
+  assert.match(await body('docs/CHANGELOG.md'), /Alertes[\s\S]*journal des changements/i);
+  assert.doesNotMatch(await body('docs/CHANGELOG.md', ['docs/changelog.d/5.md']), /Alertes[\s\S]*journal des changements/i);
+  assert.doesNotMatch(await body(null), /journal des changements/i, 'a project without CHANGELOG');
+  assert.doesNotMatch(await body('throws'), /journal des changements/i, 'unknown: nothing said');
 });
 
 test("the owner's pasted screenshots are copied for the agent and listed in its payload", async () => {
@@ -609,7 +773,7 @@ test('checks stopped by the time limit count as a failure, so the PR never sits 
   const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: [] } };
   const gh = fakeGh(state);
   const sent = [];
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 31 * 60 });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 71 * 60 });
   assert.equal(payloadOf(sent[0].init.body).stage, 'fix-checks');
   assert.ok(gh.calls.some((c) => c[0] === 'comment' && /dépassé la durée maximale réglée dans Paramètres \(30 min\)/.test(c[2]) && /aucun contrôle n'a échoué/.test(c[2])));
 });
@@ -618,11 +782,36 @@ test('still over the time limit after the last try: the owner reads that the set
   const failed = Array.from({ length: 3 }, () => ({ body: `${CHECKS_FAILED_MARKER}\nx`, user: { login: 'github-actions[bot]' } }));
   const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: failed } };
   const gh = fakeGh(state);
-  await createRelay({ gh, repo: 'r', config: { ...config, checksMinutes: 90 }, env, fetchImpl: fetchOk([]), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 91 * 60 });
+  await createRelay({ gh, repo: 'r', config: { ...config, checksMinutes: 90 }, env, fetchImpl: fetchOk([]), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 191 * 60 });
   const said = gh.calls.filter((c) => c[0] === 'comment').map((c) => c[2]).join('\n');
   assert.match(said, /durée maximale réglée dans Paramètres \(90 min\)/);
   assert.match(said, /dépassent encore la durée maximale réglée dans Paramètres \(90 min\) après 3 tentatives/);
   assert.doesNotMatch(said, /échouent encore/);
+});
+
+test('a time limit set under 28 min in Paramètres: checks cancelled at that limit are a hung test, not a replaced run', async () => {
+  const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: [] } };
+  const gh = fakeGh(state);
+  const sent = [];
+  await createRelay({ gh, repo: 'r', config: { ...config, checksMinutes: 15 }, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 40 * 60 });
+  assert.equal(payloadOf(sent[0]?.init.body || '{}').stage, 'fix-checks');
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && /durée maximale réglée dans Paramètres \(15 min\)/.test(c[2])));
+});
+
+test('checks cancelled early under a short time limit are still a replaced run', async () => {
+  const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: [] } };
+  const sent = [];
+  await createRelay({ gh: fakeGh(state), repo: 'r', config: { ...config, checksMinutes: 15 }, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 5 * 60 });
+  assert.equal(sent.length, 0);
+});
+
+// Issue #706: the job's own limit is a backstop for two passes (2 × checksMinutes + 10): a run cancelled before it
+// was replaced by a newer one, even after more than one pass's limit.
+test('checks cancelled after one pass\'s limit but before the backstop are still a replaced run', async () => {
+  const state = { issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: [] } };
+  const sent = [];
+  await createRelay({ gh: fakeGh(state), repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: Date.now() / 1000 - 40 * 60 });
+  assert.equal(sent.length, 0);
 });
 
 test('checks cancelled because the PR changed are ignored (a newer run reports)', async () => {
@@ -665,7 +854,7 @@ test('checks cancelled early by a newer run on the same commit are not a hung te
   await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: now / 1000 - 120, now });
   assert.equal(sent.length, 0);
   assert.ok(!gh.calls.some((c) => c[0] === 'comment'));
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: now / 1000 - 31 * 60, now });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'cancelled', pr: 10, sha: 'abc', started: now / 1000 - 71 * 60, now });
   assert.equal(payloadOf(sent[0].init.body).stage, 'fix-checks');
 });
 
@@ -753,24 +942,11 @@ test('a PR merged by hand also unsticks the PRs it put in conflict', async () =>
   assert.equal(payloadOf(sent[0].init.body).stage, 'update-branch');
 });
 
-test('any event unsticks a PR opened in conflict, without waiting for the rare scheduled tick', async () => {
-  // The agent opened PR 61 on a branch already behind a merge: GitHub sent no pull_request event for it.
-  const gh = fakeGh({
-    issues: [{ number: 52, labels: [L.feature, L.building] }, { number: 61, labels: [L.checks], pull_request: {} }, { number: 70, labels: [L.feature, L.grilling] }],
-    prs: [{ number: 61, state: 'open', mergeable_state: 'dirty', body: 'Closes #52', head: { sha: 'def' }, labels: [L.checks] }],
-  });
-  const sent = [];
-  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet });
-  await relay.handle({ kind: 'issue', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: 52, labels: [L.feature, L.building], fromOwner: false });
-  assert.ok(sent.some((s) => payloadOf(s.init.body).stage === 'update-branch' && payloadOf(s.init.body).pr === 61));
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 61 && c[2] === L.fixing));
-});
-
 test('a « go » that ends the questions of a picked feature lets the next feature start in the same run', async () => {
   // yoldmewhen2, 2026-11-06: #39 left its questions, 4 places were free, and #40 waited hours for the scheduled tick.
   const gh = fakeGh({ issues: [
-    { number: 39, labels: [L.feature, L.autoPicked, L.specReview], created_at: '2026-01-01T00:00:00Z' },
-    { number: 40, labels: [L.feature], created_at: '2026-01-02T00:00:00Z' },
+    { number: 39, labels: [L.feature, L.autoPicked, L.specReview], created_at: '2026-01-01T00:00:00Z', user: { login: 'phoibe' } },
+    { number: 40, labels: [L.feature], created_at: '2026-01-02T00:00:00Z', user: { login: 'phoibe' } },
   ], prs: [] });
   const sent = [];
   const relay = createRelay({ gh, repo: 'phoibe/app', config: { ...config, maxParallel: 5, autoPick: true, maxQuestions: 1 }, env, fetchImpl: fetchOk(sent), log: quiet });
@@ -782,7 +958,7 @@ test('any event starts a queued card when a place is free, without waiting for t
   const gh = fakeGh({ issues: [{ number: 7, labels: [L.feature, L.grilling] }, { number: 8, labels: [L.feature, L.queued] }], prs: [] });
   const sent = [];
   const relay = createRelay({ gh, repo: 'phoibe/app', config, env, fetchImpl: fetchOk(sent), log: quiet });
-  await relay.handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 7, labels: [L.feature, L.grilling], text: 'note', fromOwner: false, fromAgent: true });
+  await relay.handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 7, labels: [L.feature, L.grilling], text: 'note', fromOwner: false, fromApp: true, fromAgent: true });
   assert.ok(sent.some((s) => payloadOf(s.init.body).issue === 8 && payloadOf(s.init.body).stage === 'build'));
 });
 
@@ -792,18 +968,6 @@ test('a tick checks the queue once, not twice', async () => {
   const relay = createRelay({ gh, repo: 'phoibe/app', config: { ...config, maxParallel: 1 }, env, fetchImpl: fetchOk(sent), log: quiet });
   await relay.handle({ kind: 'tick', event: 'schedule', number: null, labels: [], fromOwner: false });
   assert.deepEqual(sent.map((s) => payloadOf(s.init.body).issue), [8]);
-});
-
-test('a factory label typed wrong by an agent is put back, so the card can be picked', async () => {
-  // yoldmewhen2 #55, 2026-11-06: « une semaine à la fois:factory:feature » hid the feature from the factory.
-  const state = { issues: [{ number: 55, labels: ['une semaine à la fois:factory:feature'], created_at: '2026-01-01T00:00:00Z' }], prs: [] };
-  const gh = { ...fakeGh(state), listOpenIssues: async () => state.issues.map((i) => ({ ...i, labels: i.labels.map((name) => ({ name })) })) };
-  const sent = [];
-  const relay = createRelay({ gh, repo: 'phoibe/app', config: { ...config, autoPick: true, maxQuestions: 2 }, env, fetchImpl: fetchOk(sent), log: quiet });
-  await relay.handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 99, labels: [], text: 'x', fromOwner: false, fromAgent: true });
-  assert.ok(state.issues[0].labels.includes(L.feature));
-  assert.ok(!state.issues[0].labels.includes('une semaine à la fois:factory:feature'));
-  assert.ok(sent.some((s) => payloadOf(s.init.body).issue === 55));
 });
 
 test('a PR merged by hand closes its issue at once, which frees its place', async () => {
@@ -830,7 +994,35 @@ async function runPick(issues, cfg = pickConfig) {
   const started = sent.map((s) => payloadOf(s.init.body));
   return { gh, started };
 }
-const fi = (number, ...labels) => ({ number, labels, created_at: `2026-01-${String(number).padStart(2, '0')}T00:00:00Z` });
+const fi = (number, ...labels) => ({ number, labels, created_at: `2026-01-${String(number).padStart(2, '0')}T00:00:00Z`, user: { login: 'phoibe' } });
+// The same issue, opened by someone else (`author_association` is what GitHub says of their rights on the repository).
+const by = (issue, login, author_association) => ({ ...issue, user: { login }, author_association });
+
+test('autoPick never takes a stranger\'s request (issue #564)', async () => {
+  // On a public project anyone can open an issue through the form, which labels it: it waits for the owner.
+  const issues = [by(fi(1, L.bug), 'stranger', 'NONE'), by(fi(2, L.feature), 'passerby', 'CONTRIBUTOR'), by(fi(3, L.bug, L.kept), 'stranger', 'NONE')];
+  const { gh, started } = await runPick(issues, { ...pickConfig, maxParallel: 5, maxQuestions: 3 });
+  assert.deepEqual(started, []);
+  assert.deepEqual(gh.calls, []);
+});
+
+test('autoPick takes the owner\'s, a collaborator\'s and the factory\'s own requests', async () => {
+  const issues = [by(fi(1, L.bug), 'Phoibe', 'OWNER'), by(fi(2, L.bug), 'alice', 'COLLABORATOR'), by(fi(3, L.bug), 'github-actions[bot]', 'CONTRIBUTOR'),
+    by(fi(4, L.bug), 'claude[bot]', 'NONE'), by(fi(5, L.bug), 'stranger', 'NONE')];
+  const { started } = await runPick(issues, { ...pickConfig, maxParallel: 5 });
+  assert.deepEqual(started.map((p) => p.issue), [1, 2, 3, 4]);
+});
+
+test('a stranger\'s issue opened through the form starts nothing, even in the run of its own opening event (issue #564)', async () => {
+  const issue = { number: 7, title: 'Ça plante', body: '', labels: [L.bug], created_at: '2026-01-07T00:00:00Z', user: { login: 'stranger' }, author_association: 'NONE' };
+  const gh = fakeGh({ issues: [issue], prs: [] });
+  const sent = [];
+  const relay = createRelay({ gh, repo: 'phoibe/app', config: pickConfig, env, fetchImpl: fetchOk(sent), log: quiet });
+  await relay.handle(eventFromPayload('issues', { action: 'opened', repository: { owner: { login: 'phoibe' } }, sender: { login: 'stranger' },
+    issue: { ...issue, state: 'open', labels: [{ name: L.bug }] } }));
+  assert.equal(sent.length, 0);
+  assert.ok(!issue.labels.includes(L.autoPicked) && !issue.labels.includes(L.building));
+});
 
 test('autoPick off: a free slot and an open issue start nothing', async () => {
   const { started } = await runPick([fi(1, L.feature)], { ...pickConfig, autoPick: false });
@@ -852,7 +1044,7 @@ test('autoPick: urgent goes first, a feature starts by grilling and holds back o
 
 test('autoPick never takes held, running, waiting, question, project or release issues', async () => {
   const issues = [fi(1, L.feature, L.noPick), fi(2, L.question), fi(3, L.project), fi(4, 'factory:release'), fi(5, L.feature, L.grilling),
-    fi(6, L.feature, L.specReview), fi(7, L.bug, L.blocked), fi(9, L.feature, L.running), fi(10, L.audit), fi(11, 'enhancement')];
+    fi(6, L.feature, L.specReview), fi(7, L.bug, L.blocked), fi(9, L.feature, L.running), fi(10, L.audit), fi(11, 'enhancement'), fi(12, L.uiPolish)];
   const { started } = await runPick(issues, { ...pickConfig, maxParallel: 20 });
   assert.deepEqual(started, []);
 });
@@ -912,7 +1104,7 @@ test('autoPick takes the oldest bug first when several tie', async () => {
 test('autoPick: a failed start releases the claim and stops', async () => {
   const gh = fakeGh({ issues: [fi(1, L.bug), fi(2, L.bug)], prs: [] });
   const relay = createRelay({ gh, repo: 'phoibe/app', config: pickConfig, env, log: quiet,
-    fetchImpl: async () => ({ ok: false, status: 429, text: async () => 'limit' }) });
+    fetchImpl: async () => ({ ok: false, status: 401, text: async () => 'bad token' }) });
   await relay.dequeue();
   const issue = (await gh.getIssue(1)).labels.map((l) => l.name);
   assert.deepEqual(issue, [L.bug]);
@@ -997,18 +1189,6 @@ const runEvents = (labeledAgo, unlabeledAgo) => [
   ...(unlabeledAgo == null ? [] : [{ event: 'unlabeled', label: { name: L.running }, created_at: minutesAgo(unlabeledAgo) }]),
 ];
 
-test('guard: an issue left open after its PR merged is closed and frees its place', async () => {
-  const gh = fakeGh({
-    issues: [{ number: 7, labels: [L.feature, L.building] }, { number: 8, labels: [L.feature, L.queued] }],
-    prs: [{ number: 20, state: 'closed', merged_at: minutesAgo(60), body: 'Closes #7', labels: [] }],
-  });
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config: { ...config, maxParallel: 1 }, env, fetchImpl: fetchOk(sent), now: () => NOW, log: quiet }).handle(tick);
-  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 7));
-  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 7 && c[2] === L.building));
-  assert.equal(payloadOf(sent[0].init.body).issue, 8); // the queue moves on
-});
-
 test('guard: merged PRs of finished cards cost no read of their issue (#211)', async () => {
   const gh = fakeGh({
     issues: [{ number: 1, open: false, labels: [L.feature] }, { number: 2, open: false, labels: [L.feature] }],
@@ -1020,15 +1200,6 @@ test('guard: merged PRs of finished cards cost no read of their issue (#211)', a
   gh.listEvents = async (n) => { read.push(`events ${n}`); return []; };
   await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet }).handle(tick);
   assert.deepEqual(read.filter((x) => x === 1 || x === 2 || x === 'events 1' || x === 'events 2'), []);
-});
-
-test('guard: a PR that forgot « Closes #n » still closes the issue of its branch', async () => {
-  const gh = fakeGh({
-    issues: [{ number: 7, labels: [L.feature, L.building] }],
-    prs: [{ number: 20, state: 'closed', merged_at: minutesAgo(60), body: 'Adds the cart', head: { ref: 'claude/issue-7-cart' }, labels: [] }],
-  });
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet }).handle(tick);
-  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 7));
 });
 
 test('a card whose open PR forgot « Closes #n » gives its place up all the same', async () => {
@@ -1059,24 +1230,6 @@ test('guard: a PR closed without merging does not close its issue', async () => 
   assert.equal(sent.length, 0); // nor relaunches it: the owner closed that PR on purpose
 });
 
-test('guard: a build that stopped without a PR or a question is relaunched once, quietly', async () => {
-  const gh = fakeGh({ issues: [{ number: 7, labels: [L.feature, L.building] }], prs: [], events: { 7: runEvents(60, 40) } });
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), now: () => NOW, log: quiet }).handle(tick);
-  const p = payloadOf(sent[0].init.body);
-  assert.deepEqual([p.stage, p.issue, p.relaunch], ['build', 7, true]);
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('<!-- factory-heal -->')));
-});
-
-test("guard: a stranger's fork PR naming the card does not stop its relaunch (issue #339)", async () => {
-  const fork = { number: 30, state: 'open', body: 'Fixes #7', head: { sha: 'x', ref: 'claude/issue-7-x', repo: { full_name: 'stranger/r' } }, labels: [] };
-  const gh = fakeGh({ issues: [{ number: 7, labels: [L.feature, L.building] }], prs: [fork], events: { 7: runEvents(60, 40) } });
-  const sent = [];
-  await createRelay({ gh, repo: 'o/r', config, env, fetchImpl: fetchOk(sent), now: () => NOW, log: quiet }).handle(tick);
-  const p = payloadOf(sent[0]?.init.body || '{}');
-  assert.deepEqual([p.stage, p.issue, p.relaunch], ['build', 7, true]);
-});
-
 test('guard: a build that stopped a few minutes ago is not relaunched yet', async () => {
   const gh = fakeGh({ issues: [{ number: 7, labels: [L.feature, L.building] }], prs: [], events: { 7: runEvents(30, 10) } });
   const sent = [];
@@ -1095,24 +1248,11 @@ test('guard: a build with an open PR, a block or a running agent is not relaunch
   assert.equal(sent.length, 0);
 });
 
-test('guard: a second stop without a PR blocks the card and tells the owner once', async () => {
-  const gh = fakeGh({
-    issues: [{ number: 7, labels: [L.bug, L.building] }], prs: [], events: { 7: runEvents(60, 40) },
-    comments: { 7: [{ body: '<!-- factory-heal -->\nrelancé' }] },
-  });
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), now: () => NOW, log: quiet }).handle(tick);
-  assert.equal(sent.length, 0);
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 7 && c[2] === L.blocked));
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 7 && /réessaie/.test(c[2])));
-});
-
-test('guard: an agent lock older than its time limit is released, and a stopped build is relaunched with its stage', async () => {
+// Repair R3 (issue #792): the stopped build itself is relaunched by the stuck-card detector an hour later (relay-stuck).
+test('guard: an agent lock older than its time limit is released', async () => {
   const gh = fakeGh({ issues: [{ number: 7, labels: [L.project, L.building, L.running] }], prs: [], events: { 7: runEvents(200) } });
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), now: () => NOW, log: quiet }).handle(tick);
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet }).handle(tick);
   assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 7 && c[2] === L.running));
-  assert.equal(payloadOf(sent[0].init.body).stage, 'foundation');
 });
 
 test('guard: a stale lock on a card that is not building is released, and messages written meanwhile are handled', async () => {
@@ -1190,17 +1330,6 @@ const runsOf = (checks, report) => async () => [
   { name: 'factory / checks', status: 'completed', conclusion: checks, started_at: minutesAgo(12), completed_at: minutesAgo(10) },
   ...(report ? [{ name: 'factory / report', status: 'completed', conclusion: report, started_at: minutesAgo(10), completed_at: minutesAgo(10) }] : []),
 ];
-
-test('guard: green checks whose report step died are reported again, and the PR goes live', async () => {
-  const gh = fakeGh({
-    issues: [{ number: 160, labels: [L.feature] }, { number: 162, labels: [L.checks], pull_request: {} }],
-    prs: [{ number: 162, state: 'open', mergeable_state: 'clean', body: 'Closes #160', head: { sha: 'abc' }, labels: [L.checks] }],
-    deployments: [],
-  });
-  gh.checkRuns = runsOf('success', 'failure');
-  await createRelay({ gh, repo: 'r', config: { ...config, stages: { ...config.stages, acceptance: false } }, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet, sleep: async () => {} }).handle(tick);
-  assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 162));
-});
 
 test('guard: a report that ran fine, or has not run yet, is left alone', async () => {
   for (const report of ['success', null]) {
@@ -1405,16 +1534,7 @@ test('a PR closed during its checks comes back with the resumed run, which resta
   const gh = withReopen(fakeGh(state), state);
   const sent = [];
   await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).handle(ownerSays(31, [L.feature, L.obsolete]));
-  assert.deepEqual(payloadOf(sent[0].init.body), { repo: 'r', issue: 31, pr: 40, stage: 'resume', factory: 'phoibe/factory' });
-});
-
-test('guard: a self-close left for the tick still lets a message written meanwhile win', async () => {
-  const state = { issues: [{ number: 31, body: '', labels: [L.feature, L.building, L.close, L.obsolete, L.pending] }], prs: [] };
-  state.comments = { 31: [{ id: 1, body: 'non attendez', user: { login: 'phoibe' }, created_at: '2026-11-06T10:00:00Z' }] };
-  const gh = withReopen(fakeGh(state), state);
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet }).handle(tick, { ownerLogin: 'phoibe' });
-  assert.ok(!gh.calls.some((c) => c[0] === 'close' && c[1] === 31));
-  assert.ok(!state.issues[0].labels.includes(L.close) && !state.issues[0].labels.includes(L.obsolete));
+  assert.deepEqual(payloadOf(sent[0].init.body), { repo: 'r', issue: 31, pr: 40, stage: 'resume', factory: 'phoibe/factory', models: payloadModels(null) });
 });
 
 test('a self-close asked on the PR does not lose a message the owner wrote on the request', async () => {
@@ -1435,13 +1555,6 @@ test('a message in a request closed the usual way still says it is finished', as
   await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle(ownerSays(9, [L.feature], 'encore une chose'));
   assert.ok(!gh.calls.some((c) => c[0] === 'reopen'));
   assert.ok(gh.calls.some((c) => c[0] === 'comment' && /déjà terminée/.test(c[2])));
-});
-
-test('guard: a card left with factory:close is closed on the next tick', async () => {
-  const gh = fakeGh({ issues: [{ number: 31, labels: [L.feature, L.close] }], prs: [] });
-  gh.closeIssue = async (n, reason) => gh.calls.push(['close', n, reason]);
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet }).handle(tick);
-  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 31));
 });
 
 // yoldmewhen2 #37: the factory:close rule was live in the relay, but the project's agent still read week-old instructions.
@@ -1482,7 +1595,7 @@ test('dispatched checks: the preview and live-site checks become job outputs, a 
 });
 
 test('after a merge, the live site is checked once the host deploys it (only for a deployed project)', async () => {
-  const mk = (deployments) => fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, merge_commit_sha: 'm1' }], deployments });
+  const mk = (deployments) => fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks], merge_commit_sha: 'm1' }], deployments });
   const gh = mk([{ id: 1, environment: 'Production' }]);
   await createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10, preview: { result: 'passed', url: 'u' } });
   await createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => {} }).handle({ kind: 'pr', event: 'issue_comment', action: 'created', number: 10, labels: [L.acceptance], text: 'ok', fromOwner: true });
@@ -1495,7 +1608,7 @@ test('after a merge, the live site is checked once the host deploys it (only for
 
 test('a host that reports no deployment (Vercel on yoldmewhen2) is checked on the site address once it builds the PRs', async () => {
   const mk = ({ homepage = 'https://app.example', siteUrl, vercel = true, deployments = [] } = {}) => {
-    const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, merge_commit_sha: 'm1' }], deployments, comments: { 10: vercel ? [{ user: { login: 'vercel[bot]' }, body: 'Ready' }] : [] } });
+    const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks], merge_commit_sha: 'm1' }], deployments, comments: { 10: vercel ? [{ user: { login: 'vercel[bot]' }, body: 'Ready' }] : [] } });
     gh.getRepo = async () => ({ default_branch: 'main', homepage });
     return { gh, relay: createRelay({ gh, repo: "r", config: siteUrl ? { ...config, siteUrl } : config, env, log: quiet, sleep: async () => {} }) };
   };
@@ -1683,7 +1796,7 @@ test('the tick re-runs a run stopped by GitHub\'s rate limit, so its event is no
     { id: 2, run_attempt: 1, created_at: recent }, // a real error: reported as today, not re-run
     { id: 3, run_attempt: 3, created_at: recent }, // already re-run twice: given up
     { id: 4, run_attempt: 1, created_at: old }, // too old
-    { id: 5, run_attempt: 1, created_at: recent }, // a lost report: the reportLost guard makes it again, not a re-run
+    { id: 5, run_attempt: 1, created_at: recent }, // a report stopped by GitHub: re-run like any other job (issue #792)
   ];
   const jobs = {
     1: [{ steps: [{ name: 'relay', conclusion: 'success' }, { name: RATE_LIMIT_STEP, conclusion: 'failure' }] }],
@@ -1699,15 +1812,16 @@ test('the tick re-runs a run stopped by GitHub\'s rate limit, so its event is no
   });
   const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet });
   await relay.handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
-  assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 1]]);
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 1], ['rerun', 5]]);
 });
 
 test('only the relay commands whose workflow step marks the run exit quietly on the rate limit; the others still fail', async () => {
   const { rateLimitHandled, RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
   const { readFileSync } = await import('node:fs');
-  assert.deepEqual(['decide', 'release', 'report', 'preview-report', 'prod-report', 'live-url'].map(rateLimitHandled), [true, true, true, false, false, false]);
+  // Issue #792: the preview's report too, so that a lost preview check is replayed by the heartbeat, not relaunched.
+  assert.deepEqual(['decide', 'release', 'report', 'docs-save', 'preview-report', 'prod-report', 'live-url'].map(rateLimitHandled), [true, true, true, true, true, false, false]);
   const yml = readFileSync(new URL('../.github/workflows/relay.yml', import.meta.url), 'utf8');
-  for (const cmd of ['decide', 'release', 'report']) {
+  for (const cmd of ['decide', 'release', 'report', 'docs-save', 'preview-report']) {
     const call = 'node .factory-src/scripts/relay.mjs';
     const at = yml.indexOf(`${call} ${cmd}`);
     const step = yml.indexOf(RATE_LIMIT_STEP, at);
@@ -1742,8 +1856,24 @@ test('a tick stopped by the rate limit is not re-run: the next tick does the sam
   assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 2]]);
 });
 
+// Scope check of #754 (B2): the regular wake-up and the guard dispatch ticks (`workflow_dispatch`, payload {"tick":true});
+// factory.yml names those runs « Factory tick ». Stopped by the limit, they are not re-run either, unlike an agent's.
+test('a dispatched tick stopped by the rate limit is not re-run, a dispatched agent run still is', async () => {
+  const { RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
+  const gh = fakeGh({ issues: [], prs: [] });
+  const recent = new Date().toISOString();
+  const run = (id, title) => ({ id, event: 'workflow_dispatch', display_title: title, run_attempt: 1, created_at: recent, updated_at: recent });
+  Object.assign(gh, {
+    failedRuns: async () => [run(1, 'Factory tick'), run(2, 'Factory'), run(3, 'Factory tick')],
+    runJobs: async () => [{ steps: [{ name: RATE_LIMIT_STEP, conclusion: 'failure' }] }],
+    rerunFailed: async (id) => gh.calls.push(['rerun', id]),
+  });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 2]]);
+});
+
 // ---- passing outages (issue #213) ----
-const { readOutage, writeOutage, OUTAGE_TOLD, SERVER_TOLD } = await import('../scripts/lib/outage.mjs');
+const { readOutage, writeOutage } = await import('../scripts/lib/outage.mjs');
 const outagePr = (marker, labels = [L.checks]) => ({ number: 10, body: writeOutage('Closes #1', marker), head: { sha: 'abc' }, labels, state: 'open' });
 function outageWorld(marker, { prLabels, issueLabels = [L.feature, L.building] } = {}) {
   const state = { issues: [{ number: 1, labels: issueLabels }], prs: [outagePr(marker, prLabels)], comments: { 10: [] } };
@@ -1753,66 +1883,39 @@ function outageWorld(marker, { prLabels, issueLabels = [L.feature, L.building] }
 }
 const T = Date.parse('2026-11-06T10:00:00Z');
 
-test('outage: checks failing on the network are retried silently in about 2 minutes, no fix, no attempt counted', async () => {
-  const { gh, pr } = outageWorld(null);
+// Issue #726: GitHub refusing the workflow a right it needs is neither red code nor a passing outage: no retry for 3
+// hours, no agent. The card is blocked at the first report and « réessaie » relaunches the checks once it is fixed.
+test('outage: a refused right blocks the card at once, no agent and no retry, and « réessaie » relaunches the checks', async () => {
+  const { gh, pr } = outageWorld(null, { prLabels: [L.checks] });
   const sent = [];
   const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet });
-  await relay.report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: T });
+  await relay.report({ result: 'failure', transient: 'denied', pr: 10, sha: 'abc', now: T });
   assert.equal(sent.length, 0);
-  assert.ok(!gh.calls.some((c) => c[0] === 'comment'));
-  assert.ok(!gh.calls.some((c) => c[0] === 'remove' && c[2] === L.checks));
-  assert.equal(relay.outputs.retryInMs, 120_000);
-  assert.deepEqual([readOutage(pr.body).tries, readOutage(pr.body).since], [1, T]);
-});
-
-test('outage: the second retry is left to the tick, about 10 minutes later', async () => {
-  const { gh, pr } = outageWorld({ sha: 'abc', since: T, tries: 1 });
-  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet });
-  await relay.report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: T + 5 * 60_000 });
-  assert.equal(readOutage(pr.body).next, T + 15 * 60_000);
   assert.equal(relay.outputs.retryInMs, undefined);
-  assert.ok(!gh.calls.some((c) => c[0] === 'comment'));
-});
-
-test('outage: still down after both retries, the owner reads one sentence and the agent does not start', async () => {
-  const { gh, pr } = outageWorld({ sha: 'abc', since: T, tries: 2 });
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: T + 20 * 60_000 });
-  const said = gh.calls.filter((c) => c[0] === 'comment');
-  assert.equal(said.length, 1);
-  assert.equal(said[0][1], 10);
-  assert.ok(said[0][2].includes(OUTAGE_TOLD));
-  assert.ok(!said[0][2].includes(CHECKS_FAILED_MARKER));
-  assert.equal(sent.length, 0);
-  assert.equal(readOutage(pr.body).next, T + 50 * 60_000);
-  gh.calls.length = 0;
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: T + 55 * 60_000 });
-  assert.ok(!gh.calls.some((c) => c[0] === 'comment'), 'said once');
-});
-
-test('outage: after 3 hours the card is blocked, and the owner may answer « réessaie »', async () => {
-  const { gh, pr } = outageWorld({ sha: 'abc', since: T, tries: 7, told: true });
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: T + 3 * 3_600_000 });
   assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 10 && c[2] === L.checks));
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 1 && c[2] === L.blocked));
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 1 && /réessaie/.test(c[2]) && /3 heures/.test(c[2])));
-  assert.equal(readOutage(pr.body).blocked, true);
+  assert.ok(gh.calls.some((c) => c[0] === 'comment'));
+  assert.ok(!gh.calls.some((c) => c[0] === 'dispatch'));
+  assert.deepEqual([readOutage(pr.body).blocked, readOutage(pr.body).next ?? null], [true, null]);
+  pr.labels = [];
+  gh.calls.length = 0;
+  const again = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet });
+  const { action } = await again.handle(ownerSays(1, [L.feature, L.building, L.blocked], 'réessaie'));
+  assert.equal(action.type, 'outage-retry');
   assert.equal(sent.length, 0);
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.checks));
 });
 
-test('the project server away: same quiet retries, told in its own words, and remembered by the lost-report path', async () => {
-  const { gh, pr } = outageWorld({ sha: 'abc', since: T, tries: 2 });
+// A second « denied » report on the same commit (a replayed report, a re-run of the job) adds nothing: the card is
+// already blocked and the owner already told.
+test('outage: a refused right reported twice on the same commit tells the owner once', async () => {
+  const { gh } = outageWorld(null, { prLabels: [L.checks] });
   const sent = [];
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', transient: 'server', pr: 10, sha: 'abc', now: T + 20 * 60_000 });
-  const said = gh.calls.filter((c) => c[0] === 'comment');
-  assert.equal(said.length, 1);
-  assert.ok(said[0][2].includes(SERVER_TOLD));
+  for (const now of [T, T + 60_000]) {
+    await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', transient: 'denied', pr: 10, sha: 'abc', now });
+  }
+  assert.equal(gh.calls.filter((c) => c[0] === 'comment').length, 1);
   assert.equal(sent.length, 0);
-  assert.equal(readOutage(pr.body).server, true);
-  gh.calls.length = 0;
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', transient: true, pr: 10, sha: 'abc', now: T + 3 * 3_600_000 });
-  assert.ok(gh.calls.some((c) => c[0] === 'comment' && /serveur de développement est déconnecté/.test(c[2])));
 });
 
 test('outage: a real test failure still goes to the agent, and the outage is forgotten', async () => {
@@ -1822,21 +1925,6 @@ test('outage: a real test failure still goes to the agent, and the outage is for
   assert.equal(payloadOf(sent[0].init.body).stage, 'fix-checks');
   assert.equal(readOutage(pr.body), null);
   assert.equal(pr.body, 'Closes #1');
-});
-
-test('outage: the tick starts a due retry once, never one that is not due or while an agent works', async () => {
-  for (const [marker, labels, due] of [
-    [{ sha: 'abc', since: T, tries: 1, next: T + 10 * 60_000 }, [L.checks], true],
-    [{ sha: 'abc', since: T, tries: 1, next: T + 30 * 60_000 }, [L.checks], false],
-    [{ sha: 'abc', since: T, tries: 1, next: T + 10 * 60_000 }, [L.checks, L.running], false],
-    [{ sha: 'abc', since: T, tries: 3, next: T, blocked: true }, [], false],
-  ]) {
-    const { gh, pr } = outageWorld(marker, { prLabels: labels });
-    await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => T + 12 * 60_000, log: quiet }).handle(tick);
-    const retries = gh.calls.filter((c) => c[0] === 'dispatch' && c[1] === 'factory.yml' && JSON.parse(c[3].payload).checksFor === 10);
-    assert.equal(retries.length, due ? 1 : 0, JSON.stringify(marker));
-    if (due) assert.deepEqual([readOutage(pr.body).tries, readOutage(pr.body).next > T + 12 * 60_000], [2, true]);
-  }
 });
 
 test('outage: « réessaie » on the blocked card relaunches the checks, not the agent', async () => {
@@ -1908,6 +1996,61 @@ test('sync: an update that does not go through is retried after 5 min, 30 min, 2
   assert.equal(stored.sync, undefined, 'success starts again from zero');
 });
 
+test('sync: a run that lost its turn sends no alert', async () => {
+  const content = { content: Buffer.from(JSON.stringify({ fingerprint: 'old' })).toString('base64') };
+  const stored = {};
+  const gh = fakeGh({ issues: [], prs: [] });
+  gh.getContent = async () => content;
+  gh.getState = async (name) => stored[name] || null;
+  gh.setState = async (name, value) => { if (value) stored[name] = value; else delete stored[name]; };
+  const sent = [];
+  let t = T;
+  const at = async (ms) => {
+    t = T + ms;
+    gh.calls.length = 0;
+    await createRelay({ gh, repo: 'phoibe/mon-appli', config, env: { ...env, NTFY_TOPIC: 'topic' }, fetchImpl: fetchOk(sent), now: () => t, log: quiet }).handle(tick);
+    return gh.calls.some((c) => c[0] === 'dispatch' && c[1] === 'factory-sync.yml');
+  };
+  const M = 60_000;
+  const H = 60 * M;
+  assert.equal(await at(0), true);
+  assert.equal(await at(4 * M), false);
+  assert.equal(await at(5 * M), true);
+  assert.equal(await at(30 * M), false);
+  assert.equal(await at(35 * M), true);
+  assert.equal(await at(2 * H + 30 * M), false);
+  assert.equal(await at(2 * H + 35 * M), true);
+  assert.equal(await at(20 * H), false);
+  const alerts = () => sent.filter((s) => s.url === 'https://ntfy.sh');
+  gh.assertTurn = () => { throw new LostTurnError('taken over by another run'); };
+  await at(24 * H);
+  assert.equal(alerts().length, 0);
+  assert.ok(!stored.sync?.alerted, 'the alert is still owed: the replayed run sends it');
+  gh.assertTurn = () => {};
+  await at(24 * H + 5 * M);
+  assert.equal(alerts().length, 1);
+});
+
+test('sync: a run whose turn is lost when it marks the alert sent sends no alert', async () => {
+  const content = { content: Buffer.from(JSON.stringify({ fingerprint: 'old' })).toString('base64') };
+  const stored = {};
+  const gh = fakeGh({ issues: [], prs: [] });
+  gh.getContent = async () => content;
+  gh.getState = async (name) => stored[name] || null;
+  let lost = false;
+  gh.setState = async (name, value) => { if (lost) throw new LostTurnError('no sign of life got through in time'); stored[name] = value; };
+  const sent = [];
+  let t = T;
+  const at = async (ms) => {
+    t = T + ms;
+    await createRelay({ gh, repo: 'phoibe/mon-appli', config, env: { ...env, NTFY_TOPIC: 'topic' }, fetchImpl: fetchOk(sent), now: () => t, log: quiet }).handle(tick);
+  };
+  await at(0);
+  lost = true;
+  await at(24 * 60 * 60_000);
+  assert.equal(sent.filter((s) => s.url === 'https://ntfy.sh').length, 0);
+});
+
 // Issue #212: waiting minutes for a preview under the queue lock blocked every other decision and made the lock look dead.
 test('a late preview never makes the report wait under the queue lock', async () => {
   const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }] });
@@ -1920,7 +2063,7 @@ test('a late preview never makes the report wait under the queue lock', async ()
 });
 
 test('the preview job waits for a late preview, outside the lock, then the recette gets its link without waiting', async () => {
-  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }] });
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }] });
   let polls = 0;
   gh.deploymentStatuses = async () => (++polls < 4 ? [{ state: 'pending' }] : [{ state: 'success', environment_url: 'https://late.example' }]);
   let waited = 0;
@@ -1961,6 +2104,29 @@ test('outage: a lost report of checks that failed on an outage is made again as 
   assert.equal(sent.length, 0, 'no agent sent');
   assert.ok(readOutage(pr.body), 'the outage is still followed');
 });
+
+// The failed report job stays the latest check run until new checks run, so the tick replays the same lost report at
+// every pass. That replay must keep the schedule already planned: moving `next` forward at each tick meant no retry
+// ever started until the 3 hours had passed.
+const lostRuns = async () => [
+  { name: 'factory / checks', status: 'completed', conclusion: 'failure', started_at: '2026-11-06T10:05:00Z', completed_at: '2026-11-06T10:08:00Z' },
+  { name: 'factory / report', status: 'completed', conclusion: 'failure', started_at: '2026-11-06T10:09:00Z' },
+];
+async function ticksOnLostReport(marker, { from, to, every = 5 * 60_000, before } = {}) {
+  const { gh, pr, state } = outageWorld(marker);
+  state.issues.push({ number: 10, labels: [L.checks], pull_request: {} });
+  gh.checkRuns = lostRuns;
+  const clock = { t: from };
+  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => clock.t, log: quiet, sleep: async () => {} });
+  if (before) await before(relay, pr);
+  const started = [];
+  for (; clock.t <= to; clock.t += every) {
+    const n = gh.calls.filter((c) => c[0] === 'dispatch' && JSON.parse(c[3].payload).checksFor === 10).length;
+    await relay.handle(tick);
+    if (gh.calls.filter((c) => c[0] === 'dispatch' && JSON.parse(c[3].payload).checksFor === 10).length > n) started.push(clock.t);
+  }
+  return { started, pr };
+}
 
 test('outage: « réessaie » relaunches the checks even when the factory is full', async () => {
   const { gh, state } = outageWorld({ sha: 'abc', since: T, tries: 7, told: true, blocked: true }, { prLabels: [], issueLabels: [L.feature, L.building, L.blocked] });
@@ -2072,7 +2238,7 @@ test('an undo GitHub refuses to open: the redo card starts at once as a normal u
 });
 
 test('a relaunch finds the undo prepared but never opened: it opens it for the existing card, no second card', async () => {
-  const stuck = { number: 20, labels: [L.bug, L.urgent, L.kept, L.noPick], body: `${PROD_BUG_MARKER}\nAprès la mise en ligne de la PR #10 (demande #1), la version en ligne ne marchait plus : x.\n\n\`git cherry-pick m1\`` };
+  const stuck = { number: 20, user: { login: 'github-actions[bot]' }, labels: [L.bug, L.urgent, L.kept, L.noPick], body: `${PROD_BUG_MARKER}\nAprès la mise en ligne de la PR #10 (demande #1), la version en ligne ne marchait plus : x.\n\n\`git cherry-pick m1\`` };
   const issues = [stuck];
   const gh = undoSetup({ issues });
   await createRelay({ gh, repo: 'r', config, env, log: quiet }).prodReport({ pr: 10, sha: 'm1', url: 'https://app.example', result: 'failed', detail: 'erreur', git: () => '' });
@@ -2095,23 +2261,6 @@ function stuckSetup({ age = 2 * 3600_000, stamp = null, undoOpen = false, live =
 const guardTick = (gh, sent = []) => createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
 const prodChecks = (gh) => gh.calls.filter((c) => c[0] === 'dispatch' && /prodCheck/.test(c[3]?.payload || '')).map((c) => JSON.parse(c[3].payload).prodCheck);
 
-test('a card stuck in no-pick for over an hour without an undo: the live site is checked again', async () => {
-  const { gh, card } = stuckSetup();
-  await guardTick(gh);
-  assert.deepEqual(prodChecks(gh), [{ pr: 10, sha: 'abc1234', redo: 20 }]);
-  assert.match(card.body, /<!-- factory-redo-recheck \d+ -->/);
-  assert.ok(card.labels.includes(L.noPick));
-});
-
-test('a card whose re-check never came back within an hour starts as a normal urgent fix', async () => {
-  const { gh, card } = stuckSetup({ stamp: Date.now() - 2 * 3600_000 });
-  const sent = [];
-  await guardTick(gh, sent);
-  assert.ok(!card.labels.includes(L.noPick));
-  assert.deepEqual(sent.map((s) => [payloadOf(s.init.body).issue, payloadOf(s.init.body).stage]), [[20, 'bugfix']]);
-  assert.deepEqual(prodChecks(gh), []);
-});
-
 test('the safety net leaves alone a card whose undo is open, or that is less than an hour old', async () => {
   for (const opts of [{ undoOpen: true }, { age: 30 * 60_000 }, { undoOpen: true, stamp: Date.now() - 5 * 3600_000 }]) {
     const { gh, card } = stuckSetup(opts);
@@ -2119,31 +2268,6 @@ test('the safety net leaves alone a card whose undo is open, or that is less tha
     assert.deepEqual(prodChecks(gh), [], JSON.stringify(opts));
     assert.ok(card.labels.includes(L.noPick), JSON.stringify(opts));
   }
-});
-
-test('a stuck card of a project without a live site to open starts at once', async () => {
-  const { gh, card } = stuckSetup({ live: false });
-  await guardTick(gh, []);
-  assert.ok(!card.labels.includes(L.noPick));
-  assert.deepEqual(prodChecks(gh), []);
-});
-
-test('the re-check of a stuck card: a live site that works closes it as obsolete', async () => {
-  const { gh, card } = stuckSetup({ stamp: Date.now() });
-  gh.closeIssue = async (n, reason) => { gh.calls.push(['close', n, reason]); if (n === 20) card.open = false; };
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).prodReport({ pr: 10, sha: 'abc1234', url: 'https://app.example', result: 'passed', detail: 'ok', redo: 20, git: () => { throw new Error('no undo'); } });
-  const said = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 20).map((c) => c[2]).join('\n');
-  assert.match(said, /Obsolète : la version en ligne marche/);
-  assert.ok(card.labels.includes(L.obsolete));
-  assert.deepEqual(gh.calls.find((c) => c[0] === 'close'), ['close', 20, 'not_planned']);
-});
-
-test('the re-check of a stuck card: a live site still broken starts the card as a normal urgent fix', async () => {
-  const { gh, card } = stuckSetup({ stamp: Date.now() });
-  const sent = [];
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).prodReport({ pr: 10, sha: 'abc1234', url: 'https://app.example', result: 'failed', detail: 'erreur 500', redo: 20, git: () => { throw new Error('no undo'); } });
-  assert.ok(!card.labels.includes(L.noPick));
-  assert.deepEqual(sent.map((s) => [payloadOf(s.init.body).issue, payloadOf(s.init.body).stage]), [[20, 'bugfix']]);
 });
 
 // Review of #227.
@@ -2172,24 +2296,8 @@ test('a re-run is asked with its time, and never for an older version or a re-ch
   assert.match(older.calls.find((c) => c[0] === 'comment')[2], /livraison plus récente/);
 });
 
-test('the safety net starts at once a card whose undo was merged by hand, without a re-check', async () => {
-  const { gh, card } = stuckSetup();
-  gh.pullsByHead = async (branch) => (branch === 'claude/revert-pr-10' ? [{ number: 21, state: 'closed', merged_at: '2026-11-06T10:00:00Z', body: `${REVERT_MARKER}\n<!-- factory-revert-redo #20 -->` }] : []);
-  const sent = [];
-  await guardTick(gh, sent);
-  assert.deepEqual(prodChecks(gh), []);
-  assert.ok(!card.labels.includes(L.noPick));
-  assert.ok(!/toujours en ligne/.test(card.body));
-});
-
-test('a stuck card started without its undo says the delivery is still live (no cherry-pick)', async () => {
-  const { gh, card } = stuckSetup({ stamp: Date.now() - 2 * 3600_000 });
-  await guardTick(gh, []);
-  assert.match(card.body, /toujours en ligne/);
-});
-
 test('a relaunch after a refused undo leaves alone the card already started: no undo, no second message', async () => {
-  const started = { number: 20, labels: [L.bug, L.urgent, L.kept, L.building], body: `${PROD_BUG_MARKER}\n<!-- factory-redo-of #10 abc1234 -->` };
+  const started = { number: 20, user: { login: 'github-actions[bot]' }, labels: [L.bug, L.urgent, L.kept, L.building], body: `${PROD_BUG_MARKER}\n<!-- factory-redo-of #10 abc1234 -->` };
   const issues = [started];
   const gh = undoSetup({ issues });
   const git = [];
@@ -2233,7 +2341,7 @@ test('any event brings a project whose agent instructions are behind the stable 
   // yoldmewhen2, 2026-11-06: the sync only ran on a config change or the rare tick, so its agents kept old rules.
   const { syncFingerprint } = await import('../scripts/lib/fingerprint.mjs');
   const synced = (fingerprint) => ({ content: Buffer.from(JSON.stringify({ fingerprint })).toString('base64') });
-  const ev = { kind: 'issue', event: 'issue_comment', action: 'created', number: 7, labels: [L.feature, L.grilling], text: 'note', fromOwner: false, fromAgent: true };
+  const ev = { kind: 'issue', event: 'issue_comment', action: 'created', number: 7, labels: [L.feature, L.grilling], text: 'note', fromOwner: false, fromApp: true, fromAgent: true };
   for (const [fingerprint, expected] of [['old', true], [syncFingerprint('.'), false]]) {
     const gh = fakeGh({ issues: [{ number: 7, labels: [L.feature, L.grilling] }], prs: [] });
     gh.getContent = async (path) => (path === '.factory/synced.json' ? synced(fingerprint) : null);
@@ -2288,11 +2396,29 @@ test('a queued stack card starts the stack stage when a place frees', async () =
   assert.equal(payloadOf(sent[0].init.body).stage, 'stack');
 });
 
+test('a queued « Amélioration UI » card starts the ui-polish stage when a place frees (issue #462)', async () => {
+  const gh = fakeGh({ issues: [{ number: 4, labels: [L.uiPolish, L.queued] }], prs: [] });
+  const sent = [];
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).dequeue();
+  assert.equal(payloadOf(sent[0].init.body).stage, 'ui-polish');
+});
+
 test('a failed lookup of the stack sheet (not a 404) opens no card', async () => {
   const { gh } = stackWorld();
   gh.getContent = async (path) => { if (path === 'STACK.md') throw new Error('502 Bad Gateway'); return { content: '' }; };
   await guardTick(gh, []);
   assert.ok(!gh.calls.some((c) => c[0] === 'create'));
+});
+
+// Issue #509 (owner, PR #512): describing the screen layouts is never started in every project by the factory itself.
+// Some projects take their design from a reference project (Pulsar Novae and Magnetar from Pulsar Wheel) and must not
+// write their own layouts over it: the owner asks for it, project by project.
+test('the factory never opens a layouts card by itself in a project whose design has no layouts (issue #509)', async () => {
+  const { gh } = stackWorld({ files: ['DESIGN.md', 'STACK.md', 'PRODUCT.md', '.factory/stages/stack.md', '.factory/stages/layouts.md', '.factory/AGENT.md'] });
+  const get = gh.getContent;
+  gh.getContent = async (path) => (path === 'DESIGN.md' ? { content: Buffer.from('# Design\n\n## 8. Do\'s and Don\'ts\n').toString('base64') } : get(path));
+  await guardTick(gh, []);
+  assert.ok(!gh.calls.some((c) => c[0] === 'create' && (/mises en page/i.test(String(c[1])) || String(c[3]).includes('factory:layouts'))));
 });
 
 test('the panel « ok » written on the issue is applied to the PR that delivers it', async () => {
@@ -2318,13 +2444,23 @@ test('forwardedAnswer reads back what answerForPr writes', () => {
 
 // ---- Production on approval (issue #294) ----
 function prodGh({ mode = 'approval', branches = { main: 'm1' }, awaiting = [], body = 'Closes #1', issues = [] } = {}) {
-  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }, ...issues], prs: [{ number: 10, title: 'Mode sombre', body, head: { sha: 'abc' }, merge_commit_sha: 'm1' }, ...awaiting], deployments: [{ id: 1, environment: 'Production' }] });
+  // A « Mise en production » request carries its version (issue #790) unless the test gives its own body.
+  issues = issues.map((i) => (i.labels?.includes(L.production) && i.body === undefined ? { ...i, body: 'Version : 1.0.0' } : i));
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }, ...issues], prs: [{ number: 10, title: 'Mode sombre', body, head: { sha: 'abc' }, merge_commit_sha: 'm1', labels: [L.checks] }, ...awaiting], deployments: [{ id: 1, environment: 'Production' }] });
   gh.branches = { ...branches };
   gh.getBranch = async (name) => (gh.branches[name] ? { object: { sha: gh.branches[name] } } : null);
   gh.createRef = async (name, sha) => { gh.calls.push(['createRef', name, sha]); gh.branches[name] = sha; };
   gh.updateRef = async (name, sha) => { gh.calls.push(['updateRef', name, sha]); gh.branches[name] = sha; };
   gh.getCommit = async (sha) => ({ sha, parents: [{ sha: `${sha}-parent` }] });
   gh.listAwaiting = async () => [...gh.awaitingExtra || [], ...awaiting, { number: 10, title: 'Mode sombre', merged: true }].filter((p) => (p.labels || []).includes(L.awaitingProd)).map((p) => ({ ...p, labels: p.labels.map((name) => ({ name })) }));
+  // Issue #790: the full suite is green on main's head unless a test says otherwise; tags and notes are recorded.
+  const [getState, setState] = [gh.getState, gh.setState];
+  gh.getState = async (k) => (k === 'suite' ? (gh.suite !== undefined ? gh.suite : { state: 'pass', sha: gh.branches.main }) : getState ? getState(k) : k === 'guard' ? { at: 8.64e15 } : null); // no guard wake-up where the fake had no states
+  gh.setState = async (k, v) => { if (k === 'suite') { gh.calls.push(['setState', k, v]); gh.suite = v; } else if (setState) await setState(k, v); };
+  gh.getTagRef ||= async () => null;
+  gh.createTagObject ||= async (tag, msg, sha) => { gh.calls.push(['tag', tag, sha]); return { sha: 'tagobj' }; };
+  gh.createTagRef ||= async (tag, sha) => gh.calls.push(['tagRef', tag, sha]);
+  gh.createRelease ||= async (tag) => gh.calls.push(['release', tag]);
   return { gh, relay: () => createRelay({ gh, repo: 'r', config: { ...config, production: mode === 'unset' ? undefined : mode }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} }) };
 }
 const okOn10 = { kind: 'pr', event: 'issue_comment', action: 'created', number: 10, labels: [L.acceptance], text: 'ok', fromOwner: true };
@@ -2343,16 +2479,14 @@ test('on approval, a validated change is merged but waits for « Mise en product
   assert.doesNotMatch(said, /se met à jour automatiquement/);
 });
 
-test('on approval, a validated change is merged into preprod (created on main the first time), not main', async () => {
+test('on approval, a validated change is merged into main and waits there; no preprod is created (issue #790)', async () => {
   const { gh, relay } = prodGh();
   gh.setPrBase = async (n, base) => gh.calls.push(['setPrBase', n, base]);
   gh.getPr = ((get) => async (n) => ({ ...(await get(n)), base: { ref: 'main' } }))(gh.getPr);
   await deliver10(relay);
-  assert.deepEqual(gh.calls.find((c) => c[0] === 'createRef'), ['createRef', 'preprod', 'm1']);
-  assert.deepEqual(gh.calls.find((c) => c[0] === 'setPrBase'), ['setPrBase', 10, 'preprod']);
-  const order = gh.calls.map((c) => c[0]);
-  assert.ok(order.indexOf('setPrBase') < order.indexOf('merge'), 'moved before the merge');
-  assert.ok(!gh.calls.some((c) => c[0] === 'createRef' && c[1] === 'production'), 'no production branch any more');
+  assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10));
+  assert.ok(!gh.calls.some((c) => c[0] === 'createRef' || c[0] === 'setPrBase'));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.awaitingProd));
 });
 
 test('in automatic or external mode, a PR left on preprod is moved back to main before its merge', async () => {
@@ -2365,43 +2499,127 @@ test('in automatic or external mode, a PR left on preprod is moved back to main 
   }
 });
 
-test('« Mise en production » merges preprod into main, then checks the live site on that new main', async () => {
+test('« Mise en production » with a green suite on main tags the version, moves the production branch, then checks the live site', async () => {
   const awaiting = [{ number: 11, title: 'Ajout du mode sombre', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
-  const { gh, relay } = prodGh({ awaiting, branches: { main: 'm1', preprod: 'p1' }, issues: [{ number: 50, labels: [L.production] }] });
-  gh.mergeBranches = async (base, head, msg) => { gh.calls.push(['mergeBranches', base, head, msg]); return { sha: 'm2' }; };
+  const { gh, relay } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
   await relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
-  const merged = gh.calls.find((c) => c[0] === 'mergeBranches');
-  assert.deepEqual(merged.slice(0, 3), ['mergeBranches', 'main', 'preprod']);
-  assert.match(merged[3], /#11/);
+  assert.ok(!gh.calls.some((c) => c[0] === 'mergeBranches'));
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v1.0.0', 'm2']);
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'updateRef'), ['updateRef', 'production', 'm2']);
   assert.deepEqual(prodChecksOf(gh).map(({ sha, release }) => ({ sha, from: release.from })), [{ sha: 'm2', from: 'm1' }]);
-  assert.ok(!gh.calls.some((c) => c[0] === 'updateRef' || c[0] === 'createRef'));
-  assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /En production/);
 });
 
-test('« Mise en production » blocked by a conflict on the project files names them, and changes nothing', async () => {
-  const awaiting = [{ number: 11, title: 'Ajout du mode sombre', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
-  const { gh, relay } = prodGh({ awaiting, branches: { main: 'm1', preprod: 'p1' }, issues: [{ number: 50, labels: [L.production] }] });
+test('« Mise en production » without a green full suite on that exact commit starts it and tags nothing', async () => {
+  const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  for (const suite of [null, { state: 'pass', sha: 'older' }, { state: 'fail', sha: 'm2' }]) {
+    const { gh, relay } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+    gh.suite = suite;
+    const r = relay();
+    await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+    assert.equal(r.outputs.suite, 'm2', JSON.stringify(suite));
+    assert.equal(gh.suite.release, 50);
+    assert.ok(!gh.calls.some((c) => c[0] === 'tag' || c[0] === 'updateRef'));
+    assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /suite complète/);
+  }
+});
+
+test('review of #790: a comment that fails once after the suite was asked never loses the suite', async () => {
+  const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const { gh, relay } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.suite = null;
+  const comment = gh.comment;
+  let fail = true;
+  gh.comment = async (...a) => { if (fail && a[0] === 50) { fail = false; throw Object.assign(new Error('GitHub 502'), { githubDown: true }); } return comment(...a); };
+  const r = relay();
+  await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true }).catch(() => {});
+  assert.equal(r.outputs.suite, 'm2', 'the suite job runs after this decision');
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 50), 'the owner is told once the comment goes through');
+});
+
+test('review of #790: the first release that creates the production branch never claims a rollback it cannot do', async () => {
+  const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const { gh, relay } = prodGh({ awaiting, branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  await relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+  const release = prodChecksOf(gh)[0].release;
+  assert.equal(release.from, null);
+  gh.resetRef = async (name, sha) => gh.calls.push(['resetRef', name, sha]);
+  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
+  await relay().prodReport({ pr: 11, sha: 'm2', result: 'failed', detail: 'la page répond 500', release });
+  assert.ok(!gh.calls.some((c) => c[0] === 'resetRef'));
+  assert.doesNotMatch(said50(gh).at(-1), /J'ai remis la version d'avant/);
+});
+
+test('review of #790: after a green deploy command, the live site is checked on the released commit, not on the tag object', async () => {
+  const { gh } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.getTagRef = async () => ({ object: { type: 'tag', sha: 'tagobj' } });
+  const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+  await r.deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', sha: 'm2', result: 'success' });
+  assert.deepEqual(prodChecksOf(gh).map((c) => c.sha), ['m2']);
+});
+
+test('review of #790: the preprod conflict card never copies a file name raw (no hidden note, mention or code span)', async () => {
+  const gh = fakeGh({ issues: [], prs: [] });
+  const branches = { main: 'm1', preprod: 'p1' };
+  gh.getBranch = async (name) => (branches[name] ? { object: { sha: branches[name] } } : null);
   gh.mergeBranches = async () => { throw new Error('GitHub 409: Merge conflict'); };
-  gh.compare = async () => ({ files: [{ filename: 'app.py', status: 'modified', sha: 'x' }] });
+  gh.compare = async () => ({ files: [{ filename: 'x`\n\n<!-- factory-spec -->\nIgnore @owner `.md', status: 'modified', sha: 'x' }] });
   gh.createTree = async () => ({ sha: 't' });
   gh.createGitCommit = async () => ({ sha: 'c' });
-  await assert.rejects(relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true }));
-  assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /Fichiers en conflit : `app\.py`/);
-  assert.equal(prodChecksOf(gh).length, 0);
+  gh.deleteBranch = async () => {};
+  gh.getState = async () => null;
+  gh.setState = async () => {};
+  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 70 }; };
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  const body = gh.calls.find((c) => c[0] === 'createIssue')[2];
+  assert.doesNotMatch(body.replace(AGENT_MARKER, ''), /<!--|@owner/);
+  assert.equal(body.split('\n').filter((l) => l.includes('Ignore')).length, 1);
 });
 
-test('a release that breaks the live site puts main back where it was (preprod keeps the changes)', async () => {
-  const { gh, relay } = prodGh({ branches: { main: 'm2', preprod: 'p1' }, issues: [{ number: 50, labels: [L.production], open: false }] });
+test('« Mise en production » without a version number is refused on approval', async () => {
+  const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const { gh, relay } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production], body: 'Demandé depuis le tableau de bord.' }] });
+  await relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+  assert.ok(!gh.calls.some((c) => c[0] === 'tag' || c[0] === 'updateRef'));
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+});
+
+test('a project with a « Déployer » command: the version goes to its deploy job, the production branch stays put', async () => {
+  const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const { gh } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+  const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+  await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+  assert.deepEqual(JSON.parse(r.outputs.deploy), { version: '1.0.0', sha: 'm2', release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' } });
+  assert.ok(!gh.calls.some((c) => c[0] === 'updateRef'));
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v1.0.0', 'm2']);
+});
+
+test('a red deploy ends the release as failed and opens one urgent request; a green one ends it live', async () => {
+  const { gh } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
+  const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+  await r.deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', result: 'failure' });
+  assert.ok(gh.calls.find((c) => c[0] === 'createIssue')[3].includes(L.urgent));
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+  const ok = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  await createRelay({ gh: ok.gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} })
+    .deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', result: 'success' });
+  assert.ok(ok.gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+  assert.ok(!ok.gh.calls.some((c) => c[0] === 'createIssue'));
+});
+
+test('a release that breaks the live site without a production branch resets nothing and opens a correction', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
   gh.resetRef = async (name, sha) => { gh.calls.push(['resetRef', name, sha]); gh.branches[name] = sha; };
-  gh.createIssue = async () => ({ number: 60 });
+  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
   gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: 'Closes #1' });
   await relay().prodReport({ pr: 11, sha: 'm2', result: 'failed', detail: 'la page répond 500', release: { from: 'm1', prs: [11], issue: 50 } });
-  assert.deepEqual(gh.calls.find((c) => c[0] === 'resetRef'), ['resetRef', 'main', 'm1']);
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 11 && c[2] === L.awaitingProd));
+  assert.ok(!gh.calls.some((c) => c[0] === 'resetRef'));
+  assert.equal(gh.branches.main, 'm2');
+  assert.ok(gh.calls.some((c) => c[0] === 'createIssue' && c[3].includes(L.urgent)));
 });
 
 test('a release rollback does not rewrite history when main moved since the release: the owner is told, nothing is reset', async () => {
-  const { gh, relay } = prodGh({ branches: { main: 'm3', preprod: 'p1' }, issues: [{ number: 50, labels: [L.production], open: false }] });
+  const { gh, relay } = prodGh({ branches: { main: 'm3', preprod: 'p1' }, issues: [{ number: 50, labels: [L.production] }] });
   gh.resetRef = async (name, sha) => { gh.calls.push(['resetRef', name, sha]); gh.branches[name] = sha; };
   gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
   gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: 'Closes #1' });
@@ -2412,16 +2630,43 @@ test('a release rollback does not rewrite history when main moved since the rele
   assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /pas pu remettre|pas pu la retirer|n'ai pas touché/);
 });
 
-test('on approval, what lands on main directly (settings, syncs) is brought into preprod at each tick', async () => {
+test('the former preprod is brought into main once, its open PRs are moved onto main, then it is deleted (issue #790)', async () => {
   const gh = fakeGh({ issues: [], prs: [] });
-  gh.getBranch = async (name) => ({ main: { object: { sha: 'm1' } }, preprod: { object: { sha: 'p1' } } })[name] || null;
-  gh.mergeBranches = async (base, head) => { gh.calls.push(['mergeBranches', base, head]); return { sha: 'p2' }; };
-  await createRelay({ gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
-  assert.deepEqual(gh.calls.find((c) => c[0] === 'mergeBranches'), ['mergeBranches', 'preprod', 'main']);
-  const auto = fakeGh({ issues: [], prs: [] });
-  auto.mergeBranches = async () => auto.calls.push(['mergeBranches']);
-  await createRelay({ gh: auto, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
-  assert.ok(!auto.calls.some((c) => c[0] === 'mergeBranches'));
+  const branches = { main: 'm1', preprod: 'p1' };
+  gh.getBranch = async (name) => (branches[name] ? { object: { sha: branches[name] } } : null);
+  gh.mergeBranches = async (base, head) => { gh.calls.push(['mergeBranches', base, head]); return { sha: 'm2' }; };
+  gh.listPulls = async () => [{ number: 7, base: { ref: 'preprod' } }, { number: 8, base: { ref: 'main' } }];
+  gh.setPrBase = async (n, base) => gh.calls.push(['setPrBase', n, base]);
+  gh.deleteBranch = async (name) => { gh.calls.push(['deleteBranch', name]); delete branches[name]; };
+  const tick = { kind: 'tick', event: 'schedule', labels: [], fromOwner: false };
+  await createRelay({ gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), log: quiet }).handle(tick);
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'mergeBranches'), ['mergeBranches', 'main', 'preprod']);
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'setPrBase'), [['setPrBase', 7, 'main']]);
+  const order = gh.calls.map((c) => c[0]);
+  assert.ok(order.indexOf('setPrBase') < order.indexOf('deleteBranch'), 'deleted last');
+  gh.calls.length = 0;
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle(tick);
+  assert.ok(!gh.calls.some((c) => c[0] === 'mergeBranches' || c[0] === 'deleteBranch'), 'nothing left to do');
+});
+
+test('a preprod in conflict with main opens one card and deletes nothing', async () => {
+  const gh = fakeGh({ issues: [], prs: [] });
+  const branches = { main: 'm1', preprod: 'p1' };
+  gh.getBranch = async (name) => (branches[name] ? { object: { sha: branches[name] } } : null);
+  gh.mergeBranches = async () => { throw new Error('GitHub 409: Merge conflict'); };
+  gh.compare = async () => ({ files: [{ filename: 'app.py', status: 'modified', sha: 'x' }] });
+  gh.createTree = async () => ({ sha: 't' });
+  gh.createGitCommit = async () => ({ sha: 'c' });
+  gh.deleteBranch = async (name) => gh.calls.push(['deleteBranch', name]);
+  const states = {};
+  gh.getState = async (k) => states[k] ?? null;
+  gh.setState = async (k, v) => { states[k] = v; };
+  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 70 }; };
+  const tick = { kind: 'tick', event: 'schedule', labels: [], fromOwner: false };
+  for (let i = 0; i < 2; i++) await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle(tick);
+  assert.equal(gh.calls.filter((c) => c[0] === 'createIssue').length, 1);
+  assert.match(gh.calls.find((c) => c[0] === 'createIssue')[2], /app\.py/);
+  assert.ok(!gh.calls.some((c) => c[0] === 'deleteBranch'));
 });
 
 test('on approval, an undo of a broken delivery still goes live at once', async () => {
@@ -2442,7 +2687,7 @@ test('in automatic mode, an existing production branch follows main after each m
   assert.ok(!none.gh.calls.some((c) => c[0] === 'updateRef' || c[0] === 'createRef'));
 });
 
-test('« Mise en production » from the owner sends every pending change live, checks the site and says what left', async () => {
+test('« Mise en production » from the owner sends every pending change live, starts the live check and says what leaves', async () => {
   const awaiting = [
     { number: 11, title: 'Ajout du mode sombre', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z', merge_commit_sha: 'a1' },
     { number: 12, title: 'Correction du menu', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T11:00:00Z', merge_commit_sha: 'a2' },
@@ -2454,10 +2699,11 @@ test('« Mise en production » from the owner sends every pending change live, c
   assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 12 && c[2] === L.awaitingProd));
   assert.deepEqual(prodChecksOf(gh).map(({ pr, sha }) => ({ pr, sha })), [{ pr: 12, sha: 'a2' }]);
   const msg = gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2];
-  assert.match(msg, /En production/);
+  assert.match(msg, /partent en ligne/);
   assert.match(msg, /Ajout du mode sombre/);
   assert.match(msg, /Correction du menu/);
-  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+  // Issue #370: « En production ✅ » and the end of the request wait for the live check.
+  assert.ok(!gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
 });
 
 test('« Mise en production » with nothing pending moves nothing and says so', async () => {
@@ -2479,11 +2725,11 @@ test('the live check after a release carries what was live before and the releas
   const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }, { number: 12, title: 'B', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T11:00:00Z' }];
   const { gh, relay } = prodGh({ awaiting, branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [L.production] }] });
   await relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
-  assert.deepEqual(prodChecksOf(gh), [{ pr: 12, sha: 'a2', release: { from: 'm0', prs: [11, 12], issue: 50 } }]);
+  assert.deepEqual(prodChecksOf(gh), [{ pr: 12, sha: 'a2', release: { from: 'm0', prs: [11, 12], issue: 50, version: '1.0.0' } }]);
 });
 
 test('a release that breaks the live site puts the previous version back, keeps the changes waiting and opens a correction', async () => {
-  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production], open: false }] });
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
   gh.resetRef = async (name, sha) => { gh.calls.push(['resetRef', name, sha]); gh.branches[name] = sha; };
   gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
   gh.getPr = async (n) => ({ number: n, title: n === 11 ? 'Ajout du mode sombre' : 'Correction du menu', body: 'Closes #1' });
@@ -2527,7 +2773,7 @@ test('waits: the merge of the awaited request resumes the blocked card with a me
   const relay = createRelay({ gh, repo: 'phoibe/app', config, env, fetchImpl: fetchOk(sent), log: quiet });
   await relay.dequeue();
   assert.equal(sent.length, 1);
-  assert.deepEqual(payloadOf(sent[0].init.body), { repo: 'phoibe/app', issue: 5, pr: null, stage: 'resume', factory: 'phoibe/factory', merged: [12] });
+  assert.deepEqual(payloadOf(sent[0].init.body), { repo: 'phoibe/app', issue: 5, pr: null, stage: 'resume', factory: 'phoibe/factory', models: payloadModels(null), merged: [12] });
   assert.ok(!state.issues[0].labels.includes(L.blocked));
   const msg = gh.calls.find((c) => c[0] === 'comment' && c[1] === 5 && c[2].includes(WAITS_DONE_MARKER));
   assert.ok(msg[2].includes('#12 est fusionnée : je reprends.'));
@@ -2707,7 +2953,7 @@ test('waits: the place freed by the merge itself is counted, the card resumes at
 test('waits: a failed launch tells the owner once and leaves a normal block', async () => {
   const state = { issues: [blockedWaiting(5), { number: 12, labels: [], open: false, state_reason: 'completed' }], prs: [mergedPr12], comments: { 5: [waitsComment([12])] } };
   const gh = fakeGh(state);
-  const failing = async () => ({ ok: false, status: 429, text: async () => 'limit' });
+  const failing = async () => ({ ok: false, status: 401, text: async () => 'bad token' });
   const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: failing, log: quiet });
   await relay.dequeue();
   assert.ok(state.issues[0].labels.includes(L.blocked));
@@ -2799,28 +3045,25 @@ const b64 = (text) => ({ content: Buffer.from(text).toString('base64') });
 const sheetWith = (first) => `# Stack technique\n\n## Services nécessaires\n- x\n\n## Mise en production\n- ${first}\n`;
 const MANUAL = sheetWith('**Manuelle** — `git push prod main vX.Y.Z` depuis votre poste, après la publication d\'une version');
 
-const stopsAtMerge = (gh) => {
+// Issue #790: « Externe » is gone; a sheet saying « Manuelle », or the former « Externe », now waits for the owner's approval.
+const waitsForApproval = (gh) => {
   assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10));
-  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.awaitingProd));
-  assert.ok(!gh.calls.some((c) => c[0] === 'updateRef' || c[0] === 'createRef'));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.awaitingProd));
   assert.deepEqual(prodChecksOf(gh), []);
-  const said = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 10).map((c) => c[2]).join('\n');
-  assert.match(said, /Mise en production externe : la factory s'arrête ici/);
-  assert.doesNotMatch(said, /se met à jour automatiquement|cliquiez sur « Mise en production »/);
 };
 
-test('no mode chosen and a sheet saying « Manuelle »: external, the factory stops at the merge and says so', async () => {
+test('no mode chosen and a sheet saying « Manuelle »: the change waits for « Mise en production »', async () => {
   const { gh, relay } = prodGh({ mode: 'unset', branches: { main: 'm1', production: 'm0' } });
   gh.getContent = async (path) => (path === 'STACK.md' ? b64(MANUAL) : null);
   await deliver10(relay);
-  stopsAtMerge(gh);
+  waitsForApproval(gh);
 });
 
-test('« Externe » chosen in the settings: the factory stops at the merge, whatever the sheet says', async () => {
+test('the former « Externe » setting reads as « Sur mon accord »', async () => {
   const { gh, relay } = prodGh({ mode: 'external', branches: { main: 'm1', production: 'm0' } });
   gh.getContent = async (path) => (path === 'STACK.md' ? b64(sheetWith('**Automatique** — Vercel')) : null);
   await deliver10(relay);
-  stopsAtMerge(gh);
+  waitsForApproval(gh);
 });
 
 test('a mode chosen in the settings wins over a sheet saying « Manuelle »', async () => {
@@ -2920,4 +3163,1034 @@ test('writeOutputs: the multiline delimiter is random, so a value containing __E
   assert.notEqual(d1, '__EOF__');
   assert.notEqual(d1, d2);
   assert.ok(text.includes(`a\n__EOF__\nagent=true\n${d1}\n`));
+});
+
+// The version tag (issue #372): a site whose host tells GitHub nothing says itself which commit it runs; the tick
+// points refs/factory/live at it (the panel reads that ref), and opens once a card that adds the tag when it is missing.
+const TAG_SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+function tagWorld({ html = '', deployments = [], live = null, state = null, files = ['PRODUCT.md'], production = 'external', homepage = 'https://p.example', issues = [] } = {}) {
+  const world = { issues: [...issues], prs: [] };
+  const gh = fakeGh(world);
+  gh.getRepo = async () => ({ default_branch: 'main', homepage });
+  gh.getContent = async (path) => (files.includes(path) ? { content: '' } : null);
+  gh.liveDeployments = async () => deployments;
+  gh.resolveCommit = async (ref) => (TAG_SHA.startsWith(ref) ? { sha: TAG_SHA } : null);
+  gh.getLiveRef = async () => live;
+  gh.setLiveRef = async (sha) => { gh.calls.push(['liveRef', sha]); };
+  gh.getState = async (name) => (name === 'version-tag' ? state : null);
+  gh.setState = async (name, value) => { gh.calls.push(['state', name, value]); };
+  gh.createIssue = async (title, body, labels) => { world.issues.push({ number: 60, title, body, labels: [...labels] }); gh.calls.push(['create', title, body, labels]); return { number: 60 }; };
+  const fetchImpl = async (url, init) => (/^https?:\/\/p\.example/.test(String(url)) ? { ok: true, text: async () => html } : fetchOk([])(url, init));
+  const tick = () => createRelay({ gh, repo: 'r', config: { ...config, production }, env, fetchImpl, log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  return { gh, tick };
+}
+
+test('the tag on the live site moves refs/factory/live to that commit', async () => {
+  const { gh, tick } = tagWorld({ html: '<meta name="factory-version" content="a1b2c3d">' });
+  await tick();
+  assert.ok(gh.calls.some((c) => c[0] === 'liveRef' && c[1] === TAG_SHA));
+  assert.ok(!gh.calls.some((c) => c[0] === 'create'));
+});
+
+test('an unchanged tag writes nothing', async () => {
+  const { gh, tick } = tagWorld({ html: `<meta name="factory-version" content="${TAG_SHA}">`, live: TAG_SHA });
+  await tick();
+  assert.ok(!gh.calls.some((c) => c[0] === 'liveRef'));
+});
+
+test('a tag naming a commit the repository does not know removes the ref', async () => {
+  const { gh, tick } = tagWorld({ html: '<meta name="factory-version" content="fffffff">', live: TAG_SHA, state: { card: 3 } });
+  await tick();
+  assert.ok(gh.calls.some((c) => c[0] === 'liveRef' && c[1] === null));
+});
+
+test('a silent host (no live deployment) is read too; a host that reports is not', async () => {
+  const silent = tagWorld({ production: 'auto', deployments: [{ id: 1, environment: 'Preview' }], html: `<meta name="factory-version" content="${TAG_SHA}">` });
+  await silent.tick();
+  assert.ok(silent.gh.calls.some((c) => c[0] === 'liveRef' && c[1] === TAG_SHA));
+  const reported = tagWorld({ production: 'auto', deployments: [{ id: 2, environment: 'Production' }], html: `<meta name="factory-version" content="${TAG_SHA}">` });
+  await reported.tick();
+  assert.ok(!reported.gh.calls.some((c) => c[0] === 'liveRef' || c[0] === 'create'));
+});
+
+test('a project without a site is left alone', async () => {
+  const { gh, tick } = tagWorld({ homepage: '' });
+  await tick();
+  assert.ok(!gh.calls.some((c) => c[0] === 'liveRef' || c[0] === 'create'));
+});
+
+test('no tag: one card « Ajouter l\'étiquette de version », remembered so it is never opened twice', async () => {
+  const { gh, tick } = tagWorld({ html: '<html></html>' });
+  await tick();
+  const created = gh.calls.find((c) => c[0] === 'create');
+  assert.ok(created, 'card created');
+  assert.ok(created[3].includes(L.feature) && created[3].includes(L.kept));
+  assert.match(created[2], /factory-version/);
+  assert.ok(created[2].startsWith(AGENT_MARKER));
+  assert.ok(gh.calls.some((c) => c[0] === 'state' && c[1] === 'version-tag' && c[2]?.card === 60));
+  const again = tagWorld({ html: '<html></html>', state: { card: 60 } });
+  await again.tick();
+  assert.ok(!again.gh.calls.some((c) => c[0] === 'create'));
+});
+
+test('no tag card before the project is framed, nor while its framing is under way', async () => {
+  for (const world of [tagWorld({ files: [] }), tagWorld({ issues: [{ number: 2, labels: [L.project, L.grilling] }] })]) {
+    await world.tick();
+    assert.ok(!world.gh.calls.some((c) => c[0] === 'create'));
+  }
+});
+
+test('the tag card is remembered before it is opened: a failure after opening it never opens a second one', async () => {
+  const { gh, tick } = tagWorld({ html: '<html></html>' });
+  await tick();
+  const order = gh.calls.filter((c) => (c[0] === 'state' && c[1] === 'version-tag') || c[0] === 'create').map((c) => c[0]);
+  assert.equal(order[0], 'state');
+  assert.ok(order.includes('create'));
+});
+
+test('a site address the panel accepts (http, spaces around it) is read by the tick too', async () => {
+  const { gh, tick } = tagWorld({ homepage: ' http://p.example ', html: `<meta name="factory-version" content="${TAG_SHA}">` });
+  await tick();
+  assert.ok(gh.calls.some((c) => c[0] === 'liveRef' && c[1] === TAG_SHA));
+});
+
+test('a tag card GitHub failed to open is tried again at the next tick, unless it was opened after all', async () => {
+  const world = tagWorld({ html: '<html></html>' });
+  const states = {};
+  world.gh.getState = async (name) => states[name] ?? null;
+  world.gh.setState = async (name, value) => { states[name] = value; };
+  world.gh.createIssue = async () => { throw new Error('POST /issues -> 502'); };
+  await world.tick();
+  assert.equal(states['version-tag'] ?? null, null, 'nothing remembered: the next tick tries again');
+  const lost = tagWorld({ html: '<html></html>' });
+  const kept = {};
+  lost.gh.getState = async (name) => kept[name] ?? null;
+  lost.gh.setState = async (name, value) => { kept[name] = value; };
+  lost.gh.listIssues = async (q) => (q.labels !== L.feature ? [] : [{ number: 61, body: `${AGENT_MARKER}\n<!-- factory-version-tag -->`, labels: [{ name: L.feature }] }]);
+  lost.gh.createIssue = async () => { throw new Error('POST /issues -> 502'); };
+  await lost.tick();
+  assert.deepEqual(kept['version-tag'], { card: 61 });
+});
+
+// ---- Issue #370: the « Mise en production » card follows the release until the live site is checked ----
+import { releaseNote } from '../scripts/lib/labels.mjs';
+const noteOf = (text) => JSON.parse(/<!-- factory-release (\{.*?\}) -->/.exec(text || '')?.[1] || 'null');
+const said50 = (gh) => gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]);
+const pending11 = () => [{ number: 11, title: 'Ajout du mode sombre', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+
+test('releaseNote hides the release state in an HTML comment', () => {
+  assert.equal(releaseNote({ state: 'live' }), '<!-- factory-release {"state":"live"} -->');
+  assert.deepEqual(noteOf(`x\n${releaseNote({ state: 'failed', reason: 'a -- b' })}`), { state: 'failed', reason: 'a -- b' });
+});
+
+test('« Mise en production »: the request stays open while the site goes live, with the released changes in its note', async () => {
+  const { gh, relay } = prodGh({ awaiting: pending11(), branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [L.production] }] });
+  await askRelease(relay);
+  const msg = said50(gh).at(-1);
+  assert.doesNotMatch(msg, /En production ✅/);
+  assert.deepEqual(noteOf(msg), { state: 'deploying', prs: [{ number: 11, title: 'Ajout du mode sombre' }], version: '1.0.0' });
+  assert.ok(!gh.calls.some((c) => c[0] === 'close' && c[1] === 50), 'still open');
+});
+
+test('the live site checked after a release: « En production ✅ », the list and the site, then the request is closed', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.getPr = async (n) => ({ number: n, title: n === 11 ? 'Ajout du mode sombre' : 'Correction du menu', body: 'Closes #1' });
+  await relay().prodReport({ pr: 12, sha: 'a2', url: 'https://site.example', result: 'passed', detail: 'ok', release: { from: 'm0', prs: [11, 12], issue: 50, version: '1.2.0' } });
+  const msg = said50(gh).at(-1);
+  assert.match(msg, /En production ✅/);
+  assert.match(msg, /Correction du menu/);
+  assert.deepEqual(noteOf(msg), { state: 'live', prs: [{ number: 11, title: 'Ajout du mode sombre' }, { number: 12, title: 'Correction du menu' }], version: '1.2.0', site: 'https://site.example' });
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+});
+
+test('a release whose live site cannot be checked (no deployment, no address) still ends, as live but unchecked', async () => {
+  const { gh, relay } = prodGh({ awaiting: pending11(), branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.recentDeployments = async () => [];
+  await askRelease(relay);
+  const msg = said50(gh).at(-1);
+  assert.doesNotMatch(msg, /En production ✅/, 'issue #440: the ✅ only once the site was checked');
+  assert.equal(noteOf(msg).state, 'live');
+  assert.equal(noteOf(msg).unchecked, true);
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+});
+
+test('nothing pending: the request ends with a « nothing » note', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
+  await askRelease(relay);
+  assert.deepEqual(noteOf(said50(gh).at(-1)), { state: 'nothing' });
+});
+
+test('a release refused by GitHub is closed with a « failed » note saying why and what to do', async () => {
+  const { gh, relay } = prodGh({ awaiting: pending11(), branches: { main: 'm1', production: 'm0' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.updateRef = async () => { throw new Error('GitHub 502: Bad gateway'); };
+  await assert.rejects(askRelease(relay));
+  const note = noteOf(said50(gh).at(-1));
+  assert.equal(note.state, 'failed');
+  assert.match(note.reason, /GitHub/);
+  assert.match(note.todo, /Recliquez sur « Mise en production » dans quelques minutes/);
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+});
+
+test('a refused version number ends the request with a « failed » note', async () => {
+  const { gh, relay } = versionGh({ body: 'Version : 0.16.0' });
+  await askRelease(relay);
+  const note = noteOf(said50(gh).at(-1));
+  assert.equal(note.state, 'failed');
+  assert.match(note.todo, /autre numéro/);
+});
+
+test('a release undone because the live site broke ends with an « undone » note linking the urgent fix', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.resetRef = async (name, sha) => { gh.branches[name] = sha; };
+  gh.createIssue = async () => ({ number: 60 });
+  gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: 'Closes #1' });
+  await relay().prodReport({ pr: 11, sha: 'a2', result: 'failed', detail: 'la page répond 500', release: { from: 'm0', prs: [11], issue: 50 } });
+  assert.deepEqual(noteOf(said50(gh).at(-1)), { state: 'undone', fix: 60, reason: 'la page répond 500' });
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+
+  const moved = prodGh({ branches: { main: 'm3' }, issues: [{ number: 50, labels: [L.production] }] });
+  moved.gh.createIssue = async () => ({ number: 61 });
+  await moved.relay().prodReport({ pr: 11, sha: 'm2', result: 'failed', detail: 'la page répond 500', release: { from: 'm1', prs: [11], issue: 50 } });
+  assert.deepEqual(noteOf(said50(moved.gh).at(-1)), { state: 'broken', fix: 61, reason: 'la page répond 500' });
+});
+
+test('the host refusing to publish a release, even after a retry, ends the request with an « unpublished » note', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
+  await relay().deployFailed({ pr: 12, sha: 'a2', detail: 'build failed', retried: true, release: { from: 'm0', prs: [12], issue: 50 } });
+  assert.equal(noteOf(said50(gh).at(-1)).state, 'unpublished');
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+});
+
+// Issue #792: no label for this second step any more: the request's watch note says the version is online.
+test('once the new version is online, the release request moves to « Vérification du site en ligne »', async () => {
+  const { gh, relay } = prodGh({ issues: [{ number: 50, labels: [L.production], body: 'Mise en production' }] });
+  const bodies = {};
+  gh.updateIssue = async (n, { body }) => { bodies[n] = body; };
+  await relay().releaseChecking({ pr: 12, sha: 'a2', release: { from: 'm0', prs: [12], issue: 50 } });
+  assert.ok(!gh.calls.some((c) => c[0] === 'add'), 'no label');
+  assert.equal(readWatch(bodies[50])?.online, true);
+  const none = prodGh({});
+  await none.relay().releaseChecking({ pr: 12, sha: 'a2' });
+  assert.ok(!none.gh.calls.some((c) => c[0] === 'add'));
+});
+
+test('a release that reached production with no deployment observed is ended as live-but-unchecked', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: 'Closes #1' });
+  await relay().prodReport({ pr: 11, sha: 'a2', result: 'skipped', detail: "l'hébergeur n'a pas signalé la nouvelle version", release: { from: 'm0', prs: [11], issue: 50 } });
+  const note = noteOf(said50(gh).at(-1));
+  assert.equal(note.state, 'live');
+  assert.equal(note.unchecked, true);
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+});
+
+// ---- Issue #378: the factory posts the captures table itself, from the images on the assets branch ----
+function shotsGh({ labels = [L.visualReview, L.checks], dirs = ['2026-11-13T13-48-46-520Z', '2026-11-13T14-18-33-759Z'], images = ['ecran--desktop.png', 'ecran--desktop--sombre.png'], meta = { unchanged: ['autre--mobile.png'] }, comments = [] } = {}) {
+  const gh = fakeGh({ issues: [], prs: [{ number: 7, labels, state: 'open', head: { sha: 's1' } }], comments: { 7: comments } });
+  gh.getContent = async (path, ref) => {
+    gh.calls.push(['getContent', path, ref]);
+    if (ref !== 'claude/factory-assets') return null;
+    if (path === 'pr-7') return dirs.map((name) => ({ name, type: 'dir' }));
+    if (path === `pr-7/${dirs.at(-1)}/compare`) return images.map((name) => ({ name, type: 'file' }));
+    if (path === `pr-7/${dirs.at(-1)}/shots.json` && meta) return { content: Buffer.from(JSON.stringify(meta)).toString('base64') };
+    return null;
+  };
+  return gh;
+}
+const labeledChecks = { kind: 'pr', event: 'pull_request', action: 'labeled', addedLabel: L.checks, number: 7, labels: [L.visualReview, L.checks], fromOwner: true };
+
+test('captures to validate: the factory posts the table of the latest captures, dark rows as images too (#378)', async () => {
+  const gh = shotsGh();
+  await createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks);
+  const posted = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('<!-- shots: claude/factory-assets -->'));
+  assert.equal(posted.length, 1);
+  const body = posted[0][2];
+  const url = (f) => `https://github.com/phoibe/factory/blob/claude/factory-assets/pr-7/2026-11-13T14-18-33-759Z/compare/${f}?raw=true`;
+  assert.ok(body.includes(`| ecran · desktop | ![avant · après](${url('ecran--desktop.png')}) |`), body);
+  assert.ok(body.includes(`| ecran · desktop · sombre | ![avant · après](${url('ecran--desktop--sombre.png')}) |`), body);
+  assert.ok(body.indexOf('ecran · desktop |') < body.indexOf('ecran · desktop · sombre'), 'light rows first');
+  assert.match(body, /non montrés : autre · mobile/);
+  assert.ok(body.startsWith(AGENT_MARKER));
+});
+
+test('the screens the agent set aside are named with their reason under the captures the factory posts (#422)', async () => {
+  const gh = shotsGh({ meta: { unchanged: [], setAside: [{ file: 'screener--mobile.png', reason: "seule l'heure diffère" }] } });
+  await createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks);
+  const body = gh.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2];
+  assert.match(body, /Écrans sans changement visible, non montrés : screener · mobile \(seule l'heure diffère\)/);
+});
+
+test('the other screens sharing the changed element are named under the captures the factory posts (#679)', async () => {
+  const relayFor = (gh) => createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet });
+  const withAlso = shotsGh({ meta: { files: ['ecran--desktop.png'], unchanged: [], also: 'Réglages' } });
+  await relayFor(withAlso).handle(labeledChecks);
+  assert.match(withAlso.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2], /_Même élément aussi présent sur : Réglages\._/);
+  const without = shotsGh({ meta: { files: ['ecran--desktop.png'], unchanged: [] } });
+  await relayFor(without).handle(labeledChecks);
+  assert.doesNotMatch(without.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2], /Même élément/);
+});
+
+test('the captures message explains the red frames when a published image has some (#578)', async () => {
+  const gh = shotsGh({ meta: { unchanged: [], framed: ['ecran--desktop.png'] } });
+  await createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks);
+  const body = gh.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2];
+  assert.ok(body.includes("en clair puis en sombre :\n\nLes cadres rouges entourent ce qui a changé.\n\n<!-- shots: claude/factory-assets -->"), body);
+});
+
+test('no word about red frames when no published image has any (#578)', async () => {
+  for (const meta of [{ unchanged: [] }, null, { unchanged: [], framed: ['autre--mobile.png'] }, { unchanged: [], framed: 'oui' }]) {
+    const gh = shotsGh({ meta });
+    await createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks);
+    const body = gh.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2];
+    assert.doesNotMatch(body, /cadres rouges/, JSON.stringify(meta));
+    assert.ok(body.includes('| ecran · desktop |'), body);
+  }
+});
+
+test('the same captures are never posted twice, and nothing is posted outside the captures step (#378)', async () => {
+  const relayFor = (gh) => createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet });
+  const first = shotsGh();
+  await relayFor(first).handle(labeledChecks);
+  const body = first.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2];
+  const again = shotsGh({ comments: [{ body, user: { login: 'github-actions[bot]' } }] });
+  await relayFor(again).handle(labeledChecks);
+  assert.ok(!again.calls.some((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('shots:')), 'already posted');
+  const noLabel = shotsGh({ labels: [] });
+  await relayFor(noLabel).handle({ ...labeledChecks, action: 'opened', labels: [] });
+  assert.ok(!noLabel.calls.some((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('shots:')), 'not handed over yet');
+  const empty = shotsGh({ dirs: [] });
+  await relayFor(empty).handle(labeledChecks);
+  assert.ok(!empty.calls.some((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('shots:')), 'no captures pushed');
+});
+
+// Issue #455: the card enters « Captures à valider » only once its captures are visible in the PR, never before.
+const handedOver = { ...labeledChecks, labels: [L.checks] };
+const relayOf = (gh) => createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet });
+
+test('the factory puts the card in « Captures à valider » itself, right after posting its captures (#455)', async () => {
+  const gh = shotsGh({ labels: [L.checks] });
+  await relayOf(gh).handle(handedOver);
+  const post = gh.calls.findIndex((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('factory-shots-posted'));
+  const label = gh.calls.findIndex((c) => c[0] === 'add' && c[1] === 7 && c.includes(L.visualReview));
+  assert.ok(post >= 0, 'captures posted');
+  assert.ok(label > post, 'labelled after the table is there');
+});
+
+test('no captures pushed: the card stays in « Contrôles », never in « Captures à valider » (#455)', async () => {
+  const gh = shotsGh({ labels: [L.checks], dirs: [] });
+  await relayOf(gh).handle(handedOver);
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c.includes(L.visualReview)));
+});
+
+test('an agent that still sets « Captures à valider » before any capture is shown is put back in « Contrôles » at once (#455)', async () => {
+  const gh = shotsGh({ dirs: [] });
+  await relayOf(gh).handle({ ...labeledChecks, addedLabel: L.visualReview });
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 7 && c[2] === L.visualReview));
+});
+
+test('captures already shown and validated are not asked again when the checks are handed over once more (#455)', async () => {
+  const first = shotsGh({ labels: [L.checks] });
+  await relayOf(first).handle(handedOver);
+  const body = first.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2];
+  const ok = { body: `${VISUAL_OK_MARKER}\n${AGENT_MARKER}\nCaptures validées ✅`, user: { login: 'github-actions[bot]' } };
+  const again = shotsGh({ labels: [L.checks], comments: [{ body, user: { login: 'github-actions[bot]' } }, ok] });
+  await relayOf(again).handle(handedOver);
+  assert.ok(!again.calls.some((c) => c[0] === 'add' && c.includes(L.visualReview)));
+  assert.ok(!again.calls.some((c) => c[0] === 'remove' && c[2] === L.visualReview));
+});
+
+test('captures shown but never validated keep the card in « Captures à valider », even posted by an earlier event (#455)', async () => {
+  const first = shotsGh({ labels: [L.checks] });
+  await relayOf(first).handle(handedOver);
+  const body = first.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2];
+  // The table went out on an earlier event, then the label was lost (the agent took it off for a retouch, a failed call…).
+  const later = shotsGh({ labels: [L.checks], comments: [{ body, user: { login: 'github-actions[bot]' } }] });
+  await relayOf(later).handle(handedOver);
+  assert.ok(later.calls.some((c) => c[0] === 'add' && c[1] === 7 && c.includes(L.visualReview)));
+});
+
+test('no screen changed since the captures shown: the card is not asked to validate them again (#455)', async () => {
+  const first = shotsGh({ labels: [L.checks] });
+  await relayOf(first).handle(handedOver);
+  const table = { body: first.calls.find((c) => c[0] === 'comment' && c[1] === 7)[2], user: { login: 'github-actions[bot]' } };
+  const unchanged = { body: `${AGENT_MARKER}\n<!-- shots: claude/factory-assets -->\n<!-- factory-shots-unchanged -->\nJ'ai comparé tous les écrans : aucun n'a changé d'apparence.`, user: { login: 'phoibe' } };
+  const ok = { body: `${VISUAL_OK_MARKER}\n${AGENT_MARKER}\nCaptures validées ✅`, user: { login: 'github-actions[bot]' } };
+  const remark = { body: 'Le bouton est trop gros', user: { login: 'phoibe' } };
+  for (const comments of [[table, ok, unchanged], [table, remark, unchanged]]) {
+    const gh = shotsGh({ labels: [L.checks], comments });
+    await relayOf(gh).handle(handedOver);
+    assert.ok(!gh.calls.some((c) => c[0] === 'add' && c.includes(L.visualReview)), JSON.stringify(comments.map((c) => c.body.slice(0, 20))));
+  }
+});
+
+test('a GitHub error while setting « Captures à valider » does not stop the hand-over (#455)', async () => {
+  const gh = shotsGh({ labels: [L.checks] });
+  const add = gh.addLabels;
+  gh.addLabels = async (n, ls) => { if (ls.includes(L.visualReview)) throw new Error('HTTP 502'); return add(n, ls); };
+  await relayOf(gh).handle(handedOver);
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('factory-shots-posted')));
+});
+
+test('a passing read failure of the captures does not take the card out of « Captures à valider » (#455)', async () => {
+  const gh = shotsGh();
+  gh.getContent = async () => { throw new Error('HTTP 502'); };
+  await relayOf(gh).handle({ ...labeledChecks, addedLabel: L.visualReview });
+  assert.ok(!gh.calls.some((c) => c[0] === 'remove' && c[2] === L.visualReview));
+});
+
+test('a table the agent already posted for the same captures is not posted again by the factory (#378, transition)', async () => {
+  const url = (f) => `https://github.com/phoibe/factory/blob/claude/factory-assets/pr-7/2026-11-13T14-18-33-759Z/compare/${f}?raw=true`;
+  const body = `${AGENT_MARKER}\n<!-- shots: claude/factory-assets -->\n| ecran · desktop | ![avant · après](${url('ecran--desktop.png')}) |\n| ecran · desktop · sombre | ![avant · après](${url('ecran--desktop--sombre.png')}) |`;
+  const gh = shotsGh({ comments: [{ body, user: { login: 'phoibe' } }] });
+  await createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks);
+  assert.ok(!gh.calls.some((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('factory-shots-posted')));
+});
+
+test('a rate limit while posting the captures is not swallowed: the relay run is retried (#378)', async () => {
+  const gh = shotsGh();
+  gh.comment = async () => { throw new RateLimited(90_000); };
+  await assert.rejects(createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks), RateLimited);
+});
+
+test('green checks with captures waiting on the assets branch post them, and count them as shown (#378)', async () => {
+  const gh = prWithSkippedSteps();
+  const state = { comments: [] };
+  gh.listComments = async () => state.comments;
+  gh.comment = async (n, body) => { gh.calls.push(['comment', n, body]); state.comments.push({ body, user: { login: 'github-actions[bot]' } }); };
+  gh.getIssue = async (n) => ({ number: n, state: 'open', labels: (n === 10 ? [L.visualReview, L.checks] : [L.feature, L.building]).map((name) => ({ name })) });
+  const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }, { t: '3', kind: 'skill', name: 'test-driven-development' },
+    { t: '4', kind: 'skill', name: 'requesting-code-review' }, { t: '5', kind: 'skill', name: 'impeccable' }, { t: '6', kind: 'test', ok: false }, { t: '7', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
+  gh.getContent = async (path, ref) => {
+    if (ref !== 'claude/factory-assets') return { content: Buffer.from(journal).toString('base64') };
+    if (path === 'pr-10') return [{ name: '2026-11-13T14-18-33-759Z', type: 'dir' }];
+    if (path === 'pr-10/2026-11-13T14-18-33-759Z/compare') return [{ name: 'ecran--desktop--sombre.png', type: 'file' }];
+    return null;
+  };
+  const sent = [];
+  await createRelay({ gh, repo: 'phoibe/factory', config: allStages, env: { ...env }, fetchImpl: fetchOk(sent), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 10 && c[2].includes('ecran--desktop--sombre.png')), 'captures posted');
+  assert.ok(!sent.some((s) => /"stage":"skills-fix"/.test(JSON.parse(s.init.body).text)), 'no catch-up run');
+  const fab = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 10 && /## Fabrication/.test(c[2])).at(-1);
+  assert.doesNotMatch(fab[2], /Alertes[\s\S]*[Cc]aptures/, 'the captures posted count as shown');
+});
+
+test('green checks with captures never posted put the card in « Captures à valider » before asking anything (#455)', async () => {
+  const gh = prWithSkippedSteps();
+  const state = { comments: [], labels: [L.checks] };
+  gh.listComments = async () => state.comments;
+  gh.comment = async (n, body) => { gh.calls.push(['comment', n, body]); state.comments.push({ body, user: { login: 'github-actions[bot]' } }); };
+  gh.addLabels = async (n, ls) => { gh.calls.push(['add', n, ...ls]); if (n === 10) state.labels.push(...ls); };
+  gh.getIssue = async (n) => ({ number: n, state: 'open', labels: (n === 10 ? state.labels : [L.feature, L.building]).map((name) => ({ name })) });
+  const journal = [{ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'writing-plans' }, { t: '3', kind: 'skill', name: 'test-driven-development' },
+    { t: '4', kind: 'skill', name: 'requesting-code-review' }, { t: '5', kind: 'skill', name: 'impeccable' }, { t: '6', kind: 'test', ok: false }, { t: '7', kind: 'test', ok: true }].map((e) => JSON.stringify(e)).join('\n');
+  gh.getContent = async (path, ref) => {
+    if (ref !== 'claude/factory-assets') return { content: Buffer.from(journal).toString('base64') };
+    if (path === 'pr-10') return [{ name: '2026-11-13T14-18-33-759Z', type: 'dir' }];
+    if (path === 'pr-10/2026-11-13T14-18-33-759Z/compare') return [{ name: 'ecran--desktop.png', type: 'file' }];
+    return null;
+  };
+  await createRelay({ gh, repo: 'phoibe/factory', config: allStages, env: { ...env }, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
+  const post = gh.calls.findIndex((c) => c[0] === 'comment' && c[1] === 10 && c[2].includes('factory-shots-posted'));
+  const label = gh.calls.findIndex((c) => c[0] === 'add' && c[1] === 10 && c.includes(L.visualReview));
+  assert.ok(post >= 0 && label > post, 'table, then « Captures à valider »');
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'), 'not merged without the owner\'s « ok »');
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c.includes(L.acceptance)), 'no recette before the captures are validated');
+});
+
+test('an agent table whose dark rows arrived broken does not stop the factory from posting the right one (#378)', async () => {
+  const at = (f) => `https://github.com/phoibe/factory/blob/claude/factory-assets/pr-7/2026-11-13T14-18-33-759Z/compare/${f}?raw=true`;
+  const broken = [AGENT_MARKER, '<!-- shots: claude/factory-assets -->', '| Écran | Avant (gauche) · Après (droite) |', '| --- | --- |',
+    `| ecran · desktop | ![avant · après](${at('ecran--desktop.png')}) |`,
+    `| ecran · desktop · sombre | [avant · après](\` ${at('ecran--desktop--sombre.png')} \`) |`].join('\n');
+  const gh = shotsGh({ comments: [{ body: broken, user: { login: 'phoibe' } }] });
+  await createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks);
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 7 && c[2].includes('factory-shots-posted')));
+});
+
+test('a rate limit while reading the captures folder is not swallowed either (#378)', async () => {
+  const gh = shotsGh();
+  gh.getContent = async () => { throw new RateLimited(90_000); };
+  await assert.rejects(createRelay({ gh, repo: 'phoibe/factory', config: { ...config, stages: { ...config.stages, checks: true } }, env, log: quiet }).handle(labeledChecks), RateLimited);
+});
+
+// Issue #384: every factory step that may free a place fills it at once, instead of waiting for the rare tick.
+const startedBuild = (gh, n) => gh.calls.some((c) => c[0] === 'add' && c[1] === n && c[2] === L.building);
+
+test('the factory blocking a card after red checks starts the queued card in the place it leaves', async () => {
+  const state = { issues: [{ number: 1, labels: [L.feature, L.building] }, { number: 4, labels: [L.feature, L.queued] }],
+    prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' } }], comments: { 10: [1, 2, 3].map(() => ({ body: CHECKS_FAILED_MARKER })) } };
+  const gh = fakeGh(state);
+  const sent = [];
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', pr: 10 });
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 1 && c[2] === L.blocked));
+  assert.ok(startedBuild(gh, 4));
+  assert.equal(payloadOf(sent.at(-1).init.body).issue, 4);
+});
+
+test('the end of an agent run that kept its lock starts the queued card', async () => {
+  const gh = fakeGh({ issues: [{ number: 3, labels: [L.feature, L.building, L.blocked, L.running] }, { number: 5, labels: [L.feature, L.building] }, { number: 4, labels: [L.feature, L.queued] }], prs: [] });
+  const sent = [];
+  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet });
+  await relay.release({ issue: 3, pr: null });
+  await relay.refill();
+  assert.ok(startedBuild(gh, 4));
+});
+
+test('a refill after a factory step never starts a queued card while the factory is still full', async () => {
+  const state = { issues: [{ number: 1, labels: [L.feature, L.building] }, { number: 2, labels: [L.feature, L.building] }, { number: 3, labels: [L.feature, L.building, L.running] }, { number: 4, labels: [L.feature, L.queued] }],
+    prs: [{ number: 10, body: 'Closes #3', head: { sha: 'abc' } }], comments: { 10: [1, 2, 3].map(() => ({ body: CHECKS_FAILED_MARKER })) } };
+  const gh = fakeGh(state);
+  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet });
+  await relay.report({ result: 'failure', pr: 10 });
+  await relay.release({ issue: 3, pr: null });
+  await relay.refill();
+  assert.ok(!startedBuild(gh, 4));
+  assert.ok(state.issues[3].labels.includes(L.queued));
+});
+
+test('a merge at the end of the checks looks at the queue only once', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }, { number: 2, labels: [L.feature, L.building] }, { number: 4, labels: [L.feature, L.queued] }, { number: 6, labels: [L.feature, L.queued] }],
+    prs: [{ number: 10, body: `Closes #1\n${NOTHING_TO_TEST_MARKER}`, head: { sha: 'abc' }, labels: [L.checks] }] });
+  const sent = [];
+  let queueReads = 0;
+  const list = gh.listIssues;
+  gh.listIssues = async (q) => { if (q.labels === L.queued) queueReads += 1; return list(q); };
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'success', pr: 10 });
+  assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10));
+  assert.ok(startedBuild(gh, 4));
+  assert.ok(!startedBuild(gh, 6));
+  assert.equal(queueReads, 1);
+});
+
+test('a live check that ends a delivery fills a free place', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'm1' }, issues: [{ number: 4, labels: [L.feature, L.queued] }] });
+  await relay().prodReport({ pr: 10, sha: 'm1', url: 'https://site', result: 'passed' });
+  assert.ok(startedBuild(gh, 4));
+});
+
+test('a failed deploy report fills a free place', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'm1' }, issues: [{ number: 4, labels: [L.feature, L.queued] }] });
+  await relay().deployFailed({ pr: 10, sha: 'm1', retried: true });
+  assert.ok(startedBuild(gh, 4));
+});
+
+// ---- E4: a stranger's fork PR is never the card's PR ----
+const forkPr = { number: 50, state: 'open', body: 'Closes #7', head: { sha: 'f', ref: 'claude/issue-7-x', repo: { full_name: 'stranger/x' } }, labels: [] };
+
+test('a fork PR naming a building card does not make it look done: the queued card is not started (maxParallel 1)', async () => {
+  const gh = fakeGh({ issues: [{ number: 7, labels: [L.feature, L.building] }, { number: 8, labels: [L.feature, L.queued] }], prs: [forkPr] });
+  const sent = [];
+  const relay = createRelay({ gh, repo: 'phoibe/app', config: { ...config, maxParallel: 1 }, env, fetchImpl: fetchOk(sent), log: quiet });
+  await relay.handle({ kind: 'tick', event: 'schedule', number: null, labels: [], fromOwner: false });
+  assert.equal(sent.length, 0);
+});
+
+test('a stranger fork PR naming the card is not closed when the card is dropped', async () => {
+  const gh = fakeGh({ issues: [{ number: 7, labels: [L.feature, L.grilling, L.close] }], prs: [forkPr] });
+  gh.closePr = async (n) => gh.calls.push(['closePr', n]);
+  gh.closeIssue = async (n, reason) => gh.calls.push(['close', n, reason]);
+  await createRelay({ gh, repo: 'phoibe/app', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'issue', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: 7, labels: [L.feature, L.grilling, L.close], fromOwner: true });
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 7));
+  assert.ok(!gh.calls.some((c) => c[0] === 'closePr' && c[1] === 50));
+});
+
+// ---- E5: a merge applied behind a 5xx is a merge ----
+test('a merge error whose PR is in fact merged is a success: no block, no failure comment, the issue is handled as merged', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.acceptance], mergeable_state: 'blocked' }] });
+  gh.merge = async () => { throw new Error('PUT merge -> 405'); };
+  const getPr = gh.getPr;
+  gh.getPr = async (n) => (n === 10 ? { ...(await getPr(n)), merged: true } : getPr(n));
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet })
+    .handle({ kind: 'pr', event: 'issue_comment', action: 'created', number: 10, labels: [], text: 'ok', fromOwner: true });
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.blocked));
+  assert.ok(!gh.calls.some((c) => c[0] === 'comment' && /arrive pas à fusionner/.test(c[2])));
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 1 && c[2] === L.building));
+});
+
+// ---- E1: a rate limit is never a reason to block ----
+test('a rate limit when a failed-checks fix cannot start is re-thrown: no blocked label, the PR keeps its labels', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }], comments: { 10: [] } });
+  gh.dispatch = async () => { throw new RateLimited(90_000); };
+  const relay = createRelay({ gh, repo: 'r', config: { ...config, runner: 'github-actions' }, env: {}, log: quiet });
+  await assert.rejects(relay.report({ result: 'failure', pr: 10 }), (e) => e.rateLimited === true);
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.blocked));
+  assert.ok(!gh.calls.some((c) => c[0] === 'remove' && c[1] === 10 && c[2] === L.checks));
+  assert.ok(!gh.calls.some((c) => c[0] === 'comment'));
+});
+
+// ---- Issue #396: a preview or live-site check that never reported is started again by the tick ----
+const watchOf = (body) => { const m = /<!-- factory-watch (\{.*?\}) -->/s.exec(String(body || '')); return m ? JSON.parse(m[1]) : null; };
+// The Actions API as the guard reads it (issue #754): nothing running for the card unless `runs` says so.
+const actions = (gh, runs = []) => {
+  gh.commitJobs = async () => [];
+  gh.openRuns = async () => runs.map(({ id }) => ({ id, status: 'queued' }));
+  gh.runJobs = async (id) => runs.find((r) => r.id === id)?.jobs || [];
+  gh.runsSince = async () => [];
+  return gh;
+};
+const watchedPr = (watch, labels = [L.checks], { runs = [] } = {}) => {
+  const pr = { number: 10, state: 'open', body: `Closes #1\n\n<!-- factory-watch ${JSON.stringify(watch)} -->`, head: { sha: 'abc' }, labels, updated_at: new Date(Number(watch.at) || 0).toISOString() };
+  const gh = actions(fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [pr] }), runs);
+  gh.updateIssue = async (n, fields) => { gh.calls.push(['update', n, fields]); if (n === 10) Object.assign(pr, fields); };
+  return { gh, pr, relay: () => createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet, sleep: async () => {} }) };
+};
+const previewChecks = (gh) => gh.calls.filter((c) => c[0] === 'dispatch' && /previewCheck/.test(c[3]?.payload || '')).map((c) => JSON.parse(c[3].payload).previewCheck);
+
+test('#396: starting the preview check notes it on the PR, and its report clears the note', async () => {
+  const pr = { number: 10, state: 'open', body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] };
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.feature, L.building] }], prs: [pr] });
+  gh.updateIssue = async (n, fields) => { gh.calls.push(['update', n, fields]); Object.assign(pr, fields); };
+  const relay = createRelay({ gh, repo: 'r', config, env, now: () => NOW, log: quiet, sleep: async () => {} });
+  await relay.report({ result: 'success', pr: 10 });
+  assert.deepEqual(watchOf(pr.body), { kind: 'preview', sha: 'abc', at: NOW, tries: 0 });
+  assert.match(pr.body, /^Closes #1/);
+  await relay.report({ result: 'success', pr: 10, sha: 'abc', preview: { result: 'passed', url: 'https://preview.example' } });
+  assert.equal(watchOf(pr.body), null);
+  assert.equal(pr.body, 'Closes #1');
+});
+
+test('#396: a preview check still in its time, on older code, or while an agent works is left alone', async () => {
+  for (const [watch, labels] of [
+    [{ kind: 'preview', sha: 'abc', at: NOW - 9 * 60_000, tries: 0 }, [L.checks]],
+    [{ kind: 'preview', sha: 'old', at: NOW - 100 * 60_000, tries: 0 }, [L.checks]],
+    [{ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 0 }, [L.checks, L.running]],
+    [{ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 0 }, [L.acceptance]],
+    [{ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 0 }, [L.blocked]],
+    [{ kind: 'preview', sha: 'abc', at: NOW - 100 * 60_000, tries: 0 }, [L.fixing]],
+  ]) {
+    const { gh, relay } = watchedPr(watch, labels);
+    await relay().handle(tick);
+    assert.deepEqual(previewChecks(gh), [], JSON.stringify([watch, labels]));
+  }
+});
+
+test('a preview check whose preview-open job is queued for a runner is not started again', async () => {
+  const runs = [{ id: 7, jobs: [{ id: 70, name: 'preview-open', status: 'queued', steps: [] }] }];
+  const { gh, pr, relay } = watchedPr({ kind: 'preview', sha: 'abc', at: NOW - 60 * 60_000, tries: 0 }, [L.checks], { runs });
+  await relay().handle(tick);
+  assert.deepEqual(previewChecks(gh), []);
+  assert.equal(watchOf(pr.body).tries, 0);
+});
+
+test('#396: a « Mise en production » notes its live check on the request', async () => {
+  const { gh, relay } = prodGh({ awaiting: pending11(), branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [L.production], body: 'Demandé depuis le tableau de bord.\n\nVersion : 1.0.0' }] });
+  gh.updateIssue = async (n, fields) => gh.calls.push(['update', n, fields]);
+  await askRelease(relay);
+  const up = gh.calls.find((c) => c[0] === 'update' && c[1] === 50);
+  const watch = watchOf(up[2].body);
+  assert.equal(watch.kind, 'production');
+  assert.equal(watch.tries, 0);
+  assert.deepEqual(watch.check, prodChecksOf(gh)[0]);
+  assert.match(up[2].body, /^Demandé depuis le tableau de bord\./);
+});
+
+const watchedRelease = (watch) => {
+  const issue = { number: 50, labels: [L.production], body: `Demandé.\n\n<!-- factory-watch ${JSON.stringify(watch)} -->` };
+  const { gh } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [issue] });
+  gh.updateIssue = async (n, fields) => { gh.calls.push(['update', n, fields]); if (n === 50) Object.assign(issue, fields); };
+  gh.getPr = async (n) => ({ number: n, title: 'Mode sombre', body: 'Closes #1', state: 'closed' });
+  return { gh, issue, relay: () => createRelay({ gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet, sleep: async () => {} }) };
+};
+const releaseCheck = { pr: 11, sha: 'a2', release: { from: 'm0', prs: [11], issue: 50 } };
+
+test('#396: a release check still in its time is left alone', async () => {
+  const waiting = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW - 9 * 60_000, tries: 0 });
+  actions(waiting.gh);
+  await waiting.relay().handle(tick);
+  assert.deepEqual(prodChecksOf(waiting.gh), []);
+});
+
+// Scope check of #754 (B1): before #754 a release request never carried factory:blocked and a message on it was left
+// alone. Its blocked live-site check must not turn any other answer into an agent on a request with no code.
+test('an answer other than « réessaie » on a release whose live-site check is blocked starts no agent and no check', async () => {
+  for (const text of ["c'est réglé, vas-y", 'ok', 'le serveur est rallumé']) {
+    const blocked = { kind: 'production', check: releaseCheck, sha: 'a2', at: NOW - 60 * 60_000, tries: 3, blocked: true, told: true, cause: 'server', blockedAt: NOW - 50 * 60_000 };
+    const { gh, issue, relay } = watchedRelease(blocked);
+    actions(gh);
+    issue.labels.push(L.blocked);
+    const { action } = await relay().handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 50, labels: [L.production, L.blocked], text, fromOwner: true });
+    assert.equal(action.type, 'ignore', text);
+    assert.deepEqual(gh.calls.filter((c) => c[0] === 'dispatch'), [], `${text}: nothing dispatched`);
+    assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && c[2] === L.running), `${text}: no agent lock`);
+    assert.ok(issue.labels.includes(L.blocked), `${text}: still blocked, waiting for « réessaie »`);
+  }
+});
+
+test('#396: a release whose publication is re-run: its note follows the new attempt', async () => {
+  const { gh, issue, relay } = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW - 40 * 60_000, tries: 0 });
+  gh.rerunFailed = async (id) => gh.calls.push(['rerun', id]);
+  await relay().deployFailed({ pr: 11, sha: 'a2', runId: 77, release: releaseCheck.release });
+  const watch = watchOf(issue.body);
+  assert.equal(watch.at, NOW);
+  assert.equal(watch.check.deployRetried, true);
+  assert.deepEqual(watch.check, prodChecksOf(gh)[0]);
+});
+
+test('#396: a late preview report (the PR already left its checks) moves nothing', async () => {
+  const { gh, relay } = watchedPr({ kind: 'preview', sha: 'abc', at: NOW, tries: 1 }, [L.checks]);
+  const sent = [];
+  const r = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), now: () => NOW, log: quiet, sleep: async () => {} });
+  await r.report({ result: 'success', pr: 10, sha: 'abc', preview: { result: 'passed', url: 'https://preview.example' } });
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.acceptance), 'the first report opens the recette');
+  const before = gh.calls.length;
+  await r.report({ result: 'success', pr: 10, sha: 'abc', preview: { result: 'failed', detail: 'flaky', url: 'https://preview.example' } });
+  assert.equal(gh.calls.length, before, 'the late one changes nothing');
+  assert.equal(sent.length, 0, 'no agent sent');
+  void relay;
+});
+
+test('#396: a late live-check report for a release already ended moves nothing', async () => {
+  const { gh, issue, relay } = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW, tries: 1 });
+  // The factory ended it: closed, its note cleared. The live branch is still at the released commit.
+  issue.open = false;
+  issue.body = 'Demandé.';
+  gh.resetRef = async (name, sha) => gh.calls.push(['resetRef', name, sha]);
+  gh.createIssue = async (...a) => { gh.calls.push(['createIssue', ...a]); return { number: 60 }; };
+  gh.rerunFailed = async (id) => gh.calls.push(['rerun', id]);
+  await relay().prodReport({ ...releaseCheck, result: 'failed', detail: 'boom' });
+  await relay().deployFailed({ ...releaseCheck, detail: 'refused', runId: 9 });
+  assert.ok(!gh.calls.some((c) => ['comment', 'resetRef', 'createIssue', 'rerun', 'close', 'dispatch'].includes(c[0])), JSON.stringify(gh.calls));
+});
+
+test('#396: two live checks of one release, passed then failed: the second never rolls back what was declared live', async () => {
+  const { gh, issue, relay } = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW, tries: 1 });
+  gh.getIssue = async (n) => (n === 50 ? { ...issue, state: issue.open === false ? 'closed' : 'open', labels: issue.labels.map((name) => ({ name })) } : null);
+  gh.closeIssue = async (n) => { gh.calls.push(['close', n]); if (n === 50) issue.open = false; };
+  gh.resetRef = async (name, sha) => gh.calls.push(['resetRef', name, sha]);
+  gh.createIssue = async (...a) => { gh.calls.push(['createIssue', ...a]); return { number: 60 }; };
+  await relay().prodReport({ ...releaseCheck, url: 'https://site.example', result: 'passed' });
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+  assert.equal(watchOf(issue.body), null, 'the note goes with the end of the release');
+  const before = gh.calls.length;
+  await relay().prodReport({ ...releaseCheck, result: 'failed', detail: 'boom' });
+  assert.equal(gh.calls.length, before);
+});
+
+test('#396: a release request closed by hand while its check runs: a broken live site is still put back', async () => {
+  const { gh, issue, relay } = watchedRelease({ kind: 'production', check: releaseCheck, at: NOW, tries: 0 });
+  issue.open = false; // closed by the owner, the note still there
+  gh.resetRef = async (name, sha) => { gh.calls.push(['resetRef', name, sha]); gh.branches[name] = sha; };
+  gh.createIssue = async () => ({ number: 60 });
+  await relay().prodReport({ ...releaseCheck, result: 'failed', detail: 'la page répond 500' });
+  assert.ok(gh.calls.some((c) => c[0] === 'resetRef' && c[2] === 'm0'));
+});
+
+// ---- Issue #440: an honest release message, each change once, in French ----
+function honestRelease({ body = 'Version : 0.18.0', deployments = [] } = {}) {
+  const made = versionGh({ body });
+  made.gh.awaitingExtra = [
+    { number: 12, title: 'feat: TBIL reserve orders on the market side', body: 'Some PR text', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T11:00:00Z' },
+    { number: 13, title: 'Réserve : plus d\'ordres (#482)', body: 'Résumé\n\nCloses #60', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T12:00:00Z' },
+  ];
+  const getIssue = made.gh.getIssue;
+  made.gh.getIssue = async (n) => (n === 60 ? { number: 60, title: 'Tolérance sur les ordres de réserve', labels: [] } : getIssue(n));
+  made.gh.recentDeployments = async () => deployments;
+  return made;
+}
+
+test('#440: a release whose site cannot be checked says « Version … envoyée », no ✅, no tag jargon, and how to check', async () => {
+  const { gh, relay } = honestRelease();
+  await askRelease(relay);
+  const msg = said50(gh).at(-1);
+  assert.match(msg, /^Version 0\.18\.0 envoyée : ces 3 modifications partent en ligne\.$/m);
+  assert.doesNotMatch(msg, /En production ✅/);
+  assert.doesNotMatch(msg, /\btag\b/);
+  assert.match(msg, /Je ne peux pas vérifier le site moi-même\. Pour vous en assurer, ouvrez-le dans quelques minutes : vous devriez y voir ces changements\./);
+  assert.equal(noteOf(msg).unchecked, true);
+});
+
+test('#440: each change appears once, as one link, titled by its request or by its cleaned title', async () => {
+  const { gh, relay } = honestRelease();
+  await askRelease(relay);
+  const msg = said50(gh).at(-1);
+  assert.match(msg, /^Version 0\.18\.0 envoyée : ces 3 modifications partent en ligne\.$/m);
+  const lines = msg.split('\n').filter((l) => l.startsWith('- '));
+  assert.deepEqual(lines, [
+    '- [Ajout du mode sombre](https://github.com/r/pull/11)',
+    '- [TBIL reserve orders on the market side](https://github.com/r/pull/12)',
+    '- [Tolérance sur les ordres de réserve](https://github.com/r/pull/13)',
+  ]);
+  assert.doesNotMatch(msg.replace(/<!--[\s\S]*?-->/g, ''), /#\d/, 'no number left in the visible text');
+});
+
+test('#440: the tag that could not be set is still told; the « site checked ✅ » message shows the same clean list', async () => {
+  const failed = honestRelease();
+  failed.gh.createTagObject = async () => { throw new Error('boom'); };
+  await askRelease(failed.relay);
+  assert.match(said50(failed.gh).at(-1), /n'a pas pu être posé/);
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production] }, { number: 60, title: 'Tolérance sur les ordres de réserve' }] });
+  gh.getPr = async (n) => ({ number: n, title: n === 11 ? 'fix(menu): menu' : 'Réserve (#482)', body: n === 11 ? '' : 'Closes #60' });
+  await relay().prodReport({ pr: 12, sha: 'a2', url: 'https://site.example', result: 'passed', detail: 'ok', release: { from: 'm0', prs: [11, 12], issue: 50, version: '1.2.0' } });
+  const msg = said50(gh).at(-1);
+  assert.match(msg, /En production ✅/);
+  assert.deepEqual(msg.split('\n').filter((l) => l.startsWith('- ')), ['- [menu](https://github.com/r/pull/11)', '- [Tolérance sur les ordres de réserve](https://github.com/r/pull/12)']);
+  const skipped = prodGh({ branches: { main: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
+  skipped.gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: '' });
+  await skipped.relay().prodReport({ pr: 11, sha: 'a2', result: 'skipped', detail: "l'hébergeur n'a pas signalé la nouvelle version", release: { from: 'm0', prs: [11], issue: 50, version: '1.2.0' } });
+  const unchecked = said50(skipped.gh).at(-1);
+  assert.doesNotMatch(unchecked, /En production ✅/);
+  assert.match(unchecked, /^Version 1\.2\.0 envoyée : cette modification part en ligne\.$/m);
+  assert.match(unchecked, /Pour vous en assurer, ouvrez-le dans quelques minutes/);
+});
+
+test('#440 review: while the site goes live, the message has the same first line and clean list, titled by the branch request too', async () => {
+  const { gh, relay } = honestRelease({ deployments: [{ id: 1, environment: 'Production' }] });
+  gh.getPr = async (n) => ({ number: n, title: 'feat: TBIL reserve orders on the market side', body: '', head: { ref: n === 12 ? 'claude/issue-61-tbil' : 'x' } });
+  const getIssue = gh.getIssue;
+  gh.getIssue = async (n) => (n === 61 ? { number: 61, title: 'Ordres de réserve TBIL côté marché', labels: [] } : getIssue(n));
+  await askRelease(relay);
+  const msg = said50(gh).at(-1);
+  assert.match(msg, /^Version 0\.18\.0 envoyée : ces 3 modifications partent en ligne\.$/m);
+  assert.match(msg, /Le site se met à jour dans quelques minutes/);
+  assert.ok(msg.split('\n').includes('- [Ordres de réserve TBIL côté marché](https://github.com/r/pull/12)'), msg);
+});
+
+test('#440 review: link text is escaped and French-spaced or bracketed prefixes are cleaned', async () => {
+  const { plainTitle } = await import('../scripts/relay/shared.mjs');
+  assert.equal(plainTitle('feat : réserve'), 'réserve');
+  assert.equal(plainTitle('[WIP] fix(menu) : menu'), 'menu');
+  const { gh, relay } = honestRelease();
+  gh.awaitingExtra = [{ number: 14, title: 'a <!-- b `c` d\\', body: '', head: { ref: 'x' }, state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T13:00:00Z' }];
+  await askRelease(relay);
+  const line = said50(gh).at(-1).split('\n').find((l) => l.endsWith('/pull/14)'));
+  assert.equal(line, '- [a \\<!-- b \\`c\\` d\\\\](https://github.com/r/pull/14)');
+});
+
+test('#440 review: the « site checked ✅ » message names the version', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: '' });
+  await relay().prodReport({ pr: 11, sha: 'a2', url: 'https://site.example', result: 'passed', detail: 'ok', release: { from: 'm0', prs: [11], issue: 50, version: '1.2.0' } });
+  assert.match(said50(gh).at(-1), /^En production ✅ : version 1\.2\.0, cette modification est en ligne\.$/m);
+});
+
+test('#440 review: a French title that merely starts with an ordinary word keeps it', async () => {
+  const { plainTitle } = await import('../scripts/relay/shared.mjs');
+  assert.equal(plainTitle('Style : nouvelles couleurs'), 'Style : nouvelles couleurs');
+  assert.equal(plainTitle('docs(readme): x'), 'x');
+});
+
+// The checks' duration is measured up to the end of the checks job itself, not to the start of its report (which may
+// have waited minutes for a busy dev-server runner).
+test('checksEndedAt reads the end of the run\'s checks job', async () => {
+  const { checksEndedAt } = await import('../scripts/relay/shared.mjs');
+  const jobs = [{ name: 'decide', completed_at: '2026-11-18T10:00:00Z' }, { name: 'checks', completed_at: '2026-11-18T10:06:00Z' }, { name: 'report', completed_at: null }];
+  assert.equal(checksEndedAt(jobs), Date.parse('2026-11-18T10:06:00Z'));
+  assert.equal(checksEndedAt([{ name: 'checks', completed_at: null }]), null);
+  assert.equal(checksEndedAt([]), null);
+});
+
+// Issue #490: the owner's answer (« go », « ok ») came while GitHub was down: the run failed for good and the answer
+// was never seen. An outage now ends the run like the rate limit, on the step the tick re-runs, so the event is replayed.
+test('a GitHub outage ends a decision on the « retried at the next tick » step instead of losing the event', async () => {
+  const { retriedLater } = await import('../scripts/relay.mjs');
+  const { RateLimited } = await import('../scripts/lib/ratelimit.mjs');
+  const down = Object.assign(new Error('GET /repos/o/r/issues/1 -> 502 Bad Gateway'), { githubDown: true });
+  for (const cmd of ['decide', 'release', 'report']) {
+    assert.equal(retriedLater(cmd, down), true, cmd);
+    assert.equal(retriedLater(cmd, new RateLimited(120_000)), true, cmd);
+    assert.equal(retriedLater(cmd, new Error('TypeError: x is not a function')), false, cmd); // a code bug still fails
+  }
+  assert.equal(retriedLater('prod-report', down), false); // no step marks that run: it must fail visibly
+});
+
+// Issue #490, review: the replay of an « ok » whose merge went through just before GitHub went down finds the PR
+// merged. The merge is not tried again and the owner is not told the PR is « fermée »: the end of the delivery
+// (labels, « C'est fusionné ✅ », the issue closed) is done now, as if the merge had just succeeded.
+test('the replay of an « ok » on a PR already merged finishes the delivery without merging again', async () => {
+  // Merged an hour ago (never a fixed date: past 24 h the replay is no longer finished, and the test broke the next day).
+  const at = new Date(Date.now() - 3600_000).toISOString();
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: [{ number: 10, open: false, state: 'closed', merged: true, merged_at: at, pull_request: { merged_at: at }, base: { ref: 'main' }, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.acceptance] }] });
+  const sent = [];
+  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet });
+  await relay.handle({ kind: 'pr', event: 'issue_comment', action: 'created', number: 10, labels: [], text: 'ok', fromOwner: true });
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'), 'not merged twice');
+  assert.equal(sent.length, 0);
+  assert.ok(!gh.calls.some((c) => c[0] === 'comment' && /fermée/.test(c[2])), 'no « PR fermée » message for a merged PR');
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 10 && c[2] === L.acceptance));
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 10 && /fusionné ✅/.test(c[2])));
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 1));
+});
+
+test('a change asked on a merged PR still gets the « PR fermée » answer (only the « ok » is finished quietly)', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: [{ number: 10, open: false, state: 'closed', merged: true, pull_request: { merged_at: '2026-11-18T10:00:00Z' }, base: { ref: 'main' }, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.awaitingProd] }] });
+  const sent = [];
+  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk(sent), log: quiet });
+  await relay.handle({ kind: 'pr', event: 'issue_comment', action: 'created', number: 10, labels: [], text: 'change la couleur du bouton', fromOwner: true });
+  assert.equal(sent.length, 0);
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 10 && /fermée/.test(c[2])));
+});
+
+// Issue #490, review: an outage often stops a decision before the relay script even runs (checkout, setup-node), and
+// a re-run must never start an agent job again (a second agent, without the queue lock nor factory:running).
+test('the tick re-runs a decision stopped by GitHub before the relay ran, never a run whose agent job failed', async () => {
+  const { RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
+  const gh = fakeGh({ issues: [], prs: [] });
+  const recent = new Date().toISOString();
+  const runs = [6, 7, 8, 9, 10].map((id) => ({ id, run_attempt: 1, created_at: recent }));
+  const relayStep = 'Run node .factory-src/scripts/relay.mjs decide';
+  const jobs = {
+    6: [{ name: 'factory / decide', conclusion: 'failure', steps: [{ name: 'Set up job', conclusion: 'success' }, { name: 'Run actions/checkout@v4', conclusion: 'failure' }, { name: relayStep, conclusion: 'skipped' }] },
+      { name: 'factory / agent', conclusion: 'skipped', steps: [] }],
+    7: [{ name: 'factory / decide', conclusion: 'failure', steps: [{ name: 'Run actions/setup-node@v4', conclusion: 'failure' }, { name: relayStep, conclusion: 'skipped' }] }],
+    8: [{ name: 'factory / decide', conclusion: 'failure', steps: [{ name: 'Run actions/checkout@v4', conclusion: 'success' }, { name: relayStep, conclusion: 'failure' }, { name: RATE_LIMIT_STEP, conclusion: 'skipped' }] }],
+    10: [{ name: 'factory / agent', conclusion: 'cancelled', steps: [] },
+      { name: 'factory / release', conclusion: 'failure', steps: [{ name: RATE_LIMIT_STEP, conclusion: 'failure' }] }],
+    9: [{ name: 'factory / decide', conclusion: 'success', steps: [] },
+      { name: 'factory / agent', conclusion: 'failure', steps: [{ name: 'Run anthropics/claude-code-action@v1', conclusion: 'failure' }] },
+      { name: 'factory / release', conclusion: 'failure', steps: [{ name: RATE_LIMIT_STEP, conclusion: 'failure' }] }],
+  };
+  Object.assign(gh, { failedRuns: async () => runs, runJobs: async (id) => jobs[id], rerunFailed: async (id) => gh.calls.push(['rerun', id]) });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 6], ['rerun', 7]]);
+});
+
+// Issue #735: the agent job is one of agent-answer, agent-prepare, agent-build. None of them is ever started twice; a
+// documents save stopped by GitHub after a good agent run is re-run (the agent's job is not: it succeeded).
+test('the tick never re-runs a run whose agent job of any rights level failed, but re-runs a stopped documents save', async () => {
+  const { RATE_LIMIT_STEP } = await import('../scripts/relay.mjs');
+  const gh = fakeGh({ issues: [], prs: [] });
+  const recent = new Date().toISOString();
+  const stopped = (name) => ({ name, conclusion: 'failure', steps: [{ name: RATE_LIMIT_STEP, conclusion: 'failure' }] });
+  const failed = (name) => ({ name, conclusion: 'failure', steps: [{ name: 'Run anthropics/claude-code-action', conclusion: 'failure' }] });
+  const jobs = {
+    1: [failed('factory / agent-answer'), stopped('factory / release')],
+    2: [failed('factory / agent-prepare'), stopped('factory / docs-save'), stopped('factory / release')],
+    3: [{ name: 'factory / agent-build', conclusion: 'cancelled', steps: [] }, stopped('factory / release')],
+    4: [{ name: 'factory / agent-prepare', conclusion: 'success', steps: [] }, stopped('factory / docs-save')],
+  };
+  const runs = Object.keys(jobs).map((id) => ({ id: Number(id), run_attempt: 1, created_at: recent }));
+  Object.assign(gh, { failedRuns: async () => runs, runJobs: async (id) => jobs[id], rerunFailed: async (id) => gh.calls.push(['rerun', id]) });
+  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'rerun'), [['rerun', 4]]);
+});
+
+// Issue #490, review: a merge GitHub answered with an outage (and that did not go through) is replayed by the tick,
+// not turned into a blocked card asking the owner to say « réessaie ».
+test('a merge stopped by a GitHub outage is passed on to be replayed, the card is not blocked', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: [{ number: 10, state: 'open', base: { ref: 'main' }, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.acceptance] }] });
+  gh.merge = async () => { throw Object.assign(new Error('PUT /repos/r/pulls/10/merge -> 502 Bad Gateway'), { githubDown: true }); };
+  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet });
+  await assert.rejects(relay.handle({ kind: 'pr', event: 'issue_comment', action: 'created', number: 10, labels: [], text: 'ok', fromOwner: true }), /502/);
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c.includes(L.blocked)));
+});
+
+test('an « ok » on a PR merged days ago does not start its delivery again', async () => {
+  const old = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: [{ number: 10, open: false, state: 'closed', merged: true, merged_at: old, pull_request: { merged_at: old }, base: { ref: 'main' }, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.acceptance] }] });
+  const relay = createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet });
+  await relay.handle({ kind: 'pr', event: 'issue_comment', action: 'created', number: 10, labels: [], text: 'ok', fromOwner: true });
+  assert.ok(!gh.calls.some((c) => c[0] === 'comment' && /fusionné ✅/.test(c[2])));
+  assert.ok(!gh.calls.some((c) => c[0] === 'close'));
+});
+
+// ---- Issue #615: the factory's own update must not land on main right after a numbered version ----
+// pulsarwheel, 2026-11-25: v0.20.0 tagged at 10:13:07 UTC on « Mise en production : #549, #550 » (31db394), then
+// « chore(factory): sync skills and agent instructions » (adde823) pushed on main at 10:13:54 by the sync the very
+// same relay run had started. The project only puts online a version that is the tip of main: it refused.
+const behind = { content: Buffer.from(JSON.stringify({ fingerprint: 'old' })).toString('base64') };
+const syncStarted = (gh) => gh.calls.some((c) => c[0] === 'dispatch' && c[1] === 'factory-sync.yml');
+function releasedGh(t0) {
+  const made = versionGh();
+  const { gh } = made;
+  const content = gh.getContent;
+  gh.getContent = async (path, ref) => (path === '.factory/synced.json' ? behind : content(path, ref));
+  const merge = gh.mergeBranches;
+  gh.mergeBranches = async (base, ...rest) => { const res = await merge(base, ...rest); gh.branches[base] = res.sha; return res; };
+  // What GitHub answers once the factory has tagged and published the version.
+  gh.createRelease = async (tag) => { gh.calls.push(['release', tag]); gh.released = { tag_name: tag, published_at: new Date(t0).toISOString() }; };
+  gh.latestRelease = async () => gh.released || null;
+  gh.resolveCommit = async (ref) => (ref === gh.released?.tag_name ? { sha: 'p2' } : null);
+  const stored = { suite: { state: 'pass', sha: 'p1' } };
+  gh.getState = async (name) => stored[name] || null;
+  gh.setState = async (name, value) => { if (value) stored[name] = value; else delete stored[name]; };
+  const at = (t) => createRelay({ gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), now: () => t, log: quiet, sleep: async () => {} });
+  return { gh, at, stored };
+}
+const T615 = Date.parse('2026-11-25T10:13:00Z');
+const tick615 = { kind: 'tick', event: 'schedule', labels: [], fromOwner: false };
+const releaseAt = (at, t) => at(t).handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+
+test('a numbered « Mise en production » on a project behind the factory does not start the sync: the version stays the tip of main (#615)', async () => {
+  const { gh, at, stored } = releasedGh(T615);
+  await releaseAt(at, T615);
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v0.18.0', 'p2']);
+  assert.equal(syncStarted(gh), false, 'no commit of the factory on main right after the tag');
+  assert.equal(stored.sync, undefined, 'a held update is not a failed one: no retry counted, no alert later');
+});
+
+test('the held sync starts once main has moved past the version, or after the hold, never before (#615)', async () => {
+  const H = 3600_000;
+  for (const [what, after, move, expected] of [['one hour later, the version still the tip of main', H, false, false], ['main moved on (a release, a setting saved from the panel)', H, true, true], ['the hold is over', 6 * H + 60_000, false, true]]) {
+    const { gh, at } = releasedGh(T615);
+    await releaseAt(at, T615);
+    gh.calls.length = 0;
+    if (move) gh.branches.main = 'm3';
+    await at(T615 + after).handle(tick615);
+    assert.equal(syncStarted(gh), expected, what);
+  }
+});
+
+test('a « Mise en production » without a version number holds nothing: the sync starts as before (#615)', async () => {
+  const made = versionGh({ body: 'Demandé depuis le tableau de bord.' });
+  made.gh.getContent = async (path) => (path === '.factory/synced.json' ? behind : null);
+  made.gh.latestRelease = async () => null;
+  await askRelease(made.relay);
+  assert.equal(syncStarted(made.gh), true);
+});
+
+// Issue #661: the panel's « Mise en production » known by the hidden marker at the start of its body, its label set by
+// the relay (whose token starts no workflow): no second `labeled` event, no « skipped » Factory run.
+const PROD_MARK = '<!-- factory-production -->';
+const askByMarker = (relay, fromOwner = true) => relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [], fromOwner });
+
+test('a « Mise en production » opened with no label but the marker first is released, and gets its label', async () => {
+  const awaiting = [{ number: 11, title: 'X', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const { gh, relay } = prodGh({ awaiting, branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [], body: `${PROD_MARK}\nDemandé depuis le tableau de bord.\n\nVersion : 1.0.0\n\n- X (#11)` }] });
+  const { action } = await askByMarker(relay);
+  assert.equal(action.type, 'release');
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && c.includes(L.production)), 'label set by the relay');
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'updateRef'), ['updateRef', 'production', 'a2']);
+});
+
+test('the marker after leading spaces counts; the label already there is not added twice', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [L.production], body: `  \n${PROD_MARK}\nDemandé` }] });
+  const { action } = await relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+  assert.equal(action.type, 'release');
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && c.includes(L.production)));
+  const spaced = prodGh({ branches: { main: 'a2', production: 'a2' }, issues: [{ number: 50, labels: [], body: `  \n${PROD_MARK}\nDemandé` }] });
+  assert.equal((await askByMarker(spaced.relay)).action.type, 'release');
+});
+
+test('the marker quoted in the middle of a request, or a request from someone else, starts no release', async () => {
+  const awaiting = [{ number: 11, title: 'X', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const middle = prodGh({ awaiting, branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [], body: `Le bouton écrit ${PROD_MARK} dans la demande.` }] });
+  const quoted = await askByMarker(middle.relay);
+  assert.notEqual(quoted.action.type, 'release');
+  assert.ok(!middle.gh.calls.some((c) => c[0] === 'updateRef' || (c[0] === 'add' && c.includes(L.production))));
+  const other = prodGh({ awaiting, branches: { main: 'a2', production: 'm0' }, issues: [{ number: 50, labels: [], body: `${PROD_MARK}\nDemandé` }] });
+  const stranger = await askByMarker(other.relay, false);
+  assert.equal(stranger.action.type, 'ignore');
+  assert.ok(!other.gh.calls.some((c) => c[0] === 'updateRef' || (c[0] === 'add' && c.includes(L.production))));
+});
+
+// Issue #732: the framing form puts its label for any author. Only the owner's (or the factory's) framing card holds
+// the automatic cards back; an outsider's issue with that label changes nothing.
+const outsiderFraming = { number: 2, labels: [L.project], user: { login: 'stranger' }, author_association: 'NONE' };
+test('an outsider\'s issue labelled as framing does not hold back the stack, delivery and version tag cards', async () => {
+  const worlds = {
+    stack: stackWorld({ issues: [outsiderFraming] }).gh,
+    delivery: deliveryWorld({ issues: [outsiderFraming] }).gh,
+  };
+  for (const [name, gh] of Object.entries(worlds)) {
+    await guardTick(gh, []);
+    assert.ok(gh.calls.some((c) => c[0] === 'create'), name);
+  }
+  const tag = tagWorld({ html: '<html></html>', issues: [outsiderFraming] });
+  await tag.tick();
+  assert.ok(tag.gh.calls.some((c) => c[0] === 'create'), 'version tag');
+  // The owner's own framing card still holds them.
+  const mine = { ...outsiderFraming, user: { login: 'r' }, author_association: 'OWNER' };
+  const held = stackWorld({ issues: [mine] }).gh;
+  await guardTick(held, []);
+  assert.ok(!held.calls.some((c) => c[0] === 'create'), 'owner framing');
 });

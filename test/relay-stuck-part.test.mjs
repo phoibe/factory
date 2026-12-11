@@ -1,0 +1,86 @@
+// Issue #792, final review: the stuck-card detector part (scripts/relay/stuck.mjs) driven alone with a fake GitHub.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { stuckPart } from '../scripts/relay/stuck.mjs';
+import { L } from '../scripts/lib/labels.mjs';
+import { STUCK_STATE } from '../scripts/lib/stuck.mjs';
+
+const T0 = Date.parse('2026-12-11T10:00:00Z');
+const MIN = 60_000;
+const owned = { user: { login: 'own' }, author_association: 'OWNER' };
+
+function part({ gh, fetchImpl = async () => ({ ok: true }), extra = {}, env = {} }) {
+  const clock = { t: T0 };
+  const states = {};
+  const base = {
+    getState: async (k) => states[k] ?? null, setState: async (k, v) => { if (v) states[k] = structuredClone(v); else delete states[k]; },
+    listOpenIssues: async () => [], listPulls: async () => [], listComments: async () => [],
+    openRuns: async () => [], runJobs: async () => [], commitJobs: async () => [], listEvents: async () => [],
+  };
+  const ctx = { gh: { ...base, ...gh }, repo: 'own/app', env, now: () => clock.t, log: () => {}, fetchImpl, sleep: async () => {}, fromFork: () => false, lockStart: async () => null, ...extra };
+  return { p: stuckPart(ctx), clock, states };
+}
+
+test('a red card whose alert could not be sent is alerted at a later heartbeat, once', async () => {
+  const issue = { number: 7, labels: [{ name: L.bug }], ...owned, comments: 0, html_url: 'x' };
+  const pr = { number: 8, labels: [{ name: L.checks }], ...owned, body: 'Closes #7', head: { sha: 'abc', ref: 'claude/issue-7' }, comments: 0 };
+  let calls = 0;
+  let sent = 0;
+  const fetchImpl = async () => { calls += 1; if (calls === 1) throw new Error('ntfy down'); sent += 1; return { ok: true }; };
+  const { p, clock, states } = part({ gh: { listOpenIssues: async () => [issue], listPulls: async () => [pr], getCommit: async () => ({ committer: { date: '2026-12-11T08:00:00Z' } }) }, fetchImpl, env: { NTFY_TOPIC: 'topic' } });
+  for (let i = 0; i < 30; i += 1) { await p.watchStuck('own'); clock.t += 5 * MIN; }
+  assert.equal(states[STUCK_STATE]['7'].red, true);
+  assert.equal(states[STUCK_STATE]['7'].told, true);
+  assert.equal(sent, 1);
+});
+
+async function ownerSpokeLast(withStranger) {
+  const comments = [{ ...owned, body: 'Voici ma réponse', created_at: new Date(T0).toISOString() }];
+  const issue = { number: 7, labels: [{ name: L.bug }, { name: L.blocked }], ...owned, get comments() { return comments.length; }, html_url: 'x' };
+  const replays = [];
+  const { p, clock, states } = part({
+    gh: { listOpenIssues: async () => [issue], listComments: async () => comments.map((c) => ({ ...c })) },
+    extra: { handle: async () => { replays.push(clock.t); } },
+  });
+  for (let i = 0; i < 12 * 6; i += 1) {
+    if (withStranger && i % 10 === 9) comments.push({ user: { login: 'stranger' }, author_association: 'NONE', body: '+1', created_at: new Date(clock.t).toISOString() });
+    await p.watchStuck('own');
+    clock.t += 5 * MIN;
+  }
+  return { replays: replays.length, red: Boolean(states[STUCK_STATE]?.['7']?.red) };
+}
+
+test('an outsider\'s comments never move a card: the owner\'s unanswered message is replayed all the same', async () => {
+  const alone = await ownerSpokeLast(false);
+  assert.deepEqual(alone, { replays: 1, red: true });
+  assert.deepEqual(await ownerSpokeLast(true), alone);
+});
+
+test('« réessaie » on a merged card that stayed red redoes the merge repair, never a new build', async () => {
+  const issue = { number: 7, labels: [{ name: L.bug }, { name: L.building }], ...owned, comments: 0, body: '' };
+  const merged = { number: 8, labels: [], body: 'Closes #7', merged_at: '2026-12-11T07:00:00Z', head: { sha: 'abc', ref: 'claude/issue-7' }, user: { login: 'claude[bot]' }, author_association: 'NONE' };
+  const did = [];
+  let down = true; // GitHub fails the merge's end through the heartbeats, then answers
+  const { p, clock, states } = part({
+    gh: { listOpenIssues: async () => [issue], listClosedPulls: async () => [merged], removeLabel: async () => {}, comment: async () => {} },
+    extra: {
+      handle: async () => did.push('replay'),
+      closeMerged: async () => { did.push('closeMerged'); if (down) throw Object.assign(new Error('GitHub 502 Bad Gateway'), { githubDown: true }); },
+      launch: async (a) => { did.push(`launch ${a.stage}`); return true; },
+    },
+  });
+  for (let i = 0; i < 20; i += 1) { await p.watchStuck('own', [merged]); clock.t += 5 * MIN; }
+  assert.equal(states[STUCK_STATE]['7'].red, true);
+  did.length = 0;
+  down = false;
+  assert.equal(await p.stuckRetry(7, 'own'), true);
+  assert.deepEqual(did, ['closeMerged']);
+});
+
+test('« réessaie » on a card not red (only repaired a moment ago) goes the usual way', async () => {
+  const issue = { number: 7, labels: [{ name: L.bug }, { name: L.building }], ...owned, comments: 0, body: '' };
+  const { p, clock, states } = part({ gh: { listOpenIssues: async () => [issue] }, extra: { launch: async () => true } });
+  for (let i = 0; i < 14; i += 1) { await p.watchStuck('own'); clock.t += 5 * MIN; }
+  assert.ok(states[STUCK_STATE]['7'].repaired && !states[STUCK_STATE]['7'].red);
+  assert.equal(await p.stuckRetry(7, 'own'), false);
+});

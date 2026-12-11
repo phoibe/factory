@@ -1,5 +1,19 @@
 #!/usr/bin/env bash
 # Stand-in for sudo: logs, drops its own options, runs the command as the current user.
+# « sudo -n -l -U NAME » lists NAME's rights: it may run commands when $FAKE/sudoers/NAME exists.
+# Like the real one, it clears the runner's registration key from the environment unless asked to keep it
+# (--preserve-env=…), and records in FAKE_AS the account the command runs as (root without -u).
 echo "sudo $*" >> "$FAKE/log"
-while [ $# -gt 0 ]; do case "$1" in -u) shift 2 ;; -*) shift ;; *) break ;; esac; done
+user="" list="" listed="" keep=""
+while [ $# -gt 0 ]; do case "$1" in -u) user=$2; shift 2 ;; -U) listed=$2; shift 2 ;; -l) list=1; shift ;; --preserve-env=*) keep=",${1#*=},"; shift ;; -*) shift ;; *) break ;; esac; done
+if [ -n "$list" ]; then
+  if [ -e "$FAKE/sudoers/$listed" ]; then printf 'User %s may run the following commands on devbox:\n    (ALL) ALL\n' "$listed"
+  else printf 'User %s is not allowed to run sudo on devbox.\n' "$listed"; fi
+  exit 0
+fi
+for v in ACTIONS_RUNNER_INPUT_TOKEN RUNNER_ALLOW_RUNASROOT; do [[ "$keep" == *",$v,"* ]] || unset "$v"; done
+export FAKE_AS=${user:-root}
+. "${0%/*}/key-access.bash"
+note_token_holder
+if keys_closed_to "$user" "$@"; then exit 1; fi
 exec "$@"

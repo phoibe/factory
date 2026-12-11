@@ -34,11 +34,20 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|mcp__github__.*",
+        "matcher": "Bash|WebFetch|mcp__.*",
         "hooks": [
           {
             "type": "command",
             "command": "for d in \"$CLAUDE_PROJECT_DIR\" \"$CLAUDE_PROJECT_DIR\"/*; do if [ -f \"$d/.factory/scripts/gate.mjs\" ]; then exec node \"$d/.factory/scripts/gate.mjs\"; fi; done; exit 0"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for d in \"$CLAUDE_PROJECT_DIR\" \"$CLAUDE_PROJECT_DIR\"/*; do if [ -f \"$d/.factory/scripts/journal.mjs\" ]; then exec node \"$d/.factory/scripts/journal.mjs\"; fi; done; exit 0"
           }
         ]
       }
@@ -52,6 +61,37 @@
           }
         ]
       }
+    ],
+    "StopFailure": [
+      {
+        "matcher": "rate_limit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for d in \"$CLAUDE_PROJECT_DIR\" \"$CLAUDE_PROJECT_DIR\"/*; do if [ -f \"$d/.factory/scripts/plan-limit.mjs\" ]; then exec node \"$d/.factory/scripts/plan-limit.mjs\"; fi; done; exit 0"
+          }
+        ]
+      }
     ]
+  },
+  "enabledPlugins": {
+    "superpowers@synced": false
+  },
+  "skillOverrides": {
+    "anthropic-skills:artifact-emulator": "off",
+    "anthropic-skills:built-in-browser": "off",
+    "anthropic-skills:chrome-browser": "off",
+    "anthropic-skills:computer-use": "off",
+    "anthropic-skills:deep-research": "off",
+    "anthropic-skills:docs": "off",
+    "anthropic-skills:docx": "off",
+    "anthropic-skills:google-workspace": "off",
+    "anthropic-skills:grilling": "off",
+    "anthropic-skills:import-memory": "off",
+    "anthropic-skills:morning": "off",
+    "anthropic-skills:pdf": "off",
+    "anthropic-skills:pptx": "off",
+    "anthropic-skills:skill-creator": "off",
+    "anthropic-skills:xlsx": "off"
   }
 }

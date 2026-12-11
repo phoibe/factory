@@ -1,30 +1,25 @@
 # Étape : spec
 
-But : une spec fonctionnelle que le propriétaire valide (porte 1).
-
-1. Relis l'issue, tout le grilling et ses remarques éventuelles sur une version précédente de la spec.
-2. Charge le skill `to-spec` s'il est installé et rédige la spec **en français**, orientée utilisateur :
-   - ce que la feature permet, en une phrase ;
-   - les parcours, écran par écran, en langage simple ;
-   - les règles et cas limites décidés ;
-   - ce qui est hors périmètre ;
-   - les critères d'acceptation, sous forme de vérifications qu'il pourra faire lui-même sur la preview.
-   Si les questions ont produit des documents (voir `.factory/stages/docs.md`), ajoute la phrase de résumé en français.
-3. Publie-la en commentaire, qui commence par `<!-- factory-agent -->` puis `<!-- factory-spec -->` et un
-   titre `## Spec (version N)`. Une nouvelle version remplace l'ancienne : ne modifie pas les anciens commentaires.
-4. **Faut-il la faire valider ?** Oui si l'étape « validation de chaque spec » est active (voir AGENT.md).
-   Sinon, oui seulement si la spec est **sensible** : elle peut faire perdre ou effacer des données, touche à
-   l'argent, à la sécurité, aux comptes ou au partage de données personnelles, change la vision ou le design
-   validés, ou repose sur une hypothèse importante que le grilling n'a pas confirmée.
-   - **À valider** : termine par « Répondez « go » pour lancer la construction, ou dites-moi ce qu'il faut
-     changer. » (et, si la validation est désactivée, dis en une phrase pourquoi tu demandes quand même).
-   - **Pas à valider** : termine par « Je lance la construction sans attendre votre validation (réglage du
-     projet). Si quelque chose ne va pas, écrivez-le ici : j'en tiendrai compte. »
-4 bis. **Feature trop grosse pour une seule construction ?** (plusieurs écrans indépendants, ou plus d'une demi-journée
-   de travail selon toi) : découpe-la avec le skill `to-tickets` s'il est installé, en tranches qui se livrent et se
-   testent chacune seule. Cette issue garde la première tranche (la spec ne décrit qu'elle, avec une ligne « Ensuite : »
-   qui liste les autres). Ouvre une issue par autre tranche (voir « Ouvrir une issue » dans AGENT.md, avec `factory:kept` :
-   elles viennent de sa demande), dont la description contient sa partie de la spec, `Découpée de #<n>.` et le marqueur
-   `<!-- factory-split -->` ; elles partiront en parallèle quand une place se libère.
-5. Labels de l'issue : retire `factory:grilling`, ajoute `factory:spec-review`, et aussi `factory:auto-go`
-   si la spec n'est pas à valider : la construction démarrera dès la fin de ce run.
+1. Relis l'issue, les questions, ses réponses et ses remarques : tu écris la spec toi-même (sans estimation : « Taille d'abord » de `grilling.md`).
+2. Si `to-spec` est installé (le dossier `.claude/skills/to-spec/` existe), lis `.claude/skills/to-spec/SKILL.md` (outil Read ; jamais
+   avec l'outil Skill, réservé au lancement à la main, qui te le refuserait, issue #622) et suis sa méthode : aucune nouvelle question,
+   la synthèse de ce qui est connu, avec les mots du glossaire ; laisse de côté ce qu'il dit de vérifier avec l'utilisateur, de
+   publier et de poser un label. En français, orientée utilisateur : une ligne `**En une phrase** :` ; `### Ce que j'ai décidé pour
+   vous` (une ligne par évidence non posée en question) ; puis **spec courte** (mode Préciser : « Ce qui change » et « Comment
+   vérifier ») ou **résumé complet** (mode Explorer : parcours écran par écran, règles et cas limites, hors périmètre, critères
+   d'acceptation vérifiables sur la preview). La phrase de résumé des documents (`docs.md`) s'il y en a.
+3. Publie-la : `<!-- factory-agent -->`, `<!-- factory-spec -->`, le titre `## Spec (version N)`, et juste avant la signature la ligne
+   `<!-- factory-round -->`. Une nouvelle version remplace l'ancienne ; ne modifie pas les anciens commentaires.
+4. **À valider ?** Mode Explorer : oui, le résumé attend son « go ». Mode Préciser : non, sauf si l'étape « validation de chaque spec »
+   est active (la spec courte attend alors son « go »). Une demande **sensible** (elle peut faire perdre ou effacer des données, touche à
+   l'argent, à la sécurité, aux comptes ou au partage de données personnelles, ou change la vision ou le design validés) part aussi
+   sans validation en mode Préciser : la spec propose d'explorer en une ligne. **Demande déjà décidée** (`<!-- factory-decided -->`) :
+   pas de questions, jamais à valider, même si « validation de chaque spec » est active ; pose `factory:auto-go`.
+   - **À valider** : termine par « Répondez « go » pour lancer la construction, ou dites-moi ce qu'il faut changer. »
+   - **Pas à valider** : « Je lance la construction sans attendre votre validation. Si quelque chose ne va pas, écrivez-le ici. »
+4 bis. **Trop grosse pour une seule construction ?** (plusieurs écrans indépendants, plus d'une demi-journée) : découpe-la en tranches
+   qui se livrent seules. Si `to-tickets` est installé, lis `.claude/skills/to-tickets/SKILL.md` (outil Read ; jamais avec l'outil Skill,
+   qui le refuserait, issue #622) et suis sa partie « 3. Draft vertical slices », sans ses questions ni sa publication. Cette issue
+   garde la première tranche (une ligne « Ensuite : » liste les autres) ; ouvre une issue par autre tranche, titre et texte
+   en français (« Ouvrir une issue » dans AGENT.md, avec `factory:kept`), avec sa partie de la spec, `Découpée de #<n>.` et `<!-- factory-split -->`.
+5. Labels : retire `factory:grilling`, ajoute `factory:spec-review`, et `factory:auto-go` si la spec n'est pas à valider (construction à la fin du run).

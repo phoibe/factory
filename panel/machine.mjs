@@ -1,8 +1,43 @@
+import { fromBase64 } from './lib.mjs';
+
+// ---- The factory's runner files (settings.json, status.json on its factory-runners branch) ---------------------------
+// `api(url, init)` is the panel's GitHub call. Never from the browser's cache: GitHub lets it keep `contents` 60 s and
+// the PUT (no `?ref=`) does not invalidate this GET, so an old sha would fail the next save (review #556).
+// `unreadable` is true when the answer is anything but the file or a 404, or when the file is not valid JSON (the
+// general page must not overwrite it then).
+export async function readRunnersFile(api, path) {
+  try {
+    const f = await api(`/repos/phoibe/factory/contents/${path}?ref=factory-runners`, { cache: 'no-store' });
+    if (!f?.content) return { json: null, sha: null, unreadable: false };
+    try { return { json: JSON.parse(fromBase64(f.content)), sha: f.sha, unreadable: false }; } catch { return { json: null, sha: f.sha, unreadable: true }; }
+  } catch (e) {
+    return { json: null, sha: null, unreadable: e?.status !== 404 };
+  }
+}
+
+// The factory-runners branch, created (one README, no parent) when it does not exist yet: the general settings and the
+// « Consommation » page's plan readings are written on it.
+export async function ensureRunnersBranch(api) {
+  if (await api('/repos/phoibe/factory/branches/factory-runners').catch(() => null)) return;
+  const tree = await api('/repos/phoibe/factory/git/trees', { method: 'POST', body: JSON.stringify({ tree: [
+    { path: 'README.md', mode: '100644', type: 'blob', content: 'Réglage général et état du serveur de dev, écrits par la factory et le panneau. Ne pas fusionner.\n' },
+  ] }) });
+  const commit = await api('/repos/phoibe/factory/git/commits', { method: 'POST', body: JSON.stringify({ message: 'chore(factory): dev server branch', tree: tree.sha, parents: [] }) });
+  await api('/repos/phoibe/factory/git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/factory-runners', sha: commit.sha }) }).catch((e) => { if (e.status !== 422) throw e; });
+}
+
+// ---- A « projet à sécuriser » (issue #734) ------------------------------------------------------------------------------
+// A private project the dev server serves without its key runners: the owner reruns the install command on the server.
+export const SECURE_TEXT = "À sécuriser : relancez la commande d'installation sur le serveur";
+// Same command as dev_server_reminder in scripts/factory.sh.
+export const installCommand = (fullName) => `bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) ${fullName}`;
+
 // The « Machine des tâches » line of the settings (issue #271), from the dev server check's status file.
 // `hash`: the project's key in that file (repoKey); `project`: its own setting, `default` follows `general`.
-export function machineLine({ status, hash, isPrivate, general, project }) {
+// `created`: the repository's creation date; `now`: for tests (issue #504).
+export function machineLine({ status, hash, isPrivate, general, project, created = null, now = Date.now() }) {
   if (!isPrivate) return { text: 'Projet public : ses tâches tournent toujours sur les machines GitHub, gratuites pour lui.', tone: 'muted' };
-  const wanted = project === 'default' ? general : project;
+  const wanted = wantedMachine(project, general);
   if (wanted === 'github') return { text: 'Ses tâches tournent sur les machines GitHub, comme demandé.', tone: 'muted' };
   if (!status) return { text: 'Serveur de dev : pas encore vérifié, machines GitHub en attendant.', tone: 'muted' };
   const entry = status.projects?.[hash];
@@ -11,9 +46,15 @@ export function machineLine({ status, hash, isPrivate, general, project }) {
     return { text: "Serveur de dev : clé d'accès manquante (expirée ou refusée). Plus de secours automatique sur les machines GitHub : renouvelez la clé.", tone: 'warn' };
   }
   if (status.key !== 'ok') return { text: "Serveur de dev : clé d'accès manquante. Les tâches tournent sur les machines GitHub.", tone: 'warn' };
+  if (!entry && missedBy(status, created, now)) return { text: `Ce projet ${NOT_SEEN}`, tone: 'warn', keys: true };
+  // Issue #734: on the server without its key runners, whether the server is on or off.
+  if (entry?.toSecure === true) return { text: SECURE_TEXT, tone: 'warn', secure: true };
   if (entry?.error) return { text: "Serveur de dev : la bascule n'a pas pu se faire, nouvel essai au prochain contrôle (15 minutes au plus).", tone: 'warn' };
   const reason = entry?.reason;
-  if (reason === 'online') return { text: 'Serveur de dev : en ligne.', tone: 'ok' };
+  const { free, cleanup } = diskOf(status, now);
+  const space = freeText(free);
+  if (reason === 'online') return { text: withCleanup(`Serveur de dev : en ligne, ${space}.`, cleanup), tone: 'ok' };
+  if (reason === 'full') return { text: withCleanup(`Serveur de dev presque plein : ${space}, GitHub en secours.`, cleanup), tone: 'warn' };
   if (reason === 'offline') return { text: 'Serveur de dev : hors ligne, GitHub en secours.', tone: 'warn' };
   return { text: 'Serveur de dev : réglage pris en compte au prochain contrôle, dans 15 minutes au plus.', tone: 'muted' };
 }
@@ -23,4 +64,88 @@ export function machineLine({ status, hash, isPrivate, general, project }) {
 export async function repoKey(fullName) {
   const bytes = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(fullName).toLowerCase()));
   return [...new Uint8Array(bytes)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ---- A private project the dev server's key does not see (issue #504) ------------------------------------------------
+// The check only sees the projects ticked in the « factory runners » key: a forgotten one is simply absent from its
+// status file, and its jobs keep running on GitHub's paid machines. Only the panel, which sees every project, can tell.
+// GitHub cannot link to one token: the list of the owner's tokens, where they click « factory runners ».
+export const RUNNER_KEYS_URL = 'https://github.com/settings/personal-access-tokens';
+export const RUNNER_KEYS_HELP = 'Cliquez sur factory runners, cochez le projet, puis enregistrez.';
+const NOT_SEEN = "n'est pas vu par le serveur de dev : ses tâches consomment vos minutes GitHub.";
+// The status file is rewritten at least hourly: an older one means the check itself stopped, whose own alerts speak.
+const FRESH_MS = 2 * 60 * 60_000;
+
+// ---- The dev server's free space (issue #745) ------------------------------------------------------------------------
+// The check writes `disk` = { free, low, full, cleanup } in its status file (free: an integer percentage, or null when
+// unknown; low: under 15 %; full: « presque plein », under 5 % until back above 10 %; cleanup, issue #749: the last
+// automatic cleanup, { at: <ms>, freed: <bytes> } or null). An old status says nothing about it.
+export function diskOf(status, now = Date.now()) {
+  const at = Date.parse(status?.checkedAt);
+  const d = Number.isFinite(at) && now - at < FRESH_MS ? status.disk : null;
+  if (!d) return { free: null, low: false, full: false, cleanup: null };
+  return { free: Number.isFinite(d.free) ? d.free : null, low: d.low === true, full: d.full === true, cleanup: cleanupOf(d.cleanup) };
+}
+
+// Integers only, and a date the browser can write (never « Invalid Date »).
+const cleanupOf = (c) => (c && Number.isInteger(c.at) && Number.isFinite(new Date(c.at).getTime()) && Number.isInteger(c.freed) && c.freed >= 0
+  ? { at: c.at, freed: c.freed } : null);
+
+const freeText = (free) => (free == null ? 'place libre inconnue' : `${free} % de place libre`);
+
+// « Dernier ménage le 9 décembre : 1,2 Go libérés. », or null without a cleanup. The day is the owner's (Paris).
+const GO = 1024 ** 3, MO = 1024 ** 2;
+export function cleanupText(cleanup) {
+  const c = cleanupOf(cleanup);
+  if (!c) return null;
+  const day = new Date(c.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' });
+  if (c.freed === 0) return `Dernier ménage le ${day} : rien à retirer.`;
+  const mo = Math.round(c.freed / MO);
+  // From 1 Go once rounded, so 1023.6 Mo reads « 1,0 Go », never « 1024 Mo ».
+  const size = mo >= 1024 ? `${(c.freed / GO).toFixed(1).replace('.', ',')} Go` : mo < 1 ? 'moins de 1 Mo' : `${mo} Mo`;
+  return `Dernier ménage le ${day} : ${size} libérés.`;
+}
+
+const withCleanup = (text, cleanup) => { const c = cleanupText(cleanup); return c ? `${text} ${c}` : text; };
+
+// The banner above whichever project is open (the server is shared), or null.
+export function diskBanner(status, now = Date.now()) {
+  const { free, low, full, cleanup } = diskOf(status, now);
+  if (full) return withCleanup(`Serveur de dev presque plein : ${freeText(free)}. Les tâches passent sur les machines GitHub.`, cleanup);
+  if (low && free != null) return withCleanup(`Serveur de dev : ${freeText(free)}.`, cleanup);
+  return null;
+}
+
+// The line on a card at the checks of a project the check sent to GitHub's machines because the server is almost full.
+export const CARD_FULL = 'serveur de dev presque plein : contrôles sur les machines GitHub';
+export function diskCardNote(status, hash, now = Date.now()) {
+  const at = Date.parse(status?.checkedAt);
+  if (!Number.isFinite(at) || now - at >= FRESH_MS) return null;
+  return status.projects?.[hash]?.reason === 'full' ? CARD_FULL : null;
+}
+
+// Like the check's decideMachine: an unknown value (a typo) follows the general setting.
+const wantedMachine = (project, general) => (project === 'github' || project === 'dev-server' ? project : general);
+
+// True when a recent check, made with a working key after the project was created, did not list it.
+function missedBy(status, created, now) {
+  if (!status || status.key !== 'ok' || !status.checkedAt || !created) return false;
+  const at = Date.parse(status.checkedAt), born = Date.parse(created);
+  return Number.isFinite(at) && Number.isFinite(born) && now - at < FRESH_MS && at > born;
+}
+
+// `projects`: [{ name, hash, isPrivate, created, project }] (`project`: its own machine setting, `default` follows
+// `general`). Returns the names of the private projects meant for the dev server that the last check did not see.
+export function forgottenProjects({ status, general, projects, now = Date.now() }) {
+  return (projects || []).filter((p) => {
+    if (!p.isPrivate) return false;
+    return wantedMachine(p.project, general) !== 'github' && !status?.projects?.[p.hash] && missedBy(status, p.created, now);
+  }).map((p) => p.name);
+}
+
+// One banner for every forgotten project.
+export function runnerAlertText(names) {
+  if (names.length === 1) return `${names[0]} ${NOT_SEEN}`;
+  const list = `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`;
+  return `${list} ne sont pas vus par le serveur de dev : leurs tâches consomment vos minutes GitHub.`;
 }

@@ -2,21 +2,34 @@
 export const RUNNERS = ['claude-cloud', 'github-actions'];
 // The machine of the project's factory jobs (issue #271): `default` follows the general setting of the factory.
 export const PROJECT_MACHINES = ['default', 'dev-server', 'github'];
-// When a validated change goes live (issue #294): at once, or when the owner presses « Mise en production », or
-// outside the factory (`external`: a merge deploys nothing, the owner does it his own way, as on Pulsar Wheel).
-export const PRODUCTION_MODES = ['auto', 'approval', 'external'];
+// When a validated change goes live (issue #294, simplified by #790): at once, or when the owner presses « Mise en
+// production » (a version number, a green full suite on that exact commit, a tag on main). Everything lands on main.
+export const PRODUCTION_MODES = ['auto', 'approval'];
 
-// On « Sur mon accord », validated changes are merged into this branch; « Mise en production » merges it into the
-// default branch, which the host publishes as usual (nothing to set up there).
-export const PREPROD_BRANCH = 'preprod';
-// The branch the factory merges into and the agent starts from.
-export const workBranch = (mode, defaultBranch = 'main') => (mode === 'approval' ? PREPROD_BRANCH : defaultBranch);
-
-// The mode in force. A project that never chose one follows its stack sheet (STACK.md, « Mise en production »):
-// « Manuelle » means external, anything else automatic. `delivery` is what panel/stack.mjs deliveryOf() read, or null.
+// The mode in force. A sensitive project (money, orders, personal data, secrets) is always on approval. The former
+// « Externe » mode, and a project that never chose one but whose stack sheet says « Manuelle », are on approval too.
 export function effectiveProduction(config, delivery) {
+  if (config?.sensitive === true) return 'approval';
+  if (config?.production === 'external') return 'approval';
   if (PRODUCTION_MODES.includes(config?.production)) return config.production;
-  return delivery?.mode === 'manual' ? 'external' : 'auto';
+  return delivery?.mode === 'manual' ? 'approval' : 'auto';
+}
+
+// The project's three commands (issue #790): « Contrôles rapides » on every PR (in place of typecheck, lint, test and
+// build), « Suite complète » before a release or on demand, and « Déployer la version X », which gets the number.
+export const COMMANDS = ['quick', 'full', 'deploy'];
+export function parseCommands(input, warnings = []) {
+  if (input === undefined) return {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) { warnings.push('commands invalide (un objet est attendu), ignoré'); return {}; }
+  const out = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (!COMMANDS.includes(k)) { warnings.push(`commande inconnue « ${String(k).slice(0, 40)} », ignorée`); continue; }
+    const command = typeof v === 'string' ? v.trim() : null;
+    if (command === '') continue;
+    if (!command || command.length > 500 || /[\r\n]/.test(command)) { warnings.push(`commande ${k} invalide, ignorée`); continue; }
+    out[k] = command;
+  }
+  return out;
 }
 
 const isPosInt = (v) => Number.isInteger(v) && v >= 1;
@@ -60,6 +73,7 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
     autoPick: DEFAULTS.autoPick === true,
     maxQuestions: DEFAULTS.maxQuestions,
     checksMinutes: DEFAULTS.checksMinutes ?? 30,
+    reserveMachine: DEFAULTS.reserveMachine !== false,
     stack: typeof input.stack === 'string' && input.stack.trim() ? input.stack : DEFAULTS.stack,
     stages: boolMap(DEFAULTS.stages, input.stages),
     review: { maxLoops: DEFAULTS.review.maxLoops },
@@ -79,12 +93,16 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
     if (PROJECT_MACHINES.includes(input.machine)) config.machine = input.machine;
     else warnings.push(`machine "${input.machine}" inconnue, réglage général utilisé`);
   }
+  config.sensitive = input.sensitive === true;
   if (input.production !== undefined) {
-    if (PRODUCTION_MODES.includes(input.production)) config.production = input.production;
+    if (input.production === 'external') config.production = 'approval';
+    else if (PRODUCTION_MODES.includes(input.production)) config.production = input.production;
     else warnings.push(`production "${input.production}" inconnu, mise en production automatique`);
   }
   const extra = parseExtraChecks(input.extraChecks, warnings);
   if (extra.length) config.extraChecks = extra;
+  const commands = parseCommands(input.commands, warnings);
+  if (Object.keys(commands).length) config.commands = commands;
   if (input.maxParallel !== undefined) {
     if (isPosInt(input.maxParallel)) config.maxParallel = input.maxParallel;
     else warnings.push(`maxParallel invalide (${JSON.stringify(input.maxParallel)}), ${DEFAULTS.maxParallel} utilisé`);
@@ -102,6 +120,11 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
   if (input.checksMinutes !== undefined) {
     if (isPosInt(input.checksMinutes) && input.checksMinutes >= CHECKS_MINUTES[0] && input.checksMinutes <= CHECKS_MINUTES[1]) config.checksMinutes = input.checksMinutes;
     else warnings.push(`checksMinutes invalide (${JSON.stringify(input.checksMinutes)}), ${config.checksMinutes} utilisé`);
+  }
+  // On the dev server, a checks pass reserves the machine for its whole length, one pass at a time (issue #740).
+  if (input.reserveMachine !== undefined) {
+    if (typeof input.reserveMachine === 'boolean') config.reserveMachine = input.reserveMachine;
+    else warnings.push(`reserveMachine invalide (${JSON.stringify(input.reserveMachine)}), ${config.reserveMachine ? 'activé' : 'désactivé'}`);
   }
   const loops = input.review?.maxLoops;
   if (loops !== undefined) {

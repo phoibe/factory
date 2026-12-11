@@ -1,5 +1,7 @@
 // Turns the agent's journal (.factory/journal/*.jsonl, written by a Claude Code hook) into the
 // « Fabrication » section of a PR: which skills each run really loaded, the TDD proof, and alerts.
+import { MERGE_GUARD_MAX } from './merge-guard.mjs';
+
 export const FABRICATION_MARKER = '<!-- factory-fabrication -->';
 
 const UI_FILE = /\.(tsx|jsx|vue|svelte|astro|html|css|scss)$/;
@@ -29,6 +31,14 @@ export const smallChange = (files) => files
   .map((f) => (typeof f === 'string' ? f : f.filename))
   .filter((f) => !NOT_SOURCE.test(f) && !TEST_FILE.test(f)).length <= SMALL_FILES;
 
+// Issue #679: the agent declares whether the request is a « petite retouche » (no design critique) or needs the
+// « critique » (node .factory/scripts/design-scope.mjs). The latest declaration of the whole PR wins.
+const DESIGN_SCOPES = ['retouche', 'critique'];
+export function designScope(runs) {
+  const latest = runs.map((r) => r.design).filter(Boolean).sort((a, b) => String(a.t).localeCompare(String(b.t))).at(-1);
+  return latest ? latest.scope : null;
+}
+
 export function parseJournal(files) {
   const runs = [];
   for (const text of files) {
@@ -36,10 +46,17 @@ export function parseJournal(files) {
     for (const line of String(text).split('\n')) {
       let e;
       try { e = JSON.parse(line); } catch { continue; }
-      if (e.kind === 'run' || !run) { run = { stage: e.kind === 'run' ? e.stage : null, t: e.t, skills: [], tests: [], agents: [] }; runs.push(run); }
+      if (e.kind === 'run' || !run) {
+        const isRun = e.kind === 'run';
+        run = { stage: isRun ? e.stage : null, t: e.t, issue: isRun ? e.issue ?? null : null, design: null, skills: [], tests: [], agents: [], shots: [], guards: [] };
+        runs.push(run);
+      }
       if (e.kind === 'skill') run.skills.push(e.name);
       if (e.kind === 'test') run.tests.push(e);
       if (e.kind === 'agent') run.agents.push(e);
+      if (e.kind === 'design' && DESIGN_SCOPES.includes(e.scope)) run.design = { scope: e.scope, t: e.t };
+      if (e.kind === 'shots') run.shots.push(e);
+      if (e.kind === 'merge-guard') run.guards.push(e);
     }
   }
   return runs.sort((a, b) => String(a.t).localeCompare(String(b.t)));
@@ -53,7 +70,7 @@ export const redThenGreen = (run) => {
 };
 
 // What each stage must show, given the stages the owner turned on.
-export function expectations(stage, stages, ui, { small = false } = {}) {
+export function expectations(stage, stages, ui, { small = false, retouche = false } = {}) {
   const on = (k) => stages[k] !== false;
   const out = [];
   if (stage === 'build') {
@@ -63,29 +80,31 @@ export function expectations(stage, stages, ui, { small = false } = {}) {
   if (stage === 'bugfix') out.push({ skill: 'systematic-debugging', label: 'recherche de la cause', tdd: true });
   // The general review is asked for explicitly: both passes are expected whatever the stage toggles.
   if (stage === 'audit') return [{ skill: 'impeccable', label: 'passe design' }, { skill: 'requesting-code-review', label: 'revue de code' }];
+  // « Amélioration UI » (issue #462): the design rounds are the whole run.
+  if (stage === 'ui-polish') return [{ skill: 'impeccable', label: 'passe design' }];
   if (['build', 'bugfix', 'foundation'].includes(stage)) {
     if (on('review')) out.push({ skill: 'requesting-code-review', label: 'revue de code' });
-    if (on('designPass') && ui) out.push({ skill: 'impeccable', label: 'passe design' });
+    if (on('designPass') && ui && !retouche) out.push({ skill: 'impeccable', label: 'passe design' });
   }
   return out;
 }
 
-// Steps another run can still do after the fact (a plan or a red test written afterwards proves nothing).
-export const CATCH_UP = ['requesting-code-review', 'impeccable'];
-
-// What the whole PR is missing: a skill counts when any run of the PR used it (a catch-up run fills the gap).
+// What the whole PR is missing: a skill counts when any run of the PR used it (a later run may fill the gap).
 export function missingSkills(runs, { stages = {}, ui = false, small = false } = {}) {
   const out = [];
+  const retouche = designScope(runs) === 'retouche';
   for (const run of runs) {
-    for (const exp of expectations(run.stage, stages, ui, { small })) {
+    for (const exp of expectations(run.stage, stages, ui, { small, retouche })) {
       if (!runs.some((r) => used(r, exp.skill)) && !out.some((o) => o.skill === exp.skill)) out.push({ ...exp, stage: run.stage });
     }
   }
   return out;
 }
 
-// Sub-agents: which model each one ran on (the grid « Modèle et effort des sous-agents » of AGENT.md).
-const FAMILIES = ['Haiku', 'Sonnet', 'Opus'];
+// Sub-agents: which model each one ran on (the table « Modèles par rôle » of AGENT.md; any family of the catalog is valid).
+// The display names of MODEL_FAMILIES (scripts/lib/models.mjs), smallest first. Copied, not imported: the sync ships
+// this script alone into each project's .factory/scripts/, without scripts/lib. test/fabrication.test.mjs keeps both equal.
+export const FAMILIES = ['Haiku', 'Sonnet', 'Opus', 'Fable'];
 export function modelFamily(model) {
   if (!model) return null;
   return FAMILIES.find((f) => String(model).toLowerCase().includes(f.toLowerCase())) || String(model);
@@ -112,13 +131,46 @@ export function agentsLine(runs) {
   return `**Sous-agents** : ${parts.join(', ')}`;
 }
 
+// Issue #381: the route a build followed, read from the journal (never from the size the agent declared): a written plan
+// is the route of a grosse demande, no plan on a small change the one of a petite demande. A bigger change without a
+// plan claims nothing more (the plan alert says it).
+export function routeLine(runs, { small = false } = {}) {
+  if (!runs.some((r) => r.stage === 'build')) return null;
+  if (runs.some((r) => used(r, 'writing-plans'))) return '**Parcours** : grosse demande, avec un plan écrit';
+  if (small) return '**Parcours** : petite demande, sans plan';
+  return '**Parcours** : sans plan écrit';
+}
+
+// Issue #788: the request's entry in the project's changelog. Expected only where the project keeps a CHANGELOG
+// (`readFile(path)` reads a file of the project, null when it does not exist); written in the CHANGELOG itself or as an
+// entry file of a changelog.d folder beside it.
+const CHANGELOGS = ['CHANGELOG.md', 'docs/CHANGELOG.md'];
+const CHANGELOG_ENTRY = /^(docs\/)?changelog\.d\/[^/]+\.md$/;
+export const changelogExpected = (readFile) => CHANGELOGS.some((f) => typeof readFile(f) === 'string');
+export const changelogDone = (files) => files.map((f) => (typeof f === 'string' ? f : f.filename))
+  .some((f) => CHANGELOGS.includes(f) || CHANGELOG_ENTRY.test(f));
+
 const STAGE_NAMES = {
   build: 'Construction', bugfix: 'Correction du bug', foundation: 'Fondations', 'fix-checks': 'Correction des contrôles',
   'visual-fix': 'Retouche visuelle', 'acceptance-fix': 'Correction après recette', 'update-branch': 'Mise à jour de la branche',
-  'skills-fix': 'Rattrapage des étapes', audit: 'Review générale', stack: 'Fiche stack technique',
+  audit: 'Review générale', 'ui-polish': 'Amélioration UI', stack: 'Fiche stack technique',
+  hunt: 'Chasse aux erreurs répétées',
 };
 
-export function summarize(runs, { stages = {}, ui = false, small = false } = {}) {
+// Issue #731: the merge guard's refusals (one journal entry each). Its files, de-duplicated, at most 10 shown.
+const guardFiles = (guards) => {
+  const files = [...new Set(guards.flatMap((g) => (Array.isArray(g.files) ? g.files : [])))];
+  return files.length > 10 ? `${files.slice(0, 10).join(', ')}, … et ${files.length - 10} autres` : files.join(', ');
+};
+const filesNote = (guards) => { const f = guardFiles(guards); return f ? ` (fichiers : ${f})` : ''; };
+export function guardLine(runs) {
+  const guards = runs.flatMap((r) => r.guards || []);
+  if (!guards.length) return null;
+  return `**Mise à jour avec la version commune** : ${guards.length} refus du contrôle avant l'envoi${filesNote(guards)}`;
+}
+
+// `changelog` / `captures`: true when done, false when missing (an alert), null when unknown (nothing said).
+export function summarize(runs, { stages = {}, ui = false, small = false, changelog = null, captures = null } = {}) {
   const alerts = [];
   const lines = [];
   for (const run of runs) {
@@ -133,11 +185,24 @@ export function summarize(runs, { stages = {}, ui = false, small = false } = {})
   }
   const missing = missingSkills(runs, { stages, ui, small });
   for (const m of missing) alerts.push(`${STAGE_NAMES[m.stage] || m.stage} : le skill \`${m.skill}\` (${m.label}) n'a pas été utilisé.`);
+  if (changelog === false) alerts.push("Journal des changements : la demande n'y a pas d'entrée, alors que le projet en tient un.");
+  if (captures === false) alerts.push("Captures : l'écran a changé, mais aucune capture avant/après n'a été montrée.");
+  for (const run of runs) {
+    if ((run.guards || []).length < MERGE_GUARD_MAX) continue;
+    alerts.push(`${STAGE_NAMES[run.stage] || run.stage || 'Run'} : le contrôle de la mise à jour avec la version commune a refusé l'envoi `
+      + `${run.guards.length} fois, puis l'a laissé passer${filesNote(run.guards)}. Des changements de la version commune ont pu être perdus : à relire.`);
+  }
   // No journal proves nothing either way: a discreet note, never an alert (no red card for it).
-  const note = runs.some((r) => ['build', 'bugfix', 'foundation', 'audit'].includes(r.stage))
+  const note = runs.some((r) => ['build', 'bugfix', 'foundation', 'audit', 'ui-polish', 'hunt'].includes(r.stage))
     ? null : "_Pas de journal de construction dans cette PR : les skills utilisés n'ont pas pu être vérifiés._";
   const tdd = runs.filter((r) => expectations(r.stage, stages, ui).some((e) => e.tdd));
   const proof = tdd.length && tdd.every(redThenGreen) ? 'oui ✅ (un test a d\'abord échoué, puis est passé)' : tdd.length ? 'non ⚠️' : '—';
+  const route = routeLine(runs, { small });
+  const guard = guardLine(runs);
+  const done = [
+    ...(changelog === true ? ['**Journal des changements** : entrée écrite ✅'] : []),
+    ...(captures === true ? ['**Captures** : montrées ✅'] : []),
+  ];
   const body = [
     FABRICATION_MARKER,
     '## Fabrication',
@@ -146,10 +211,13 @@ export function summarize(runs, { stages = {}, ui = false, small = false } = {})
     '',
     ...lines.map((l) => `- ${l}`),
     '',
+    ...(route ? [route, ''] : []),
+    ...(guard ? [guard, ''] : []),
     `**Preuve TDD** : ${proof}`,
     '',
     agentsLine(runs),
     '',
+    ...done.flatMap((l) => [l, '']),
     alerts.length ? `### ⚠️ Alertes\n\n${alerts.map((a) => `- ${a}`).join('\n')}` : '**Alertes** : aucune ✅',
     ...(note ? ['', note] : []),
   ].join('\n');

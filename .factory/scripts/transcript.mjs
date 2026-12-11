@@ -1,18 +1,17 @@
-// Fallback journal, read from Claude Code's own record of the session. A routine that serves several
-// projects starts in their parent folder, where Claude Code does not load the projects' hooks: nothing is
-// journaled live. The transcript (~/.claude/projects/<folder>/<session>.jsonl) still holds every tool call
-// and its result, written by Claude Code itself, so the journal is rebuilt from it.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+// Claude Code's own record of the session (~/.claude/projects/<folder>/<session>.jsonl) read as journal entries: it
+// holds every tool call and its result. Read by usage.mjs and plan-limit.mjs to find the run of a session.
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
-import { FAILED_TEXT, agentEntry, isTestCommand, runFromPrompt, shownCommand } from './journal.mjs';
+import { join } from 'node:path';
+import { FAILED_TEXT, agentEntry, bashEntries, isTestCommand, runFromPrompt, shownCommand } from './journal.mjs';
 
 const text = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (typeof b === 'string' ? b : b?.text || '')).join('\n') : '');
 
-// Transcript lines -> journal entries ({kind: run | skill | test | agent}), oldest first.
+// Transcript lines -> journal entries ({kind: run | skill | test | agent | design}), oldest first.
 export function fromTranscript(lines) {
   const out = [];
   const tests = new Map();
+  const designs = new Map();
   for (const line of lines) {
     let o;
     try { o = JSON.parse(line); } catch { continue; }
@@ -29,12 +28,18 @@ export function fromTranscript(lines) {
         if (name) out.push({ t, kind: 'skill', name: String(name), id: b.id });
       } else if (b?.type === 'tool_use' && agentEntry({ tool_name: b.name })) {
         out.push({ t, ...agentEntry({ tool_name: b.name, tool_input: b.input }), id: b.id });
-      } else if (b?.type === 'tool_use' && b.name === 'Bash' && isTestCommand(String(b.input?.command || ''))) {
-        const e = { t, kind: 'test', cmd: shownCommand(b.input.command), ok: false, id: b.id };
-        tests.set(b.id, e);
-        out.push(e);
-      } else if (b?.type === 'tool_result' && tests.has(b.tool_use_id)) {
-        tests.get(b.tool_use_id).ok = b.is_error !== true && !FAILED_TEXT.test(text(b.content));
+      } else if (b?.type === 'tool_use' && b.name === 'Bash') {
+        // Same entries as the hook (bashEntries): the outcome is only known from the result, below.
+        const cmd = String(b.input?.command || '');
+        for (const x of bashEntries(cmd, false)) {
+          const e = { t, ...x, id: b.id };
+          if (e.kind === 'test') { e.ok = false; tests.set(b.id, e); } else if (!isTestCommand(cmd)) designs.set(b.id, e);
+          out.push(e);
+        }
+      } else if (b?.type === 'tool_result' && (designs.has(b.tool_use_id) || tests.has(b.tool_use_id))) {
+        // A declaration alone that failed declares nothing; chained with the tests, it stays (see bashEntries).
+        if (designs.has(b.tool_use_id) && b.is_error === true) out.splice(out.indexOf(designs.get(b.tool_use_id)), 1);
+        if (tests.has(b.tool_use_id)) tests.get(b.tool_use_id).ok = b.is_error !== true && !FAILED_TEXT.test(text(b.content));
       }
     }
   }
@@ -58,18 +63,4 @@ export function findTranscript(repo, { projectsDir = join(homedir(), '.claude/pr
     }
   }
   return best?.p || null;
-}
-
-// Writes .factory/journal/<session>.jsonl from the transcript when the hooks wrote nothing for this run.
-export function importTranscript(root, repo, opts = {}) {
-  const p = findTranscript(repo, opts);
-  if (!p) return null;
-  const session = basename(p, '.jsonl').replace(/[^\w-]/g, '').slice(0, 36);
-  const file = join(root, '.factory/journal', `${session}.jsonl`);
-  if (existsSync(file) && readFileSync(file, 'utf8').includes('"kind":"run"')) return file; // the hooks did it
-  const entries = fromTranscript(readFileSync(p, 'utf8').split('\n'));
-  if (!entries.some((e) => e.kind === 'run')) return null;
-  mkdirSync(join(root, '.factory/journal'), { recursive: true });
-  writeFileSync(file, entries.map((e) => JSON.stringify({ ...e, source: 'transcript' })).join('\n') + '\n');
-  return file;
 }

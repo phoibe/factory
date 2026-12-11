@@ -1,67 +1,49 @@
 # Étape : build (construction d'une feature)
 
-Le propriétaire a validé la spec (dernier commentaire `<!-- factory-spec -->`). Construis-la jusqu'à une PR.
+La spec est validée (dernier commentaire `<!-- factory-spec -->`) ou partie seule (`factory:auto-go`). Construis-la jusqu'à une PR.
 
-0. **Estimation de durée.** Avant de commencer, évalue honnêtement la taille de la feature (`small`, `medium` ou `large`)
-   et le temps de travail réaliste qu'il te reste, en minutes, sous forme de fourchette (ni marge de sécurité excessive, ni
-   vœu pieux ; le haut ne dépasse pas 2,5 fois le bas). Publie-la en commentaire sur l'issue, avec en 2e ligne le marqueur
-   `<!-- factory-estimate size=<taille> min=<bas> max=<haut> -->` et une phrase en français pour le propriétaire
-   (ex. « Je pense que c'est une petite feature : entre 10 et 20 min »). Le tableau lit ce marqueur.
-   **Repères mesurés** (de la spec validée à la PR ouverte, revue et passe design comprises) : une petite feature
-   prend 5 à 20 min, une moyenne 15 à 30 min, une grosse 30 à 60 min. Les estimations passées étaient 2 à 3 fois
-   trop hautes (« 40 à 90 min » pour des features faites en 10 à 25 min) : pars de ces repères, pas d'un temps humain. Si en cours de route
-   tu dépasses le haut de ta fourchette, publie une nouvelle estimation (même format) pour ce qu'il reste à faire.
-1. **Branche** `claude/issue-<n>-<mot-clé>` depuis `{{base}}`.
-2. **Projet vide ?** Si le dépôt n'a pas encore d'application, crée-la selon la stack de `PRODUCT.md` (sans fiche produit, choisis-la avec les critères de `.factory/stages/framing.md`), avec dès le
-   départ les scripts npm `typecheck`, `lint`, `test`, `build`, `test:a11y` (Playwright + axe-core sur les
-   pages principales) et `test:e2e` (voir l'étape 4 bis). Ces scripts sont ceux que lancent les contrôles automatiques.
-3. **Plan** (si l'étape plan est active), **seulement pour une feature moyenne ou grande** (ton estimation de
-   l'étape 0) : skill `writing-plans`, plan enregistré dans `docs/plans/issue-<n>.md`. Pas de validation humaine
-   du plan : exécute-le toi-même (`executing-plans` ou `subagent-driven-development`, chaque tâche confiée à un
-   sous-agent sur `sonnet` effort `medium`, ou sur `opus` effort `high` pour une tâche d'architecture : grille
-   « Modèle et effort des sous-agents » d'AGENT.md). Une petite feature se code
-   directement, sans plan écrit ; si elle touche finalement plus de 3 fichiers de code, le verrou te demandera
-   le plan avant la PR.
-4. **Code en TDD** (si l'étape tdd est active) : skill `test-driven-development`, test qui échoue d'abord :
-   lance-le avec la commande de test du projet et vois-le échouer avant d'écrire le code (c'est la preuve TDD).
-4 bis. **Parcours rejoués à chaque livraison** : chaque critère d'acceptation de la spec que l'on peut vérifier
-   dans un navigateur devient un test de parcours Playwright dans `e2e/` (un fichier par feature, un test par
-   critère, nommé en français avec les mots du critère : « je vois le créneau commun quand tout le monde est libre »).
-   Lancés par `npm run test:e2e`, ils démarrent l'appli en local avec la base de test, comme `test:a11y`.
-   Si le projet n'a pas encore `test:e2e`, ajoute-le dans cette PR (Playwright, `CHROMIUM_PATH` comme pour
-   `test:a11y`) : les contrôles automatiques le lancent ensuite à chaque livraison, et une feature ne peut plus
-   en casser une autre sans que ça se voie. Ajoute aussi chaque nouvel écran principal, sans connexion, à
-   `e2e/smoke-routes.txt` (un chemin par ligne) : la factory ouvre ces écrans sur la preview avant de la
-   montrer au propriétaire, puis sur le site en ligne après la mise en ligne. Skill `webapp-testing` s'il est
-   installé, pour piloter le navigateur.
-5. **Revue de code** (si active) : charge d'abord toi-même le skill `requesting-code-review` (outil Skill),
-   puis lance comme il l'explique un **sous-agent** (`opus`, effort `high` : c'est la relecture finale) qui n'a pas écrit le code, avec un contexte neuf : il
-   relit le diff contre la spec et les standards du dépôt. Corrige ce
-   qu'il trouve (skill `receiving-code-review`), puis relance une revue neuve. Au plus {{maxLoops}} tours.
-   S'il reste un problème bloquant après le dernier tour : ouvre quand même la PR en brouillon, explique le
-   blocage au propriétaire en langage simple sur l'issue, mets `factory:blocked` et termine.
-5 bis. **Revue de sécurité**, seulement si la spec est **sensible** (connexion, codes, comptes, données
-   personnelles, argent, partage, suppression de données : mêmes critères que `spec.md`) : skill
-   `security-review` (outil Skill) sur le diff ; s'il n'existe pas, un sous-agent neuf (`opus`, effort `high`) relit le diff uniquement
-   sous l'angle sécurité (accès sans droit, données d'un autre visibles, injection, secrets, force brute).
-   Corrige ce qu'il trouve avec un test qui échoue d'abord, et ajoute une ligne « Sécurité » au résumé de la PR.
-6. **Passe design** (si active et si l'interface change) : suis `.factory/stages/design-pass.md`
-   (critique impeccable de chaque écran créé ou modifié, puis correction de tout ce qu'elle trouve), en
-   respectant `DESIGN.md` (pas de nouvelle couleur ou police hors de ce fichier) et la règle
-   « Textes à l'écran » de `design-pass.md`.
-6 bis. **Fiche stack** : si ta PR ajoute, retire ou change de version principale une techno, une bibliothèque ou un service, mets `STACK.md` à jour dans la même PR (format de `.factory/stages/stack.md`). Les contrôles automatiques refusent une PR qui change les bibliothèques sans toucher la fiche.
-7. **Vérifie** localement : `npm run typecheck`, `lint`, `test`, `build` (et `test:e2e`) doivent passer
-   (skill `verification-before-completion`). Ne termine pas sur du rouge.
-   **Contrôle du journal** : lance `node .factory/scripts/journal-check.mjs`. S'il liste des étapes manquantes, fais-les maintenant (outil Skill), puis relance-le jusqu'à « rien ne manque ».
-8. **PR** (via l'API REST, voir AGENT.md) avec en tête un résumé en français pour le propriétaire (ce qui change pour
-   lui, et la phrase du glossaire / des décisions si la spec en contient une), puis `Closes #<n>`, puis les détails techniques en anglais.
-   **Rien à tester pour lui ?** Si la PR ne change rien à l'écran ni dans l'usage de l'appli (tests, robustesse,
-   nettoyage du code, outillage), mets `<!-- factory-nothing-to-test -->` sur une ligne de la description et dis-le
-   dans le résumé (« Rien ne change pour vous »). La factory la mettra en ligne dès que les contrôles sont verts,
-   sans lui demander de recette. Au moindre changement visible ou d'usage, pas de marqueur.
-9. **Captures** : si l'interface change et que l'étape screenshots est active, suis
-   `.factory/stages/screenshots.md`, puis mets les labels `factory:visual-review` puis `factory:checks` sur la PR
-   (les contrôles tournent pendant que le propriétaire regarde les captures ; son « ok » vaut recette). Mais
-   si l'outil dit qu'aucun écran n'a changé, mets `factory:checks` seul (voir `screenshots.md`) : pas de captures à valider sur un tableau vide.
-   Sinon, mets directement `factory:checks` sur la PR.
-10. L'issue garde `factory:building`. Poste sur l'issue un court message avec le lien de la PR.
+0. **Estimation.** Taille `small` ou `large` (« Taille d'une demande » dans AGENT.md ; celle du propriétaire passe avant) et temps
+   restant en minutes, en fourchette (le haut au plus 2 fois le bas), publiés sur l'issue : 2e ligne
+   `<!-- factory-estimate size=<taille> min=<bas> max=<haut> -->`, puis une phrase (« Je pense que c'est une petite demande : entre 15
+   et 25 min »). Repères mesurés : petite environ 20 min, grosse environ 45 min. Ne la republie que si la taille change.
+   **Rattrapage** des documents (partie « Rattrapage » de `.factory/stages/docs.md`) d'abord, s'il y a lieu. **Interface changée** :
+   classe la demande (« Petite retouche ou critique design » de `.factory/stages/design-pass.md`) et déclare-le
+   (`node .factory/scripts/design-scope.mjs retouche` ou `… critique`).
+1. **Branche** `claude/issue-<n>-<mot-clé>` depuis `{{base}}` (à jour : `origin/{{base}}`).
+2. **Projet vide ?** Crée l'appli selon la stack de `PRODUCT.md` (sans fiche produit : critères de `.factory/stages/framing.md`),
+   avec les scripts npm `typecheck`, `lint`, `test`, `build` et `test:a11y` (Playwright + axe-core), que lancent les contrôles.
+3. **Plan**, pour une grosse demande (si l'étape plan est active) : un sous-agent `[role:think] [kind:plan] Plan` l'écrit, court,
+   avec le skill `writing-plans`, dans `docs/plans/issue-<n>.md`. Puis tu codes toi-même d'après ce plan, d'une traite. Petite
+   demande : pas de plan. Une petite qui touche finalement plus de 3 fichiers de code devient grosse : plan écrit avant la PR
+   (le verrou le demande) et nouvelle estimation `size=large`, sans déranger le propriétaire.
+4. **Code en TDD** (si l'étape tdd est active) : charge le skill `test-driven-development`, lance le test qui échoue avec la
+   commande de test du projet et vois-le échouer avant d'écrire le code (c'est la preuve TDD).
+   **« Tests robustes »** : un test vérifie ce qui compte (l'action a été refusée, l'état final est le bon), jamais un message mot
+   pour mot (sauf un texte que la spec fixe lui-même), ni une durée fixe : il attend que la chose attendue arrive, avec une limite
+   large. Les tests existants ne sont repris que quand ils posent problème.
+   **Projet sensible** (`"sensitive": true`) et changement qui touche à l'argent, aux ordres ou aux secrets : suis aussi `.factory/stages/sensitive.md`.
+5. **Revue de code** (si active) : charge toi-même le skill `requesting-code-review`, puis **une seule relecture finale** par un
+   sous-agent neuf `[role:think] [kind:final-review] Relecture finale`, avec `.factory/stages/code-review.md` dans sa consigne : un
+   problème ne bloque que s'il est prouvé. Vérifie puis corrige toi-même les problèmes bloquants confirmés (skill
+   `receiving-code-review`, même guide), relance les tests, **sans nouvelle relecture**.
+   Changement concerné par `sensitive.md` : ses tours, au plus {{maxLoops}} tours.
+6. **Passe design** (si active, si l'interface change et si ce n'est pas une petite retouche) : `.factory/stages/design-pass.md`,
+   dans le respect de `DESIGN.md` et de sa règle « Textes à l'écran ». **Mises en page** (même passe design désactivée) : un
+   écran disposé d'une façon nouvelle ajoute sa mise en page à `DESIGN.md` dans la même PR ; sinon ajoute son nom à la ligne
+   « Écrans concernés » de son type d'écran (section « Mises en page » de `design-pass.md` : design repris, document sans cette partie).
+   **Fiche stack** : une techno, bibliothèque ou service ajouté, retiré ou changé de version met `STACK.md` à jour (`stack.md`).
+   **Spec rangée** : `node .factory/scripts/specs.mjs save <n>` (relis le fichier, retire seulement les phrases de conversation,
+   puis `node .factory/scripts/specs.mjs index`) ; pour chaque spec rangée qu'elle modifie : `specs.mjs modified <ancienne> <n>`.
+   **Journal des changements** : « Entrée du CHANGELOG » de AGENT.md. Un nouvel écran principal sans connexion va dans
+   `e2e/smoke-routes.txt` (un chemin par ligne), que la factory ouvre sur la preview puis en ligne.
+7. **Vérifie** localement `npm run typecheck`, `lint`, `test`, `build`, et `test:e2e` s'il existe (skill `verification-before-completion`) : jamais de rouge.
+8. **PR** (API REST) : résumé en français pour le propriétaire (ce qui change pour lui, la phrase du glossaire ou des décisions),
+   `Closes #<n>`, partie technique en anglais avec la section `Code review` décrite dans `code-review.md`. Rien ne change à l'écran
+   ni dans l'usage : `<!-- factory-nothing-to-test -->` sur une ligne et « Rien ne change pour vous » (mise en ligne sans recette).
+9. **Captures** : si l'interface change et que l'étape screenshots est active, suis `.factory/stages/screenshots.md`, puis mets
+   `factory:checks` sur la PR : la factory publie les captures et met elle-même la carte en « Captures à valider » (jamais
+   `factory:visual-review` toi-même). Sinon, mets directement `factory:checks`. Portée non prouvée (`sensitive.md`) : pas de `factory:checks`.
+10. L'issue garde `factory:building`. Poste sur l'issue un court message avec le lien de la PR et, s'il y a eu une passe design, la ligne
+   « Score design : … » ; interface changée : le classement dans ton message de fin (« Petite retouche : pas de critique design »).
+
+Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR.

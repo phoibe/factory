@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseJournal, summarize, uiChanged, FABRICATION_MARKER } from '../scripts/lib/fabrication.mjs';
+import { parseJournal, summarize, routeLine, uiChanged, guardLine, FABRICATION_MARKER, FAMILIES, changelogExpected, changelogDone } from '../scripts/lib/fabrication.mjs';
+import { MODEL_FAMILIES } from '../scripts/lib/models.mjs';
 
 const j = (...entries) => entries.map((e) => JSON.stringify(e)).join('\n');
 const stages = { plan: true, tdd: true, review: true, designPass: true };
@@ -69,4 +70,125 @@ test('a small change (3 source files or fewer) needs no written plan; a bigger o
   assert.ok(!skills(true).includes('writing-plans'));
   assert.ok(skills(false).includes('writing-plans'));
   assert.ok(skills(true).includes('test-driven-development'));
+});
+
+// Issue #381: the PR shows the route the request followed, from the journal (not declared by the agent).
+const buildRun = (...skills) => parseJournal([j(
+  { t: '2026-11-13T10:00', kind: 'run', stage: 'build' },
+  ...skills.map((name, i) => ({ t: `2026-11-13T10:0${i + 1}`, kind: 'skill', name })),
+)]);
+
+test('the route says grosse demande when a plan was written', () => {
+  for (const runs of [buildRun('superpowers:writing-plans', 'test-driven-development'), buildRun('writing-plans', 'superpowers:subagent-driven-development')]) {
+    assert.equal(routeLine(runs, { small: true }), '**Parcours** : grosse demande, avec un plan écrit');
+  }
+});
+
+test('a big build without a plan claims no plan', () => {
+  assert.equal(routeLine(buildRun('test-driven-development'), { small: false }), '**Parcours** : sans plan écrit');
+});
+
+test('a small build shows the light route', () => {
+  const runs = buildRun('test-driven-development');
+  assert.equal(routeLine(runs, { small: true }), '**Parcours** : petite demande, sans plan');
+  assert.match(summarize(runs, { stages, small: true }).body, /\*\*Parcours\*\* : petite demande/);
+});
+
+test('a PR without a build run has no route line', () => {
+  const runs = parseJournal([j({ t: '2026-11-13T10:00', kind: 'run', stage: 'fix-checks' })]);
+  assert.equal(routeLine(runs, { small: true }), null);
+  assert.doesNotMatch(summarize(runs, { stages, small: true }).body, /Parcours/);
+});
+
+test('an « Amélioration UI » run must show the design pass, whatever the toggles (issue #462)', async () => {
+  const { expectations } = await import('../scripts/lib/fabrication.mjs');
+  assert.deepEqual(expectations('ui-polish', { designPass: false }, false).map((e) => e.skill), ['impeccable']);
+});
+
+test('a petite retouche needs no design pass; the latest declaration wins (issue #679)', async () => {
+  const { designScope, missingSkills } = await import('../scripts/lib/fabrication.mjs');
+  const base = [{ t: '1', kind: 'run', stage: 'bugfix' }, { t: '2', kind: 'skill', name: 'systematic-debugging' }, { t: '3', kind: 'skill', name: 'requesting-code-review' }];
+  const retouche = parseJournal([j(...base, { t: '4', kind: 'design', scope: 'retouche' })]);
+  assert.equal(designScope(retouche), 'retouche');
+  assert.deepEqual(missingSkills(retouche, { stages, ui: true }), []);
+  assert.ok(!summarize(retouche, { stages, ui: true }).missing.includes('impeccable'));
+  // no declaration: demanded as today
+  assert.deepEqual(missingSkills(parseJournal([j(...base)]), { stages, ui: true }).map((m) => m.skill), ['impeccable']);
+  // the owner contests in a later run
+  const later = parseJournal([j(...base, { t: '4', kind: 'design', scope: 'retouche' }), j({ t: '5', kind: 'run', stage: 'visual-fix' }, { t: '6', kind: 'design', scope: 'critique' })]);
+  assert.equal(designScope(later), 'critique');
+  assert.deepEqual(missingSkills(later, { stages, ui: true }).map((m) => m.skill), ['impeccable']);
+  // an unknown scope is ignored
+  assert.equal(designScope(parseJournal([j(...base, { t: '4', kind: 'design', scope: 'nimporte' })])), null);
+});
+
+test('general review and « Amélioration UI » keep their design pass even with a retouche entry (issue #679)', async () => {
+  const { missingSkills } = await import('../scripts/lib/fabrication.mjs');
+  for (const stage of ['audit', 'ui-polish']) {
+    const runs = parseJournal([j({ t: '1', kind: 'run', stage }, { t: '2', kind: 'design', scope: 'retouche' })]);
+    assert.ok(missingSkills(runs, { stages, ui: true }).some((m) => m.skill === 'impeccable'), stage);
+  }
+});
+
+test('a hunt run is named in the summary and has a journal (issue #708)', () => {
+  const runs = parseJournal([j({ t: '2026-12-09T10:00', kind: 'run', stage: 'hunt' })]);
+  const { body, alerts } = summarize(runs, { stages, ui: false });
+  assert.match(body, /\*\*Chasse aux erreurs répétées\*\*/);
+  assert.doesNotMatch(body, /Pas de journal de construction/);
+  assert.deepEqual(alerts, []);
+});
+
+// Issue #731: the merge guard's refusals, read from the journal.
+const guardRun = (...files) => [
+  { t: '2026-12-09T10:00', kind: 'run', stage: 'build' },
+  ...files.map((f, i) => ({ t: `2026-12-09T10:0${i + 1}`, kind: 'merge-guard', checks: ['files'], files: f })),
+];
+
+test('a merge guard that gave way after its refusals raises an alert naming the files', () => {
+  const runs = parseJournal([j(...guardRun(['a.js'], ['b.js'], ['a.js', 'b.js']))]);
+  const { alerts, body } = summarize(runs, { stages });
+  const alert = alerts.find((a) => a.includes('a.js') && a.includes('b.js'));
+  assert.ok(alert);
+  assert.ok(body.indexOf(alert) > body.indexOf('Alertes'));
+});
+
+test('a single merge guard refusal is shown, without an alert', () => {
+  const runs = parseJournal([j(...guardRun(['shared.js']))]);
+  const { alerts, body } = summarize(runs, { stages });
+  assert.ok(!alerts.some((a) => a.includes('shared.js')));
+  const line = guardLine(runs);
+  assert.ok(line.includes('shared.js'));
+  assert.ok(body.includes(line));
+});
+
+test('without merge guard entries nothing about it is shown', () => {
+  const plain = parseJournal([j(guardRun()[0])]);
+  const other = parseJournal([j(guardRun()[0], { t: '2026-12-09T10:05', kind: 'unrelated' })]);
+  assert.equal(guardLine(plain), null);
+  assert.equal(summarize(plain, { stages }).body, summarize(other, { stages }).body);
+});
+
+test('FAMILIES equals the display names of MODEL_FAMILIES', () => {
+  assert.deepEqual([...FAMILIES].sort(), MODEL_FAMILIES.map((f) => f.name).sort());
+});
+
+test('summarize alerts a missing changelog entry and missing captures, and says nothing when unknown (null)', () => {
+  const runs = parseJournal([j({ t: '1', kind: 'run', stage: 'build' }, { t: '2', kind: 'skill', name: 'requesting-code-review' })]);
+  const quiet = { stages: { plan: false, tdd: false, review: true, designPass: false }, ui: true };
+  const missing = summarize(runs, { ...quiet, changelog: false, captures: false });
+  assert.ok(missing.alerts.some((a) => /journal des changements/i.test(a)));
+  assert.ok(missing.alerts.some((a) => /captures/i.test(a)));
+  const done = summarize(runs, { ...quiet, changelog: true, captures: true });
+  assert.deepEqual(done.alerts, []);
+  const unknown = summarize(runs, { ...quiet, changelog: null, captures: null });
+  assert.deepEqual(unknown.alerts, []);
+  assert.doesNotMatch(unknown.body, /journal des changements|captures/i);
+});
+
+test('a changelog entry is expected only where the project keeps a CHANGELOG, and counts in either place', () => {
+  assert.equal(changelogExpected(() => null), false);
+  assert.equal(changelogExpected((f) => (f === 'CHANGELOG.md' ? '# x' : null)), true);
+  assert.equal(changelogExpected((f) => (f === 'docs/CHANGELOG.md' ? '# x' : null)), true);
+  for (const f of ['CHANGELOG.md', 'docs/CHANGELOG.md', 'changelog.d/12.md', 'docs/changelog.d/12.md']) assert.equal(changelogDone(['src/a.js', f]), true, f);
+  assert.equal(changelogDone(['src/a.js', 'docs/changelog.d/README.txt', 'other/changelog.d/1.md']), false);
 });

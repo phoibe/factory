@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entryFor, runFromPrompt, isTestCommand } from '../agent/scripts/journal.mjs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { agentEntry, entriesFor, entryFor, runFromPrompt, isTestCommand } from '../agent/scripts/journal.mjs';
 
 const now = new Date('2026-11-03T10:00:00Z');
 
@@ -9,6 +13,24 @@ test('runFromPrompt reads the run JSON from the routine prompt', () => {
   assert.equal(runFromPrompt('bonjour'), null);
   // With the owner's screenshots the JSON holds nested objects.
   assert.deepEqual(runFromPrompt('{"repo":"o/r","issue":5,"stage":"build","attachments":[{"path":"a/1.png","source":"x"}]}'), { stage: 'build', issue: 5, pr: null, repo: 'o/r' });
+});
+
+test('the run entry carries neither models nor economy', () => {
+  const run = runFromPrompt('{"issue":5,"stage":"build","models":{"think":{"model":"fable","effort":"high"},"execute":{"model":"opus"}},"economy":true}');
+  assert.ok(!('models' in run));
+  assert.ok(!('economy' in run));
+});
+
+test('[role:think] and [role:execute] are read', () => {
+  const agent = (description) => agentEntry({ tool_name: 'Agent', tool_input: { description, model: 'opus' } });
+  assert.equal(agent('[role:think] [kind:final-review] Relecture').role, 'think');
+  assert.equal(agent('[role:execute] [kind:research] Cherche').role, 'execute');
+  assert.equal(agent('[role:execute] [kind:research] Cherche').task, 'research');
+  assert.equal(agent('[role:execute] Cherche').label, 'Cherche');
+  for (const old of ['plan', 'code', 'review', 'audit', 'simple']) assert.equal(agent(`[role:${old}] Tâche`).role, old);
+  assert.equal(agent('[role:plan:amont] Questions').role, null);
+  assert.ok(!('up' in agent('[role:plan:amont] Questions')));
+  assert.ok(!('copy' in agentEntry({ tool_name: 'Agent', tool_input: { description: '[role:execute] T', isolation: 'worktree' } })));
 });
 
 test('records skills, red and green test runs, and ignores the rest', () => {
@@ -53,4 +75,46 @@ test('a secret put before the test command never reaches the committed journal',
   const e = entryFor({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'DATABASE_URL=postgres://u:hunter2@db/x CHROMIUM_PATH=/opt/c npm test' }, tool_response: { stdout: '# fail 0' } }, now);
   assert.doesNotMatch(e.cmd, /hunter2/);
   assert.match(e.cmd, /DATABASE_URL=… CHROMIUM_PATH=… npm test/);
+});
+
+test('runFromPrompt keeps the start of the plan-limit pause the run resumes', () => {
+  assert.equal(runFromPrompt('{"repo":"o/r","issue":3,"stage":"build","planLimit":"2026-11-28T14:30:00.000Z"}').planLimit, '2026-11-28T14:30:00.000Z');
+  assert.ok(!('planLimit' in runFromPrompt('{"repo":"o/r","issue":3,"stage":"build"}')));
+});
+
+// Issue #679 review: the design declaration chained with the tests must not hide the test run.
+const DECLARE = 'node .factory/scripts/design-scope.mjs retouche';
+const bashCall = (command, tool_response, ev = 'PostToolUse') => ({ hook_event_name: ev, tool_name: 'Bash', tool_input: { command }, tool_response });
+
+test('a declaration chained with a green test run gives both entries', () => {
+  const got = entriesFor(bashCall(`${DECLARE} && npm test`, { stdout: '# pass 12\n# fail 0', exitCode: 0 }), now);
+  assert.deepEqual(got.map((e) => [e.kind, e.scope ?? e.ok]), [['design', 'retouche'], ['test', true]]);
+});
+
+test('a declaration chained with a red test run keeps the declaration and the red test', () => {
+  const got = entriesFor(bashCall(`${DECLARE}; npm test`, { stdout: '# fail 1', exitCode: 1 }), now);
+  assert.deepEqual(got.map((e) => [e.kind, e.scope ?? e.ok]), [['design', 'retouche'], ['test', false]]);
+  assert.deepEqual(entriesFor(bashCall(`${DECLARE} && npm test`, null, 'PostToolUseFailure'), now).map((e) => [e.kind, e.scope ?? e.ok]), [['design', 'retouche'], ['test', false]]);
+});
+
+test('the hook writes both entries of one chained call to the journal', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hook-'));
+  const session = `chained-${process.pid}-${Date.now()}`;
+  const input = { ...bashCall(`${DECLARE} && npm test`, { stdout: '# fail 0', exitCode: 0 }), session_id: session, tool_use_id: 'toolu_1' };
+  const r = spawnSync(process.execPath, [new URL('../agent/scripts/journal.mjs', import.meta.url).pathname], { input: JSON.stringify(input), env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+  assert.equal(r.status, 0);
+  const lines = readFileSync(join(dir, '.factory/journal', `${session}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((e) => [e.kind, e.id]), [['design', 'toolu_1'], ['test', 'toolu_1']]);
+});
+
+// Issue #770: the screenshots give the board its « captures » phase.
+test('a screenshot capture is a « shots » entry with its step', () => {
+  assert.deepEqual(entriesFor(bashCall('node .factory/scripts/shots.mjs capture --base-url http://localhost:3000 --routes / --out /tmp/shots/after', { stdout: 'ok', exitCode: 0 }), now).map((e) => [e.kind, e.step]), [['shots', 'capture']]);
+  assert.deepEqual(entriesFor(bashCall("cat <<'EOF' > notes.md\nnode .factory/scripts/shots.mjs capture\nEOF", { stdout: '', exitCode: 0 }), now), []);
+});
+
+test('shots publish is journaled with its step', () => {
+  const publish = 'node .factory/scripts/shots.mjs publish --pr 9 --after /tmp/shots/after > /tmp/shots.md';
+  assert.deepEqual(entriesFor(bashCall(publish, { stdout: 'ok', exitCode: 0 }), now).map((e) => [e.kind, e.step]), [['shots', 'publish']]);
+  assert.deepEqual(entriesFor(bashCall(publish, null, 'PostToolUseFailure'), now), [], 'a publish that failed published nothing');
 });

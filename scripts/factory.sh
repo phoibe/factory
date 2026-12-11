@@ -10,6 +10,9 @@
 # stack, au cadrage, et la fiche projet dit alors quoi cliquer.
 # Compatible avec le bash de macOS (3.2).
 set -euo pipefail
+# The adoption's temporary copy is removed however the script ends (an error, a « die »).
+WORK_DIR=
+trap '[ -n "$WORK_DIR" ] && rm -rf "$WORK_DIR"; :' EXIT
 
 TEMPLATE="${FACTORY_TEMPLATE:-phoibe/factory-template}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/factory"
@@ -78,8 +81,15 @@ install_into_existing() {
   say "1. Installation de la factory dans $REPO"
   gh repo view "$REPO" >/dev/null 2>&1 || die "Je ne trouve pas le dépôt $REPO. Vérifiez son nom (ou utilisez « nouveau » pour en créer un)."
   local branch work f dest
-  branch=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+  branch=$(gh repo view "$REPO" --json defaultBranchRef --jq '.defaultBranchRef.name // empty')
+  # A repository with no commit has no branch: git would only say « Remote branch not found », in English.
+  if [ -z "$branch" ]; then
+    die "Le dépôt $REPO est vide (aucun fichier) : il n'y a rien à faire entrer dans la factory.
+   Ajoutez-y d'abord un premier fichier (par exemple un README sur https://github.com/$REPO), puis relancez l'outil.
+   Ou créez plutôt un nouveau projet : factory.sh nouveau <autre-nom>"
+  fi
   work=$(mktemp -d)
+  WORK_DIR=$work
   gh repo clone "https://github.com/$REPO.git" "$work/repo" -- --quiet --depth 1 --branch "$branch"
   for f in $TEMPLATE_FILES; do
     dest="$work/repo/$f"; mkdir -p "$(dirname "$dest")"
@@ -93,14 +103,34 @@ install_into_existing() {
   elif ! grep -q '.factory/AGENT.md' "$work/repo/CLAUDE.md"; then
     { printf '\n'; gh api -H 'Accept: application/vnd.github.raw' "repos/$TEMPLATE/contents/CLAUDE.md" | sed '1d'; } >> "$work/repo/CLAUDE.md"
   fi
-  (
-    cd "$work/repo"
-    git add -A
-    if git diff --cached --quiet; then echo "  (la factory était déjà installée)"; exit 0; fi
-    git -c user.name="$OWNER_LOGIN" -c user.email="$OWNER_LOGIN@users.noreply.github.com" \
-      commit --quiet -m "chore: install the software factory"
-    git push --quiet origin "HEAD:$branch"
-  )
+  # Decide here, not inside a subshell: an `exit` there would only leave the subshell, and the
+  # « ajoutés » line below would still be printed after « déjà installée ».
+  git -C "$work/repo" add -A
+  if git -C "$work/repo" diff --cached --quiet; then
+    rm -rf "$work"
+    ok "La factory était déjà installée sur la branche $branch : rien à ajouter"
+    return
+  fi
+  git -C "$work/repo" -c user.name="$OWNER_LOGIN" -c user.email="$OWNER_LOGIN@users.noreply.github.com" \
+    commit --quiet -m "chore: install the software factory"
+  local err
+  if ! err=$(git -C "$work/repo" push --quiet origin "HEAD:$branch" 2>&1); then
+    rm -rf "$work"
+    case "$err" in
+      *GH006*|*[Pp]rotected\ branch*)
+        die "GitHub a refusé l'envoi : la branche $branch de $REPO est protégée. Rien n'a été modifié.
+   Sur https://github.com/$REPO/settings/branches (Settings → Branches), supprimez un instant la règle de $branch
+   (ou décochez « Require a pull request before merging »), relancez l'outil, puis remettez la règle." ;;
+      *GH013*|*[Rr]ule\ violation*|*[Rr]uleset*)
+        die "GitHub a refusé l'envoi : une règle protège la branche $branch de $REPO. Rien n'a été modifié.
+   Sur https://github.com/$REPO/settings/rules (Settings → Rules → Rulesets), mettez la règle de $branch
+   en pause (« Disabled ») un instant, relancez l'outil, puis réactivez-la (« Active »)." ;;
+      *)
+        die "L'envoi des fichiers de la factory vers GitHub a échoué. Rien n'a été modifié.
+   Vérifiez votre connexion internet et que vous avez bien le droit de modifier $REPO, puis relancez l'outil.
+   (Détail technique : $err)" ;;
+    esac
+  fi
   rm -rf "$work"
   ok "Fichiers de la factory ajoutés sur la branche $branch (votre code n'est pas modifié)"
 }
@@ -273,6 +303,10 @@ dev_server_reminder() {
   if copy "$cmd"; then echo "  Je viens de la copier pour vous : il suffit de la coller (Cmd+V) dans le terminal du serveur."; fi
   echo "  Le guide pas à pas : $DEV_SERVER_GUIDE"
   echo "  Tant que ce n'est pas fait, le projet n'a pas de runner sur le serveur."
+  echo
+  echo "  Pensez à cocher ce projet dans la clé factory runners, sinon il tournera sur les machines GitHub payantes :"
+  echo "  ouvrez https://github.com/settings/personal-access-tokens, cliquez sur factory runners, cochez le projet,"
+  echo "  puis enregistrez. Le panneau vous le rappellera s'il reste oublié."
 }
 
 # Questions posées quand le script est lancé sans arguments.

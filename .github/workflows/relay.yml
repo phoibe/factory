@@ -17,11 +17,18 @@ on:
       NTFY_TOPIC:
         required: false
 
+# Two families of jobs, never mixed (issue #734, ADR 0048; held by test/job-families.test.mjs).
+# - Key jobs hold a factory secret or a right to change the project (decide, report, the final merge…). They run on
+#   the key runners, a second account of the dev server that never runs a project's code (FACTORY_RUNS_ON_KEYS, set
+#   by scripts/runners.mjs only while they are online), else on GitHub. The fallback agent holds the Claude key and
+#   runs the project's code: it always runs on GitHub, in one of three jobs with fixed rights, one per level (ADR 0054).
+# - Code jobs run the project's code with read rights only (checks, the opening of previews and of the live site):
+#   they run on the project's code runners (FACTORY_RUNS_ON), else on GitHub.
 jobs:
   decide:
     # No `concurrency` here: GitHub keeps one waiting run per group and cancels the others, which lost events.
     # Runs queue up on a repository-wide lock instead (scripts/lib/lock.mjs), one decision at a time.
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: write
@@ -33,19 +40,29 @@ jobs:
       checks: ${{ steps.relay.outputs.checks }}
       pr: ${{ steps.relay.outputs.pr }}
       agent: ${{ steps.relay.outputs.agent }}
+      agentLevel: ${{ steps.relay.outputs.agentLevel }}
+      heads: ${{ steps.relay.outputs.heads }}
       payload: ${{ steps.relay.outputs.payload }}
       preview: ${{ steps.relay.outputs.preview }}
       production: ${{ steps.relay.outputs.production }}
       previewSha: ${{ steps.relay.outputs.previewSha }}
       productionSha: ${{ steps.relay.outputs.productionSha }}
+      releaseIssue: ${{ steps.relay.outputs.releaseIssue }}
+      # Issue #790: the commit the « Suite complète » runs on, and the version a project's « Déployer » command gets.
+      suite: ${{ steps.relay.outputs.suite }}
+      deploy: ${{ steps.relay.outputs.deploy }}
       checksMinutes: ${{ steps.relay.outputs.checksMinutes }}
+      checksJobMinutes: ${{ steps.relay.outputs.checksJobMinutes }}
+      checksWaitJobMinutes: ${{ steps.relay.outputs.checksWaitJobMinutes }}
+      reserveMachine: ${{ steps.relay.outputs.reserveMachine }}
+      relaunchInMs: ${{ steps.relay.outputs.relaunchInMs }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - id: relay
@@ -55,56 +72,301 @@ jobs:
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-      # GitHub's rate limit stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
       - name: 'Rate limited: retried at the next tick'
         if: steps.relay.outputs.ratelimited == 'true'
         run: exit 1
 
-  # Fallback runner (runner: "github-actions" in factory.config.json). Runs in a workflow_dispatch run started by the relay.
-  agent:
+  # The agent's launch failed for a passing reason (saturated service): its first relaunch, 2 minutes later, in its own
+  # job so that nothing else waits behind it. The next ones are made by the tick (scripts/relay.mjs retryLaunches).
+  relaunch-soon:
     needs: decide
-    if: needs.decide.outputs.agent == 'true'
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    if: needs.decide.outputs.relaunchInMs != ''
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: node .factory-src/scripts/relay.mjs relaunch-soon --ms "$MS"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MS: ${{ needs.decide.outputs.relaunchInMs }}
+
+  # Fallback runner (runner: "github-actions" in factory.config.json), in a workflow_dispatch run started by the relay.
+  # One job per rights level (issue #735, ADR 0054), chosen by decide from the stage alone (scripts/lib/agent-level.mjs):
+  # exactly one runs. Their rights are fixed here, never id-token nor actions: write, and the agent writes with this
+  # run's own token (github_token). Each holds the Claude key and runs the project's code: always on GitHub's machines,
+  # never on the dev server (ADR 0048, key jobs under a second account of the dev server).
+  # Répondre: reads the project, writes its answer on the request. Also the level of an unknown stage.
+  agent-answer:
+    needs: decide
+    if: needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel != 'build' && needs.decide.outputs.agentLevel != 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # No write right at all (review of #735): one label put by a deceived agent would be enough to start a build.
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      # The run description comes in hex (scripts/lib/job-output.mjs): read back here, in bash (any runner that has it, macOS too).
+      - id: payload
+        shell: bash
+        env:
+          PAYLOAD: ${{ needs.decide.outputs.payload }}
+        run: |
+          case "$PAYLOAD" in
+            hex:*) json=$(printf '%b' "$(printf '%s' "${PAYLOAD#hex:}" | sed 's/../\\x&/g')") ;;
+            *) json=$PAYLOAD ;;
+          esac
+          { echo 'json<<FACTORY_EOF'; printf '%s\n' "$json"; echo 'FACTORY_EOF'; } >> "$GITHUB_OUTPUT"
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: '*'
+          prompt: |
+            Tu es l'agent de la software factory de ce dépôt. Voici le JSON de ce run :
+            ${{ steps.payload.outputs.json }}
+            Lis .factory/AGENT.md, puis suis l'étape indiquée dans "stage".
+            Niveau de droits de ce run : Répondre (lire le projet ; tu n'écris rien sur GitHub : écris ta réponse, telle que tu l'aurais postée, dans le fichier $RUNNER_TEMP/answer/answer.md, la factory la poste sur la carte). Si GitHub te refuse une action, n'essaie aucun autre chemin : dis-le dans ta réponse et termine.
+          claude_args: >-
+            --max-turns 300
+            --allowedTools "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Skill,TodoWrite"
+      # The answer of this run (review of #735): the agent may not post it. Its file is handed over as it is, and the
+      # answer-save job posts it on the issue of the payload.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: factory-answer
+          path: ${{ runner.temp }}/answer/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Préparer: writes on the requests; its documents stay in a local commit that docs-save judges and saves.
+  agent-prepare:
+    needs: decide
+    if: needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel == 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      # The run description comes in hex (scripts/lib/job-output.mjs): read back here, in bash (any runner that has it, macOS too).
+      - id: payload
+        shell: bash
+        env:
+          PAYLOAD: ${{ needs.decide.outputs.payload }}
+        run: |
+          case "$PAYLOAD" in
+            hex:*) json=$(printf '%b' "$(printf '%s' "${PAYLOAD#hex:}" | sed 's/../\\x&/g')") ;;
+            *) json=$PAYLOAD ;;
+          esac
+          { echo 'json<<FACTORY_EOF'; printf '%s\n' "$json"; echo 'FACTORY_EOF'; } >> "$GITHUB_OUTPUT"
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: '*'
+          prompt: |
+            Tu es l'agent de la software factory de ce dépôt. Voici le JSON de ce run :
+            ${{ steps.payload.outputs.json }}
+            Lis .factory/AGENT.md, puis suis l'étape indiquée dans "stage".
+            Niveau de droits de ce run : Préparer (écrire sur les demandes ; les documents du projet restent en commit local, la factory les enregistre). Si GitHub te refuse une action, arrête-toi, dis-le sur la carte, mets factory:blocked, n'essaie aucun autre chemin.
+          claude_args: >-
+            --max-turns 300
+            --allowedTools "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Skill,TodoWrite"
+      # The documents of this run (issue #735): the agent may not push them. Its local documents branches are bundled
+      # here, in plain bash (no factory script runs on this machine the agent used), and the docs-save job judges them.
+      - name: Bundle the documents
+        if: always()
+        shell: bash
+        env:
+          RUN_JSON: ${{ steps.payload.outputs.json }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/save"
+          issue=$(printf '%s' "$RUN_JSON" | jq -r '.issue // empty' 2>/dev/null || true)
+          case "$issue" in ''|*[!0-9]*) exit 0 ;; esac
+          base="refs/remotes/origin/${DEFAULT_BRANCH:-main}"
+          for b in "claude/docs-$issue" "claude/issue-$issue-stack"; do
+            git rev-parse -q --verify "refs/heads/$b" >/dev/null || continue
+            [ -n "$(git rev-list -n 1 "$base..refs/heads/$b")" ] || continue
+            git bundle create "$RUNNER_TEMP/save/${b//\//__}.bundle" "$base..refs/heads/$b" || true
+          done
+          # The prototype variants of the questions (shots.mjs publish --local): only the commits the remote lacks.
+          a=claude/factory-assets
+          if git rev-parse -q --verify "refs/heads/$a" >/dev/null; then
+            range="refs/heads/$a"
+            if git rev-parse -q --verify "refs/remotes/origin/$a" >/dev/null; then range="refs/remotes/origin/$a..refs/heads/$a"; fi
+            if [ -n "$(git rev-list -n 1 "$range")" ]; then git bundle create "$RUNNER_TEMP/save/${a//\//__}.bundle" "$range" || true; fi
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: factory-docs-save
+          path: ${{ runner.temp }}/save/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Construire: writes code and pull requests.
+  agent-build:
+    needs: decide
+    if: needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel == 'build'
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
       contents: write
       issues: write
       pull-requests: write
-      id-token: write
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: anthropics/claude-code-action@v1
+      # The run description comes in hex (scripts/lib/job-output.mjs): read back here, in bash (any runner that has it, macOS too).
+      - id: payload
+        shell: bash
+        env:
+          PAYLOAD: ${{ needs.decide.outputs.payload }}
+        run: |
+          case "$PAYLOAD" in
+            hex:*) json=$(printf '%b' "$(printf '%s' "${PAYLOAD#hex:}" | sed 's/../\\x&/g')") ;;
+            *) json=$PAYLOAD ;;
+          esac
+          { echo 'json<<FACTORY_EOF'; printf '%s\n' "$json"; echo 'FACTORY_EOF'; } >> "$GITHUB_OUTPUT"
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
           allowed_bots: '*'
           prompt: |
             Tu es l'agent de la software factory de ce dépôt. Voici le JSON de ce run :
-            ${{ needs.decide.outputs.payload }}
+            ${{ steps.payload.outputs.json }}
             Lis .factory/AGENT.md, puis suis l'étape indiquée dans "stage".
+            Niveau de droits de ce run : Construire. Si GitHub te refuse une action, arrête-toi, dis-le sur la carte, mets factory:blocked, n'essaie aucun autre chemin.
           claude_args: >-
             --max-turns 300
             --allowedTools "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Skill,TodoWrite"
 
-  # Releases the lock if the agent did not, and asks for a replay of messages written during the run.
-  release:
-    needs: [decide, agent]
-    if: always() && needs.decide.outputs.agent == 'true'
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
-    timeout-minutes: 5
+  # The documents of a Préparer run (issue #735): a key job the agent never touches. It reads the bundles of the
+  # agent's documents branches, judges what they change and pushes, opens and merges the PR itself, or refuses and
+  # blocks the card (scripts/relay/docs-save.mjs). No checkout of the project: git works in a bare repository.
+  docs-save:
+    needs: [decide, agent-prepare]
+    if: always() && needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel == 'prepare'
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    timeout-minutes: 10
     permissions:
+      contents: write
       issues: write
       pull-requests: write
-      actions: write
+      actions: write # asks for the checks of a stack sheet PR (its token starts no workflow)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      # No artifact: the agent left nothing to save.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: factory-docs-save
+          path: ${{ runner.temp }}/save
+      - id: save
+        shell: bash
+        # Each bundle on its own: one that fails (the documents) does not keep the others (the variants' images) back.
+        run: |
+          status=0
+          for f in "$RUNNER_TEMP"/save/*.bundle; do
+            # A plain file only: a folder or a symlink of the artifact is never read (review of #735).
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            b=$(basename "$f" .bundle)
+            node .factory-src/scripts/relay.mjs docs-save --bundle "$f" --branch "${b//__//}" || status=1
+          done
+          exit $status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PAYLOAD: ${{ needs.decide.outputs.payload }}
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.save.outputs.ratelimited == 'true'
+        run: exit 1
+
+  # The answer of a Répondre run (review of #735): a key job the agent never touches posts the answer file of its
+  # artifact on the issue of the payload, never elsewhere (scripts/relay/answer-save.mjs).
+  answer-save:
+    needs: [decide, agent-answer]
+    if: always() && needs.decide.outputs.agent == 'true' && needs.decide.outputs.agentLevel != 'build' && needs.decide.outputs.agentLevel != 'prepare'
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      # No artifact: the agent left no answer.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: factory-answer
+          path: ${{ runner.temp }}/answer
+      - id: save
+        run: node .factory-src/scripts/relay.mjs answer-save --dir "$RUNNER_TEMP/answer"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PAYLOAD: ${{ needs.decide.outputs.payload }}
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.save.outputs.ratelimited == 'true'
+        run: exit 1
+
+  # Releases the lock if the agent did not, and asks for a replay of messages written during the run.
+  release:
+    needs: [decide, agent-answer, agent-prepare, agent-build, docs-save, answer-save]
+    if: always() && needs.decide.outputs.agent == 'true'
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    # Waits for the queue lock (up to 13 min, scripts/lib/lock.mjs) since it may start a queued card (issue #384).
+    timeout-minutes: 15
+    permissions:
+      contents: write # the queue lock is a ref of the repository (scripts/lib/lock.mjs)
+      issues: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - id: release
@@ -112,7 +374,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PAYLOAD: ${{ needs.decide.outputs.payload }}
-      # GitHub's rate limit stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+          HEADS: ${{ needs.decide.outputs.heads }}
+          AGENT_RESULT: ${{ needs.agent-answer.result }} ${{ needs.agent-prepare.result }} ${{ needs.agent-build.result }}
+          FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
+          FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
       - name: 'Rate limited: retried at the next tick'
         if: steps.release.outputs.ratelimited == 'true'
         run: exit 1
@@ -124,19 +390,49 @@ jobs:
       group: factory-checks-${{ github.repository }}-${{ needs.decide.outputs.pr }}
       cancel-in-progress: true
     runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
-    # « Durée maximale des contrôles » of the project's settings (checksMinutes, 30 by default).
-    timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
+    # Each pass of the checks (steps run and retry) has the « Durée maximale des contrôles » of the project's settings
+    # (checksMinutes, 30 by default); the job's own limit is only a backstop over both (2 × checksMinutes + 10). On the
+    # dev server, with the machine reserved, it also holds the wait for the machine (in arrival order, no limit of its
+    # own: issues #740, #792).
+    timeout-minutes: ${{ fromJSON(vars.FACTORY_RUNS_ON && needs.decide.outputs.reserveMachine != 'false' && needs.decide.outputs.checksWaitJobMinutes || needs.decide.outputs.checksJobMinutes || '70') }}
     permissions:
       contents: read
+      # The mix and stack sheet steps read the PR (its base branch): on a private repository, without this
+      # the read answers 403 and the checks fail in seconds, taken for an outage (factory#726).
+      pull-requests: read
     outputs:
+      # The PR's own head (not the mix the checks ran on).
       sha: ${{ steps.head.outputs.sha }}
-      started: ${{ steps.head.outputs.started }}
+      # When the pass started: once the machine was given to it (or the step let it go on unreserved), so the wait is never
+      # counted in it. The head step's time only when the turn step did not run: a pass cancelled or given up while
+      # waiting has no start, and its report never takes it for a hung test.
+      started: ${{ steps.turn.outcome == 'skipped' && steps.head.outputs.started || steps.turn.outputs.started }}
+      # When the job began, before its wait for the machine: the report never counts that wait as outage time.
+      queued: ${{ steps.head.outputs.started }}
       # « true » when the checks failed on a passing outage (network, GitHub), not on the code: see lib/outage.mjs.
-      transient: ${{ steps.run.outputs.transient || steps.outage.outputs.transient }}
+      # « denied » when GitHub refused the workflow a right it needs: not a passing outage, the card is blocked.
+      # « machine » when the turn step failed (killed while waiting for the dev server): no pass ran, so it is a wait,
+      # started again, never red.
+      transient: ${{ steps.turn.outcome == 'failure' && 'machine' || steps.run.outputs.transient || steps.retry.outputs.transient || steps.outage.outputs.transient }}
+      # The checks that failed, then passed when re-run (hex JSON list, lib/job-output.mjs).
+      flaky: ${{ steps.retry.outputs.flaky }}
+      # « true » when a pass was stopped by its time limit.
+      timedout: ${{ steps.limit.outputs.timedout }}
+      # The target branch commit the PR was mixed with, and « true » when the mix was impossible (a conflict).
+      base: ${{ steps.mix.outputs.base }}
+      conflict: ${{ steps.mix.outputs.conflict }}
     steps:
-      - uses: actions/checkout@v4
+      # Issue #754: a full disk on the dev server used to fail the checks as red, and an agent was sent to fix code that
+      # had nothing wrong. This step fails first with less than 1 GB free in the workspace: the relay reads it by its
+      # name (DISK_STEP in scripts/lib/stuck.mjs) as « le disque du serveur de dev est plein ».
+      - name: Disk space (dev server)
+        if: runner.environment == 'self-hosted'
+        run: df -Pk . | awk 'NR==2 { exit ($4 < 1048576) }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/pull/${{ needs.decide.outputs.pr }}/head
+          # The whole history: the target branch is merged into the PR below.
+          fetch-depth: 0
       - id: head
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -162,25 +458,85 @@ jobs:
         run: |
           if branch=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .base.ref) \
             && base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$branch...$(git rev-parse HEAD)" --jq .merge_base_commit.sha) \
-            && git fetch -q --depth=1 origin "$base" && git update-ref refs/factory/base FETCH_HEAD; then
+            && git fetch -q origin "$base" && git update-ref refs/factory/base FETCH_HEAD; then
             echo "Fiche stack comparée à $base"
           else
             echo "::notice::Point de départ de la PR introuvable : fiche stack non comparée."
           fi
-      - uses: actions/checkout@v4
+      # The checks run on the PR merged with the current tip of its target branch (main, or preprod in approval mode):
+      # what will really be online after the merge. The PR's own head stays as refs/factory/head for the stack sheet
+      # check. A conflict is neither red checks nor an outage: the relay has the branch updated (report, conflict).
+      - id: mix
+        name: Mix with the current version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.decide.outputs.pr }}
+        run: |
+          # A right GitHub refuses the workflow is not a passing outage (issue #726): said as « denied ». Only that
+          # message: a rate limit answers 403 too, and stays a passing outage.
+          if ! branch=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .base.ref 2> "$RUNNER_TEMP/err"); then
+            cat "$RUNNER_TEMP/err"
+            if grep -q 'Resource not accessible by integration' "$RUNNER_TEMP/err"; then
+              echo "::error::GitHub refuse au workflow l'accès à la PR (droits du job) : ce n'est ni le code ni une panne passagère."
+              echo "denied=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 1
+          fi
+          git update-ref refs/factory/head HEAD
+          git fetch -q origin "$branch"
+          echo "base=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          if ! git -c user.name=factory -c user.email=factory@users.noreply.github.com merge -q --no-edit FETCH_HEAD; then
+            echo "::error::La modification est en conflit avec la version du moment : le mélange est impossible."
+            echo "conflict=true" >> "$GITHUB_OUTPUT"; exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+      # The dev server runs one pass of checks at a time, for all projects (issue #740): this step waits for the
+      # machine, then keeps it until the job ends (agent/scripts/machine-turn.mjs). Its name is read by the panel and
+      # the tick (TURN_STEP): it carries only the PR's number, never the project's name. No time limit of its own and
+      # no give-up: the line is served in arrival order (issue #792). The passes below keep their own limits: the wait
+      # never counts in them.
+      - id: turn
+        name: 'Machine turn (PR #${{ needs.decide.outputs.pr }})'
+        if: runner.environment == 'self-hosted' && needs.decide.outputs.reserveMachine != 'false'
+        env:
+          PR: ${{ needs.decide.outputs.pr }}
+          HOLD: ${{ needs.decide.outputs.checksJobMinutes || '70' }}
+        # Block scalar: in a plain scalar, « #» starts a YAML comment and cut the line in the middle of its quotes.
+        run: |
+          node .factory-src/agent/scripts/machine-turn.mjs reserve --kind pr --label "PR #$PR de ${GITHUB_REPOSITORY#*/}" --hold-min "$HOLD"
+      # First pass: what could be re-run is saved, and the step ends green so that the re-run below takes its turn.
       - id: run
-        run: node .factory-src/scripts/checks.mjs . --config "$RUNNER_TEMP/factory.config.json" --base refs/factory/base
-      # A failure before the checks could even start (checkout, rules, Node download) is never the code's fault.
+        timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
+        run: node .factory-src/scripts/checks.mjs . --config "$RUNNER_TEMP/factory.config.json" --base refs/factory/base --head refs/factory/head --results "$RUNNER_TEMP/checks.json"
+      # The red checks run once more on the same code: green this time = an unstable check (output flaky).
+      - id: retry
+        name: Re-run the red checks once
+        if: steps.run.outputs.retry == 'true'
+        timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
+        run: node .factory-src/scripts/checks.mjs . --retry "$RUNNER_TEMP/checks.json"
+      # checks.mjs says « done » whenever it ends by itself: a pass that ran without saying it was stopped by its limit.
+      - id: limit
+        if: always() && ((steps.run.outcome != 'skipped' && steps.run.outputs.done != 'true') || (steps.retry.outcome != 'skipped' && steps.retry.outputs.done != 'true'))
+        run: echo "timedout=true" >> "$GITHUB_OUTPUT"
+      # A failure before the checks could even start (checkout, rules, Node download) is never the code's fault. A
+      # conflicting mix is not an outage either, nor a red re-run (the first pass then ran).
       - id: outage
-        if: failure() && steps.run.outcome != 'failure'
-        run: echo "transient=true" >> "$GITHUB_OUTPUT"
+        if: failure() && steps.run.outcome == 'skipped' && steps.mix.outputs.conflict != 'true'
+        env:
+          DENIED: ${{ steps.mix.outputs.denied }}
+        run: |
+          if [ "$DENIED" = true ]; then echo "transient=denied" >> "$GITHUB_OUTPUT"; else echo "transient=true" >> "$GITHUB_OUTPUT"; fi
+      # The machine goes to the next pass waiting for it (it is also given back by itself when the job's process ends).
+      - name: Give the machine back
+        if: always() && steps.turn.outputs.reserved == 'true'
+        run: node .factory-src/agent/scripts/machine-turn.mjs release
 
   report:
     needs: [decide, checks]
@@ -189,7 +545,7 @@ jobs:
     concurrency:
       group: factory-report-${{ github.repository }}-${{ needs.decide.outputs.pr }}
       cancel-in-progress: false
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: write
@@ -198,27 +554,203 @@ jobs:
       deployments: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - id: report
-        run: node .factory-src/scripts/relay.mjs report --result "$RESULT" --pr "$PR" --sha "$SHA" --started "$STARTED" --transient "$TRANSIENT"
+        run: node .factory-src/scripts/relay.mjs report --result "$RESULT" --pr "$PR" --sha "$SHA" --started "$STARTED" --queued "$QUEUED" --transient "$TRANSIENT" --flaky "$FLAKY" --timed-out "$TIMEDOUT" --base "$BASE" --conflict "$CONFLICT"
         env:
           RESULT: ${{ needs.checks.result }}
           PR: ${{ needs.decide.outputs.pr }}
           SHA: ${{ needs.checks.outputs.sha }}
           STARTED: ${{ needs.checks.outputs.started }}
+          QUEUED: ${{ needs.checks.outputs.queued }}
           TRANSIENT: ${{ needs.checks.outputs.transient }}
+          FLAKY: ${{ needs.checks.outputs.flaky }}
+          TIMEDOUT: ${{ needs.checks.outputs.timedout }}
+          BASE: ${{ needs.checks.outputs.base }}
+          CONFLICT: ${{ needs.checks.outputs.conflict }}
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-      # GitHub's rate limit stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.report.outputs.ratelimited == 'true'
+        run: exit 1
+
+  # The project's « Suite complète » (issue #790): on the default branch's head, from the panel's button or before a
+  # « Mise en production » on approval. A code job: read rights only, no credentials left behind, no secret. Its
+  # command comes from the default branch's rules, never from the commit tested.
+  suite:
+    needs: decide
+    if: needs.decide.outputs.suite != ''
+    concurrency:
+      group: factory-suite-${{ github.repository }}
+      cancel-in-progress: false
+    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ fromJSON(vars.FACTORY_RUNS_ON && needs.decide.outputs.reserveMachine != 'false' && needs.decide.outputs.checksWaitJobMinutes || needs.decide.outputs.checksJobMinutes || '70') }}
+    permissions:
+      contents: read
+    outputs:
+      transient: ${{ steps.run.outcome == 'skipped' && 'true' || steps.run.outputs.transient }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.decide.outputs.suite }}
+          persist-credentials: false
+      - name: Rules from the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if content=$(gh api "repos/$GITHUB_REPOSITORY/contents/factory.config.json" --jq .content 2> "$RUNNER_TEMP/err"); then
+            printf '%s' "$content" | base64 -d > "$RUNNER_TEMP/factory.config.json"
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/err"; then
+            echo '{}' > "$RUNNER_TEMP/factory.config.json"
+          else
+            cat "$RUNNER_TEMP/err"; exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - id: turn
+        name: Machine turn (suite complète)
+        if: runner.environment == 'self-hosted' && needs.decide.outputs.reserveMachine != 'false'
+        env:
+          HOLD: ${{ needs.decide.outputs.checksJobMinutes || '70' }}
+        run: |
+          node .factory-src/agent/scripts/machine-turn.mjs reserve --kind deploy --label "suite complète de ${GITHUB_REPOSITORY#*/}" --hold-min "$HOLD"
+      - id: run
+        timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
+        run: node .factory-src/scripts/checks.mjs . --full --config "$RUNNER_TEMP/factory.config.json"
+      - name: Give the machine back
+        if: always() && steps.turn.outputs.reserved == 'true'
+        run: node .factory-src/agent/scripts/machine-turn.mjs release
+
+  suite-report:
+    needs: [decide, suite]
+    if: always() && needs.decide.outputs.suite != ''
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      deployments: read
+      actions: write
+    outputs:
+      deploy: ${{ steps.report.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - id: report
+        run: node .factory-src/scripts/relay.mjs suite-report --sha "$SHA" --result "$RESULT" --transient "$TRANSIENT"
+        env:
+          SHA: ${{ needs.decide.outputs.suite }}
+          RESULT: ${{ needs.suite.result }}
+          TRANSIENT: ${{ needs.suite.outputs.transient }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
+          FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.report.outputs.ratelimited == 'true'
+        run: exit 1
+
+  # The project's « Déployer » command (issue #790), with the version of a release on approval, on the tagged commit.
+  # A code job: no secret, read rights only; the project's own credentials live on its runner. Its command comes from
+  # the default branch's rules.
+  deploy:
+    needs: [decide, suite-report]
+    if: always() && (needs.decide.outputs.deploy != '' || needs.suite-report.outputs.deploy != '')
+    concurrency:
+      group: factory-deploy-${{ github.repository }}
+      cancel-in-progress: false
+    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksJobMinutes || '70') }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - id: what
+        name: Version to deploy
+        env:
+          DEPLOY: ${{ needs.decide.outputs.deploy || needs.suite-report.outputs.deploy }}
+        run: node .factory-src/scripts/deploy-version.mjs
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.what.outputs.sha }}
+          path: project
+          persist-credentials: false
+      - name: Command from the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/factory.config.json" --jq .content | base64 -d > "$RUNNER_TEMP/factory.config.json"
+          node .factory-src/scripts/deploy-version.mjs --command "$RUNNER_TEMP/factory.config.json" > "$RUNNER_TEMP/deploy.sh"
+      - name: Deploy
+        working-directory: project
+        timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
+        env:
+          FACTORY_VERSION: ${{ steps.what.outputs.version }}
+        run: bash "$RUNNER_TEMP/deploy.sh" "$FACTORY_VERSION"
+
+  deploy-report:
+    needs: [decide, suite-report, deploy]
+    if: always() && (needs.decide.outputs.deploy != '' || needs.suite-report.outputs.deploy != '')
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      deployments: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - id: report
+        run: node .factory-src/scripts/relay.mjs deploy-report --result "$RESULT"
+        env:
+          RESULT: ${{ needs.deploy.result }}
+          DEPLOY: ${{ needs.decide.outputs.deploy || needs.suite-report.outputs.deploy }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
+          FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       - name: 'Rate limited: retried at the next tick'
         if: steps.report.outputs.ratelimited == 'true'
         run: exit 1
@@ -227,12 +759,14 @@ jobs:
   # scripts/smoke.mjs). A broken or empty preview goes back to the agent; then the report goes on as usual.
   # Opening it runs the project's own dependencies (Playwright from its node_modules): that job may only read, with
   # no credentials left behind; the result travels as an artifact to the job that writes.
-  preview-open:
+  # The wait for the preview: a few API reads, with the short jobs. Split from its opening (issue of 08/12 on Pulsar
+  # Wheel: the wait queued 30 to 50 min behind test suites, for a preview that was not there and opened nothing).
+  preview-wait:
     needs: decide
     if: needs.decide.outputs.preview != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
-    # The wait for the preview (5 min), then its opening (12).
-    timeout-minutes: 20
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    # The wait for the preview (5 min).
+    timeout-minutes: 8
     permissions:
       contents: read
       deployments: read
@@ -241,18 +775,13 @@ jobs:
     outputs:
       url: ${{ steps.wait.outputs.url }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.decide.outputs.previewSha }}
-          path: project
-          persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       # The host can take minutes to publish the preview: waited for here, outside the queue lock (issue #212).
@@ -262,14 +791,38 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CHECK: ${{ needs.decide.outputs.preview }}
+
+  # Its opening in a browser, on the main machine, only when there is a preview to open.
+  preview-open:
+    needs: [decide, preview-wait]
+    if: needs.preview-wait.outputs.url != ''
+    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    # The opening (12).
+    timeout-minutes: 14
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.decide.outputs.previewSha }}
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
       - name: Open the preview
-        if: steps.wait.outputs.url != ''
         continue-on-error: true
         timeout-minutes: 12
         env:
-          PREVIEW_URL: ${{ steps.wait.outputs.url }}
+          PREVIEW_URL: ${{ needs.preview-wait.outputs.url }}
         run: node .factory-src/scripts/smoke.mjs --url "$PREVIEW_URL" --dir project --out "$RUNNER_TEMP/smoke/smoke.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: smoke-preview
@@ -279,9 +832,9 @@ jobs:
           overwrite: true
 
   preview:
-    needs: [decide, preview-open]
+    needs: [decide, preview-wait, preview-open]
     if: always() && needs.decide.outputs.preview != ''
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     # The report and the alert, each waiting its turn on the queue lock (13 at worst, seconds in practice).
     timeout-minutes: 30
     permissions:
@@ -291,31 +844,36 @@ jobs:
       deployments: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: smoke-preview
           path: ${{ runner.temp }}/smoke
       - name: Report
+        id: report
         run: node .factory-src/scripts/relay.mjs preview-report --result-file "$RUNNER_TEMP/smoke/smoke.json" --url "$PREVIEW_URL"
         env:
-          PREVIEW_URL: ${{ needs.preview-open.outputs.url }}
+          PREVIEW_URL: ${{ needs.preview-wait.outputs.url }}
           GITHUB_TOKEN: ${{ github.token }}
           CHECK: ${{ needs.decide.outputs.preview }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
+      - name: 'Rate limited: retried at the next tick'
+        if: steps.report.outputs.ratelimited == 'true'
+        run: exit 1
 
-  # After a merge: once the host has deployed it, the live site is opened the same way (read-only job, as for the
-  # preview). If it does not work, the delivery is undone at once and an urgent bug redoes it properly
+  # After a merge: wait for the host to deploy the new version (read-only, no project code). The live site is then
+  # opened in production-smoke; if it does not work, the delivery is undone and an urgent bug redoes it
   # (relay.mjs prodReport).
   production-open:
     needs: decide
@@ -330,13 +888,13 @@ jobs:
       deployFailed: ${{ steps.live.outputs.deployFailed }}
       deployFailure: ${{ steps.live.outputs.deployFailure }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - id: live
@@ -345,22 +903,39 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CHECK: ${{ needs.decide.outputs.production }}
-      - uses: actions/checkout@v4
-        if: steps.live.outputs.url != ''
+
+  # The new version is online: open the live site (checked again for ~5 min before a failure counts, #227). This is
+  # the only production job that runs the project's code, in its own checkout.
+  production-smoke:
+    needs: [decide, production-open]
+    if: always() && needs.decide.outputs.production != '' && needs.production-open.outputs.url != ''
+    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.decide.outputs.productionSha }}
           path: project
           persist-credentials: false
-      # Checked again for about 5 minutes before a failure counts: a site still being published answers 404 (#227).
       - name: Open the live site
-        if: steps.live.outputs.url != ''
         continue-on-error: true
         timeout-minutes: 20
         env:
-          URL: ${{ steps.live.outputs.url }}
+          URL: ${{ needs.production-open.outputs.url }}
         run: node .factory-src/scripts/smoke.mjs --url "$URL" --dir project --out "$RUNNER_TEMP/smoke/smoke.json" --retry-minutes 5
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.live.outputs.url != ''
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
         with:
           name: smoke-production
           path: ${{ runner.temp }}/smoke/
@@ -368,11 +943,39 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  production:
+  # The new version is online: the release card moves to « Vérification du site en ligne » while production-smoke runs
+  # (issue #370). Runs only the factory's own script, never the project's code. Only for a « Mise en production ».
+  production-step:
     needs: [decide, production-open]
-    if: always() && needs.decide.outputs.production != '' && (needs.production-open.outputs.url != '' || needs.production-open.outputs.deployFailed == 'true')
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    if: always() && needs.decide.outputs.releaseIssue != '' && needs.production-open.outputs.url != ''
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phoibe/factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Move the release card to the live-site check
+        run: node .factory-src/scripts/relay.mjs release-step
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CHECK: ${{ needs.decide.outputs.production }}
+
+  # A « Mise en production » (releaseIssue) always reaches this job, even when no deployment was ever observed, so the
+  # request is ended (as live-but-unchecked) instead of staying open and greying the button forever (issue #370).
+  production:
+    needs: [decide, production-open, production-smoke]
+    if: always() && needs.decide.outputs.production != '' && (needs.production-open.outputs.url != '' || needs.production-open.outputs.deployFailed == 'true' || needs.decide.outputs.releaseIssue != '')
+    runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
+    # Waits for the queue lock (up to 13 min, scripts/lib/lock.mjs).
+    timeout-minutes: 15
     permissions:
       contents: write
       issues: write
@@ -380,21 +983,21 @@ jobs:
       deployments: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       # The project is checked out here only for git (an undo commit), never to run its code.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.decide.outputs.productionSha }}
           path: project
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: smoke-production

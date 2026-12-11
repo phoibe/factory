@@ -1,0 +1,3 @@
+# Les jauges du haut montrent les pourcentages donnés par Claude, jamais une estimation
+
+Le propriétaire veut deux jauges du forfait toujours visibles, « Tous moteurs » et « Fable » (#651). Il a refusé que la factory les estime à partir de son dernier relevé plus ce qu'elle a consommé depuis, et refusé qu'une jauge non étalonnée affiche simplement son dernier relevé recopié à la main : il veut les vrais pourcentages, tels que Claude les donne, sans « ≈ ». Les jauges du haut ne dépendent donc ni des relevés, ni de l'étalonnage, ni de la remise à zéro saisis sur la page « Consommation », et n'affichent que le relevé automatique (décision 0037).

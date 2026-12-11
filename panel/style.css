@@ -4,7 +4,7 @@
   --bg: #fbfbfa; --surface: #ffffff; --text: #0e0f11; --muted: #5f6368; --line: #e6e6e3;
   --accent: #1850e8; --accent-text: #ffffff; --you: #1850e8; --you-bg: #eaf0ff; --ok: #1a7f4b; --danger: #c62828;
   --surface-2: #f4f4f2; --track: #e6e6e3; --work: #5f6368; --you-line: #b9cbfa; --danger-bg: #fdecea;
-  --shadow: none;
+  --shadow: none; --warn-soft: #fff4e5; --warn-line: #f3c58f; --warn: #b45309; --ok-soft: #ebf6ef; --ok-line: #a9d8bc;
   --radius: 14px; --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -12,14 +12,15 @@
     --bg: #101113; --surface: #18191c; --text: #f2f2ef; --muted: #9aa0a6; --line: #2a2c30;
     --accent: #6c93ff; --accent-text: #0e0f11; --you: #6c93ff; --you-bg: #16213f; --ok: #6fcf97; --danger: #ff8a80;
     --surface-2: #1d1e22; --track: #2a2c30; --work: #9aa0a6; --you-line: #2c437f; --danger-bg: #3a1f1c;
-    --shadow: none; color-scheme: dark;
+    --shadow: none; color-scheme: dark; --warn-soft: #33240f; --warn-line: #6b4a1f; --warn: #f0a050; --ok-soft: #12291c; --ok-line: #285c3d;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 a { color: var(--accent); }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 2; }
-.brand { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .01em; color: var(--text); text-decoration: none; }
+.brand { flex: none; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .01em; color: var(--text); text-decoration: none; }
+/* The logo never shrinks: squeezed by buttons a little too wide, it grew taller and moved them (#651). */
 .brand svg { width: 22px; height: 22px; color: var(--text); }
 [hidden] { display: none !important; } /* a hidden button, link or select never shows, whatever its own display */
 nav { display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -38,6 +39,8 @@ button:hover, .button:hover { border-color: var(--muted); }
 button.ghost, .button.ghost { background: transparent; border-color: var(--line); color: var(--muted); font-weight: 500; }
 button:focus-visible, .button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 form#login-form button { margin-top: 12px; }
+#login-error { margin: 8px 0 0; }
+#login-error:empty { min-height: 0; margin: 0; }
 .error { color: var(--danger); min-height: 1.5em; }
 .project-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -48,16 +51,26 @@ fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding:
 legend { font-weight: 700; padding: 0 6px; }
 .row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .row:first-of-type { border-top: none; }
-.row input[type=checkbox], .row input[type=radio] { margin-top: 14px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.row input[type=checkbox], .row input[type=radio] { margin: 14px 3px 0 4px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; position: relative; z-index: 1; }
 .row label { margin: 0; padding: 10px 0; font-weight: 600; }
+/* The whole row answers the finger: the label reaches back under its box (4 + 18 + 3 px of box, 10 px of gap), no dead gap. */
+.row > :is(input[type=checkbox], input[type=radio]) + label { flex: 1 1 auto; min-width: 0; }
+.row > :is(input[type=checkbox], input[type=radio]) + label, .row > :is(input[type=checkbox], input[type=radio]) + div > label:first-child { position: relative; }
+.row > :is(input[type=checkbox], input[type=radio]) + label::before, .row > :is(input[type=checkbox], input[type=radio]) + div > label:first-child::before { content: ""; position: absolute; top: 0; bottom: 0; left: -35px; width: 35px; }
 .row p { margin: -6px 0 0; color: var(--muted); font-size: .8125rem; }
 .pack-skills { margin: 8px 0 0 28px; }
+.pack-main { flex: 1 1 auto; min-width: 0; }
+.pack-main .pack-skills { margin-left: 0; }
 .sub-setting { margin-top: 12px; }
 .extra-fields { flex: 1; min-width: 0; }
 .extra-fields label { padding: 0; margin: 8px 0 4px; }
 .extra-fields label.extra-switch { padding: 10px 0 2px; margin: 0; }
 .extra-fields input[type=text] { width: 100%; font-size: 16px; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 44px; }
 .extra-fields input.mono { font-family: var(--mono); }
+/* Issue #779: the files without effect on the checks, one per line. */
+.no-effect-paths { display: block; width: 100%; box-sizing: border-box; font-size: 16px; font-family: var(--mono); color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 88px; resize: vertical; }
+.no-effect-paths[aria-invalid="true"] { border-color: var(--danger); }
+.field-error { margin: 6px 0 0; overflow-wrap: anywhere; }
 .extra-fields button { margin-top: 10px; }
 .sub-setting[aria-disabled=true] { opacity: .7; }
 .pack-skills[aria-disabled=true] { opacity: .7; }
@@ -66,7 +79,27 @@ details summary { cursor: pointer; color: var(--accent); margin-top: 6px; paddin
 .savebar { position: sticky; z-index: 1; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 12px 0; display: flex; gap: 12px; align-items: center; }
 #toast { position: fixed; z-index: 3; left: 16px; right: 16px; bottom: 24px; width: fit-content; max-width: 560px; margin: 0 auto; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; pointer-events: none; }
 #toast.show { opacity: 1; visibility: visible; }
+/* On the Agent tab the message box sits at the bottom: the toast goes above it, never over what I type (issue #516).
+   app.mjs measures the composer and sets --toast-bottom (issue #580); the fixed offset is the fallback. */
+body:has(#chat:not([hidden])) #toast { bottom: var(--toast-bottom, calc(96px + env(safe-area-inset-bottom))); }
 @media (max-width: 600px) { .top { flex-wrap: wrap; } nav { width: 100%; } }
+/* The new-version banner (issue #572): a neutral strip under the top bar, inside it so it stays on every screen. */
+.top:has(.new-version:not([hidden])) { flex-wrap: wrap; row-gap: 0; padding-bottom: 0; }
+.new-version { flex: 1 0 100%; display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 12px -16px 0; padding: 6px 16px; border-top: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: .8125rem; }
+.new-version > span { flex: 1 1 0; min-width: 0; }
+/* Hidden, the strip stays rendered as an empty, invisible status region, so screen readers announce the sentence put
+   in it when it shows (a region that appears with its text already in is often not read). The one exception to the
+   [hidden] rule above, hence its !important. */
+.new-version[hidden] { display: block !important; position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.new-version[hidden] > button { display: none; }
+/* Borderless in the strip, the 44 px hit area and the global ink focus ring kept. */
+.new-version .small-btn { flex: none; border-color: transparent; background: transparent; color: var(--text); }
+/* Hover only where a pointer hovers: on a phone a tap would leave the button a white box. */
+@media (hover: hover) { .new-version .small-btn:hover { border-color: transparent; background: var(--surface); } }
+/* « Recharger » clicked again while still refused: the same sentence flashes briefly, so the click is seen (app.mjs). */
+.new-version > span.again { animation: new-version-again .15s ease-out; }
+@keyframes new-version-again { from { opacity: .3; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .new-version > span.again { animation: none; } }
 
 ::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
 
@@ -76,6 +109,8 @@ details summary { cursor: pointer; color: var(--accent); margin-top: 6px; paddin
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); position: relative; flex: none; }
 .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--ok); animation: ping 2s cubic-bezier(.16, 1, .3, 1) infinite; }
 .live.down .live-dot { background: var(--danger); }
+.live.pending .live-dot { background: var(--muted); }
+.live.pending .live-dot::after { display: none; }
 .live.down .live-dot::after { display: none; }
 .live.down { color: var(--danger); }
 .lane { margin: 0 0 32px; }
@@ -88,8 +123,49 @@ details summary { cursor: pointer; color: var(--accent); margin-top: 6px; paddin
 .finished.closed { color: var(--muted); font-weight: 400; }
 .finished.closed .reason { color: var(--text); font-weight: 650; }
 .finished .when { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Issue #370: a release outcome in « Terminé ». A failed or undone one reads red, like a blocked card. */
+.finished.broken { color: var(--danger); }
+.ticket.done.closed:has(.finished.broken) { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+.release-changes { margin: 8px 0 0; padding-left: 18px; color: var(--text); font-size: .8125rem; }
+.release-changes li { margin: 2px 0; }
+.release-changes li::marker { color: var(--muted); }
+/* Issue #430: in « Terminé » the list folds behind « N modifications », with a small arrow that turns when open. */
+/* Issue #689: the row, its mouse target and its keyboard ring take its text line only. The version wraps whole on a
+   narrow card, under « N modifications » (the arrow stands in the left padding). */
+.release-fold { position: relative; z-index: 1; align-self: flex-start; }
+.release-fold > summary { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 0; padding: 0 0 0 calc(.875rem + 6px); list-style: none; color: var(--text); font-size: .8125rem; font-weight: 500; }
+.release-version { color: var(--muted); font-weight: 400; white-space: nowrap; }
+.release-fold > summary::-webkit-details-marker { display: none; }
+.release-fold > summary::before { content: '▸'; content: '▸' / ''; position: absolute; left: 0; top: .25em; display: inline-block; width: .875rem; font-size: .8125rem; line-height: 1; color: var(--text); transition: transform .15s ease-out; }
+.release-fold[open] > summary::before { transform: rotate(90deg); }
+.release-fold > summary:hover > .release-count { text-decoration: underline; text-underline-offset: 3px; }
+.release-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
+.release-fold > .release-changes { margin-top: 0; }
+@media (prefers-reduced-motion: reduce) { .release-fold > summary::before { transition: none; } }
+.release-meta { margin: 8px 0 0; color: var(--muted); font-size: .8125rem; }
+/* Links keep the page's ink-underlined style (never the signal blue). 5px stay free below the last line of the card. */
+.release-site, .release-fix { position: relative; z-index: 1; align-self: flex-start; display: inline-block; margin-bottom: 5px; font-size: .8125rem; font-weight: 500; text-underline-offset: 3px; }
+/* Issue #689: on a touch screen each gets a 44px finger target from an invisible layer, never from its outlined box: the
+   fold line's reaches up into the headline and 4px down, the links' 4px up and down into the card padding, so the two
+   meet in the 8px gap without overlapping. A mouse keeps the headline for the card's own link. */
+@media (pointer: coarse) {
+  .release-fold > summary::after, .release-site::after, .release-fix::after { content: ""; position: absolute; left: 0; right: 0; height: 44px; }
+  .release-fold > summary::after { bottom: -4px; }
+  .release-site::after, .release-fix::after { top: -4px; }
+}
+.release-why { margin: 8px 0 0; color: var(--text); font-size: .8125rem; }
 .lane-empty { color: var(--muted); margin: 0; padding: 14px 16px; border: 1px dashed var(--line); border-radius: var(--radius); }
+/* Issue #435: every card of « Terminé » is at least as tall as a folded « Mise en production », content at the top. Its
+   height (issue #689, four lines): padding + border 30px, 3 gaps 24px, the headline's 24px line (body 16px/1.5), the 5px
+   kept below the site link, and in rem the title line and the fold and link lines (13px/1.5 each). While no list is open, all rows also take
+   the tallest card's height (a fuller card never stands out); an opened « N modifications » grows its own card only. */
+.lane-done { --done-card-height: calc(83px + 1rem * 1.35 + 2 * .8125rem * 1.5); }
+.lane-done .ticket { min-height: var(--done-card-height); align-self: start; }
+.lane-done .tickets:not(:has(.release-fold[open])) { grid-auto-rows: 1fr; }
+.lane-done .tickets:not(:has(.release-fold[open])) > .ticket { align-self: stretch; }
+.lane-done .ticket h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .done-more { color: var(--muted); font-size: .8125rem; margin: 10px 2px 0; }
+.machine-wait { color: var(--muted); font-size: .8125rem; margin: 0 2px 16px; } /* issue #740: a branch suite waiting for the machine */
 .tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .ticket { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; box-shadow: var(--shadow); transition: border-color .15s, transform .15s cubic-bezier(.16, 1, .3, 1), box-shadow .15s; }
 .ticket:hover { border-color: var(--accent); transform: translateY(-1px); }
@@ -102,15 +178,23 @@ details summary { cursor: pointer; color: var(--accent); margin-top: 6px; paddin
 .ticket.yours:hover { border-color: var(--you); }
 .ticket.blocked { border-color: var(--danger); background: var(--danger-bg); }
 .ticket.queued { box-shadow: none; background: var(--surface-2); }
-.ticket h3 { margin: 0; font-size: 1.02rem; font-weight: 650; line-height: 1.35; text-wrap: balance; }
+.ticket h3 { margin: 0; font-size: 1rem; font-weight: 650; line-height: 1.35; text-wrap: balance; }
 .ticket p { margin: 0; }
 .ticket-top { display: flex; justify-content: space-between; gap: 8px; font-size: .8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ticket-top .since { flex-shrink: 0; white-space: nowrap; }
+/* On hold, « envoyé il y a 3 min » sits under the type on every width: one layout, and never « #12 » alone on a line. */
+.ticket.pending .ticket-top { flex-wrap: wrap; row-gap: 2px; }
+.ticket.pending .ticket-top .since { flex-basis: 100%; }
+.ticket-top .size-tag { display: inline-block; padding: 1px 7px; border-radius: 6px; background: var(--track); color: var(--text); font-weight: 600; white-space: nowrap; }
+.ticket.yours .size-tag { background: var(--surface); box-shadow: inset 0 0 0 1px var(--you-line); }
 .cta { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; color: var(--you); }
 .ticket.blocked .cta { color: var(--danger); }
 .cta .arrow { transition: transform .15s cubic-bezier(.16, 1, .3, 1); }
 .ticket:hover .arrow { transform: translateX(3px); }
 .doing { display: inline-flex; align-items: center; gap: 8px; font-size: .8125rem; color: var(--work); font-weight: 600; }
 .ticket .session { position: relative; z-index: 1; margin-left: 4px; font-weight: 500; color: var(--accent); text-underline-offset: 3px; }
+/* Issue #722: the awaited request's number, above the card's stretched main link (which would catch its click). */
+.ticket .wait-link { position: relative; z-index: 1; color: inherit; text-underline-offset: 3px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; position: relative; }
 .dot.on { background: var(--work); }
 .dot.on::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--work); animation: ping 1.6s cubic-bezier(.16, 1, .3, 1) infinite; }
@@ -124,6 +208,8 @@ details summary { cursor: pointer; color: var(--accent); margin-top: 6px; paddin
 .ticket.queued .track li.now { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text); }
 .step-name { font-size: .8125rem; color: var(--muted); }
 .eta { margin-top: auto !important; font-size: .8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Issue #792: « Bloquée depuis 1 h 20 : … », the line of a card the stuck-card detector turned red. */
+.eta.stuck { color: var(--danger); font-weight: 600; }
 .alert { font-size: .8125rem; color: var(--danger); }
 .ticket.moved { animation: moved 2.4s cubic-bezier(.16, 1, .3, 1); }
 .board-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; padding: 16px; border: 1px solid var(--danger); border-radius: var(--radius); background: var(--danger-bg); color: var(--text); }
@@ -149,10 +235,11 @@ dialog#stack::backdrop { background: rgb(0 0 0 / .45); }
 .stack-head { padding: 24px 24px 12px; border-bottom: 1px solid var(--line); }
 .stack-head h2 { margin: 0 0 2px; }
 .stack-body { padding: 8px 24px 16px; overflow-y: auto; overscroll-behavior: contain; }
-.stack-body h3 { font-size: 1.0625rem; font-weight: 700; margin: 24px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); }
-.stack-body h3:first-of-type { margin-top: 12px; }
+.stack-body:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.stack-body h3 { font-size: 1.125rem; font-weight: 700; margin: 24px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.stack-body h3:first-of-type { margin-top: 12px; padding-top: 0; border-top: 0; }
 .stack-intro { color: var(--muted); }
-.stack-body h4 { font-size: .875rem; font-weight: 600; color: var(--muted); margin: 12px 0 4px; }
+.stack-body h4 { font-size: .8125rem; font-weight: 600; color: var(--muted); margin: 12px 0 4px; }
 .stack-body ul { margin: 0; padding-left: 1.1em; }
 .stack-body li { margin: 4px 0; max-width: 65ch; }
 .stack-body p { margin: 8px 0; max-width: 65ch; }
@@ -166,9 +253,9 @@ dialog#stack::backdrop { background: rgb(0 0 0 / .45); }
 .site-line .sep { color: var(--muted); }
 .site-line .quiet-link { margin: 0; }
 @media (max-width: 600px) { .site-line .sep { display: none; } }
-#site { font-weight: 600; text-underline-offset: 3px; }
+#site { font-size: .8125rem; font-weight: 600; text-underline-offset: 3px; }
 #site.add { font-weight: 500; color: var(--muted); }
-.quiet-link { font-size: .8125rem; color: var(--muted); text-underline-offset: 3px; display: inline-block; padding: 12px 0; margin: -12px 0; }
+.quiet-link { font-size: .8125rem; color: var(--muted); text-underline-offset: 3px; display: inline-block; padding: 12px 0; margin: -12px 0; min-height: 44px; box-sizing: border-box; }
 #site-url { width: 100%; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-top: 8px; min-height: 44px; }
 
 /* ---- No sideways scroll on phones: long words, links and titles wrap ---- */
@@ -195,7 +282,7 @@ html { touch-action: manipulation; }
 /* ---- Agent tab (chat with the agent) ---- */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: .8125rem; vertical-align: 1px; }
-#chat:not([hidden]) { display: grid; grid-template-columns: 290px minmax(0, 1fr); height: clamp(440px, calc(100dvh - 300px), 860px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+#chat:not([hidden]) { display: grid; grid-template-columns: 290px minmax(0, 1fr); height: max(240px, calc(100dvh - var(--chat-top, 300px) - 16px)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
 .chat-list { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-right: 1px solid var(--line); background: var(--surface-2); min-height: 0; }
 #chat-items { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
 .conv { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: transparent; border: 1px solid transparent; color: var(--text); font-weight: 500; padding: 9px 10px; border-radius: 10px; }
@@ -205,23 +292,29 @@ html { touch-action: manipulation; }
 .conv-meta { display: inline-flex; align-items: center; gap: 6px; font-size: .8125rem; color: var(--muted); font-weight: 400; }
 .conv.fresh .conv-title { font-weight: 700; }
 .conv.fresh .conv-meta { color: var(--text); font-weight: 600; }
+/* A conversation that holds unsent messages (issue #580): failure red, always with its words. */
+.conv .conv-unsent, #chat-new .conv-unsent { color: var(--danger); font-weight: 500; }
+#chat-new .conv-unsent { margin-left: 8px; font-size: .8125rem; }
 .typing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--work); animation: blink 1.2s ease-in-out infinite; }
-.chat-sep { margin: 12px 10px 4px; font-size: .8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.chat-sep { margin: 12px 10px 4px; font-size: .8125rem; font-weight: 700; color: var(--muted); }
 .chat-empty { padding: 10px; }
 .chat-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .chat-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .chat-head h2 { flex: 1 1 200px; margin: 0; font-size: 1rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-#chat-back { display: none; min-width: 44px; padding: 4px 10px; font-size: 1.1rem; line-height: 1; }
+#chat-back { display: none; min-width: 44px; padding: 4px 10px; font-size: 1.125rem; line-height: 1; }
 .chat-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .chat-tools[hidden] { display: none; }
 .small-btn { padding: 5px 10px; font-size: .8125rem; min-height: 44px; }
-.messages { list-style: none; margin: 0; padding: 20px 16px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; overscroll-behavior: contain; }
+.messages { position: relative; list-style: none; margin: 0; padding: 20px 16px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; overscroll-behavior: contain; }
 .msg { display: flex; flex-direction: column; gap: 4px; max-width: min(640px, 88%); }
 .msg.me { align-self: flex-end; align-items: flex-end; }
-.msg.agent { align-self: flex-start; align-items: flex-start; }
+.msg.agent { align-self: stretch; align-items: stretch; max-width: none; }
 .bubble { padding: 10px 14px; border-radius: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-.msg.me .bubble { background: var(--text); color: var(--bg); border-bottom-right-radius: 5px; }
-.msg.agent .bubble { background: var(--surface-2); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
+.msg.me .bubble { background: var(--you-bg); color: var(--text); border: 1px solid var(--you-line); border-bottom-right-radius: 5px; }
+.msg.me .bubble a { color: var(--text); }
+/* Issue #460: the agent writes on the page itself, like a document, no bubble. */
+.msg.agent .bubble { padding: 0; border-radius: 0; }
+.msg.agent .bubble.typing { padding: 10px 0; }
 .bubble > :first-child { margin-top: 0; }
 .bubble > :last-child { margin-bottom: 0; }
 .bubble p, .bubble ul, .bubble ol, .bubble blockquote, .bubble pre { margin: 0 0 8px; }
@@ -231,18 +324,114 @@ html { touch-action: manipulation; }
 .bubble code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--track); padding: 1px 5px; border-radius: 6px; }
 .bubble pre { font: .85em/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--track); padding: 8px 10px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; }
 .msg .meta { font-size: .8125rem; color: var(--muted); padding: 0 6px; font-variant-numeric: tabular-nums; }
-.bubble.typing { display: inline-flex; gap: 5px; padding: 14px 16px; }
+.msg.agent .meta { padding: 0; }
+.msg-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.msg.me .msg-foot { justify-content: flex-end; }
+/* A message that could not be sent (issue #580): failure red always with its words, two quiet buttons. */
+.unsent-note { margin: 0; color: var(--danger); font-size: .8125rem; text-align: right; }
+.unsent-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+/* Small like the buttons of the cards: 32 px seen, 44 px under the finger (32 px - 2 px of border + 2 x 7 px). */
+.unsent-actions button { position: relative; min-height: 32px; padding: 5px 12px; font-weight: 500; line-height: 1.25; }
+.unsent-actions button::after { content: ""; position: absolute; inset: -7px -4px; }
+/* « Renvoyer » while an answer is on its way: greyed like the other disabled buttons. */
+.unsent-actions button:disabled, .unsent-actions button:disabled:hover { opacity: .6; cursor: default; border-color: var(--line); }
+/* The conversation's « Renvoyer » focus lands on the list on a touch screen: no ring around the whole thread. */
+#chat-messages:focus { outline: none; }
+/* Callouts: a line the agent starts with ⚠️, ✅ or ➡️ (issue #460). Colour is a signal, never decoration. */
+.bubble .callout { padding: 8px 12px; border-radius: 10px; border: 1px solid; }
+.callout.warn { background: var(--warn-soft); border-color: var(--warn-line); }
+.callout.ok { background: var(--ok-soft); border-color: var(--ok-line); }
+.callout.todo { background: var(--you-bg); border-color: var(--you-line); }
+/* Copy buttons: on each command block, and under each answer. */
+.copy { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font-size: .8125rem; font-weight: 500; position: relative; }
+.copy::after { content: ""; position: absolute; inset: -7px -4px; } /* 44 px under the finger: 32 px - 2 px of border + 2 x 7 px */
+.copy:hover { color: var(--text); border-color: var(--line); background: var(--surface); }
+.copy.copied, .copy-code.copied { color: var(--ok); background: var(--surface); }
+.copy-answer { margin-left: -8px; }
+.msg .code { position: relative; margin: 0 0 8px; }
+.msg .code pre { margin: 0; padding: 10px 156px 10px 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.copy-code { position: absolute; top: 4px; right: 4px; background: var(--surface-2); }
+.copy-code:hover { background: var(--surface); }
+.thinking-meta .usual { color: var(--muted); white-space: nowrap; } /* the usual delay never breaks inside itself */
+@media (max-width: 700px) { .msg .code pre { padding-right: 10px; padding-top: 40px; } }
+.bubble.typing { display: inline-flex; gap: 5px; padding: 14px 16px; align-self: flex-start; }
 .bubble.typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s ease-in-out infinite; }
 .bubble.typing span:nth-child(2) { animation-delay: .2s; }
 .bubble.typing span:nth-child(3) { animation-delay: .4s; }
-.notice { align-self: center; max-width: 520px; text-align: center; font-size: .8125rem; color: var(--muted); background: var(--surface-2); border: 1px dashed var(--line); border-radius: 10px; padding: 8px 12px; }
+.notice { align-self: center; max-width: 520px; text-align: center; font-size: .8125rem; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+/* The fallback's line sits in the agent's column, above its waiting line (issue #642). */
+.notice.fallback { align-self: flex-start; text-align: left; }
+/* A read-only conversation (issue #642): in the composer's place, one short sentence and a full-width button. */
+.composer.continue { flex-direction: column; align-items: stretch; gap: 8px; }
+.composer.continue p { margin: 0; font-size: .8125rem; color: var(--muted); }
+.composer.continue button { width: 100%; }
+/* Issue #395: without the read-only token, the « Agent » tab shows only this card. */
+#chat.needs-token:not([hidden]) { display: block; height: auto; background: none; border: 0; box-shadow: none; overflow: visible; }
+#chat.needs-token > .chat-list, #chat.needs-token > .chat-thread { display: none; }
+.chat-setup p { margin: 0 0 16px; }
+.chat-setup .error { margin: 8px 0 0; text-wrap: balance; }
+.chat-setup .error:empty { min-height: 0; margin: 0; }
+#read-token-save { margin-top: 8px; }
+/* Issue #737: the card « Refaites votre jeton », above the conversations of the Agent tab; the composer stays usable. */
+.chat-key-card { margin: 0 0 16px; padding: 24px; }
+.chat-key-card h2 { margin: 0 0 8px; font-size: 1.125rem; text-wrap: balance; }
+.chat-key-card p { margin: 0 0 16px; max-width: 65ch; text-wrap: pretty; }
+.chat-key-card .button { white-space: normal; }
+/* The refusal sits right under the field (the button beside it on a computer, under it on a phone). */
+#chat-key-form { display: grid; grid-template-columns: minmax(0, 420px) auto; justify-content: start; align-items: center; column-gap: 8px; }
+#chat-key-form label { grid-column: 1 / -1; margin-bottom: 8px; }
+#chat-key-token { grid-column: 1; grid-row: 2; min-width: 0; width: 100%; }
+/* As wide with « Vérification… » as with « Enregistrer »: the button does not move while the token is checked. */
+#chat-key-save { grid-column: 2; grid-row: 2; white-space: normal; min-width: 8.5em; }
+/* Never wider than the columns it sits under: a long refusal wraps there instead of widening the button. */
+#chat-key-error { grid-column: 1; grid-row: 3; margin: 8px 0 0; text-wrap: pretty; contain: inline-size; }
+#chat-key-error:empty { min-height: 0; margin: 0; }
+.chat-key-saved { margin: 0 0 16px; font-size: .8125rem; color: var(--muted); }
+.chat-key-saved a { color: var(--text); }
+/* The full screen is asked for while reading a conversation: the card waits at the usual width. */
+body.chat-fullscreen :is(#chat-key-card, #chat-key-saved) { display: none; }
+/* On a computer the card stays short, so the conversation keeps its height. With room enough, the GitHub button, the
+   field and « Enregistrer » share one row, the refusal under the field. */
+.chat-key-card { container: chat-key / inline-size; }
+@media (min-width: 701px) {
+  .chat-key-card { padding: 16px 20px; }
+  .chat-key-card h2 { margin-bottom: 4px; }
+  .chat-key-card p { margin-bottom: 12px; }
+  #chat-key-form label { margin-bottom: 4px; }
+}
+/* A little less room (a tablet, a narrow window): the GitHub button sits beside the field, the label above it. */
+@container chat-key (min-width: 620px) and (max-width: 799.98px) {
+  .chat-key-row { display: grid; grid-template-columns: max-content minmax(160px, 1fr) auto; align-items: center; column-gap: 8px; }
+  .chat-key-row > p { grid-column: 1; grid-row: 2; margin: 0 8px 0 0; }
+  #chat-key-form { display: contents; }
+  #chat-key-form label { grid-column: 2 / -1; grid-row: 1; }
+  #chat-key-token { grid-column: 2; grid-row: 2; }
+  #chat-key-save { grid-column: 3; grid-row: 2; }
+  #chat-key-error { grid-column: 2 / -1; grid-row: 3; }
+}
+@container chat-key (min-width: 800px) {
+  .chat-key-row { display: grid; grid-template-columns: max-content auto minmax(160px, 320px) auto; justify-content: start; align-items: center; column-gap: 8px; }
+  .chat-key-row > p { grid-column: 1; grid-row: 1; margin: 0 16px 0 0; }
+  #chat-key-form { display: contents; }
+  #chat-key-form label { grid-column: 2; grid-row: 1; margin: 0; }
+  #chat-key-token { grid-column: 3; grid-row: 1; }
+  #chat-key-save { grid-column: 4; grid-row: 1; }
+  #chat-key-error { grid-column: 3 / -1; grid-row: 2; }
+}
+@media (max-width: 700px) {
+  .chat-key-card { padding: 16px; }
+  #chat-key-form { grid-template-columns: minmax(0, 1fr); }
+  #chat-key-token, #chat-key-error, #chat-key-save { grid-column: 1; grid-row: auto; }
+  #chat-key-save { justify-self: start; margin-top: 8px; }
+}
+.nowrap { white-space: nowrap; }
 .chat-intro { margin: auto; max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 10px; padding: 12px 0; }
 .intro-title { margin: 0; font-size: 1.125rem; font-weight: 700; letter-spacing: -.01em; }
 .examples { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .example { font-weight: 500; text-align: left; border-radius: 10px; padding: 9px 12px; }
 .composer { display: flex; align-items: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 #chat-input { flex: 1; resize: none; font: inherit; font-size: 16px; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 9px 16px; max-height: 200px; line-height: 1.4; min-height: 44px; }
-#chat-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#chat-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #chat-send { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
 #chat-send:disabled { opacity: .5; cursor: default; }
 @keyframes blink { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
@@ -254,13 +443,26 @@ html { touch-action: manipulation; }
   .chat-thread { display: none; }
   #chat.viewing .chat-list { display: none; }
   #chat.viewing .chat-thread { display: flex; position: fixed; inset: 0; z-index: 5; background: var(--surface); height: 100dvh; }
+  /* The toast shows over the full-screen conversation (issue #580); dialogs stay above, in the top layer. */
+  body:has(#chat.viewing:not([hidden])) #toast { z-index: 6; }
+  /* A refused read token: its screen shows, never the full-screen conversation over it (issue #580). */
+  #chat.viewing.needs-token .chat-thread { display: none; }
   #chat-back { display: inline-block; }
   .chat-head { padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); }
   .chat-tools { flex-basis: 100%; flex-wrap: nowrap; overflow-wrap: normal; }
   .chat-tools .small-btn { flex: none; padding: 4px 8px; line-height: 1.2; }
   .chat-tools #chat-feature { flex: 0 1 auto; min-width: 0; }
+  /* « Terminer » alone (a read-only conversation): it stays on the title line. */
+  .chat-tools:has(#chat-feature[hidden]):has(#chat-bug[hidden]) { flex-basis: auto; }
   .messages { padding: 16px 12px; }
   .composer { padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  /* The new-version strip (issue #572) stays above an open conversation: it leaves the bar for the top of the screen,
+     and the conversation starts under it (--new-version-h, measured by fitBanner in app.mjs). The bar must not stay
+     sticky: a sticky bar is a stacking context the conversation would cover, strip included. */
+  body:has(#chat.viewing:not([hidden])):has(.new-version:not([hidden])) .top { position: static; }
+  body:has(#chat.viewing:not([hidden])) .new-version:not([hidden]) { position: fixed; top: 0; left: 0; right: 0; z-index: 6; margin: 0; padding-top: max(6px, env(safe-area-inset-top)); }
+  body:has(#chat.viewing:not([hidden])):has(.new-version:not([hidden])) #chat.viewing .chat-thread { top: var(--new-version-h, 0px); height: calc(100dvh - var(--new-version-h, 0px)); }
+  body:has(#chat.viewing:not([hidden])):has(.new-version:not([hidden])) .chat-head { padding-top: 10px; }
 }
 /* Images in the chat */
 .shots { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -279,8 +481,33 @@ html { touch-action: manipulation; }
 #chat-attach { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
 #chat-attach:hover { color: var(--text); }
 @media (max-width: 700px) { .pending-images { padding: 8px 12px 0; } .shot { width: 150px; } }
+.msg.agent .issue-chip { align-self: flex-start; }
 .issue-chip { display: block; max-width: 100%; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--you-line); background: var(--you-bg); color: var(--text); font-size: .8125rem; text-decoration: none; }
 .issue-chip strong { color: var(--text); }
+/* A request the agent proposes (issue #492): nothing is created until the owner clicks. */
+.proposal { width: 100%; max-width: 100%; display: grid; gap: 4px; margin-top: 8px; padding: 14px 16px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
+.proposal p { margin: 0; }
+.proposal-kind { font-size: .8125rem; font-weight: 500; color: var(--muted); }
+.proposal-title { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.proposal details summary { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 0; min-height: 44px; box-sizing: border-box; list-style: none; cursor: pointer; color: var(--text); font-size: .8125rem; font-weight: 500; }
+.proposal details summary::-webkit-details-marker { display: none; }
+.proposal details summary::before { content: '▸'; content: '▸' / ''; display: inline-block; width: 1rem; font-size: 1rem; line-height: 1; transition: transform .15s ease-out; }
+.proposal details[open] summary::before { transform: rotate(90deg); }
+.proposal details summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.proposal details summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .proposal details summary::before { transition: none; } }
+.proposal-body { padding-bottom: 6px; overflow-wrap: anywhere; }
+.proposal-body p + p { margin-top: 6px; }
+.proposal-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; }
+.proposal-error { color: var(--danger); font-weight: 500; }
+.proposal-actions .proposal-create { background: var(--text); border-color: var(--text); color: var(--bg); }
+.proposal-actions .proposal-create:hover { filter: brightness(1.15); }
+.proposal-actions button:disabled { opacity: .6; cursor: default; }
+.proposal-done { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; color: var(--muted); }
+.proposal-done.created { color: var(--text); }
+.proposal-check { color: var(--ok); font-weight: 600; }
+.proposal-done a { color: var(--text); text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; margin-left: 8px; }
+.proposal-actions button.ghost { color: var(--text); }
 .issue-chip:hover { border-color: var(--you); }
 .badge[hidden] { display: none; }
 
@@ -298,6 +525,8 @@ main { max-width: 1100px; padding: 24px 16px 96px; }
 button.go { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-size: 1.125rem; min-height: 48px; padding: 12px 24px; }
 button.go:hover { filter: brightness(1.08); border-color: var(--accent); }
 button.go:disabled { opacity: .6; cursor: default; }
+/* Issue #402: « Garder » while its card's « Jeter » counts down: muted, like a sent « go », and still readable. */
+.ticket.idea button:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
 #chat-send { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .ticket { box-shadow: none; }
 .ticket:hover { border-color: var(--muted); transform: none; }
@@ -311,6 +540,11 @@ button.go:disabled { opacity: .6; cursor: default; }
 @media (max-width: 600px) { .you-card { padding: 16px; margin-bottom: 32px; } }
 @media (max-width: 600px) {
   .top { position: static; }
+  /* The new-version strip (issue #572) is the bar's last row: the bar scrolls away with the page, the strip stays at
+     the top of the screen (--top-h and --new-version-h, measured by fitBanner in app.mjs). */
+  body:not(:has(#chat.viewing:not([hidden]))):has(.new-version:not([hidden])) .top { position: sticky; top: calc(var(--new-version-h, 0px) - var(--top-h, 0px)); }
+  /* Keyboard focus never lands under the stuck strip. */
+  html:not(:has(#chat.viewing:not([hidden]))):has(.new-version:not([hidden])) { scroll-padding-top: var(--new-version-h, 0px); }
   .actions .button { flex: 1 1 calc(50% - 8px); }
   .actions #new-feature { flex-basis: 100%; }
 }
@@ -318,18 +552,26 @@ button.go:disabled { opacity: .6; cursor: default; }
 .site-line { margin: 0; }
 button.go:focus-visible { outline-color: var(--text); }
 /* ---- Mono Numbers Rule: every figure is set in Geist Mono (see numbers.mjs for the text figures) ---- */
-.num { font-size: .92em; letter-spacing: -.01em; }
+.num { letter-spacing: -.01em; } /* the size of the text around it: on the 28 / 18 / 16 / 13 ramp */
 .count, .badge { font-weight: 500; }
 /* Keyboard focus is always visible, also on the tabs and the conversations. */
 .tabs button:focus-visible, .conv:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* ---- Issue 123: phone header, cancellable go, reserved blue, calm loading ---- */
+/* ---- Issue 123: phone header, reserved blue, calm loading ---- */
 /* Blue is for what waits for an answer: links are ink and underlined, focus rings are ink. */
 a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 a.button { text-decoration: none; }
+/* Issue #766: a link drawn as a button keeps its text in the middle of its 44 px, like a real button; the arrow stays in the same line of text. */
+a.button { display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+a.button span { display: contents; }
 .brand, .ticket .main { text-decoration: none; }
 .ticket .session, #site { color: var(--text); }
 button:focus-visible, .button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline-color: var(--text); }
+summary:not(.button):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
+/* The page that is open: « Réglages généraux » looks pressed while its page shows. Colour and an inner line only: a
+   bolder label would widen the button and move the top bar. */
+#general-open[aria-pressed="true"] { background: var(--surface); border-color: var(--text); color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
+a:not(.main):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 #chat-input:focus-visible, .tabs button:focus-visible, .conv:focus-visible { outline-color: var(--text); }
 #chat-send { background: var(--text); border-color: var(--text); color: var(--bg); }
 .row input[type=checkbox], .row input[type=radio] { accent-color: var(--text); }
@@ -340,8 +582,8 @@ button:focus-visible, .button:focus-visible, select:focus-visible, input:focus-v
 .cta { color: var(--text); }
 .lane-yours .count { background: var(--text); color: var(--bg); }
 .issue-chip { border-color: var(--line); background: var(--surface-2); }
-#login-form button[type=submit] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-button.go.undo { background: var(--surface); color: var(--text); border-color: var(--text); }
+#login-form button[type=submit], #read-token-save, #chat-key-save { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+#chat-key-save:disabled { opacity: .6; cursor: default; }
 button.go:focus-visible { outline-color: var(--text); }
 
 /* « Plus » menu: invisible plumbing on a computer, a folding menu on a phone. */
@@ -360,9 +602,9 @@ button.go:focus-visible { outline-color: var(--text); }
   /* Issue #343: « Mise en production » takes the top line, « Nouvelle fonctionnalité » the first line of « Plus ». */
   .actions #release { flex: 3 1 0; white-space: nowrap; } /* first on the line: the same weight as « Plus » next to it */
   /* Its own line under the project name, whatever the count: the first card's « go » never moves. */
-  .actions:has(> #release:not([hidden])) { flex: 1 1 100%; }
+  .actions { flex: 1 1 100%; } /* whichever button comes first, the row spans the screen */
   .more-menu #new-feature { flex: none; }
-  #project-sub { display: none; } /* phone: only the project's name above the buttons (DESIGN.md) */
+  #project-sub, #prod-gap-sep { display: none; } /* phone: the project's name and the live site's state above the buttons (DESIGN.md) */
 }
 
 /* Calm loading: grey card shapes, no animation. */
@@ -387,6 +629,12 @@ details summary { color: var(--text); }
 .ticket.pending:hover { transform: none; border-color: var(--line); }
 .ticket.pending.blocked, .ticket.pending.blocked:hover { border-color: var(--danger); }
 .ticket.pending .doing { color: var(--muted); }
+/* Issue #383: a launch that waits for its relaunch is quieter than an agent at work. On the red card of « À vous de jouer »
+   the plan-limit mention is the card's main line (ink, 600, like .doing); elsewhere it waits quietly too (issue #633). */
+.doing.relaunch, .ticket:not(.yours) .doing.plan-limit { color: var(--muted); font-weight: 400; }
+/* One text span after the dot: the figures wrap with the words, never cut (« 18:0 / 0 »), and the dot stays on line one. */
+.doing.relaunch, .doing.plan-limit { display: flex; align-items: baseline; }
+.doing .num { white-space: nowrap; }
 /* Issue 176: a waiting card keeps its buttons: small, quiet and side by side (blue stays for what waits for an answer). */
 .ticket.pending .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 10px; margin: 2px 0 4px; }
 .ticket.pending .card-actions .button, .ticket.pending .card-actions button {
@@ -398,20 +646,23 @@ details summary { color: var(--text); }
 /* The touch area stays 44 px high (thumb size) around the smaller visible button: 32 px - 2 px of border + 2 x 7 px. */
 .ticket.pending .card-actions .button::after, .ticket.pending .card-actions button::after { content: ""; position: absolute; inset: -7px -5px; }
 .ticket.pending .card-actions .button:hover, .ticket.pending .card-actions button:hover:not(:disabled) { border-color: var(--muted); }
-/* Wide enough for « Annuler (5 s) », so the button does not jump when the countdown starts. */
+/* Wide enough for « Envoi… », so the button does not jump once pressed. */
 .ticket.pending .card-actions button.go { min-width: 9em; }
-.ticket.pending .card-actions button.go.undo { border-color: var(--text); }
+/* Issue #620: « Oui pour tout » is the widest label; one width for it on both cards, from « Oui pour tout » to « Envoyé ✓ ». */
+.ticket.yours .card-actions button.go.all, .ticket.pending .card-actions button.go.all { min-width: 9em; }
 .ticket.pending .card-actions button.go:disabled { opacity: 1; color: var(--muted); }
 .ticket.pending .blocked-tag { font-weight: 600; color: var(--danger); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ticket.pending .card-actions > :not(.undo):not(:hover) { border-color: color-mix(in srgb, var(--muted) 35%, var(--line)); }
+  :root:not([data-theme="light"]) .ticket.pending .card-actions > :not(:hover) { border-color: color-mix(in srgb, var(--muted) 35%, var(--line)); }
 }
 
 /* « Idées à trier »: calm cards, sorted by the owner when he likes. */
 .lane-ideas h2 { color: var(--muted); }
 .ticket.idea { box-shadow: none; }
 .ticket.idea .card-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
-.ticket.idea .card-actions button { padding: 6px 16px; }
+.ticket.idea .card-actions button { position: relative; min-height: 32px; padding: 5px 12px; border-radius: 10px; font-size: .8125rem; font-weight: 500; line-height: 1.25; }
+/* Small like the « go » / « Ok » of the cards (32 px seen), 44 px under the finger: 32 px - 2 px of border + 2 x 7 px. */
+.ticket.idea .card-actions button::after { content: ""; position: absolute; inset: -7px -4px; }
 /* GitHub refused the sort: the card came back, this line says why until the next click on it. */
 .ticket.idea .idea-error { margin: 0; font-size: .8125rem; color: var(--danger); }
 ::placeholder { color: var(--muted); opacity: 1; }
@@ -423,8 +674,8 @@ details summary { color: var(--text); }
 .machine-status.muted { color: var(--muted); font-weight: 400; }
 
 /* Settings split between this project and every project (PR #276). */
-.rules-section + .rules-section { margin-top: 48px; padding-top: 32px; border-top: 2px solid var(--text); }
-.rules-section-title { margin: 0 0 16px; font-size: 1.375rem; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.rules-section + .rules-section { margin-top: 48px; padding-top: 32px; border-top: 1px solid var(--line); }
+.rules-section-title { margin: 0 0 16px; font-size: 1.125rem; overflow-wrap: anywhere; }
 
 /* ---- Issue 269: « À vous de jouer » as cards, like the other lanes, tinted soft blue ---- */
 .you-card.lane-yours { display: block; background: none; border: 0; border-radius: 0; padding: 0; margin: 0 0 48px; }
@@ -434,7 +685,7 @@ details summary { color: var(--text); }
 .ticket.yours.blocked { background: var(--danger-bg); border-color: var(--danger); }
 .ticket.yours .blocked-tag { align-self: flex-start; font-weight: 600; color: var(--danger); }
 .ticket.yours .card-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
-/* Wide enough for « Annuler (5 s) »: the button keeps its width during the countdown. */
+/* The blue button keeps its width when it reads « Envoi… ». */
 .ticket.yours .card-actions button.go { flex: 1 1 100%; min-width: 9.5em; }
 @media (max-width: 600px) { .you-card.lane-yours { margin-bottom: 32px; } }
 /* The preview link reads like the other quiet buttons of the card, not like the small link of the other lanes. */
@@ -454,6 +705,9 @@ details summary { color: var(--text); }
 .ticket.yours .cta .arrow { display: none; }
 /* Only the title and the buttons answer: a tap on the card's background does nothing (it used to be a list row, not a link). */
 .ticket.yours .main::after { content: none; }
+/* The title link itself stays 44 px tall under the finger, with the same look: 21.6 px of line + 2 x 11.5 px. */
+.ticket.yours .main { position: relative; display: inline-block; }
+.ticket.yours .main::before { content: ""; position: absolute; inset: -11.5px 0; }
 .ticket.yours:hover { transform: none; border-color: var(--you-line); }
 .ticket.yours.blocked:hover { border-color: var(--danger); }
 /* The ↗ stays in the label's text run (one flex item), so the label wraps like a sentence. */
@@ -467,21 +721,52 @@ details summary { color: var(--text); }
 }
 .ticket.yours .card-actions .preview.secondary { padding: 5px 12px; font-size: .8125rem; }
 /* Retouch 3 (#269): « go » / « Ok » and its quiet buttons share one row (the quiet buttons say it in one word, see
-   SHORT_LABELS); the blue button stays first and keeps the width of « Annuler (5 s) », so the countdown moves nothing. */
+   SHORT_LABELS); the blue button stays first and keeps its width when it reads « Envoi… ». */
 .ticket.yours .card-actions { gap: 8px; }
-.ticket.yours .card-actions button.go { flex: 0 0 auto; width: auto; min-width: 8.25em; padding-inline: 8px; font-weight: 600; white-space: nowrap; }
+.ticket.yours .card-actions button.go { flex: 0 0 auto; width: auto; min-width: 8.25em; padding-inline: 12px; font-weight: 600; white-space: nowrap; }
+/* Issue #450: « Envoi… » shows at once after the touch; it stays crisp (muted, not faded), like on a waiting card. */
+.ticket.yours .card-actions button.go:disabled { opacity: 1; background: var(--surface); border-color: var(--line); color: var(--muted); }
 .ticket.yours .card-actions > :not(.go) { flex: 0 1 auto; white-space: nowrap; overflow-wrap: normal; }
-.ticket.yours .card-actions .button::after, .ticket.yours .card-actions button::after { content: ""; position: absolute; inset: -7px -5px; }
+/* 44 px under the finger; the touch areas of two buttons side by side meet in the middle of their 8 px gap, without overlapping. */
+.ticket.yours .card-actions .button::after, .ticket.yours .card-actions button::after { content: ""; position: absolute; inset: -7px -4px; }
+/* Issue #620: a questions card whose messages are being read keeps its row of buttons empty, at their height (32 px
+   of buttons and the row's 4 px below them); on hold, the row's margins stay, the buttons' 32 px are kept. */
+.ticket.yours .card-actions:empty { min-height: 36px; }
+.ticket.pending .card-actions:empty { min-height: 32px; }
 
 /* ---- « Mise en production » (issue #294) ---- */
 .button[aria-disabled=true] { opacity: .55; cursor: not-allowed; }
-dialog#release-dialog { max-width: 420px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 24px; box-shadow: var(--shadow); }
-dialog#release-dialog::backdrop { background: rgb(0 0 0 / .45); }
+dialog#release-dialog, dialog#gap-dialog { max-width: 640px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 24px; box-shadow: var(--shadow); }
+dialog#release-dialog::backdrop, dialog#gap-dialog::backdrop { background: rgb(0 0 0 / .45); }
 #release-title { margin: 0 0 8px; font-size: 1.125rem; text-wrap: balance; }
 #release-confirm.ink { background: var(--text); border-color: var(--text); color: var(--bg); }
-.release-error { margin: 12px 0 0; color: var(--text); font-weight: 500; }
+.release-error { margin: 12px 0 0; color: var(--danger); font-weight: 500; }
 .release-list { margin: 8px 0 0; padding-left: 20px; max-height: 40dvh; overflow: auto; }
 .release-list li { padding: 4px 0; overflow-wrap: anywhere; }
+/* The production gap under the project's name (issue #369): a quiet text button, red with its words on a failed publication. */
+.project-sub-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.project-sub-line .sep { color: var(--muted); }
+/* Not on the « Agent » tab, whose conversation fills the height left under the head (issue #790). */
+body:has(#tab-chat[aria-selected="true"]) .suite-line { display: none; }
+.suite-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; color: var(--muted); }
+.suite-line[data-tone="ok"] #suite-state { color: var(--ok); }
+.suite-line[data-tone="bad"] #suite-state { color: var(--danger); font-weight: 650; }
+#traversal-line[data-tone="ok"] { color: var(--ok); }
+.suite-run { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: none; background: none; color: inherit; font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.command-field + .command-field { margin-top: 12px; }
+.command-field label { display: block; margin-bottom: 4px; }
+.suite-run:disabled { opacity: .6; }
+#suite-why { min-width: 44px; justify-content: center; }
+.savebar button { white-space: nowrap; }
+.row input:disabled + label { color: var(--muted); }
+#release-version-input[aria-invalid="true"] { border-color: var(--danger); }
+#release-version-input, .command-field input { border-color: color-mix(in srgb, var(--text) 40%, var(--line)); }
+.command-field input { width: 100%; min-height: 44px; font-size: 16px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--text) 40%, var(--line)); border-radius: 6px; background: var(--surface); color: inherit; font-family: var(--mono); }
+.suite-run:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+.prod-gap { min-height: 44px; padding: 0; border: none; background: none; color: inherit; font: inherit; font-weight: 400; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.prod-gap:hover { color: var(--text); }
+.prod-gap.failed { color: var(--danger); }
+.gap-list .gap-date { color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 #release-version-input { width: 100%; font: inherit; font-size: 16px; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 44px; }
 #release-version-hint { margin-top: 6px; }
 
@@ -493,11 +778,15 @@ dialog#release-dialog::backdrop { background: rgb(0 0 0 / .45); }
 .pdot-blocked { background: var(--danger); }
 .pdot-yours { background: var(--you); }
 .pdot-working { background: var(--muted); }
+.pdot-unread { background: var(--text); }
 .project-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .project-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); font-weight: 400; text-align: left; }
 .project-item:hover { border-color: transparent; background: color-mix(in srgb, var(--list-current) 55%, var(--list-bg)); }
 .project-item[aria-current="true"], .project-item[aria-current="true"]:hover { background: var(--list-current); border-color: color-mix(in srgb, var(--text) 22%, var(--line)); font-weight: 600; }
 .pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+/* Issue #665: the number of new answers, at the end of the row; the name is cut before it. */
+.project-item .badge { flex: none; margin-left: auto; }
+.project-item .badge + .pwarn { margin-left: 0; }
 .projects { position: fixed; z-index: 2; top: 0; right: 0; bottom: 0; width: 240px; overflow-y: auto; overscroll-behavior: contain; padding: 20px 12px 24px; background: var(--list-bg); border-left: 1px solid var(--line); }
 .projects h2, .projects-dialog-head h2 { font-size: 1rem; margin: 0 0 12px; padding: 0 12px; }
 .project-title { display: flex; align-items: center; min-width: 0; }
@@ -508,7 +797,10 @@ dialog#release-dialog::backdrop { background: rgb(0 0 0 / .45); }
 @media (max-width: 900px) {
   .projects { display: none; }
   body.has-projects #project-name { display: none; }
-  body.has-projects .project-switch { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; color: inherit; text-align: left; }
+  /* Issue #692: the button's -8px margin made its block 8px narrower than the name (« Pulsarwh… »);
+     the block may also shrink, so a very long name ends with « … » instead of pushing the page sideways. */
+  body.has-projects .project-head > div:first-child { min-width: 0; max-width: 100%; }
+  body.has-projects .project-switch { display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% + 8px); min-height: 44px; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; color: inherit; text-align: left; }
   .project-switch:hover { background: var(--surface-2); }
   #project-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
   .switch-icon { position: relative; display: inline-flex; flex: none; color: var(--muted); }
@@ -534,6 +826,247 @@ details.advanced > summary:focus-visible { outline: 2px solid var(--text); outli
 details.advanced[open] > summary .advanced-summary { display: none; }
 /* Open, its group titles a touch lighter than the bold default. */
 details.advanced fieldset > legend { font-weight: 600; }
-.rules-all { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); }
-.rules-all-title { margin: 0 0 16px; font-size: 1.125rem; font-weight: 600; }
+/* ---- Réglages généraux (issue #544): a page of its own, in place of the project's header, tabs and panels ---- */
+#project-view.on-general > :not(#general-view, #usage-view) { display: none; }
+.link-button { min-height: 44px; padding: 0; border: none; background: none; color: var(--text); font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link-button:hover { border: none; }
+.link-button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
+.general-title { margin: 8px 0 24px; }
+#general { padding-bottom: 8px; }
+.model-row > div { flex: 1 1 auto; min-width: 0; }
+.model-row label { padding-bottom: 0; }
+.model-row p { margin: 0 0 8px; max-width: 44ch; text-wrap: pretty; } /* DESIGN.md « Body »: 65 characters a line */
+.model-row select { width: 100%; max-width: 420px; }
+/* Issue #630: the engine and the effort side by side on one line. On a computer the small « Effort » label stands
+   before its list on that line; on a phone it goes above the list, so both lists keep room side by side (390 px). */
+.model-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.model-choice > select { flex: 1 1 240px; min-width: 0; }
+.effort-choice { display: flex; align-items: center; gap: 8px; flex: 0 1 200px; min-width: 0; }
+.effort-choice select { flex: 1 1 auto; min-width: 0; }
+.effort-label { flex: none; white-space: nowrap; font-size: .8125rem; color: var(--muted); }
+/* On a phone every row has the same layout, whatever the efforts chosen (re-critique of #643): the effort list has a
+   fixed 120 px, room for « Très élevé » whole (117 px with the arrow), and the engine list takes the rest. Under 420 px
+   the widest engine name (« Sonnet (5.5 aujourd’hui) », 217 px) and that list no longer fit side by side (345 px of
+   content): all the rows stack at once, both lists full width, the small « Effort » label above its list. */
+@media (max-width: 600px) {
+  .model-choice { flex-wrap: nowrap; align-items: flex-end; column-gap: 8px; }
+  .model-choice > select { flex: 1 1 auto; width: auto; }
+  .effort-choice { flex: none; width: 120px; flex-direction: column; align-items: stretch; gap: 0; }
+  .effort-choice select { width: 100%; }
+  .effort-label { padding-bottom: 4px; }
+}
+@media (max-width: 419px) {
+  .model-choice { flex-direction: column; align-items: stretch; }
+  .model-choice > select { width: 100%; }
+  .effort-choice { width: auto; }
+}
+#general :is(button, select, input):disabled { opacity: .55; cursor: default; } /* DESIGN.md: inactive buttons and fields at 55 % */
+#general button:disabled:hover { border-color: var(--line); }
+.rules-more { margin: 0 0 16px; }
 @media (prefers-reduced-motion: reduce) { details.advanced > summary::before { transition: none; } }
+
+/* ---- Agent tab, issue #460: a comfortable reading column, images enlarged on click ---- */
+body.chat-wide main { padding-bottom: 16px; }
+/* Issue #473: the usual width by default; the two-arrow button turns on a true full screen, under the top bar and
+   beside the project list. Not on a phone, where the open conversation already fills the screen. */
+.chat-full { flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; }
+.chat-full .icon-collapse, body.chat-fullscreen .chat-full .icon-expand { display: none; }
+body.chat-fullscreen .chat-full .icon-collapse { display: block; }
+@media (min-width: 701px) {
+  body.chat-fullscreen main { max-width: none; padding: 0; }
+  /* The project name stays the page's title for screen readers, out of sight; the rest of the head goes. */
+  body.chat-fullscreen .project-head { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  body.chat-fullscreen .project-head > :not(:first-child), body.chat-fullscreen .project-sub-line, body.chat-fullscreen .site-line, body.chat-fullscreen .project-switch, body.chat-fullscreen .tabs { display: none; }
+  body.chat-fullscreen #project-name { display: inline; } /* the title must keep the name where the switch button usually shows it */
+  body.chat-fullscreen #chat:not([hidden]):not(.needs-token) { height: max(240px, calc(100dvh - var(--chat-top, 300px))); border: 0; border-radius: 0; box-shadow: none; }
+}
+@media (max-width: 700px) { .chat-full { display: none; } }
+.messages, .composer, .pending-images { padding-inline: max(16px, calc((100% - 860px) / 2)); }
+.shot { cursor: zoom-in; }
+dialog.lightbox { max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 0; border: 0; background: transparent; overflow: visible; }
+dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
+.lightbox img { display: block; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); object-fit: contain; border-radius: 10px; cursor: zoom-out; }
+.lightbox { cursor: zoom-out; }
+.lightbox-close { position: fixed; top: 12px; right: 12px; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 0; background: rgb(0 0 0 / .45); color: #fff; font-size: 1.125rem; line-height: 1; }
+@media (max-width: 700px) { .messages, .composer, .pending-images { padding-inline: 12px; } }
+
+/* Issue #504: a private project the dev server does not see. The orange of the « ⚠️ » callouts (DESIGN.md). */
+.runner-alert { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--warn-soft); color: var(--text); }
+.runner-alert-text { margin: 0 0 4px; font-weight: 600; }
+.runner-alert-text:last-child { margin-bottom: 0; } /* the free space banner: one sentence (issue #745) */
+.runner-alert-help { margin: 0 0 12px; }
+/* Issue #734: the install command wraps inside the box, never widens the page (360 px). */
+.runner-alert-command { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--warn-line); border-radius: 6px; background: var(--surface); font: .8125rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.contract-box p { margin: 0; overflow-wrap: anywhere; }
+.copy-command { margin-left: -8px; }
+.pdot-warn { width: 10px; height: 10px; background: var(--warn-line); box-shadow: 0 0 0 1px var(--text); }
+.pwarn { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: auto; border: 1px solid var(--warn-line); border-radius: 50%; background: var(--warn-soft); color: var(--text); font-size: .8125rem; font-weight: 700; line-height: 1; }
+
+/* Issue #628: the « Consommation » page, opened from « Réglages généraux ». A table of figures, no chart (DESIGN.md). */
+.usage-link { margin: -4px 0 16px; }
+#usage { padding-bottom: 24px; }
+#usage-view :is(button, select, input):disabled { opacity: .55; cursor: default; }
+#usage-view button:disabled:hover { border-color: var(--line); }
+#usage-view button[aria-disabled=true] { cursor: progress; }
+.usage-filters { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0 0 16px; }
+/* On a phone the three lists stand one under the other, all the same width (design critique of #630). */
+@media (max-width: 600px) { .usage-filters { flex-direction: column; } }
+.usage-field { min-width: 0; max-width: 100%; }
+.usage-field label { margin: 8px 0 6px; }
+.usage-field select { width: 100%; }
+.usage-field input[type=text] { width: 8em; max-width: 100%; font: inherit; font-size: 16px; font-family: var(--mono); color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 44px; }
+.usage-table-frame { margin: 0 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.usage-table-frame:has(.usage-table-wrap:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+.usage-table-wrap { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.usage-table-wrap:focus-visible { outline: none; }
+/* More columns to the right: the right edge fades out, the cue that the frame scrolls. */
+.usage-table-wrap.more { -webkit-mask-image: linear-gradient(to left, transparent, #000 40px); mask-image: linear-gradient(to left, transparent, #000 40px); }
+.usage-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.usage-table th, .usage-table td { padding: 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
+.usage-table th:first-child { padding-left: 12px; }
+.usage-table th:last-child, .usage-table td:last-child { padding-right: 12px; }
+.usage-table thead th { border-top: none; color: var(--muted); font-size: .8125rem; font-weight: 600; white-space: normal; vertical-align: bottom; }
+.usage-table .fig { text-align: right; }
+.usage-table small { display: block; color: var(--muted); font-size: .8125rem; }
+.usage-word { color: var(--muted); font-size: .8125rem; }
+.usage-table tbody th { font-weight: 600; }
+.usage-table tbody th, .usage-table thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.usage-engine-inline { display: none; }
+.usage-table .usage-kind th { padding-left: 36px; font-weight: 400; }
+.usage-kind th, .usage-kind td { background: var(--surface-2); }
+.usage-table .usage-kind th { background: var(--surface-2); }
+/* At night surface 2 sits 1,06:1 from the surface: the opened rows take the line's tone (design critique of #788). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .usage-table .usage-kind th, :root:not([data-theme="light"]) .usage-table .usage-kind td { background: var(--line); }
+}
+.usage-total th, .usage-total td { border-top: 2px solid var(--line); font-weight: 700; }
+.usage-total small { font-weight: 400; }
+.usage-toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin: -10px 0; padding: 0; border: none; border-radius: 6px; background: none; color: var(--text); font-weight: 600; text-align: left; }
+.usage-toggle:hover { border: none; }
+.usage-toggle .chev { flex: none; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.usage-toggle[aria-expanded=true] .chev { transform: rotate(45deg); }
+@media (prefers-reduced-motion: no-preference) { .usage-toggle .chev { transition: transform .15s; } }
+.usage-empty { margin: 0 0 24px; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; }
+.usage-note { margin: 0 0 24px; font-size: .8125rem; }
+.usage-plan legend h2 { margin: 0; font-size: 1rem; }
+.usage-plan h3 { margin: 24px 0 0; font-size: 1rem; }
+.usage-plan legend + h3, .usage-plan .machine-alert + h3 { margin-top: 0; }
+.usage-resets { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0 0 12px; }
+.usage-gauge { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 8px 0 0; padding: 0; border: none; background: none; min-width: 0; }
+.usage-gauge legend { padding: 0; font-weight: 600; }
+.usage-question { margin: 12px 0 0; }
+.usage-question p { margin: 0 0 8px; }
+.usage-question .actions { gap: 12px; }
+.usage-question .muted { margin-top: 8px; font-size: .8125rem; }
+.usage-last, .usage-reset-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.usage-last p, .usage-reset-line p { margin: 0; }
+.usage-plan [role=status] { margin: 12px 0 0; }
+.usage-split { margin: 12px 0 0; font-weight: 600; }
+.usage-split + .usage-split { margin-top: 4px; }
+.usage-calibration { margin: 8px 0 0; font-size: .8125rem; }
+/* « Qualité » (issue #711): framed like « Mon forfait », a plain table of 4 columns that fits a phone. */
+.usage-quality { margin-top: 24px; }
+.usage-quality .usage-field { width: max-content; min-width: 14em; margin: 0 0 12px; }
+.usage-quality .usage-empty, .usage-quality .usage-note { margin: 12px 0 0; }
+.usage-quality .usage-empty { max-width: 640px; padding: 0; border: none; color: var(--muted); } /* never a card in the card */
+.quality-error { margin: 0 0 8px; color: var(--danger); }
+#quality-retry { margin: 0 0 12px; }
+.quality-table { table-layout: fixed; max-width: 640px; }
+.quality-table th, .quality-table td { padding: 8px 6px; }
+.quality-table th:first-child { padding-left: 0; }
+.quality-table thead th:first-child { width: 6.25rem; }
+.quality-table th:last-child, .quality-table td:last-child { padding-right: 0; }
+.quality-table thead th { white-space: normal; }
+.quality-table tbody th, .quality-table thead th:first-child { position: static; background: none; }
+.quality-table tbody th { font-weight: 400; }
+.quality-table .usage-total th { font-weight: 700; }
+.quality-idle th { color: var(--muted); }
+/* Phone: the engine folds under the type, the first column stays while the figures scroll beside it. */
+@media (max-width: 600px) {
+  .usage-engine { display: none; }
+  .usage-engine-inline { display: block; margin-top: 2px; color: var(--muted); font-size: .8125rem; font-weight: 400; white-space: normal; }
+  .usage-table thead th { white-space: nowrap; }
+  /* Narrow enough for « Total » to show beside « Tâches » from 320 px (design critique of #788): the type names are one word. */
+  .usage-table tbody th, .usage-table thead th:first-child { min-width: 7em; max-width: 7.5em; white-space: normal; box-shadow: inset -1px 0 0 var(--line); }
+  .usage-table small { white-space: normal; }
+  .usage-table th, .usage-table td { padding-left: 6px; padding-right: 6px; }
+  .usage-table th:first-child { padding-left: 12px; }
+  .usage-table .usage-kind th { padding-left: 24px; }
+  .quality-table thead th { white-space: normal; }
+  .quality-table tbody th, .quality-table thead th:first-child { min-width: 0; max-width: none; box-shadow: none; }
+  .usage-quality .usage-field { width: auto; min-width: 0; }
+  /* A name on two lines stays inside its row; the touch area keeps 44 px around it without moving the row. */
+  .usage-toggle { position: relative; margin: 0; min-height: 0; align-items: flex-start; }
+  .usage-toggle .chev { margin-top: .55em; }
+  .usage-toggle::after { content: ""; position: absolute; inset: -12px -8px; }
+}
+
+/* ---- Top plan gauges (issue #651, DESIGN.md « Jauges du haut »): right of the logo, the nav stays right ---- */
+.gauges { container-type: inline-size; display: flex; align-items: center; gap: 12px; flex: 1 1 0; min-width: 0; }
+.gauges[hidden] { display: none; }
+.top:has(.gauges:not([hidden])) nav { margin-left: auto; }
+/* No room for even the tightest form beside the logo and the buttons (fitGauges in screen-gauges.mjs): the gauges take
+   a row of their own under the logo; the logo and the buttons keep their row and their places. */
+.top.gauges-below { flex-wrap: wrap; row-gap: 0; }
+.top.gauges-below nav { flex: 1 1 0; justify-content: safe flex-end; }
+.top.gauges-below .gauges { order: 1; flex: 1 0 100%; }
+.top.gauges-below .new-version { order: 2; }
+/* Two lines: the name and the percent, then the bar (the same length in both gauges), the reset and the age. */
+.top .gauge { --bar: 32px; display: grid; grid-template-columns: var(--bar) minmax(auto, 1fr) auto; grid-template-areas: "name name num" "bar reset age"; align-content: center; gap: 2px 4px; min-height: 44px; min-width: min-content; padding: 2px 4px; background: transparent; border-color: transparent; border-radius: 10px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.25; white-space: nowrap; text-align: left; }
+.top .gauge:hover { border-color: var(--line); }
+/* The name is never the part that gives way: on a gauge short of room, the reset or the age ends in « … ». */
+.gauge-name { grid-area: name; min-width: max-content; }
+.gauge-num { grid-area: num; justify-self: end; }
+.gauge-name, .gauge-num { color: var(--text); }
+.gauge-bar { grid-area: bar; align-self: center; display: block; width: var(--bar); height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.gauge-reset { grid-area: reset; color: var(--muted); }
+.gauge-reset, .gauge-age { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gauge:not(.aged) .gauge-reset { grid-column: 2 / -1; }
+.gauge-age { grid-area: age; justify-self: end; margin-left: 4px; color: var(--muted); }
+.gauge-sep, .gauge-when-tight { display: none; }
+.gauge-reset[hidden], .gauge-age[hidden] { display: none; }
+/* Nothing read yet: the name, then « relevé en cours… » under it, without the empty bar. */
+.gauge[data-level="empty"] .gauge-num { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+.gauge[data-level="empty"] .gauge-bar { display: none; }
+.gauge-fill { display: block; height: 100%; border-radius: 999px; background: var(--muted); }
+.gauge[data-level="high"] .gauge-fill { background: var(--warn); }
+.gauge[data-level="full"] .gauge-fill { background: var(--danger); }
+/* Stale: still grey, but hatched, never the solid grey of a fresh reading. */
+.gauge[data-level="stale"] .gauge-fill { background: var(--muted) repeating-linear-gradient(90deg, transparent 0 3px, var(--track) 3px 5px); }
+.gauge[data-level="stale"] .gauge-name, .gauge[data-level="stale"] .gauge-num, .gauge[data-level="empty"] .gauge-num { color: var(--muted); }
+/* Little room (a phone): « jeu. 18h30 », and the age takes the reset's place, still « il y a 20 min » (a bare « 20 min »
+   would read as a time). */
+@container (max-width: 339px) {
+  .gauge-when { display: none; }
+  .gauge-when-tight { display: inline; }
+  .gauge.aged .gauge-reset { display: none; }
+  .gauge.aged .gauge-age { grid-area: 2 / 2 / 3 / -1; justify-self: start; margin-left: 0; }
+  .gauges.aged .gauge { --bar: 24px; } /* both bars, so they keep the same length */
+}
+/* Tightest (a desktop window with the project list): the name, then the bar and the percent. */
+@container (max-width: 199px) {
+  .top .gauge { grid-template-areas: "name name name" "bar num num"; }
+  .gauge-num { justify-self: start; }
+  .gauge-reset, .gauge-age, .gauge.aged .gauge-age { display: none; }
+}
+/* Room enough: one line per gauge, « Tous moteurs ▬ 43 % · lun. 9 h il y a 20 min ». */
+@container (min-width: 640px) {
+  .top .gauge { --bar: 48px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: .8125rem; }
+  .top .gauge > * { flex: none; }
+  .gauge-sep { display: inline; }
+  .gauge[data-level="empty"] .gauge-bar { display: block; }
+}
+/* Short of room (fitGauges measures it): the padding and the gaps inside each gauge give way first, then the two bars
+   alike; the names never. */
+.gauges.snug .gauge { padding-inline: 0; column-gap: 2px; }
+.gauges.short .gauge { --bar: 16px; }
+@media (max-width: 600px) {
+  .top { column-gap: 8px; }
+  .gauges { justify-content: flex-end; }
+  .top .gauge { padding: 2px; }
+}
+/* « Consommation »: why the gauges no longer update, under the title. */
+.gauges-status { margin: 0 0 24px; }
+.gauges-status.warn { color: var(--danger); }
+.gauges-status.muted { color: var(--muted); }
+.gauges-status a { white-space: nowrap; }

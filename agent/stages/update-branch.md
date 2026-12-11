@@ -1,9 +1,9 @@
-# Étape : mise à jour de la branche
+# Étape : mise à jour de la branche (la factory n'a pas pu fusionner la PR)
 
-La factory n'a pas pu fusionner la PR : la branche est en retard ou en conflit avec `{{base}}`.
-
-1. Récupère la branche de la PR, puis `git fetch origin {{base}} && git merge origin/{{base}}` (pas de rebase).
-2. Résous les conflits en gardant le comportement des deux côtés ; en cas de doute fonctionnel, explique
-   le choix au propriétaire en une phrase simple, mets `factory:blocked` sur l'issue et termine.
-3. Vérifications locales (`typecheck`, `lint`, `test`, `build`), push.
-4. Labels de la PR : retire `factory:fixing`, ajoute `factory:checks`.
+1. La branche est en retard ou en conflit avec `{{base}}` : `git fetch origin {{base}} && git merge origin/{{base}}` (pas de rebase).
+   Résous les conflits en gardant les deux comportements ; un doute fonctionnel : une phrase simple, `factory:blocked` sur l'issue,
+   termine. Un conflit dans `docs/specs/README.md` : garde une version puis `node .factory/scripts/specs.mjs index`.
+2. Relis le résultat : `git log -1 --format=%P` montre deux parents, `git diff origin/{{base}}...HEAD --stat` ne montre que des fichiers
+   de la demande, sans ligne de `{{base}}` disparue (sinon le verrou refuse le push). Vérifications locales, push.
+3. Labels de la PR : retire `factory:fixing`, ajoute `factory:checks`.
+Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR.
