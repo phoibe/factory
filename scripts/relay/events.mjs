@@ -813,7 +813,7 @@ export function eventsPart(ctx) {
       await gh.comment(prNumber, say(`Les contrôles automatiques sont tous verts ✅${where}\n\nRépondez « ok » pour mettre en ligne directement, ou dites-moi ce qu'il faut retoucher.`));
       return;
     }
-    // The owner's « ok » on the captures is his « ok » on a PR that grows the engine too (issue #801).
+    // The owner's « ok » on the captures is their « ok » on a PR that grows the engine too (issue #801).
     if (next === 'acceptance' && visualApproved(comments)) {
       await gh.comment(prNumber, say('Les contrôles automatiques sont tous verts ✅ et vous avez validé les captures : je mets en ligne.'));
       return mergePr(prNumber, pr.head.sha);

@@ -55,7 +55,7 @@ export const LABEL_DEFS = [
   [L.audit, '1d76db', 'Review générale : critique et correction de tous les écrans, puis revue de tout le code'],
   [L.uiPolish, '1d76db', "Amélioration UI : jusqu'à 3 tours de critique et correction de tous les écrans"],
   [L.stack, '1d76db', 'Fiche stack technique à établir : technologies, bibliothèques et services du projet'],
-  [L.hunt, '1d76db', 'Chasse aux erreurs répétées : lancée seule toutes les 50 demandes livrées'],
+  [L.hunt, '1d76db', 'Chasse aux erreurs répétées : proposée toutes les 50 demandes livrées, lancée par « Garder »'],
   [L.question, 'd4c5f9', "Question au sujet du projet : l'agent répond sans rien modifier"],
   [L.grilling, 'fbca04', 'Questions en cours pour clarifier la feature'],
   [L.specReview, 'fbca04', 'Spec à valider : réponds « go »'],

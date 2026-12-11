@@ -33,7 +33,7 @@ test('the « chasse aux erreurs répétées » label exists and leads to its own
   const { L, LABEL_DEFS, buildStage } = await import('../scripts/lib/labels.mjs');
   assert.equal(L.hunt, 'factory:hunt');
   assert.deepEqual(LABEL_DEFS.find(([name]) => name === 'factory:hunt'),
-    ['factory:hunt', '1d76db', 'Chasse aux erreurs répétées : lancée seule toutes les 50 demandes livrées']);
+    ['factory:hunt', '1d76db', 'Chasse aux erreurs répétées : proposée toutes les 50 demandes livrées, lancée par « Garder »']);
   assert.equal(buildStage([L.hunt, L.queued]), 'hunt');
 });
 

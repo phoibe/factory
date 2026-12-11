@@ -8,6 +8,17 @@ do not edit `.factory/` or the skills the factory installed in `.claude/skills/`
 
 The owner writes in French and does not read code: talk to them in plain French.
 
+## Les PR de la factory
+
+- Chaque PR de la factory a dans son résumé la section « Ajouts / retraits / effet sur la durée » : celle que donne
+  `node scripts/engine-size.mjs --base origin/main` (lignes, étiquettes, réglages, étapes, réparations, avant, après et par rapport
+  au plafond), avec l'effet attendu sur la durée d'une traversée écrit à la place de `<à écrire>`.
+- Le plafond (`engine-ceiling.json`) ne se relève qu'avec `node scripts/engine-size.mjs --write`, dans une PR qui attend l'« ok »
+  du propriétaire (la factory le voit dans ses fichiers). Une PR qui ajoute un réglage ou un mécanisme porte aussi
+  `<!-- factory-engine-grows -->` : elle attend son « ok » au lieu de se fusionner seule.
+- Une idée proposée pour la factory dit en une ligne ce qu'elle ajoute, retire et change à la durée ; elle n'ajoute pas un mécanisme
+  sans en retirer un et ne cite jamais un projet suivi.
+
 ## Pièges connus
 
 Erreurs que les agents ont déjà faites ici, ou failles déjà trouvées. Respecte chaque règle.
