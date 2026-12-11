@@ -23,6 +23,7 @@
    - vous donner, une par ligne, les commandes à lancer sur les machines pour retirer ce qu'une PR ne peut pas retirer ;
    - lister dans sa PR ce qui part, ce qui le remplace, le nombre de lignes, et la durée mesurée des contrôles rapides.
 2. **Le modèle de nouveau projet** naît conforme : plus de réveil planifié, formulaire « Nouvelle feature » à jour, commandes déclarées vides.
+3. **L'avertissement « Les tests « … » de main de ce projet prennent le serveur sans attendre leur tour » disparaît** de « Paramètres », avec son bouton « Demander la correction », et la factory n'ouvre plus de demande d'alignement des suites : aucun projet ne rejoue plus de suite sur `main`, la suite complète passe par la factory, et la demande « Se conformer au contrat » les remplace.
 
 ### Comment vérifier
 

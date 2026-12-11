@@ -5,15 +5,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay, eventFromPayload } from '../scripts/relay.mjs';
 import { L, AGENT_MARKER } from '../scripts/lib/labels.mjs';
-import { CONTRACT_MARKER, CONTRACT_PAYLOAD, CONTRACT_TITLE } from '../scripts/lib/contract.mjs';
+import { CONTRACT_MARKER, CONTRACT_PAYLOAD, CONTRACT_TITLE, DECIDED_MARKER } from '../scripts/lib/contract.mjs';
 import { contractBody } from '../scripts/relay/contract.mjs';
-import { DECIDED_MARKER } from '../scripts/lib/machine-suites.mjs';
 import { syncFingerprint } from '../scripts/lib/fingerprint.mjs';
 import { ROOT } from '../scripts/relay/shared.mjs';
 import { FACTORY_REPO } from '../scripts/relay/launches.mjs';
 
 const REPO = 'acme/secret-app';
-// No dev server: the suites' card stays out of these tests.
 const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: {}, machine: 'github', reserveMachine: false };
 const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_x/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
 const FINGERPRINT = syncFingerprint(ROOT);
@@ -64,8 +62,6 @@ function world({ repo = REPO, issues = [], state = null, synced = true, loseCrea
       if (path !== '.factory/synced.json') return { content: '' };
       return { content: Buffer.from(JSON.stringify({ fingerprint: w.synced ? FINGERPRINT : 'an-older-one' })).toString('base64') };
     },
-    recentRuns: async () => [],
-    runJobs: async () => [],
   };
   const gh = Object.fromEntries(Object.entries(raw).map(([k, fn]) => [k, counted(k, fn)]));
   const fetchImpl = async (url, init) => { w.sent.push({ url, init }); return { ok: true, json: async () => ({ claude_code_session_url: 'https://claude.ai/code/s' }) }; };
@@ -121,6 +117,22 @@ test("la demande d'un inconnu portant le repère ne compte pas", async () => {
   const w = world({ issues: [card(9, { user: { login: 'stranger' }, author_association: 'NONE' })] });
   await w.tick();
   assert.equal(w.created().length, 1);
+});
+
+test('le message d\'un inconnu sur une demande jamais démarrée ne la fait pas passer pour démarrée', async () => {
+  for (const author of [{ user: { login: 'mallory' }, author_association: 'NONE' }, { user: { login: 'reader' }, author_association: 'READ_ONLY' }]) {
+    const w = world({ state: { card: 100 }, issues: [card(100)] });
+    w.comments[100] = [{ body: 'hello', ...author }];
+    await w.tick();
+    assert.ok(started(w, 100), `${author.user.login}: the card is started`);
+    assert.deepEqual(w.states.contract, { card: 100, started: true });
+  }
+  // A message of the factory (or the owner) means it moved: only remembered as started.
+  const moved = world({ state: { card: 100 }, issues: [card(100)] });
+  moved.comments[100] = [{ body: 'Session', user: { login: 'acme' }, author_association: 'OWNER' }];
+  await moved.tick();
+  assert.ok(!started(moved, 100));
+  assert.deepEqual(moved.states.contract, { card: 100, started: true });
 });
 
 test('elle attend que le projet ait reçu cette version de la factory', async () => {

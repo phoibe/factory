@@ -3,12 +3,11 @@
 // this factory version, or by the panel's « Mettre ce projet au contrat » (`{"contractCard":true}`); it starts alone
 // (`<!-- factory-decided -->`). A card already there, open or closed, is never doubled, whoever asks.
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
-import { CONTRACT_TITLE, CONTRACT_MARKER, contractCard } from '../lib/contract.mjs';
-import { DECIDED_MARKER } from '../lib/machine-suites.mjs';
+import { CONTRACT_TITLE, CONTRACT_MARKER, DECIDED_MARKER, contractCard } from '../lib/contract.mjs';
+import { trustedAuthor } from '../lib/trust.mjs';
 import { framingUnderWay } from './delivery.mjs';
-import { cardStarter } from './suites.mjs';
 import { FACTORY_REPO } from './launches.mjs';
-import { errorCode } from './shared.mjs';
+import { errorCode, names, linkedIssue, branchIssue, ownFingerprint, projectFingerprint } from './shared.mjs';
 
 const STATE = 'contract';
 const ownerOf = (repo) => String(repo || '').split('/')[0];
@@ -44,6 +43,50 @@ export function contractBody() {
 }
 
 
+// The start of the contract card, remembered in its state ref: `start` hands it to the relay's own decision,
+// `startIfBare` starts again one whose start was lost.
+function cardStarter(ctx, stateName, what) {
+  const { gh, repo, log } = ctx;
+  const handle = (...a) => ctx.handle(...a);
+  const fromFork = (...a) => ctx.fromFork(...a);
+  const planPause = (...a) => ctx.planPause(...a);
+  // Started through the relay's own decision; remembered as started only once that returned.
+  async function start(n, labels) {
+    await handle({ kind: 'issue', event: 'issues', action: 'opened', number: n, labels, fromOwner: true, fromAgent: false, openedRecently: false });
+    await gh.setState(stateName, { card: n, started: true });
+  }
+
+  // A card opened but whose start was lost (a GitHub call failing once during it), told from what GitHub shows, like
+  // the hunt's stranded card: open, no factory label but feature and kept, no message from a trusted author and no PR naming it. Started
+  // again then; anything else means it moved (or a failed launch said why on it): only remembered as started.
+  async function startIfBare(n) {
+    const issue = await gh.getIssue(n);
+    const labels = names(issue?.labels || []);
+    const bare = issue?.state === 'open' && labels.every((l) => !l.startsWith('factory:') || l === L.feature || l === L.kept);
+    if (bare && (await planPause()).active) return; // started once the plan limit pause is over
+    const pulls = bare ? [...((await gh.listPulls()) || []), ...((await gh.listClosedPulls()) || [])] : [];
+    const linked = pulls.filter((p) => !fromFork(p)).some((p) => linkedIssue(p.body) === n || branchIssue(p) === n);
+    // Only a trusted author's message (the factory's, the owner's, a writer's) means it moved: anyone can comment.
+    const spoken = ((await gh.listComments(n)) || []).some((c) => trustedAuthor(c, ownerOf(repo)));
+    if (!bare || linked || spoken) return gh.setState(stateName, { card: n, started: true });
+    log(`${what}: card #${n} never started, started now`);
+    await start(n, labels);
+  }
+
+  return { start, startIfBare };
+}
+
+// The card asks for this version's agent (grilling.md that starts a card the factory decided): opened and started only
+// once the project's last sync is this version's. Not yet: nothing changes this pass, looked at next pass.
+async function synced({ gh, log }) {
+  if (!gh.getContent) return false;
+  let mine;
+  try { mine = ownFingerprint(); } catch { return false; }
+  const ok = (await projectFingerprint(gh)) === mine;
+  if (!ok) log('contract: waiting for the project\'s sync');
+  return ok;
+}
+
 export function contractPart(ctx) {
   const { gh, repo, log } = ctx;
   const liveLabels = (...a) => ctx.liveLabels(...a);
@@ -68,9 +111,9 @@ export function contractPart(ctx) {
     if (!gh.getState || !gh.setState || !gh.createIssue) return;
     if (String(repo || '').toLowerCase() === FACTORY_REPO) return; // the factory follows its own contract
     const state = await gh.getState(STATE);
-    if (Number.isInteger(state?.card)) return state.started || !(await ctx.suitesSynced('contract')) ? undefined : startIfBare(state.card);
+    if (Number.isInteger(state?.card)) return state.started || !(await synced(ctx)) ? undefined : startIfBare(state.card);
     if (await framingUnderWay(gh, repo)) return;
-    if (!(await ctx.suitesSynced('contract'))) return;
+    if (!(await synced(ctx))) return;
     // A card already there (the state was lost, a pass stopped while opening it, or an earlier one closed): remembered.
     const known = (await contractCards())[0];
     if (known) {

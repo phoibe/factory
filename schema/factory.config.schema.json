@@ -9,7 +9,6 @@
     "maxParallel": { "type": "integer", "minimum": 1, "description": "Features en parallèle" },
     "checksMinutes": { "type": "integer", "minimum": 5, "maximum": 180, "description": "Durée maximale des contrôles automatiques, en minutes" },
     "reserveMachine": { "type": "boolean", "default": true, "description": "Réserver le serveur de dev pendant les contrôles (un seul passage de contrôles à la fois sur la machine, tous projets confondus)" },
-    "nonTestWorkflows": { "type": "array", "items": { "type": "string", "pattern": "^[\\w.-]+\\.ya?ml$" }, "description": "Workflows du projet qui ne testent rien (ex. deploy.yml) : jamais signalés pour avoir pris le serveur de dev sans attendre leur tour" },
     "maxQuestions": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Features piochées par la factory qui peuvent attendre les réponses du propriétaire en même temps" },
     "autoPick": { "type": "boolean", "description": "Piocher automatiquement dans les fiches existantes quand des places sont libres" },
     "stack": { "type": "string", "description": "Stack technique par défaut" },

@@ -2,22 +2,19 @@
 
 > Demande [#783](https://github.com/phoibe/factory/issues/783) · 2026-12-10
 
-**En une phrase** : sur le serveur de dev, toutes les suites de tests que vos projets lancent eux-mêmes sur `main`, sur `preprod` ou à heure fixe attendent leur tour comme les PR (derrière les PR le jour, dans l'ordre d'arrivée la nuit), la factory signale dans « Paramètres » celles qui ne le font pas encore, et vos projets du serveur sont alignés d'eux-mêmes.
+**En une phrase** : sur le serveur de dev, toutes les suites de tests que vos projets lancent eux-mêmes sur `main`, sur `preprod` ou à heure fixe attendent leur tour comme les PR (derrière les PR le jour, dans l'ordre d'arrivée la nuit) ; un projet qui en lance encore les retire avec la demande « Se conformer au contrat de la factory » (#794).
 
 ### Ce que j'ai décidé pour vous
 
 - Une suite qui a commencé n'est jamais interrompue par une PR qui arrive.
 - Une suite qui échoue, plante ou est annulée rend la machine aussitôt.
 - Une suite qui attend toute la journée ne finit jamais en échec à cause de l'attente : elle passe dans la nuit qui suit, sans perdre son rang.
-- Un projet dont la case « Réserver le serveur de dev pendant les contrôles » est décochée ne fait pas attendre ses suites non plus, et n'a pas d'avertissement.
-- Un projet public, ou passé sur les machines GitHub, n'est pas concerné : ni attente, ni avertissement, ni demande.
-- Un projet qui ne lance aucune suite sur le serveur ne reçoit pas de demande.
+- Un projet dont la case « Réserver le serveur de dev pendant les contrôles » est décochée ne fait pas attendre ses suites non plus.
+- Un projet public, ou passé sur les machines GitHub, n'est pas concerné : aucune attente.
 - Les heures de nuit restent celles de « Réglages généraux » (22 h → 7 h), et la ligne du tableau reste la même (« La suite de main attend la machine depuis 2 h 10 : les PR passent d'abord »).
-- Ce qui ne teste rien (mise en ligne, aperçu, remise à jour de l'environnement de dev) est désigné une fois pour toutes dans chaque projet, par la demande d'alignement : la factory ne le fait jamais attendre et ne le signale jamais.
+- Ce qui ne teste rien (mise en ligne, aperçu, remise à jour de l'environnement de dev) n'attend jamais.
 - Quand une suite en remplace une plus ancienne qui était devant elle dans la file, elle reprend sa place : envoyer une nouvelle version de `main` ne fait jamais reculer les tests de `main`.
 - La suite remplacée par une plus récente apparaît chez GitHub comme **annulée** (grise) : jamais rouge, et jamais verte, pour qu'aucune mise en ligne ne parte sur la version qu'elle n'a pas testée.
-- Le bouton « Demander la correction » ouvre exactement la même demande que celle que la factory ouvre à la livraison. Si une telle demande est déjà ouverte dans le projet, le bouton est remplacé par son lien (« Correction demandée : #… »), pour ne jamais en ouvrir deux.
-- Ces demandes d'alignement démarrent seules même dans un projet où la « validation de chaque spec » est active : vous l'avez décidé ici une fois pour toutes.
 
 ### Le parcours
 
@@ -40,21 +37,9 @@
 - Le plus récent garde le rang de l'ancien s'il était devant : remplacer une suite ne fait jamais reculer la branche dans la file.
 - Une suite qui a déjà commencé n'est jamais arrêtée par une plus récente : la nouvelle attend derrière elle.
 
-**4. Dans « Paramètres » d'un projet du serveur**
+**4. Plus d'avertissement ni de demande d'alignement**
 
-- Si une tâche du projet lancée par le projet lui-même (sur `main`, `preprod` ou à heure fixe) a pris le serveur de dev sans attendre son tour lors de ses derniers lancements, un avertissement orange apparaît dans la partie « Ce projet », une ligne par tâche, qui la nomme simplement : « Les tests « Tests » de main de ce projet prennent le serveur sans attendre leur tour ».
-- Sous l'avertissement, un bouton « Demander la correction » ouvre dans ce projet la demande toute prête (la même que celle du point 5). Une fois ouverte, le bouton laisse la place au lien de la demande.
-- L'avertissement ne bloque rien : les PR du projet continuent normalement.
-- Il disparaît dès que la tâche, à son lancement suivant, a attendu son tour.
-- Ce que le projet a désigné comme ne testant rien (mise en ligne, aperçu, environnement de dev) n'est jamais signalé.
-
-**5. À la livraison de cette demande**
-
-- Dès qu'un projet du serveur reçoit la nouvelle version de la factory, la factory regarde s'il a des suites qui prennent le serveur sans attendre leur tour. Si oui, elle ouvre une seule fois, dans ce projet, la demande toute prête ; sinon, rien.
-- Sont concernés aujourd'hui : Pulsar Wheel, Pulsar Novae, Pulsar Magnetar, YoLiveSound et Yoldmewhen (chacun seulement s'il lance des suites sur le serveur).
-- Chaque demande dit, en français simple, ce qu'elle change dans ce projet : brancher ses suites de tests sur la file ; désigner, s'il y en a une, la suite dont dépend une mise en ligne ; désigner ce qui ne teste rien ; faire qu'une suite qui attend ne soit jamais arrêtée par sa durée limite. Pour Pulsar Wheel et Pulsar Novae, elle ajoute : leur garde-fou mémoire reste, mais il reprend la réservation de la factory au lieu de faire une seconde file.
-- Elle démarre seule : pas de questions, une spec courte publiée pour information, et la construction part sans attendre votre accord. Elle suit ensuite le parcours habituel (contrôles, mise en ligne selon le réglage du projet).
-- Une demande ne nomme que son propre projet, jamais vos autres projets.
+- « Paramètres » ne signale plus les suites qui prennent le serveur sans attendre leur tour, et la factory n'ouvre plus de demande d'alignement : aucun projet ne rejoue plus de suite sur `main`, la suite complète passe par la factory, et la demande « Se conformer au contrat de la factory » (#794) retire ces suites des projets.
 
 **6. La marche à suivre pour un nouveau projet**
 
@@ -88,12 +73,6 @@
 
 ### Critères d'acceptation
 
-La factory elle-même tourne sur les machines GitHub : les points 1 à 3 se vérifient sur l'aperçu du tableau et dans le résumé de la PR, les suivants une fois la nouvelle version en service.
-
-1. Sur l'aperçu, dans « Paramètres » de Pulsar Wheel (dont la suite de `main` prend encore le serveur sans attendre), l'avertissement orange nomme la tâche et la branche, avec le bouton « Demander la correction ». Dans « Paramètres » de la factory, aucun avertissement.
-2. Sur téléphone, de 320 à 390 px de large, l'avertissement et son bouton se lisent en entier, sans défilement de côté.
-3. Le résumé de la PR montre au vert les vérifications automatiques de la liste ci-dessus.
-4. Une fois la version en service, chacun de vos projets du serveur qui lance des suites a reçu une seule demande d'alignement, qui ne nomme que lui, et qui démarre seule sans questions ni attente de votre accord. Un projet sans suite sur le serveur n'en a reçu aucune.
-5. Une fois Pulsar Wheel aligné : deux nouvelles versions de `main` à quelques minutes d'écart, en journée, pendant qu'une PR attend ses contrôles. La PR passe d'abord ; la plus ancienne des deux suites apparaît annulée (grise), la plus récente teste ensuite ; pendant l'attente, le tableau de Pulsar Wheel affiche « La suite de main attend la machine depuis … : les PR passent d'abord ».
-6. Après ce lancement, l'avertissement de « Paramètres » de Pulsar Wheel a disparu.
-7. La remise à jour de l'environnement de dev des Pulsars et les mises en ligne de vos projets partent toujours aussitôt, sans attendre la machine.
+1. Le résumé de la PR montre au vert les vérifications automatiques de la liste ci-dessus.
+2. Deux nouvelles versions de `main` d'un projet branché sur la file, à quelques minutes d'écart, en journée, pendant qu'une PR attend ses contrôles : la PR passe d'abord ; la plus ancienne des deux suites apparaît annulée (grise), la plus récente teste ensuite ; pendant l'attente, le tableau affiche « La suite de main attend la machine depuis … : les PR passent d'abord ».
+3. La remise à jour de l'environnement de dev des Pulsars et les mises en ligne de vos projets partent toujours aussitôt, sans attendre la machine.

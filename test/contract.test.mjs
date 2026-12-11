@@ -2,9 +2,8 @@
 // found again only when a trusted author wrote it (open or closed).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONTRACT_TITLE, CONTRACT_MARKER, CONTRACT_PAYLOAD, contractCard } from '../scripts/lib/contract.mjs';
+import { CONTRACT_TITLE, CONTRACT_MARKER, CONTRACT_PAYLOAD, DECIDED_MARKER, contractCard } from '../scripts/lib/contract.mjs';
 import { contractBody } from '../scripts/relay/contract.mjs';
-import { DECIDED_MARKER } from '../scripts/lib/machine-suites.mjs';
 import { SHARED } from '../scripts/stamp-panel.mjs';
 
 test('le texte de la demande porte ses repères et ne nomme aucun projet', () => {
