@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultGh, repoFromRemote } from './specs.mjs';
+import { defaultGh, repoFromRemote, trusted, writersOnly, writerCheck } from './specs.mjs';
 import { findTranscript, fromTranscript } from './transcript.mjs';
 
 export const BRANCH = 'claude/factory-usage';
@@ -152,12 +152,12 @@ export function usageFromTranscript({ main = [], subagents = [], stage = '' }) {
   return { tasks: tasks.map(({ type, kind, model, effort }) => ({ type, kind, model, effort })), use };
 }
 
-// Only a feature has a size: the last estimate of its body and comments.
-export function sizeOf(issue, comments = []) {
+// Only a feature has a size: the last estimate of its body and comments, written by a trusted author (review #813).
+export function sizeOf(issue, comments = [], owner = null) {
   const labels = (issue?.labels || []).map((l) => (typeof l === 'string' ? l : l?.name));
   if (!labels.includes('factory:feature')) return null;
   let size = null;
-  for (const text of [issue.body, ...(comments || []).map((c) => c?.body)]) {
+  for (const text of [issue, ...(comments || [])].filter((c) => trusted(c, owner)).map((c) => c?.body)) {
     for (const m of String(text || '').matchAll(/<!--\s*factory-estimate\b[^>]*?\bsize=(small|medium|large)\b[^>]*-->/g)) size = m[1];
   }
   return size;
@@ -206,7 +206,11 @@ export function recordUsage({ cwd = process.cwd(), projectsDir, now = new Date()
   const { tasks, use } = usageFromTranscript({ main, subagents, stage });
   let size = null;
   if (issue !== null) {
-    try { size = sizeOf(gh(`repos/${repo}/issues/${issue}`), gh(`repos/${repo}/issues/${issue}/comments`)); } catch { size = null; }
+    try {
+      const owner = repo.split('/')[0];
+      const [card, comments] = writersOnly([gh(`repos/${repo}/issues/${issue}`), gh(`repos/${repo}/issues/${issue}/comments`)], owner, writerCheck(gh, repo));
+      size = sizeOf(card, comments, owner);
+    } catch { size = null; }
   }
   const last = main.concat(...subagents.map((s) => s.lines)).map(parse)
     .filter((o) => o?.type === 'assistant' && o.message?.usage).map((o) => new Date(o.timestamp)).filter((d) => !Number.isNaN(d.getTime()))

@@ -157,9 +157,12 @@ const STAGE_NAMES = {
   hunt: 'Chasse aux erreurs répétées',
 };
 
+// A text of the journal in the robot's message: one line, no note, mention nor code mark (security pass #813).
+const plain = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/[<>`@]/g, '').slice(0, 80);
+
 // Issue #731: the merge guard's refusals (one journal entry each). Its files, de-duplicated, at most 10 shown.
 const guardFiles = (guards) => {
-  const files = [...new Set(guards.flatMap((g) => (Array.isArray(g.files) ? g.files : [])))];
+  const files = [...new Set(guards.flatMap((g) => (Array.isArray(g.files) ? g.files : [])).map(plain))];
   return files.length > 10 ? `${files.slice(0, 10).join(', ')}, … et ${files.length - 10} autres` : files.join(', ');
 };
 const filesNote = (guards) => { const f = guardFiles(guards); return f ? ` (fichiers : ${f})` : ''; };
@@ -174,11 +177,11 @@ export function summarize(runs, { stages = {}, ui = false, small = false, change
   const alerts = [];
   const lines = [];
   for (const run of runs) {
-    const name = STAGE_NAMES[run.stage] || run.stage || 'Run';
-    const skills = [...new Set(run.skills)].map((s) => `\`${s}\``).join(', ') || 'aucun';
+    const name = STAGE_NAMES[run.stage] || plain(run.stage) || 'Run';
+    const skills = [...new Set(run.skills)].map((s) => `\`${plain(s)}\``).join(', ') || 'aucun';
     const reds = run.tests.filter((t) => !t.ok).length;
     const greens = run.tests.length - reds;
-    lines.push(`**${name}** (${String(run.t).slice(0, 16).replace('T', ' ')}) : skills ${skills} ; tests lancés ${run.tests.length} (${reds} rouges, ${greens} verts)`);
+    lines.push(`**${name}** (${plain(run.t).slice(0, 16).replace('T', ' ')}) : skills ${skills} ; tests lancés ${run.tests.length} (${reds} rouges, ${greens} verts)`);
     for (const exp of expectations(run.stage, stages, ui)) {
       if (exp.tdd && used(run, exp.skill) && !redThenGreen(run)) alerts.push(`${name} : pas de preuve TDD (aucun test rouge suivi d'un test vert).`);
     }

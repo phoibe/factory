@@ -68,7 +68,7 @@ function listOf(gh, path) {
       const items = JSON.parse(gh(['api', `${path}?per_page=100&page=${page}`]) || '[]');
       if (!Array.isArray(items)) return null;
       all.push(...items);
-      if (items.length < 100) return all;
+      if (!items.length) return all;
     }
     return null;
   } catch { return null; }

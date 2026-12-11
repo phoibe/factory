@@ -183,7 +183,7 @@ export function defaultGh(path, { exec = execFileSync } = {}) {
   for (let page = 1; ; page++) {
     const batch = get(`${path}?per_page=100&page=${page}`);
     all.push(...batch);
-    if (batch.length < 100) return all;
+    if (!batch.length) return all;
   }
 }
 
