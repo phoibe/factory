@@ -3,7 +3,7 @@
 // list also lists PRs), the project's factory.yml filter, the relay jobs, a routine and a well-behaved agent.
 // Scenarios in test/rehearsal.test.mjs drive the owner; the world runs everything else until it settles.
 import { createRelay, eventFromPayload, retriedLater, RATE_LIMIT_STEP } from '../../scripts/relay.mjs';
-import { markGitHubDown, isGitHubDown } from '../../scripts/lib/ratelimit.mjs';
+import { markGitHubDown, isGitHubDown, RateLimited } from '../../scripts/lib/ratelimit.mjs';
 import { L, AGENT_MARKER } from '../../scripts/lib/labels.mjs';
 import { fromJobOutput } from '../../scripts/lib/job-output.mjs';
 import { syncFingerprint } from '../../scripts/lib/fingerprint.mjs';
@@ -276,6 +276,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
         const index = ++callCount;
         calls.push({ index, method: String(key), arg: args.length ? brief(args[0]) : '' });
         if (index === chaos.failCall) {
+          // `chaos.rate`: the call meets GitHub's rate limit instead of an outage (review #813).
+          if (chaos.rate) return Promise.reject(new RateLimited(120_000));
           const e = Object.assign(new Error(`${String(key)} -> 502 Bad Gateway (injected)`), { status: 502 });
           return Promise.reject(markGitHubDown(e));
         }
@@ -305,7 +307,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       run.jobs.push({ name, status: 'completed', conclusion: 'failure', steps: [{ name: later ? RATE_LIMIT_STEP : 'Run relay', conclusion: 'failure' }] });
       run.conclusion = 'failure';
       log.push(`job ${name} (${command}) failed: ${e.message}${later ? ' (re-run by the tick)' : ''}`);
-      if (!isGitHubDown(e)) run.codeError = e;
+      if (!isGitHubDown(e) && !e?.rateLimited) run.codeError = e; // an outage or a rate limit is not a code error
       return undefined;
     }
   }

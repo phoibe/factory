@@ -179,7 +179,7 @@ export function launchesPart(ctx) {
       const card = await gh.getIssue(issue || pr);
       const kept = readRelaunch(card?.body);
       if (!kept?.owner || sameLaunch(kept, { stage, pr })) await clearRelaunch(issue || pr, card, { followUp: true });
-    } catch (e) { if (isRateLimited(e)) throw e; log(`relaunch not cleared: ${e.message}`); }
+    } catch (e) { log(`relaunch not cleared: ${e.message}`); } // the agent is started: never a replay (review #813)
     await afterLaunch(then);
     return true;
   }

@@ -102,19 +102,22 @@ function endState(w) {
 }
 const botMessages = (w) => [...w.items.values()].reduce((s, i) => s + i.comments.filter((c) => c.user.login === 'github-actions[bot]').length, 0);
 
-async function play(passage, failCall) {
-  const w = createWorld({ ...passage.world(), chaos: { failCall } });
+async function play(passage, failCall, rate = false) {
+  const w = createWorld({ ...passage.world(), chaos: { failCall, rate } });
   const step = async (fn) => { const r = await fn(); await w.wait(STEP_MINUTES); return r; };
   let error = null;
   try { await passage.run(w, step); } catch (e) { error = e; }
   const calls = w.calls.length;
   await followingPassage(w);
   const codeErrors = w.runs.filter((r) => r.codeError).map((r) => r.codeError.message);
-  return { w, calls, error, state: endState(w), messages: botMessages(w), codeErrors };
+  return { w, calls, error, state: endState(w), messages: botMessages(w), codeErrors, fires: w.fires.map((f) => f.stage).join(',') };
 }
 
-for (const passage of PASSAGES) {
-  test(`relay chaos: ${passage.name}: one GitHub call failing in passing loses nothing`, async () => {
+// Review #813: GitHub's rate limit too, on the first two passages (a feature, a bug): a limit met just after the agent
+// started was replayed by the tick and started a second agent (`inPlace` rethrew it).
+const RATE_PASSAGES = new Set([PASSAGES[0].name, PASSAGES[1].name]);
+for (const passage of PASSAGES) for (const rate of RATE_PASSAGES.has(passage.name) ? [false, true] : [false]) {
+  test(`relay chaos: ${passage.name}: one GitHub call ${rate ? 'meeting the rate limit' : 'failing in passing'} loses nothing`, async () => {
     const clean = await play(passage, null);
     assert.equal(clean.error, null, `the passage itself fails without any failure: ${clean.error?.stack}`);
     assert.deepEqual(clean.codeErrors, [], 'a relay job fails without any failure');
@@ -129,15 +132,17 @@ for (const passage of PASSAGES) {
     assert.equal(clean.state.stuck, 'red: none', `no card ends red: ${JSON.stringify(clean.state)}`);
     const lost = [];
     for (let k = 1; k <= clean.calls; k++) {
-      const r = await play(passage, k);
+      const r = await play(passage, k, rate);
       const call = r.w.calls[k - 1];
-      const what = `GitHub call #${k} (${call?.method} ${call?.arg})`;
+      const what = `GitHub call #${k} (${call?.method} ${call?.arg})${rate ? ' (rate limit)' : ''}`;
       const diff = Object.keys({ ...clean.state, ...r.state }).filter((c) => clean.state[c] !== r.state[c])
         .map((c) => `${c} ended as ${r.state[c] || 'missing'} instead of ${clean.state[c] || 'missing'}`);
       const problems = [
         ...(r.error ? [`the owner's next step could not happen (${r.error.message})`] : []),
         ...r.codeErrors.map((m) => `a relay job then failed on a code error (${m})`),
         ...diff,
+        // One agent more than without the failure: a step replayed after its launch (review #813).
+        ...(r.fires.split(',').length > clean.fires.split(',').length ? [`the agents started were ${r.fires} instead of ${clean.fires}`] : []),
         ...(r.messages > clean.messages + 1 ? [`${r.messages - clean.messages} more messages to the owner`] : []),
       ];
       if (problems.length) lost.push(`passage "${passage.name}": ${what} failed once and ${problems.join('; ')}.\n    ${r.w.log.filter((l) => l.startsWith('job ')).join('\n    ')}`);
