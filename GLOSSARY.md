@@ -319,32 +319,28 @@ _À éviter_ : duplicata, clone, demande recréée
 ## Surveillance des étapes
 
 **Gardien** :
-La ronde de la factory qui repasse sur les cartes d'un projet pour réparer ce qui s'est perdu en route : un résultat jamais arrivé, une étape figée, une carte dont l'agent a disparu.
+La ronde de la factory qui repasse sur les cartes d'un projet à chaque réveil régulier : elle rejoue ce qu'un appel GitHub raté a interrompu, relâche les verrous périmés et repère les cartes coincées.
 _À éviter_ : surveillant, watchdog, réparateur
 
 **Étape de machines** :
 Une étape d'une demande faite par une tâche automatique et non par un agent : les contrôles automatiques, le rapport des contrôles, la vérification de l'aperçu, la vérification du site en ligne, et le lancement d'un agent (pas son travail). Elle ne consomme pas le forfait.
 _À éviter_ : étape automatique (tout l'est dans la factory), étape technique
 
-**Étape figée** :
-Une étape de machines annoncée sur la carte alors que plus rien ne tourne ni n'attend son tour pour elle et qu'il ne s'est rien passé depuis 10 minutes. Une tâche qui attend le serveur de dev, même des heures, n'en est pas une.
-_À éviter_ : carte bloquée (bloquée veut dire qu'elle attend le propriétaire), étape perdue, carte gelée
+**Carte coincée** :
+Une carte qui n'attend pas le propriétaire et qui n'a pas bougé depuis une heure (ni étiquette, ni message de la factory ou du propriétaire, ni signe de vie de l'agent, ni nouvelle version du code). Une carte qui attend le propriétaire n'est jamais coincée, et une tâche qui attend son tour sur le serveur de dev non plus, même des heures. La factory lui fait une réparation automatique ; si rien ne bouge 15 minutes après, la carte passe en rouge sur le panneau avec « Bloquée depuis … » et la raison, et le propriétaire reçoit une seule notification.
+_À éviter_ : étape figée, carte gelée, carte perdue
 
-**Relance automatique** :
-Le fait, pour la factory, de refaire partir d'elle-même une étape figée, 3 fois au plus pour une même version de la modification. Elle ne compte ni comme une tentative de correction ni comme une relance d'un contrôle.
-_À éviter_ : relance d'un contrôle (qui suit un contrôle rouge), reprise (qui concerne un agent), nouvel essai
+**Réparation automatique** :
+L'une des trois choses que la factory fait d'elle-même pour une carte coincée : relancer l'agent arrêté là où il en était, refaire la fusion (ou la réponse au dernier message du propriétaire) qui n'a pas abouti, relâcher le verrou périmé d'un agent parti. Une seule par carte et par étape. Le rejeu d'une étape qu'un appel GitHub raté a interrompue n'en est pas une.
+_À éviter_ : relance automatique, nouvel essai, guérison
 
 **Réveil régulier** :
-Le signal que le serveur de discussion envoie à la factory toutes les 5 minutes pour faire passer le gardien sur tous les projets, en plus du réveil planifié par GitHub, qui saute souvent.
+Le signal que le serveur de discussion envoie à la factory toutes les 5 minutes pour faire passer le gardien sur tous les projets : leur seul réveil en dehors de leurs événements GitHub (les projets n'ont plus de réveil planifié par GitHub, qui sautait souvent).
 _À éviter_ : cron, battement, ping
 
 **Clé de réveil** :
 La clé confiée au serveur de discussion pour le réveil régulier : elle ne sert qu'à réveiller la factory et ne permet ni de lire ni de modifier un projet.
 _À éviter_ : jeton de réveil, token du gardien
-
-**Panne commune** :
-Une même cause qui fige au même moment les étapes de plusieurs cartes, comme un serveur de dev qui ne répond plus ou dont le disque est plein. Elle donne une seule alerte au propriétaire, qui dit combien de cartes sont touchées.
-_À éviter_ : panne passagère (qui est réessayée seule et ne bloque pas), incident, panne générale
 
 ## Tableau de bord
 

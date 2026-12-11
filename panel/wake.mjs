@@ -1,5 +1,5 @@
-// The regular wake-up (issue #754): the factory's « Réveil régulier » workflow (wake.yml), dispatched every 5 minutes
-// with the wake key. The « Réglages généraux » page says when its newest run is too old, or when there is none.
+// The regular wake-up (issues #754, #792): the factory's « Réveil régulier » workflow (wake.yml), dispatched every 5
+// minutes with the wake key, the only one besides each project's GitHub events. The « Réglages généraux » page says when its newest run is too old, or when there is none.
 import { frenchSpaces } from './stack.mjs';
 
 // FACTORY_REPO of common.mjs, written here so that Node loads this file for its tests (common.mjs reads `location`).
@@ -22,5 +22,5 @@ export async function readWake(api) {
 
 export function wakeLine({ at, now = Date.now() }) {
   if (at != null && now - at < WAKE_STALE_MS) return null;
-  return frenchSpaces("Réveil régulier absent : la clé de réveil n'est pas créée, ou ne marche plus. Vos demandes restent surveillées par les deux autres réveils, qui sautent parfois."); // « : » never starts a line on a phone
+  return frenchSpaces("Réveil régulier absent : la clé de réveil n'est pas créée, ou ne marche plus. Vos projets n'avancent plus qu'à leurs événements GitHub, et une carte coincée n'est plus signalée."); // « : » never starts a line on a phone
 }
