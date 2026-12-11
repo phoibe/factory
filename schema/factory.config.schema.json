@@ -8,11 +8,23 @@
     "runner": { "enum": ["claude-cloud", "github-actions"], "description": "Où tournent les agents" },
     "maxParallel": { "type": "integer", "minimum": 1, "description": "Features en parallèle" },
     "checksMinutes": { "type": "integer", "minimum": 5, "maximum": 180, "description": "Durée maximale des contrôles automatiques, en minutes" },
+    "reserveMachine": { "type": "boolean", "default": true, "description": "Réserver le serveur de dev pendant les contrôles (un seul passage de contrôles à la fois sur la machine, tous projets confondus)" },
     "maxQuestions": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Features piochées par la factory qui peuvent attendre les réponses du propriétaire en même temps" },
     "autoPick": { "type": "boolean", "description": "Piocher automatiquement dans les fiches existantes quand des places sont libres" },
     "stack": { "type": "string", "description": "Stack technique par défaut" },
     "siteUrl": { "type": "string", "pattern": "^https://\\S+$", "description": "Adresse du site en ligne" },
-    "production": { "enum": ["auto", "approval", "external"], "description": "Mise en production : automatique, sur accord du propriétaire (bouton « Mise en production »), ou externe (faite hors de la factory, qui s'arrête au merge). Absent : selon la fiche stack." },
+    "production": { "enum": ["auto", "approval", "external"], "description": "Mise en production : automatique, ou sur accord du propriétaire (bouton « Mise en production » : numéro de version, suite complète verte, tag). « external » (ancien mode) est lu comme « approval ». Absent : selon la fiche stack." },
+    "sensitive": { "type": "boolean", "default": false, "description": "Projet sensible (argent, ordres, données personnelles, secrets) : mise en production sur accord imposée, suite complète verte sur la version exacte avant tout déploiement, règles de sensitive.md pour l'agent." },
+    "commands": {
+      "type": "object",
+      "description": "Commandes du projet : contrôles rapides (chaque PR, à la place de typecheck, lint, test et build), suite complète (avant une mise en production ou à la demande), déployer (reçoit le numéro de version en $1 et FACTORY_VERSION).",
+      "properties": {
+        "quick": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" },
+        "full": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" },
+        "deploy": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" }
+      },
+      "additionalProperties": false
+    },
     "stages": {
       "type": "object",
       "properties": {
@@ -27,7 +39,10 @@
       "type": "object",
       "properties": {
         "typecheck": { "type": "boolean" }, "lint": { "type": "boolean" }, "test": { "type": "boolean" },
-        "build": { "type": "boolean" }, "a11y": { "type": "boolean" }, "e2e": { "type": "boolean" }, "audit": { "type": "boolean" }
+        "build": { "type": "boolean" }, "a11y": { "type": "boolean" }, "e2e": { "type": "boolean" }, "audit": { "type": "boolean" },
+        "claudeMd": { "type": "boolean", "description": "CLAUDE.md de 300 lignes au plus" },
+        "preview": { "type": "boolean", "description": "Vérification de la preview avant la recette" },
+        "liveCheck": { "type": "boolean", "description": "Vérification du site après la mise en production, avec retour arrière automatique" }
       },
       "additionalProperties": false
     },

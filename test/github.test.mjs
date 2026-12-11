@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { github } from '../scripts/lib/github.mjs';
+import { withLock, LostTurnError, isLostTurn } from '../scripts/lib/lock.mjs';
 
 const answer = (status, body = {}) => ({ ok: status < 400, status, json: async () => body, text: async () => 'x', headers: new Map() });
 const client = (answers, sink = []) => github({
@@ -289,4 +290,345 @@ test('a version tag naming a commit GitHub does not know resolves to null (404 o
   assert.equal(await client([answer(422)]).resolveCommit('fffffff'), null);
   assert.equal(await client([answer(404)]).resolveCommit('fffffff'), null);
   await assert.rejects(client([answer(403)]).resolveCommit('abc1234'));
+});
+
+test('the latest release is read from GitHub, and a project without one gives null (#615)', async () => {
+  assert.deepEqual(await client([answer(200, { tag_name: 'v0.20.0', published_at: '2026-11-25T10:13:07Z' })]).latestRelease(), { tag_name: 'v0.20.0', published_at: '2026-11-25T10:13:07Z' });
+  assert.equal(await client([answer(404)]).latestRelease(), null);
+});
+
+// A connection that never answers must not eat the whole job (15 min) and lose the owner's message with it.
+test('a GitHub request that never answers is abandoned after the time limit: a read is tried again, then fails', async () => {
+  let calls = 0;
+  const hang = (url, init) => { calls++; return new Promise((_, ko) => { const alive = setTimeout(() => {}, 5000); init.signal?.addEventListener('abort', () => { clearTimeout(alive); ko(init.signal.reason); }); }); };
+  const gh = github({ token: 't', repo: 'o/r', fetchImpl: hang, sleep: async () => {}, timeoutMs: 20 });
+  await assert.rejects(gh.request('GET', '/repos/{repo}/issues'));
+  assert.ok(calls > 1, 'the read is tried again');
+});
+
+test('a write that never answers is abandoned once, never sent twice', async () => {
+  let calls = 0;
+  const hang = (url, init) => { calls++; return new Promise((_, ko) => { const alive = setTimeout(() => {}, 5000); init.signal?.addEventListener('abort', () => { clearTimeout(alive); ko(init.signal.reason); }); }); };
+  const gh = github({ token: 't', repo: 'o/r', fetchImpl: hang, sleep: async () => {}, timeoutMs: 20 });
+  await assert.rejects(gh.request('POST', '/repos/{repo}/issues', { title: 'x' }));
+  assert.equal(calls, 1);
+});
+
+// A waiting run polls every 4 s for up to 13 min: a commit never changes, so its date is read once, not at each poll.
+test('a run waiting for the lock reads the date of the same lock commit only once', async () => {
+  const keys = [];
+  const gh = github({
+    token: 't', repo: 'o/r', sleep: async () => {},
+    fetchImpl: async (url, init) => {
+      const key = `${init.method} ${url.replace('https://api.github.com/repos/o/r', '')}`;
+      keys.push(key);
+      if (key === 'GET /git/ref/factory/lock') return answer(200, { object: { sha: 'held' } });
+      if (key === 'GET /git/commits/held') return answer(200, { committer: { date: new Date(Date.now() - 1000).toISOString() } });
+      return answer(404);
+    },
+  });
+  for (let i = 0; i < 5; i++) {
+    assert.equal(await gh.queueLock.acquire(), false);
+    assert.ok((await gh.queueLock.ageMs()) >= 1000);
+  }
+  assert.equal(keys.filter((k) => k === 'GET /git/commits/held').length, 1);
+});
+
+// ---- Fewer counted reads (issue #491): an unchanged answer read again in the same run is a free 304 ----
+const tagged = (status, body, headers = {}) => ({ ok: status < 400, status, json: async () => body, text: async () => 'x', headers: new Map(Object.entries(headers)) });
+const recorder = (answers) => {
+  const sent = [];
+  const gh = github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl: async (url, init) => { sent.push({ url, method: init.method, headers: init.headers }); return answers.shift(); } });
+  return { gh, sent };
+};
+
+test('a read made again in the same run asks « changed? » and a 304 gives back the first answer, for free', async () => {
+  const { gh, sent } = recorder([
+    tagged(200, { number: 7, title: 'A' }, { etag: 'W/"a"', 'x-ratelimit-remaining': '900', 'x-ratelimit-limit': '1000' }),
+    tagged(304, null, { etag: 'W/"a"', 'x-ratelimit-remaining': '900', 'x-ratelimit-limit': '1000' }),
+  ]);
+  assert.equal((await gh.getIssue(7)).title, 'A');
+  assert.equal((await gh.getIssue(7)).title, 'A');
+  assert.equal(sent[0].headers['if-none-match'], undefined);
+  assert.equal(sent[1].headers['if-none-match'], 'W/"a"');
+  const u = gh.usage();
+  assert.equal(u.reads, 1);
+  assert.equal(u.free, 1);
+  assert.equal(u.remaining, 900);
+  assert.equal(u.limit, 1000);
+});
+
+test('a resource that changed between two reads is read fresh: never the old answer', async () => {
+  const { gh } = recorder([tagged(200, { number: 7, title: 'A' }, { etag: 'W/"a"' }), tagged(200, { number: 7, title: 'B' }, { etag: 'W/"b"' })]);
+  await gh.getIssue(7);
+  assert.equal((await gh.getIssue(7)).title, 'B');
+  assert.equal(gh.usage().reads, 2);
+});
+
+test('writes never use the cache, and are tallied apart', async () => {
+  const { gh, sent } = recorder([tagged(200, { number: 7 }, { etag: 'W/"a"' }), tagged(200, {}, {}), tagged(201, { id: 1 }, {})]);
+  await gh.getIssue(7);
+  await gh.updateIssue(7, { body: 'x' });
+  await gh.comment(7, 'hi');
+  assert.ok(sent.slice(1).every((s) => !s.headers['if-none-match']));
+  assert.deepEqual([gh.usage().reads, gh.usage().writes], [1, 2]);
+});
+
+test('the same address with another format is another answer', async () => {
+  const { gh, sent } = recorder([tagged(200, { number: 7 }, { etag: 'W/"a"' }), tagged(200, { number: 7, body_html: '<p>' }, { etag: 'W/"h"' })]);
+  await gh.getIssue(7);
+  await gh.getIssueHtml(7);
+  assert.equal(sent[1].headers['if-none-match'], undefined);
+});
+
+test('a 404 is not kept: the next read asks plainly', async () => {
+  const { gh, sent } = recorder([tagged(404, null, { etag: 'W/"n"' }), tagged(200, { number: 7 }, {})]);
+  assert.equal(await gh.getIssue(7), null);
+  assert.equal((await gh.getIssue(7)).number, 7);
+  assert.equal(sent[1].headers['if-none-match'], undefined);
+});
+
+test('each page of a long list has its own « changed? » question', async () => {
+  const next = { etag: 'W/"p1"', link: '<https://api.github.com/repos/o/r/issues?state=open&per_page=100&page=2>; rel="next"' };
+  const { gh, sent } = recorder([
+    tagged(200, [{ number: 1 }], next), tagged(200, [{ number: 2 }], { etag: 'W/"p2"' }),
+    tagged(304, null, next), tagged(304, null, { etag: 'W/"p2"' }),
+  ]);
+  assert.deepEqual((await gh.listOpenIssues()).map((i) => i.number), [1, 2]);
+  assert.deepEqual((await gh.listOpenIssues()).map((i) => i.number), [1, 2]);
+  assert.deepEqual(sent.slice(2).map((s) => s.headers['if-none-match']), ['W/"p1"', 'W/"p2"']);
+  assert.deepEqual([gh.usage().reads, gh.usage().free], [2, 2]);
+});
+
+test('reads are tallied by kind of address, numbers and commits put aside', async () => {
+  const { gh } = recorder([tagged(200, [], {}), tagged(200, [], {}), tagged(200, {}, {})]);
+  await gh.listComments(3);
+  await gh.listComments(4);
+  await gh.getCommit('0123456789abcdef0123456789abcdef01234567');
+  assert.deepEqual(gh.usage().routes, { 'GET /repos/{repo}/issues/:n/comments': 2, 'GET /repos/{repo}/git/commits/:sha': 1 });
+});
+
+test('the end-of-run summary says what was read, what was free and the reserve left', async () => {
+  const { formatUsage } = await import('../scripts/lib/github-usage.mjs');
+  const text = formatUsage({ reads: 12, free: 30, writes: 4, remaining: 870, limit: 1000, routes: { 'GET /repos/{repo}/issues': 7, 'GET /repos/{repo}/pulls': 3, 'GET /repos/{repo}/issues/:n': 2 } });
+  assert.match(text, /^GitHub usage: 12 counted reads, 30 free \(304\), 4 writes, reserve 870\/1000/);
+  assert.match(text, /\n  7 GET \/repos\/\{repo\}\/issues\n  3 GET \/repos\/\{repo\}\/pulls\n  2 GET/);
+  assert.match(formatUsage({ reads: 0, free: 0, writes: 0, remaining: null, limit: null, routes: {} }), /reserve unknown/);
+});
+
+test('the open cards of one label come from the one list of open issues, read once per run (issue #491)', async () => {
+  const open = [
+    { number: 3, created_at: '2026-11-03', labels: [{ name: 'factory:queued' }] },
+    { number: 2, created_at: '2026-11-02', labels: [{ name: 'factory:checks' }], pull_request: {} },
+    { number: 1, created_at: '2026-11-01', labels: [{ name: 'factory:queued' }, { name: 'factory:kept' }] },
+  ];
+  const { gh, sent } = recorder([tagged(200, open, { etag: 'W/"o"' }), tagged(304, null, { etag: 'W/"o"' }), tagged(200, [{ number: 9 }], {})]);
+  assert.deepEqual((await gh.listIssues({ labels: 'factory:queued' })).map((i) => i.number), [3, 1]);
+  assert.deepEqual((await gh.listIssues({ labels: 'factory:queued', sort: 'created', direction: 'asc' })).map((i) => i.number), [1, 3]);
+  assert.match(sent[0].url, /\/issues\?state=open&per_page=100$/);
+  assert.equal(sent[1].headers['if-none-match'], 'W/"o"');
+  assert.deepEqual([gh.usage().reads, gh.usage().free], [1, 1]);
+  // Any other question (closed ones too) is still asked to GitHub as it is.
+  await gh.listIssues({ labels: 'factory:stack', state: 'all' });
+  assert.match(sent[2].url, /state=all.*labels=factory%3Astack/);
+});
+
+test('a long list read twice keeps all its pages: GitHub\'s 304 carries no « next page » link (review of #491)', async () => {
+  const next = { etag: 'W/"p1"', link: '<https://api.github.com/repos/o/r/issues/5/events?per_page=100&page=2>; rel="next"' };
+  const { gh } = recorder([
+    tagged(200, [{ id: 1 }], next), tagged(200, [{ id: 2 }], { etag: 'W/"p2"' }),
+    tagged(304, null, { etag: 'W/"p1"' }), tagged(304, null, { etag: 'W/"p2"' }),
+  ]);
+  assert.deepEqual((await gh.listEvents(5)).map((e) => e.id), [1, 2]);
+  assert.deepEqual((await gh.listEvents(5)).map((e) => e.id), [1, 2]);
+});
+
+const openItem = (number, label) => ({ number, created_at: `2026-11-${String(number).padStart(2, '0')}`, labels: [{ name: label }] });
+
+test('a label is matched like GitHub does, whatever its case (review of #491)', async () => {
+  const { gh } = recorder([tagged(200, [openItem(4, 'Factory:Queued')], { etag: 'W/"o"' })]);
+  assert.deepEqual((await gh.listIssues({ labels: 'factory:queued' })).map((i) => i.number), [4]);
+});
+
+test('with a full page of open cards or more, each label is asked to GitHub as before (review of #491)', async () => {
+  const many = Array.from({ length: 100 }, (_, k) => openItem(k + 1, 'factory:building'));
+  const { gh, sent } = recorder([tagged(200, many, { etag: 'W/"o"' }), tagged(200, [openItem(7, 'factory:queued')], {})]);
+  assert.deepEqual((await gh.listIssues({ labels: 'factory:queued' })).map((i) => i.number), [7]);
+  assert.match(sent[1].url, /labels=factory%3Aqueued/);
+});
+
+// Issue #490: an owner's « go » answered by a GitHub outage longer than the retries was lost. The client marks such
+// failures so the relay can end on its « retried at the next tick » step instead of failing for good.
+test('a GitHub outage that outlasts the retries is marked as such (5xx, or no answer at all)', async () => {
+  const { isGitHubDown } = await import('../scripts/lib/ratelimit.mjs');
+  const e5 = await client([answer(502), answer(502), answer(502), answer(502)]).getPr(1).catch((e) => e);
+  assert.match(String(e5), /502/);
+  assert.equal(isGitHubDown(e5), true);
+  const eNet = await client([new Error('ECONNRESET')]).comment(1, 'hi').catch((e) => e);
+  assert.match(String(eNet), /ECONNRESET/);
+  assert.equal(isGitHubDown(eNet), true);
+  const eList = await client([answer(503), answer(503), answer(503), answer(503)]).listComments(1).catch((e) => e);
+  assert.equal(isGitHubDown(eList), true);
+});
+
+test('a refused call (4xx) is not taken for an outage: replaying it would fail the same way', async () => {
+  const { isGitHubDown } = await import('../scripts/lib/ratelimit.mjs');
+  const e = await client([answer(422)]).comment(1, 'hi').catch((err) => err);
+  assert.ok(e instanceof Error);
+  assert.equal(isGitHubDown(e), false);
+  assert.equal(isGitHubDown(new Error('boom')), false);
+});
+
+// GitHub reduced to the lock's ref: commits are numbered, every request is noted as « METHOD /path ».
+function lockHub() {
+  const hub = { ref: null, n: 0, seen: [] };
+  hub.fetchImpl = async (url, init) => {
+    const key = `${init.method} ${url.replace('https://api.github.com/repos/o/r', '')}`;
+    hub.seen.push(key);
+    const body = init.body ? JSON.parse(init.body) : {};
+    if (key === 'GET /git/ref/factory/lock') return hub.ref ? answer(200, { object: { sha: hub.ref } }) : answer(404);
+    if (key === 'POST /git/commits') return answer(201, { sha: `c${++hub.n}` });
+    if (/^(POST|PATCH) \/git\/refs/.test(key)) { hub.ref = body.sha; return answer(200); }
+    if (key === 'DELETE /git/refs/factory/lock') { hub.ref = null; return answer(204); }
+    return answer(201, { sha: 'x' });
+  };
+  hub.gh = github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl: hub.fetchImpl });
+  return hub;
+}
+
+test('a normal run, even 20 minutes long, goes to its end with no extra GitHub read', async () => {
+  const hub = lockHub();
+  const { gh } = hub;
+  let t = 0, beat = null;
+  const logs = [];
+  const result = await withLock(gh.queueLock, async () => {
+    for (let i = 0; i < 20; i++) { t += 60_000; await beat(); await gh.comment(1, `minute ${i + 1}`); }
+    return 'done';
+  }, { now: () => t, every: (fn) => { beat = fn; return () => {}; }, log: (m) => logs.push(m) });
+  assert.equal(result, 'done');
+  assert.deepEqual(hub.seen.filter((k) => k.startsWith('GET')), ['GET /git/ref/factory/lock', 'GET /git/ref/factory/lock']); // taking the lock, giving it back
+  assert.equal(hub.seen.filter((k) => k === 'PATCH /git/refs/factory/lock').length, 20);
+  assert.equal(hub.seen.filter((k) => k === 'POST /issues/1/comments').length, 20);
+  assert.equal(hub.seen.at(-1), 'DELETE /git/refs/factory/lock');
+  assert.deepEqual(logs, []);
+});
+
+test('once its turn is lost, a run sends no write at all; its reads and the lock\'s own calls still go', async () => {
+  const hub = lockHub();
+  const { gh } = hub;
+  await gh.queueLock.acquire();
+  gh.queueLock.guard(() => { throw new LostTurnError('taken over by another run'); });
+  hub.seen.length = 0;
+  const writes = [
+    () => gh.addLabels(1, ['a']), () => gh.removeLabel(1, 'a'), () => gh.comment(1, 'x'), () => gh.updateComment(1, 'x'),
+    () => gh.react(1, 'eyes'), () => gh.dispatch('factory.yml', 'main', {}), () => gh.merge(1), () => gh.closeIssue(1),
+    () => gh.updateIssue(1, {}), () => gh.createIssue('t', 'b'), () => gh.setState('sync', { a: 1 }), () => gh.setState('sync', null),
+    () => gh.setLiveRef('abc'), () => gh.rerunFailed(1), () => gh.request('POST', '/repos/{repo}/x', {}),
+  ];
+  for (const write of writes) await assert.rejects(write(), isLostTurn, String(write));
+  assert.throws(() => gh.assertTurn(), isLostTurn);
+  assert.deepEqual(hub.seen, []);
+  await gh.getIssue(1);
+  assert.equal(await gh.queueLock.refresh(), true);
+  assert.deepEqual(hub.seen, ['GET /issues/1', 'POST /git/commits', 'PATCH /git/refs/factory/lock']);
+  gh.queueLock.guard(null);
+  await gh.comment(1, 'x');
+  gh.assertTurn();
+});
+
+test('a run that lost its turn by its own clock sends nothing more to GitHub, not even to give the lock back', async () => {
+  const hub = lockHub();
+  const { gh } = hub;
+  let t = 0;
+  await assert.rejects(withLock(gh.queueLock, async () => {
+    t = 3 * 60_000; hub.seen.length = 0;
+    await gh.getIssue(1);
+    await gh.addLabels(1, ['factory:running']);
+  }, { now: () => t, every: () => () => {}, log: () => {} }), isLostTurn);
+  assert.deepEqual(hub.seen, ['GET /issues/1']);
+  assert.equal(hub.ref, 'c1');
+});
+
+// Issue #562 review: the turn is checked before every (re)send of a write, not only before the first one.
+for (const [what, first] of [['a 5xx', () => answer(502)], ['a rate limit', () => ({ ...answer(429), headers: new Map([['retry-after', '30']]) })]]) {
+  test(`a write answered ${what}, whose turn is lost during the wait, is not sent again`, async () => {
+    let t = 0;
+    const sent = [];
+    const gh = github({
+      token: 't', repo: 'o/r', now: () => t, sleep: async (ms) => { t += ms + 3 * 60_000; },
+      fetchImpl: async (url, init) => { sent.push(init.method); return sent.length === 1 ? first() : answer(200, {}); },
+    });
+    gh.queueLock.guard(() => { if (t >= 3 * 60_000) throw new LostTurnError('no sign of life got through in time'); });
+    await assert.rejects(gh.merge(1), isLostTurn);
+    assert.deepEqual(sent, ['PUT']);
+  });
+}
+
+// Issue #754: the Actions API reads of the frozen-stage guard.
+const listed = (body, link = null) => ({ ok: true, status: 200, json: async () => body, text: async () => 'x', headers: new Map(link ? [['link', link]] : []) });
+const recording = (answers, urls) => github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl: async (url) => { urls.push(url); return answers.shift(); } });
+
+test('openRuns reads every open status on all its pages and keeps each run once', async () => {
+  const urls = [];
+  const gh = recording([
+    listed({ total_count: 2, workflow_runs: [{ id: 1 }] }, '<https://api.github.com/next>; rel="next"'), listed({ total_count: 2, workflow_runs: [{ id: 2 }] }),
+    listed({ total_count: 1, workflow_runs: [{ id: 2 }] }), listed({ total_count: 0, workflow_runs: [] }),
+    listed({ total_count: 0, workflow_runs: [] }), listed({ total_count: 1, workflow_runs: [{ id: 3 }] }),
+  ], urls);
+  assert.deepEqual((await gh.openRuns('factory.yml')).map((r) => r.id), [1, 2, 3]);
+  for (const s of ['queued', 'in_progress', 'requested', 'waiting', 'pending']) assert.ok(urls.some((u) => u.includes(`status=${s}`)), s);
+});
+
+test('a run list shorter than GitHub announced is an error, not the whole list', async () => {
+  const gh = recording([listed({ total_count: 5, workflow_runs: [{ id: 1 }] })], []);
+  await assert.rejects(gh.commitJobs('abc'), /1 of 5/);
+});
+
+test('commitJobs flattens the jobs of every run of the commit', async () => {
+  const urls = [];
+  const gh = recording([
+    listed({ total_count: 2, workflow_runs: [{ id: 7 }, { id: 8 }] }),
+    listed({ total_count: 1, jobs: [{ id: 70, name: 'checks' }] }), listed({ total_count: 2, jobs: [{ id: 80, name: 'decide' }, { id: 81, name: 'report' }] }),
+  ], urls);
+  assert.deepEqual((await gh.commitJobs('abc')).map((j) => j.id), [70, 80, 81]);
+  assert.ok(urls[0].includes('/actions/runs?head_sha=abc'));
+  assert.ok(urls[1].includes('/actions/runs/7/jobs'));
+});
+
+test("jobAnnotations reads a job's annotations", async () => {
+  const urls = [];
+  const gh = recording([listed([{ message: 'No space left on device' }])], urls);
+  assert.equal((await gh.jobAnnotations(70))[0].message, 'No space left on device');
+  assert.ok(urls[0].includes('/check-runs/70/annotations'));
+});
+
+test('runsSince reads the ended runs of a workflow created since a time, on all their pages', async () => {
+  const urls = [];
+  const gh = recording([listed({ total_count: 2, workflow_runs: [{ id: 4 }] }, '<https://api.github.com/next>; rel="next"'), listed({ total_count: 2, workflow_runs: [{ id: 5 }] })], urls);
+  assert.deepEqual((await gh.runsSince('factory.yml', '2026-12-09T20:00:00.000Z')).map((r) => r.id), [4, 5]);
+  assert.ok(urls[0].includes('/actions/workflows/factory.yml/runs?status=completed&created=%3E%3D2026-12-09T20%3A00%3A00.000Z'), urls[0]);
+});
+
+test('a comparison is read on all its pages, files from the first one', async () => {
+  const urls = [];
+  const commits = (n, from) => Array.from({ length: n }, (_, i) => ({ sha: `c${from + i}`, commit: { message: `m${from + i}` }, parents: [{}] }));
+  const gh = github({
+    token: 't', repo: 'o/r', sleep: async () => {},
+    fetchImpl: async (url, init) => {
+      urls.push([init.method, url]);
+      const page = Number(/[?&]page=(\d+)/.exec(url)?.[1]);
+      if (page === 1) return answer(200, { status: 'ahead', total_commits: 150, commits: commits(100, 0), files: [{ filename: 'a' }, { filename: 'b' }] });
+      if (page === 2) return answer(200, { status: 'ahead', total_commits: 150, commits: commits(50, 100), files: [{ filename: 'a' }, { filename: 'b' }] });
+      return answer(200, { status: 'ahead', total_commits: 150, commits: [], files: [] });
+    },
+  });
+  const c = await gh.compareAll('m1', 'm2');
+  assert.equal(c.commits.length, 150);
+  assert.equal(c.files.length, 2);
+  assert.equal(c.status, 'ahead');
+  assert.equal(c.total_commits, 150);
+  assert.equal(urls.length, 3);
+  assert.ok(urls.every(([m, u]) => m === 'GET' && u.includes('/repos/o/r/compare/m1...m2?per_page=100&page=')));
+  const missing = github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl: async () => answer(404) });
+  assert.equal(await missing.compareAll('m1', 'm2'), null);
 });

@@ -7,3 +7,7 @@ test('runTitle names the project, the card and the step', () => {
   assert.equal(runTitle({ repo: 'phoibe/habitudes', issue: 12, pr: null, stage: 'grilling' }), 'habitudes · issue #12 · Questions');
   assert.equal(stageName('nouvelle-etape'), 'nouvelle-etape');
 });
+
+test('a hunt run is named in the owner\'s words (issue #708)', () => {
+  assert.equal(stageName('hunt'), 'Chasse aux erreurs répétées');
+});

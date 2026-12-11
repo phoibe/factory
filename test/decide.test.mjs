@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { decide, isApproval, isDrop, afterChecks } from '../scripts/lib/decide.mjs';
 import { L, closeReason } from '../scripts/lib/labels.mjs';
 
-const config = { maxParallel: 2, stages: { grilling: true, acceptance: true, screenshots: true }, review: { maxLoops: 3 } };
+const config = { maxParallel: 2, stages: { grilling: true, acceptance: true, screenshots: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
 const ctx = { inFlight: 0, lockFresh: false };
 const ev = (o) => ({ kind: 'issue', event: 'issue_comment', action: 'created', number: 1, labels: [], text: '', fromOwner: true, fromAgent: false, ...o });
 
@@ -165,6 +165,9 @@ test('afterChecks routes green and red results', () => {
   assert.equal(afterChecks({ ...base, result: 'success' }), 'acceptance');
   assert.equal(afterChecks({ ...base, result: 'success', isBug: true }), 'merge');
   assert.equal(afterChecks({ ...base, result: 'success', acceptanceOn: false }), 'merge');
+  // Issue #801: a PR that grows the engine waits for the owner's « ok », even a bug fix, even with the recette off.
+  assert.equal(afterChecks({ ...base, result: 'success', isBug: true, grows: true }), 'acceptance');
+  assert.equal(afterChecks({ ...base, result: 'success', acceptanceOn: false, grows: true }), 'acceptance');
   assert.equal(afterChecks({ ...base, result: 'failure', failures: 2 }), 'fix');
   assert.equal(afterChecks({ ...base, result: 'failure', failures: 3 }), 'blocked');
 });
@@ -236,7 +239,7 @@ test('a general review issue from the panel is built right away, or queued when 
 test('the owner answering a blocked item takes the label off as the agent starts', () => {
   const a = decide(ev({ labels: [L.feature, L.building, L.blocked], text: 'voici la clé' }), config, ctx);
   assert.deepEqual([a.stage, a.remove], ['resume', [L.blocked]]);
-  const pr = decide(ev({ kind: 'pr', labels: [L.blocked, L.skillsAlert], text: 'ok' }), config, ctx);
+  const pr = decide(ev({ kind: 'pr', labels: [L.blocked, 'factory:skills-alert'], text: 'ok' }), config, ctx);
   assert.deepEqual([pr.type, pr.stage, pr.remove], ['fire', 'resume', [L.blocked]]);
 });
 
@@ -248,11 +251,28 @@ test('an approval in recette merges even if the PR was also marked blocked', () 
 
 test('an agent run that leaves an open PR at no step sends it back to the checks', () => {
   const end = (o) => ev({ kind: 'pr', event: 'pull_request', action: 'unlabeled', removedLabel: L.running, open: true, ...o });
-  const a = decide(end({ labels: [L.skillsAlert] }), config, ctx);
+  const a = decide(end({ labels: ['factory:skills-alert'] }), config, ctx);
   assert.deepEqual([a.type, a.add], ['checks', [L.checks]]);
   assert.equal(decide(end({ labels: [L.acceptance] }), config, ctx).type, 'ignore');
   assert.equal(decide(end({ labels: [L.blocked] }), config, ctx).type, 'ignore');
   assert.equal(decide(end({ labels: [], open: false }), config, ctx).type, 'ignore');
+});
+
+// Issue #606: a PR that waits for the owner's « ok » after an unproved scope check. These are the relay rules the
+// wording of build.md, acceptance-fix.md and resume.md relies on: nothing sends such a PR to the checks by itself.
+test('a PR waiting for the owner after an unproved scope check is not sent to the checks by itself', () => {
+  const type = (e) => decide(e, config, ctx).type;
+  assert.equal(type(pr({ event: 'pull_request', action: 'opened', labels: [] })), 'ignore'); // build, bugfix: opened without factory:checks
+  assert.equal(type(pr({ event: 'pull_request', action: 'synchronize', labels: [L.running, L.blocked] })), 'ignore'); // recette: blocked before the push
+  assert.equal(type(pr({ event: 'pull_request', action: 'synchronize', labels: [L.running, L.acceptance] })), 'checks'); // why factory:acceptance goes first
+  // acceptance-fix is also reached from feedback at factory:checks or factory:visual-review: the step label must go too.
+  assert.equal(type(pr({ event: 'pull_request', action: 'synchronize', labels: [L.checks, L.blocked] })), 'checks');
+  assert.equal(type(pr({ event: 'pull_request', action: 'synchronize', labels: [L.blocked] })), 'ignore');
+  assert.equal(type(pr({ event: 'pull_request', action: 'unlabeled', removedLabel: L.running, open: true, labels: [L.blocked] })), 'ignore');
+  assert.equal(type(pr({ event: 'pull_request', action: 'unlabeled', removedLabel: L.running, open: true, labels: [] })), 'checks'); // why factory:blocked is put back before the run ends
+  for (const e of [pr({ labels: [L.blocked], text: 'ok' }), ev({ labels: [L.feature, L.building, L.blocked], text: 'ok' }), ev({ labels: [L.bug, L.building, L.blocked], text: 'regardez aussi la tâche de nuit' })]) {
+    assert.deepEqual([decide(e, config, ctx).type, decide(e, config, ctx).stage], ['fire', 'resume']);
+  }
 });
 
 test('a blocked card coming back queues when the limit is reached, and resumes when a place is free', () => {
@@ -367,4 +387,38 @@ test('a stack sheet card from the panel is built right away, or queued when the 
   assert.equal(go.stage, 'stack');
   assert.deepEqual(go.add, ['factory:building']);
   assert.equal(decide(ev, cfg, { inFlight: 2 }).type, 'queue');
+});
+
+test('every label the factory reacts to when it is added gets through the workflow filter (issue #406)', async () => {
+  // `kept` needs no decision of its own: every event that gets through fills the free places (relay handle()).
+  const { readFileSync } = await import('node:fs');
+  const yml = readFileSync(new URL('../.github/workflows/factory.yml', import.meta.url), 'utf8');
+  const issuesFilter = yml.split('\n').find((l) => l.includes("github.event_name != 'issues' || github.event.action != 'labeled'"));
+  const allowed = new Set([...issuesFilter.matchAll(/github\.event\.label\.name == '([^']+)'/g)].map((m) => m[1]));
+  const reacting = Object.values(L).filter((label) => {
+    const a = decide(ev({ event: 'issues', action: 'labeled', addedLabel: label, labels: [L.feature, L.building, label] }), config, ctx);
+    const b = decide(ev({ event: 'issues', action: 'labeled', addedLabel: label, labels: [label] }), config, ctx);
+    return a.type !== 'ignore' || b.type !== 'ignore';
+  });
+  assert.ok(reacting.length > 0);
+  for (const label of [...reacting, L.kept]) assert.ok(allowed.has(label), `${label} is ignored by .github/workflows/factory.yml`);
+});
+
+test('an « Amélioration UI » card is built right away with its own stage, or queued when the factory is full (issue #462)', () => {
+  const opened = ev({ event: 'issues', action: 'opened', labels: [L.uiPolish] });
+  const go = decide(opened, config, { inFlight: 0 });
+  assert.equal(go.type, 'fire');
+  assert.equal(go.stage, 'ui-polish');
+  assert.deepEqual(go.add, [L.building]);
+  assert.equal(decide(opened, config, { inFlight: 2 }).type, 'queue');
+});
+
+test('a « chasse aux erreurs répétées » card is built right away with its own stage, or queued, and takes feedback (issue #708)', () => {
+  const opened = ev({ event: 'issues', action: 'opened', labels: [L.hunt] });
+  const go = decide(opened, config, { inFlight: 0 });
+  assert.equal(go.type, 'fire');
+  assert.equal(go.stage, 'hunt');
+  assert.deepEqual(go.add, [L.building]);
+  assert.equal(decide(opened, config, { inFlight: 2 }).type, 'queue');
+  assert.equal(decide(ev({ labels: [L.hunt, L.building], text: 'corrige ça' }), config, ctx).stage, 'feedback');
 });

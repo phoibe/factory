@@ -20,11 +20,11 @@ test('en ouvrant « Paramètres », je vois les cinq choix et un bloc « Avancé
   await withPanel({}, async ({ page, url }) => {
     await openSettings(page, url);
     const legends = (await page.locator('#rules > .rules-section > fieldset > legend').allTextContents()).map((t) => t.trim());
-    assert.deepEqual(legends, ['Mise en production', 'Site en ligne', 'Étapes', 'Demandes en parallèle']);
+    assert.deepEqual(legends, ['Mise en production', 'Site en ligne', 'Étapes', 'Demandes en parallèle', 'Contrat de la factory']);
     assert.equal(await page.getByRole('checkbox', { name: 'Prendre une demande ouverte quand une place se libère' }).isVisible(), true);
     assert.equal(await page.getByLabel('Fonctionnalités construites en même temps').isVisible(), true);
     assert.equal(await advanced(page).evaluate((d) => d.open), false);
-    assert.match(await advanced(page).locator(':scope > summary').innerText(), /Avancé[\s\S]*Serveur de dev · \d+ contrôles? sur 7 · /);
+    assert.match(await advanced(page).locator(':scope > summary').innerText(), /Avancé[\s\S]*Serveur de dev · \d+ contrôles? sur 10 · /);
     assert.equal(await page.getByRole('group', { name: 'Moteur des agents' }).isVisible(), false);
   });
 });
@@ -43,10 +43,15 @@ test('en ouvrant « Avancé », je retrouve la machine des tâches, le moteur de
   await withPanel({}, async ({ page, url }) => {
     await openSettings(page, url);
     await page.getByText('Avancé', { exact: true }).click();
-    for (const name of ['Machine des tâches', 'Moteur des agents', 'Contrôles automatiques', 'Contrôles supplémentaires', 'Machine des tâches par défaut']) {
+    for (const name of ['Machine des tâches', 'Moteur des agents', 'Contrôles automatiques', 'Contrôles supplémentaires']) {
       assert.equal(await page.getByRole('group', { name, exact: true }).isVisible(), true, name);
     }
-    assert.ok(await advanced(page).getByRole('group', { name: /^Savoir-faire : / }).count() > 0);
+    assert.equal(await advanced(page).getByRole('group', { name: 'Savoir-faire', exact: true }).count(), 1);
+    // Issue #544: the general machine moved to the « Réglages généraux » page, reached from here.
+    assert.equal(await page.getByRole('group', { name: 'Machine des tâches par défaut' }).count(), 0);
+    await page.getByRole('button', { name: 'Changer le réglage de tous les projets' }).click();
+    await page.getByRole('heading', { name: 'Réglages généraux', level: 1 }).waitFor();
+    await page.getByRole('group', { name: 'Machine des tâches', exact: true }).waitFor(); // filled once read
   });
 });
 
@@ -91,7 +96,7 @@ test('quand tout va bien, aucune alerte de machine au-dessus de « Avancé »', 
   const H = await repoKey(1);
   await withPanel({ factoryFiles: { 'status.json': { key: 'ok', projects: { [H]: { reason: 'online' } } } } }, async ({ page, url }) => {
     await openSettings(page, url);
-    await page.getByText('Serveur de dev : en ligne.').waitFor({ state: 'attached' }); // the status is really loaded
+    await page.getByText('Serveur de dev : en ligne, place libre inconnue.').waitFor({ state: 'attached' }); // the status is really loaded
     assert.equal(await page.locator('.machine-alert').count(), 0);
   });
 });

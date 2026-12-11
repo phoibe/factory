@@ -2,18 +2,21 @@
 
 POST /chat        {repo, conversation: id|null, message, images: [paths]}  ->  NDJSON stream of events
 GET  /health      wakes the server up when the panel opens the « Agent » tab
+A local server (create_app(..., key_prefix=True)) also answers under /<key>/…, as its template http://localhost:<port>/{key} asks.
 
-The caller proves who it is with its GitHub token (the panel's): only the factory's owner, only on his own
-repositories. The same token reads the project and writes the conversation, so the server keeps no GitHub secret.
+The caller proves who it is with a read-only GitHub token (the panel's second token): only the factory's owner,
+only on his own repositories. The server never writes to GitHub: the panel saves the conversation and creates the
+issues the agent proposes with the owner's full token, which never leaves the browser. A token that can write is
+refused, so a leak of what the server receives can change nothing.
 """
 import asyncio
 import base64
-import copy
 import json
 import os
 import random
 import re
 import shutil
+import signal
 import tempfile
 import string
 import time
@@ -25,28 +28,76 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from core import (
-    BRANCH, CID_RE, SYSTEM, add_exchange, build_prompt, check_access, events_from_line, extract_issues,
-    new_conversation, upsert_index, visible_text,
+    BRANCH, CID_RE, SYSTEM, build_prompt, check_access, events_from_line, extract_issues, new_conversation, title_from,
+    visible_text,
 )
 
 ATTACHMENTS = "factory-attachments"
 FETCH_EVERY = 30  # seconds: a project copy fresher than this is not fetched again
 MAX_IMAGES = 4
+MAX_OPEN_REQUESTS = 200  # the panel sends the open requests of the board (issue #506)
 MAX_MESSAGE = 20000  # characters
 CLAUDE_TIMEOUT = 180  # seconds for one answer
+GIT_TIMEOUT = 60  # seconds for one update of the project's copy: a stalled GitHub must not hold the project's lock
+CLONE_TIMEOUT = 180  # the first copy of a big project takes longer
 IMAGE_RE = re.compile(r"attachments/chat/[\w-]+\.(?:png|jpe?g|gif|webp)", re.ASCII)  # same rule as the panel
-SAVE_PAUSE = 0.4  # seconds, grows with each try
-SAVE_TRIES = 5  # two saves that cross: the later one starts again from the latest version this many times
-BRANCH_README = "# Discussions\n\nConversations du chat du tableau de suivi avec l'agent. Ne pas fusionner.\n"
-VERCEL_OFF = '{ "git": { "deploymentEnabled": false } }\n'
+# Writes with an empty body: GitHub refuses a read-only token (403/404) before reading the body, and answers a token that
+# can write with a 422 (invalid body), so nothing is ever written. A path is under /repos/{repo}/ unless it starts with
+# « / ». Exactly the panel's list (panel/chat.mjs, compared by test/panel-read-token.test.mjs): one entry per line.
+# Never a write that acts with an empty body (POST pages/builds really starts a build). Dependabot and Codespaces
+# secrets are not probed: their encrypted_value is optional, so an empty body could create an empty secret.
+WRITE_PROBES = (
+    ("PUT", "contents/.factory-write-probe"),  # files
+    ("POST", "labels"),  # requests (Issues). Never POST issues: GitHub checks its body first, 422 to a read-only token
+    ("POST", "pulls"),  # pull requests
+    ("PUT", "actions/oidc/customization/sub"),  # Actions (use_default missing)
+    ("POST", "keys"),  # Administration: deploy keys
+    ("PUT", "actions/secrets/FACTORY_WRITE_PROBE"),  # Secrets (encrypted_value and key_id missing)
+    ("POST", "actions/variables"),  # Variables
+    ("POST", "environments/github-pages/variables"),  # Environments (a 404 without that environment: not writable)
+    ("POST", "hooks"),  # Webhooks
+    ("POST", "pages/deployments"),  # Pages
+    ("POST", "deployments"),  # Deployments (ref missing)
+    ("POST", "statuses/{sha}"),  # Commit statuses (state missing), on the default branch's last commit
+    ("POST", "/user/keys"),  # the account's SSH keys
+)
+# A commit to probe statuses on when none can be read, mostly a token that cannot see the project (404): any 40-hex id
+# does, GitHub refuses the token or the empty body first.
+NO_SHA = "0" * 40
+FINE_GRAINED = "github_pat_"
+CLASSIC = "Ce type de jeton n'est pas accepté : créez-en un avec le bouton ci-dessus."
 
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+async def tail_of(stream, keep=4096):
+    """Reads a stream to its end and keeps only its last bytes: a pipe nobody reads stalls the process writing to it."""
+    tail = b""
+    while chunk := await stream.read(65536):
+        tail = (tail + chunk)[-keep:]
+    return tail
+
+
 def new_id():
     return time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "-" + "".join(random.choices(string.ascii_lowercase + string.digits, k=5))
+
+
+def busy(r):
+    """GitHub is unavailable or limiting this token."""
+    limited = r.status_code == 403 and (r.headers.get("x-ratelimit-remaining") == "0" or "retry-after" in r.headers
+                                         or "rate limit" in message(r).lower())  # a secondary limit may send no header
+    return r.status_code >= 500 or r.status_code == 429 or limited
+
+
+def message(r):
+    """The `message` of GitHub's JSON answer, or ""."""
+    try:
+        body = r.json()
+    except ValueError:
+        return ""
+    return str(body.get("message") or "") if isinstance(body, dict) else ""
 
 
 class GitHub:
@@ -66,22 +117,27 @@ class GitHub:
         r.raise_for_status()
         return r.content if raw else r.json()
 
-    async def send(self, method, path, body):
-        r = await self.client.request(method, path.replace("{repo}", self.repo), json=body)
-        r.raise_for_status()
-        return r.json() if r.content else None
+    async def head(self):
+        """The default branch's last commit, for the commit-status probe (a read the read token may do)."""
+        r = await self.client.get(f"/repos/{self.repo}/commits/HEAD", headers={"accept": "application/vnd.github.sha"})
+        if busy(r):
+            raise httpx.TransportError("github")
+        sha = r.text.strip() if r.status_code == 200 else ""
+        return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else NO_SHA
 
-    async def ensure_branch(self, name, files):
-        if await self.get(f"/repos/{{repo}}/branches/{name}"):
-            return
-        tree = await self.send("POST", "/repos/{repo}/git/trees", {"tree": [
-            {"path": p, "mode": "100644", "type": "blob", "content": c} for p, c in files.items()]})
-        commit = await self.send("POST", "/repos/{repo}/git/commits", {"message": f"chore(factory): {name} branch", "tree": tree["sha"], "parents": []})
-        try:
-            await self.send("POST", "/repos/{repo}/git/refs", {"ref": f"refs/heads/{name}", "sha": commit["sha"]})
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code != 422:  # 422: created meanwhile
-                raise
+    async def probe(self, method, path):
+        if "{sha}" in path:  # needs the commit first; the other probes do not wait for it
+            path = path.replace("{sha}", await self.head())
+        return await self.client.request(method, path if path.startswith("/") else f"/repos/{self.repo}/{path}", json={})
+
+    async def can_write(self):
+        """True when the token may change the project (files, requests, settings, automated tasks...) or the account's keys."""
+        answers = await asyncio.gather(*(self.probe(m, p) for m, p in WRITE_PROBES))
+        if any(busy(r) for r in answers):  # a rate limit is a 403 too: never read it as « cannot write »
+            raise httpx.TransportError("github")
+        # Only an answer past GitHub's permission check proves a right: done (2xx), or the empty body refused (422, or
+        # 400 on a few routes). Same rule as the panel's probeSaysWritable.
+        return any(200 <= r.status_code < 300 or r.status_code in (400, 422) for r in answers)
 
     async def read_json(self, path, default):
         meta = await self.get(f"/repos/{{repo}}/contents/{path}", ref=BRANCH)
@@ -93,20 +149,35 @@ class GitHub:
         raw = await self.get(f"/repos/{{repo}}/contents/{path}", raw=True, ref=BRANCH)
         return json.loads(raw.decode()), meta["sha"]
 
-    async def write_json(self, path, data, sha, message):
-        body = {"message": message, "branch": BRANCH, "content": base64.b64encode((json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode()).decode()}
-        if sha:
-            body["sha"] = sha
-        return await self.send("PUT", f"/repos/{{repo}}/contents/{path}", body)
+
+KEY_PREFIX_RE = re.compile(r"/[0-9a-f]{32}(/.*)", re.ASCII | re.DOTALL)
+
+
+class KeyPrefix:
+    """Issue #737: the panel sends to `<template with the key>/chat`. On Modal the key is in the host name; a local
+    server's template is http://localhost:<port>/{key}, so it drops one leading /<32 lowercase hex> from the path."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        m = KEY_PREFIX_RE.fullmatch(scope.get("path", "")) if scope["type"] == "http" else None
+        if m:
+            scope = {**scope, "path": m.group(1), "raw_path": m.group(1).encode()}
+        await self.app(scope, receive, send)
 
 
 def create_app(owner, github_api="https://api.github.com", claude_bin="claude", repos_dir="/repos", model="sonnet",
-               origins=None, on_repo_change=None, git_url="https://github.com/{repo}.git", transport=None):
+               origins=None, on_repo_change=None, git_url="https://github.com/{repo}.git", transport=None, git_bin="git",
+               git_timeout=GIT_TIMEOUT, clone_timeout=CLONE_TIMEOUT, key_prefix=False):
     app = FastAPI()
+    if key_prefix:  # a local server only: on Modal the key is in the host name
+        app.add_middleware(KeyPrefix)
     app.add_middleware(CORSMiddleware, allow_origins=origins or [f"https://{owner.lower()}.github.io"],
                        allow_methods=["GET", "POST"], allow_headers=["authorization", "content-type"])
     fetched = {}
     locks = {}
+    readers = {}  # answers reading each project's copy: it is not reset under them
 
     @app.get("/health")
     async def health():
@@ -117,40 +188,63 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
         keep = ("PATH", "HOME", "CLAUDE_CODE_OAUTH_TOKEN", "LANG")
         return {k: os.environ[k] for k in keep if k in os.environ}
 
-    async def run(*args, cwd=None):
-        proc = await asyncio.create_subprocess_exec(*args, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-        out, err = await proc.communicate()
+    async def run(*args, cwd=None, limit=None):
+        # Its own process group: git hands the download to a child (git-remote-https), which must stop with it.
+        proc = await asyncio.create_subprocess_exec(*args, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                                                    start_new_session=True)
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), limit or git_timeout)
+        except asyncio.TimeoutError:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await proc.wait()
+            raise RuntimeError("GitHub ne répond pas, réessayez dans un instant.") from None
         if proc.returncode:
             raise RuntimeError(err.decode(errors="replace")[-500:])
         return out.decode()
 
     async def project_copy(repo, token):
-        """An up-to-date read-only copy of the project's default branch, kept between messages."""
+        """An up-to-date read-only copy of the project's default branch, kept between messages.
+        The caller reads it until it calls done_reading(repo): meanwhile no other message resets or cleans it."""
         path = os.path.join(repos_dir, repo)
         lock = locks.setdefault(repo, asyncio.Lock())
         async with lock:
-            if time.time() - fetched.get(repo, 0) < FETCH_EVERY and os.path.isdir(path):
+            fresh = time.time() - fetched.get(repo, 0) < FETCH_EVERY or readers.get(repo, 0) > 0
+            if fresh and os.path.isdir(path):
+                readers[repo] = readers.get(repo, 0) + 1
                 return path
             auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-            git = ["git", "-c", f"http.extraHeader=Authorization: Basic {auth}"]
+            git = [git_bin, "-c", f"http.extraHeader=Authorization: Basic {auth}"]
             url = git_url.format(repo=repo)
             if os.path.isdir(os.path.join(path, ".git")):
                 await run(*git, "fetch", "--depth", "1", "origin", "HEAD", cwd=path)
-                await run("git", "reset", "--hard", "-q", "FETCH_HEAD", cwd=path)
-                await run("git", "clean", "-fdq", cwd=path)
+                await run(git_bin, "reset", "--hard", "-q", "FETCH_HEAD", cwd=path)
+                await run(git_bin, "clean", "-fdq", cwd=path)
             else:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
-                await run(*git, "clone", "--depth", "1", "-q", url, path)
+                try:
+                    await run(*git, "clone", "--depth", "1", "-q", url, path, limit=clone_timeout)
+                except Exception:
+                    shutil.rmtree(path, ignore_errors=True)  # a half-made copy would be fetched into, broken, ever after
+                    raise
             fetched[repo] = time.time()
             if on_repo_change:
                 on_repo_change()
+            readers[repo] = readers.get(repo, 0) + 1
             return path
+
+    def done_reading(repo):
+        readers[repo] -= 1
 
     @app.post("/chat")
     async def chat(request: Request):
         token = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if not token:
             return JSONResponse({"error": "Jeton manquant."}, 401)
+        if not token.startswith(FINE_GRAINED):  # a classic token cannot be limited to reading: refused before any call
+            return JSONResponse({"error": CLASSIC, "code": "classic"}, 403)
         try:
             body = json.loads(await request.body())
         except ValueError:
@@ -168,43 +262,54 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
             return JSONResponse({"error": "Image inconnue."}, 400)
         gh = GitHub(token, repo if "/" in repo else "x/x", github_api, transport)
         try:
-            try:
-                me = await gh.get("/user")
-            except httpx.HTTPStatusError as e:
-                r = e.response
-                limited = r.status_code == 403 and (r.headers.get("x-ratelimit-remaining") == "0" or "retry-after" in r.headers)
-                if r.status_code >= 500 or r.status_code == 429 or limited:
-                    raise httpx.TransportError("github") from e
-                if r.status_code == 401:
-                    await gh.close()
-                    return JSONResponse({"error": "Jeton refusé par GitHub."}, 401)
-                me = None
+            r = await gh.client.get("/user")
+            if busy(r):
+                raise httpx.TransportError("github")
+            if r.status_code == 401:
+                await gh.close()
+                return JSONResponse({"error": "Jeton refusé par GitHub."}, 401)
+            if r.headers.get("x-oauth-scopes", "").strip():  # only a classic token has scopes (a fine-grained one: empty)
+                await gh.close()
+                return JSONResponse({"error": CLASSIC, "code": "classic"}, 403)
+            me = r.json() if r.status_code == 200 else None
             refused = check_access(owner, (me or {}).get("login"), repo)
+            if not refused and await gh.can_write():
+                await gh.close()
+                return JSONResponse({"error": "Ce jeton peut modifier vos projets : la discussion n'accepte qu'un jeton de lecture.", "code": "writable"}, 403)
         except httpx.HTTPError:
             await gh.close()
             return JSONResponse({"error": "GitHub ne répond pas, réessayez dans un instant."}, 503)
         if refused:
             await gh.close()
             return JSONResponse({"error": refused}, 403)
-        return StreamingResponse(answer(gh, token, repo, body.get("conversation"), message, images), media_type="application/x-ndjson")
+        # Issue #506: the agent shows a card right away, so it checks first that no open request covers the subject.
+        # The panel sends them (it reads them with the owner's token; the read-only one may not list issues).
+        wanted = body.get("openRequests")
+        open_requests = [{"number": r["number"], "title": str(r.get("title") or "")} for r in wanted[:MAX_OPEN_REQUESTS]
+                         if isinstance(r, dict) and type(r.get("number")) is int] if isinstance(wanted, list) else None
+        return StreamingResponse(answer(gh, token, repo, body.get("conversation"), message, images, open_requests),
+                                 media_type="application/x-ndjson")
 
-    async def answer(gh, token, repo, cid, message, images):
+    async def answer(gh, token, repo, cid, message, images, open_requests):
         def ev(obj):
             return json.dumps(obj, ensure_ascii=False) + "\n"
 
         proc = None
+        errors = None
+        reading = False
         folder = None
         try:
-            yield ev({"type": "status", "text": "Ouvre le projet…"})
+            yield ev({"type": "status", "text": "Je récupère le projet…"})
             conv = None
             if cid and not CID_RE.match(str(cid)):
                 raise ValueError("Conversation inconnue.")
             if cid:
                 conv, _ = await gh.read_json(f"chats/{cid}.json", None)
             cid = str(cid) if cid else new_id()
-            conv = conv or new_conversation(cid, message, now_iso())
+            conv = conv if isinstance(conv, dict) else new_conversation(cid, message, now_iso())
             conv["id"] = cid  # the stored JSON's own id is never trusted
             cwd = await project_copy(repo, token)
+            reading = True
             files = []
             # One folder per message: two messages of one conversation may run at once.
             os.makedirs("/tmp/chat", exist_ok=True)
@@ -216,7 +321,7 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
                     with open(f, "wb") as out:
                         out.write(data)
                     files.append(f)
-            yield ev({"type": "status", "text": "Réfléchit…"})
+            yield ev({"type": "status", "text": "Je lis la conversation…"})
             # The prompt goes through stdin: a long conversation does not fit in a command-line argument.
             proc = await asyncio.create_subprocess_exec(
                 claude_bin, "-p",
@@ -231,8 +336,9 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
                 "--append-system-prompt", SYSTEM.format(repo=repo),
                 cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 env=claude_env(), limit=16 * 1024 * 1024)
+            errors = asyncio.create_task(tail_of(proc.stderr))  # read while stdout streams, bounded
             try:
-                proc.stdin.write(build_prompt(conv, message, files).encode())
+                proc.stdin.write(build_prompt(conv, message, files, open_requests).encode())
                 await proc.stdin.drain()
                 proc.stdin.close()
             except (BrokenPipeError, ConnectionResetError):
@@ -262,44 +368,13 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
                         final, failed = e["text"], e["error"]
             await proc.wait()
             if final is None or failed:
-                err = (await proc.stderr.read()).decode(errors="replace")[-300:]
+                err = (await errors).decode(errors="replace")[-300:]
                 raise RuntimeError(final or err or "pas de réponse")
             text, wanted = extract_issues(final)
-            created, refused = [], 0
-            for issue in wanted:
-                labels = ["factory:bug"] if issue["kind"] == "bug" else ["factory:feature", "factory:kept"]
-                body = f"{issue['body']}\n\n_Demandé depuis le chat du tableau de suivi._"
-                if issue["kind"] != "bug":
-                    # The agent marker makes the factory leave a new feature in the list instead of starting it
-                    # at once: it is picked later by the queue rules. A bug still starts right away. The owner
-                    # asked for it, so it is kept: never an « idée à trier ».
-                    body = f"<!-- factory-agent -->\n{body}"
-                try:
-                    made = await gh.send("POST", "/repos/{repo}/issues", {
-                        "title": issue["title"], "labels": labels, "body": body})
-                except Exception:
-                    # Going on: failing here would make the panel offer to resend, and create the others twice.
-                    refused += 1
-                    continue
-                created.append({**issue, "url": made["html_url"], "number": made["number"]})
-            if refused:
-                lost = "Une demande n'a pas pu être créée" if refused == 1 else f"{refused} demandes n'ont pas pu être créées"
-                text += f"\n\n_{lost} sur GitHub : redemandez dans un moment._"
-            mine, at = {"text": message, "images": images}, now_iso()
-            # The answer is given and the issues exist: a failed save must not make the panel offer to send the
-            # message again (that would create the issues twice). It is reported as « not saved » instead.
-            saved = True
-            yield ev({"type": "status", "text": "Enregistre…"})
-            try:
-                # Shielded: a phone that drops during the save must not leave the conversation half written.
-                conv = await asyncio.shield(save(gh, cid, conv, mine, text, at, created))
-            except Exception:
-                saved = False
-                add_exchange(conv, mine, text, at, created)
-            # Saved before answering: if the phone drops during the answer, the conversation (and the issues it
-            # created) is already stored, so a resend does not create the issues twice.
-            yield ev({"type": "answer", "text": text, "issues": [{"title": i["title"], "url": i["url"], "kind": i["kind"]} for i in created]})
-            yield ev({"type": "done", "saved": saved, "conversation": {"id": conv["id"], "title": conv["title"], "updated": conv["updated"], "state": "open"}})
+            # The panel creates the issues and saves the exchange with the owner's full token: the server never writes.
+            title = str(conv.get("title") or "") or title_from(message or "Image envoyée")  # a stored file may lack it
+            yield ev({"type": "answer", "text": text, "issues": wanted, "conversation": {"id": cid, "title": title}})
+            yield ev({"type": "done"})
         except Exception as e:  # the panel shows it and offers to send again
             yield ev({"type": "error", "message": str(e)[:300]})
         finally:
@@ -311,35 +386,12 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
             except ProcessLookupError:
                 pass
             finally:
+                if reading:
+                    done_reading(repo)
+                if errors is not None and not errors.done():
+                    errors.cancel()
                 if folder:
                     shutil.rmtree(folder, ignore_errors=True)
                 await gh.close()
-
-    async def save(gh, cid, base, mine, text, at, created):
-        """Adds the exchange to the latest stored conversation, never over an exchange saved meanwhile (another
-        device, a second message sent before this answer came). Returns the conversation as saved."""
-        await gh.ensure_branch(BRANCH, {"README.md": BRANCH_README, "vercel.json": VERCEL_OFF})
-        path = f"chats/{cid}.json"
-        for attempt in range(SAVE_TRIES):
-            latest, sha = await gh.read_json(path, None)
-            conv = add_exchange(latest or copy.deepcopy(base), mine, text, at, created)
-            conv["id"] = cid
-            try:
-                # With the sha just read, GitHub refuses the write if another save landed in between.
-                await gh.write_json(path, conv, sha, f"chore(factory): chat {cid}")
-                break
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code not in (409, 422) or attempt == SAVE_TRIES - 1:
-                    raise
-                await asyncio.sleep(SAVE_PAUSE * (attempt + 1) * random.random())  # GitHub may still serve the old version
-        for attempt in range(SAVE_TRIES):  # the panel may have changed the index meanwhile (« Terminer »)
-            index, sha = await gh.read_json("index.json", [])
-            try:
-                await gh.write_json("index.json", upsert_index(index, conv), sha, "chore(factory): chat index")
-                return conv
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code not in (409, 422) or attempt == SAVE_TRIES - 1:
-                    raise
-                await asyncio.sleep(SAVE_PAUSE * (attempt + 1) * random.random())
 
     return app

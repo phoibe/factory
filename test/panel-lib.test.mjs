@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenFromHash, phoneLink, previewFrom, focusComment, projectCandidates, sessionFrom, issuesUrl, chatServerUrl, allPages, mergeConfig, openIssueCount, issuesLinkText } from '../panel/lib.mjs';
+import { COLUMNS, doneItems, doneView, olderNote, doneAgo, columnFor, waitsForOwner, boardItems, toggleSkill, setPath, toBase64, fromBase64, tokenCreateUrl, sessionKeys, previewFrom, focusComment, projectCandidates, sessionFrom, aliveFrom, phaseFrom, issuesUrl, chatServerUrl, chatServerAddress, allPages, mergeConfig, openIssueCount, issuesLinkText, stableView, versioned } from '../panel/lib.mjs';
 
 test('columnFor picks the most urgent state', () => {
   assert.equal(columnFor(['factory:feature', 'factory:grilling']), 'grilling');
@@ -35,12 +35,24 @@ test('base64 round-trips accents', () => {
   assert.equal(fromBase64(toBase64('Règles é ✅')), 'Règles é ✅');
 });
 
-test('a phone link carries the token in the fragment and is read back once', () => {
-  const link = phoneLink('https://phoibe.github.io/factory/#old', 'github_pat_ABC_123');
-  assert.equal(link, 'https://phoibe.github.io/factory/#jeton=github_pat_ABC_123');
-  assert.equal(tokenFromHash(new URL(link).hash), 'github_pat_ABC_123');
-  assert.equal(tokenFromHash('#autre'), null);
-  assert.equal(tokenFromHash(''), null);
+test('the token creation link: one year on a computer, 90 days and its own dated name on a phone', () => {
+  const today = new Date('2026-12-09T10:00:00Z');
+  const computer = new URL(tokenCreateUrl(false, today));
+  const phone = new URL(tokenCreateUrl(true, today));
+  for (const u of [computer, phone]) assert.equal(u.origin + u.pathname, 'https://github.com/settings/personal-access-tokens/new');
+  assert.equal(computer.searchParams.get('name'), 'factory panneau');
+  assert.equal(computer.searchParams.get('expires_in'), '365');
+  assert.equal(phone.searchParams.get('expires_in'), '90');
+  assert.match(phone.searchParams.get('name'), /téléphone/);
+  assert.ok(phone.searchParams.get('name').endsWith('2026-12-09'), phone.searchParams.get('name'));
+  const rights = (u) => Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'name' && k !== 'expires_in'));
+  assert.deepEqual(rights(phone), rights(computer));
+  // Issue #737: the rights to read the chat server's key in the `github-pages` environment and write its secret.
+  assert.deepEqual(rights(computer), { contents: 'write', issues: 'write', pull_requests: 'write', actions: 'write', workflows: 'write', environments: 'write', secrets: 'write' });
+});
+
+test('logging out keeps the phone mark', () => {
+  assert.deepEqual(sessionKeys(['factory.token', 'factory.phone', 'factory.advanced', 'factory.project']), ['factory.token', 'factory.project']);
 });
 
 test('previewFrom finds the latest preview link of a PR', () => {
@@ -150,10 +162,29 @@ test('previewFrom and sessionFrom ignore links planted by a stranger on a public
   assert.equal(sessionFrom([{ user: { login: 'github-actions[bot]' }, body }]), 'https://claude.ai/code/session_1');
 });
 
-test('chatServerUrl only accepts a Modal address or localhost', () => {
+test('chatServerUrl accepts a Modal address with or without its region, or localhost', () => {
   assert.equal(chatServerUrl('https://me--factory-chat-web.modal.run'), 'https://me--factory-chat-web.modal.run');
+  assert.equal(chatServerUrl('https://phoibe--factory-chat-web.us-east.modal.run'), 'https://phoibe--factory-chat-web.us-east.modal.run');
+  for (const bad of ['https://x.us-east.modal.run.evil.example', 'https://a.b.c.modal.run', 'https://x.us_east.modal.run', 'http://x.us-east.modal.run']) assert.equal(chatServerUrl(bad), null);
   assert.equal(chatServerUrl('http://localhost:8000'), 'http://localhost:8000');
   for (const bad of ['https://evil.example', 'https://x.modal.run.evil.example', 'https://evil.example/.modal.run', 'http://x.modal.run', '', null]) assert.equal(chatServerUrl(bad), null);
+  const hex = '0123456789abcdef0123456789abcdef';
+  assert.equal(chatServerUrl(`http://localhost:8000/${hex}`), `http://localhost:8000/${hex}`);
+  assert.equal(chatServerUrl('http://localhost:8000/x'), null);
+});
+
+test('chatServerAddress builds the secret address from the published template', () => {
+  const K = '0123456789abcdef0123456789abcdef';
+  assert.equal(chatServerAddress('https://phoibe--chat-{key}.us-east.modal.run', K), `https://phoibe--chat-${K}.us-east.modal.run`);
+  assert.equal(chatServerAddress('http://localhost:7777/{key}', K), `http://localhost:7777/${K}`);
+  assert.equal(chatServerAddress(null, K), null);
+  assert.equal(chatServerAddress('http://localhost:7777/{key}', null), null);
+  assert.equal(chatServerAddress('http://localhost:7777/{key}', 'abc'), null);
+  assert.equal(chatServerAddress('http://localhost:7777/{key}', K.toUpperCase()), null);
+  assert.equal(chatServerAddress('https://phoibe--chat-web.us-east.modal.run', K), null);
+  assert.equal(chatServerAddress('https://phoibe--chat-{key}.modal.run/{key}', K), null);
+  assert.equal(chatServerAddress('https://evil.example/{key}', K), null);
+  assert.equal(chatServerAddress('https://x.modal.run.evil.example/{key}', K), null);
 });
 
 test('allPages reads every page of a list', async () => {
@@ -213,8 +244,11 @@ test('ideas to sort: what the agent proposed, not kept, not started; the owner\'
     { number: 6, body: A, labels: ['factory:feature'], pull_request: {} },
     { number: 7, body: A, labels: ['factory:question'] },
     { number: 8, body: A, labels: ['factory:feature', 'factory:running'] },
+    // Issue #801: the repeated-error hunt is proposed like any idea, and leaves the list once kept.
+    { number: 9, body: A, labels: ['factory:hunt'] },
+    { number: 10, body: A, labels: ['factory:hunt', 'factory:kept'] },
   ];
-  assert.deepEqual(ideaItems(items).map((i) => i.number), [1, 5]);
+  assert.deepEqual(ideaItems(items).map((i) => i.number), [1, 5, 9]);
 });
 
 test('an idea written by a stranger on a public project is not an idea to sort', async () => {
@@ -307,4 +341,188 @@ test('doneItems lists a closed « Mise en production » request as a release ite
 
 test('releaseOutcome returns null for an old release with neither a note nor « En production ✅ »', () => {
   assert.equal(releaseOutcome([relComment("Je n'ai pas pu mettre en production (conflit).")]), null);
+});
+
+test('sessionKeys lists every stored key of the session, so a logout leaves no project name behind', async () => {
+  const { sessionKeys } = await import('../panel/lib.mjs');
+  const stored = ['factory.token', 'factory.chatToken', 'factory.project', 'factory.projects', 'factory.pending.o/secret',
+    'factory.chat.seen.o/secret', 'factory.advanced', 'other.app'];
+  assert.deepEqual(sessionKeys(stored).sort(), ['factory.chat.seen.o/secret', 'factory.chatToken', 'factory.pending.o/secret',
+    'factory.project', 'factory.projects', 'factory.token']);
+});
+
+const commit = (message) => ({ commit: { message } });
+
+test('stableView hides the button when main is ahead only by factory chores', () => {
+  const cmp = { ahead_by: 1, commits: [commit('chore(factory): sync skills and agent instructions')] };
+  assert.deepEqual(stableView(cmp), { changes: [], count: 0, hidden: true });
+});
+
+test('stableView counts only real changes', () => {
+  const cmp = { ahead_by: 2, commits: [commit('fix(panel): real change\n\nbody'), commit('chore(factory): sync skills')] };
+  assert.deepEqual(stableView(cmp), { changes: ['fix(panel): real change'], count: 1, hidden: false });
+});
+
+test('stableView tolerates a missing comparison', () => {
+  assert.deepEqual(stableView(null), { changes: [], count: 0, hidden: true });
+  assert.deepEqual(stableView({ ahead_by: 0 }), { changes: [], count: 0, hidden: true });
+});
+
+test('stableView keeps the button when the compare list is truncated', () => {
+  const cmp = { ahead_by: 300, commits: [commit('chore(factory): sync skills')] };
+  assert.equal(stableView(cmp).hidden, false);
+  assert.equal(stableView(cmp).count, null); // a cut list has no reliable number: the label shows none
+});
+
+test('stableView only skips subjects that start with chore(factory)', () => {
+  const cmp = { ahead_by: 2, commits: [commit('fix: undo chore(factory) noise'), commit('chore: bump deps')] };
+  assert.deepEqual(stableView(cmp).changes, ['fix: undo chore(factory) noise', 'chore: bump deps']);
+});
+
+test('stableView ignores empty messages and null entries', () => {
+  const cmp = { ahead_by: 4, commits: [null, {}, commit(''), commit('feat: real')] };
+  assert.deepEqual(stableView(cmp), { changes: ['feat: real'], count: 1, hidden: false });
+});
+
+test('versioned stamps a run-time load on a deployed panel only', () => {
+  assert.equal(versioned('catalog.json', 'a1b2c3d'), 'catalog.json?v=a1b2c3d');
+  assert.equal(versioned('catalog.json', '__BUILD__'), 'catalog.json');
+  assert.equal(versioned('catalog.json', ''), 'catalog.json');
+});
+
+test('versioned appends to a query the url already has', () => {
+  assert.equal(versioned('catalog.json?lang=fr', 'a1b2c3d'), 'catalog.json?lang=fr&v=a1b2c3d');
+});
+
+// Issue #661: an issue created with its label already on sends `opened` then `labeled`; the second one is refused by the
+// Factory workflow's job filter and shows as a « skipped » run. The panel's requests carry a hidden marker instead.
+test('stableRequest opens « Déclarer stable » with no label and the release marker at the very start', async () => {
+  const { stableRequest, RELEASE_MARKER } = await import('../panel/lib.mjs');
+  assert.equal(RELEASE_MARKER, '<!-- factory-release -->');
+  const req = stableRequest('• fix: a\n• feat: b');
+  assert.equal(req.title, 'Déclarer stable');
+  assert.ok(!('labels' in req) || req.labels.length === 0, 'no label at creation');
+  assert.ok(req.body.startsWith(RELEASE_MARKER), req.body);
+  assert.match(req.body, /Demandé depuis le tableau\.\n\n• fix: a\n• feat: b$/);
+});
+
+test('productionRequest puts the production marker first and keeps the label for now (relays on @stable)', async () => {
+  const { productionRequest, PRODUCTION_MARKER, releaseList } = await import('../panel/lib.mjs');
+  assert.equal(PRODUCTION_MARKER, '<!-- factory-production -->');
+  const pending = [{ number: 11, title: 'Ajout du mode sombre' }, { number: 12, title: 'Correction du menu' }];
+  const req = productionRequest(pending, '0.18.0');
+  assert.equal(req.title, 'Mise en production : version 0.18.0');
+  assert.deepEqual(req.labels, ['factory:production']);
+  assert.ok(req.body.startsWith(PRODUCTION_MARKER), req.body);
+  assert.match(req.body, /^Version : 0\.18\.0$/m);
+  assert.deepEqual(releaseList(req.body), pending);
+  const plain = productionRequest(pending.slice(0, 1), null);
+  assert.equal(plain.title, 'Mise en production');
+  assert.ok(plain.body.startsWith(PRODUCTION_MARKER));
+  assert.doesNotMatch(plain.body, /Version :/);
+});
+
+test('the panel\'s markers are the ones the relay reads', async () => {
+  const { PRODUCTION_MARKER, RELEASE_MARKER } = await import('../panel/lib.mjs');
+  const labels = await import('../scripts/lib/labels.mjs');
+  assert.equal(labels.PRODUCTION_MARKER, PRODUCTION_MARKER);
+  assert.equal(labels.RELEASE_MARKER, RELEASE_MARKER);
+});
+
+// Issue #671: a card is titled by the request it delivers (in French), never by the PR's technical English title.
+const pr561 = { number: 561, merged_at: '2026-12-01T18:54:28Z', title: 'fix(screener): fetch Finnhub earnings once per run, cache it daily, retry 429 once (#560)', body: '## Résumé pour Pierre\n\nCloses #560', html_url: 'https://github.com/o/r/pull/561' };
+const issue560Title = 'Le screener écarte 20 à 30 % des titres à cause de refus Finnhub (HTTP 429)';
+
+test('doneItems titles a finished card by the request it delivers', () => {
+  const out = doneItems([pr561], [{ number: 560, title: issue560Title, closed_at: '2026-12-01T18:54:29Z', labels: [{ name: 'factory:bug' }], html_url: 'https://github.com/o/r/issues/560' }]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].title, issue560Title);
+});
+
+// A title written as a commit (« fix(scope): … ») is English: without its request, the card gets a neutral French label.
+test('doneItems shows a neutral French label when the request is not in the list and the PR title is a commit', () => {
+  const out = doneItems([pr561], []);
+  assert.equal(out[0].title, 'Modification n° 561');
+});
+
+test('boardItems titles a PR card by its request', () => {
+  const out = boardItems([
+    { number: 560, title: issue560Title, labels: ['factory:bug', 'factory:building'] },
+    { number: 561, title: pr561.title, body: pr561.body, labels: ['factory:checks'], pull_request: {} },
+  ]);
+  assert.deepEqual(out.map((i) => [i.number, i.title]), [[561, issue560Title]]);
+});
+
+test('boardItems shows a neutral French label for a commit-style PR card whose request is not on the board', () => {
+  const out = boardItems([{ number: 561, title: pr561.title, body: pr561.body, labels: ['factory:checks'], pull_request: {} }]);
+  assert.equal(out[0].title, 'Modification n° 561');
+});
+
+test('changeTitle: the request title first, else the PR title when it is not a commit, else a neutral label', async () => {
+  const { changeTitle } = await import('../panel/lib.mjs');
+  assert.equal(changeTitle(pr561, issue560Title), issue560Title);
+  assert.equal(changeTitle(pr561), 'Modification n° 561');
+  assert.equal(changeTitle({ number: 9, title: '[WIP] chore(deps)!: bump (#8)' }), 'Modification n° 9');
+  assert.equal(changeTitle({ number: 9, title: 'Réparer le menu (#8)' }), 'Réparer le menu');
+  assert.equal(changeTitle({ number: 9, title: 'Style : nouvelles couleurs' }), 'Style : nouvelles couleurs');
+  assert.equal(changeTitle({ number: 9, title: '' }), 'Modification n° 9');
+});
+
+test('changeTitles names each pending change by the request it delivers, else by the neutral rule', async () => {
+  const { changeTitles } = await import('../panel/lib.mjs');
+  const pending = [{ number: 561, title: pr561.title, body: pr561.body }, { number: 562, title: 'fix(menu): close it', body: 'Closes #9' }, { number: 563, title: 'Réparer le menu', body: '' }];
+  assert.deepEqual(changeTitles(pending, new Map([[560, issue560Title]])).map((p) => [p.number, p.title]), [[561, issue560Title], [562, 'Modification n° 562'], [563, 'Réparer le menu']]);
+  assert.deepEqual(changeTitles(pending).map((p) => p.title), ['Modification n° 561', 'Modification n° 562', 'Réparer le menu']);
+});
+
+test('releaseList never shows a commit-style title read from an older request body', () => {
+  assert.deepEqual(releaseList('- fix(menu): close it (#12)\n- Mode sombre (#13)'), [{ number: 12, title: 'Modification n° 12' }, { number: 13, title: 'Mode sombre' }]);
+});
+
+// The panel cannot import scripts/: its copy of plainTitle must keep reading titles as the relay does.
+test('the panel cleans a change title with the same rule as the relay', async () => {
+  const { plainTitle } = await import('../panel/lib.mjs');
+  const relay = await import('../scripts/relay/shared.mjs');
+  for (const t of ['feat : réserve', '[WIP] fix(menu) : menu', 'Style : nouvelles couleurs', 'docs(readme): x', 'fix(a)!: b (#3)', 'Réparer (#12)', 'fix(a):', '', null, 'Test: la page', 'refactor: x']) {
+    assert.equal(plainTitle(t), relay.plainTitle(t), `${t}`);
+  }
+});
+
+// Issue #674: the agent's last sign of life, from the factory's « Dernier lancement » comment: its factory-alive note or,
+// when later, the comment's own last edit (the factory rewrites it at each launch).
+test('aliveFrom reads the last sign of life of the agent from the factory comment', () => {
+  const note = (alive, updated) => ({ user: { login: 'github-actions[bot]' }, updated_at: updated, body: `<!-- factory-session -->\nDernier lancement de l'agent${alive ? `\n<!-- factory-alive ${alive} -->` : ''}` });
+  assert.equal(aliveFrom([{ body: 'ok' }, note('2026-12-02T10:08:00Z', '2026-12-02T10:08:05Z')]), Date.parse('2026-12-02T10:08:05Z'));
+  assert.equal(aliveFrom([note('2026-12-02T10:30:00Z', '2026-12-02T09:40:00Z')]), Date.parse('2026-12-02T10:30:00Z'));
+  assert.equal(aliveFrom([note(null, '2026-12-02T09:40:00Z')]), Date.parse('2026-12-02T09:40:00Z'));
+  assert.equal(aliveFrom([{ ...note('2026-12-02T10:30:00Z', '2026-12-02T10:30:00Z'), user: { login: 'stranger' } }]), null);
+  assert.equal(aliveFrom([]), null);
+  assert.equal(aliveFrom(undefined), null);
+});
+
+test('the GitHub token only goes to https://api.github.com (security pass #732)', async () => {
+  const { apiUrl } = await import('../panel/lib.mjs');
+  assert.equal(apiUrl('/repos/o/r/issues'), 'https://api.github.com/repos/o/r/issues');
+  assert.equal(apiUrl('https://api.github.com/repos/o/r/issues?page=2'), 'https://api.github.com/repos/o/r/issues?page=2');
+  for (const bad of ['https://example.com/x', 'http://api.github.com/x', 'https://api.github.com.example.com/x', 'https://api.github.com@example.com/x', '@example.com/x', '//example.com/x', 'repos/o/r', '', null]) {
+    assert.throws(() => apiUrl(bad), /GitHub/, String(bad));
+  }
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../panel/github.mjs', import.meta.url), 'utf8');
+  const api = src.match(/export async function api\([^]*?\n\}\n/)?.[0] || '';
+  assert.match(api, /fetch\(apiUrl\(path\)/, 'panel/github.mjs api() must build its address with apiUrl(path) from panel/lib.mjs, so the token never leaves https://api.github.com');
+});
+
+// Issue #770: the agent's phase, from the factory's session comment only.
+test('phaseFrom reads the phase note of the factory comment only', () => {
+  const note = (phase, at, login = 'github-actions[bot]', session = true) => ({ user: { login },
+    body: `${session ? '<!-- factory-session -->\n' : ''}Dernier lancement\n<!-- factory-alive 2026-12-02T10:08:00Z -->\n<!-- factory-phase ${phase} ${at} -->` });
+  assert.deepEqual(phaseFrom([{ body: 'ok', user: { login: 'o' } }, note('relecture', '2026-12-02T10:08:00Z')]), { phase: 'relecture', at: Date.parse('2026-12-02T10:08:00Z') });
+  assert.equal(phaseFrom([note('relecture', '2026-12-02T10:08:00Z', 'o')]), null);
+  assert.equal(phaseFrom([note('relecture', '2026-12-02T10:08:00Z', 'stranger')]), null);
+  assert.equal(phaseFrom([note('relecture', '2026-12-02T10:08:00Z', 'github-actions[bot]', false)]), null);
+  assert.equal(phaseFrom([note('sieste', '2026-12-02T10:08:00Z')]), null);
+  assert.equal(phaseFrom([note('plan', 'pas-une-date')]), null);
+  assert.equal(phaseFrom([]), null);
+  assert.equal(phaseFrom(undefined), null);
 });

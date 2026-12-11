@@ -80,12 +80,13 @@ test('toutes les cartes ont les mêmes dimensions, quel que soit leur contenu (p
       const boxes = await yours(page).evaluateAll((n) => n.map((x) => { const r = x.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; }));
       assert.equal(new Set(boxes.map((b) => b.h)).size, 1, `${viewport.width}px: same height for every card ${JSON.stringify(boxes)}`);
       assert.equal(new Set(boxes.map((b) => b.w)).size, 1, `${viewport.width}px: same width for every card`);
-      // The steps bar lines up at the bottom of every card, whatever comes above it.
+      // The steps bar lines up at the bottom of every card, whatever comes above it. The gap is compared unrounded:
+      // it often sits on a half pixel (42.5), where rounding flips between 42 and 43 on a tiny float error.
       const gaps = await yours(page).evaluateAll((n) => n.map((x) => {
-        const t = x.querySelector('.step'); return t ? Math.round(x.getBoundingClientRect().bottom - t.getBoundingClientRect().bottom) : null;
+        const t = x.querySelector('.step'); return t ? x.getBoundingClientRect().bottom - t.getBoundingClientRect().bottom : null;
       }).filter((g) => g != null));
       assert.ok(gaps.length >= 2);
-      assert.equal(new Set(gaps).size, 1, `${viewport.width}px: steps bar at the same place ${JSON.stringify(gaps)}`);
+      assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1, `${viewport.width}px: steps bar at the same place ${JSON.stringify(gaps)}`);
     });
   }
 });
@@ -111,6 +112,21 @@ test('un clic sur « Ok » fait passer la carte en « Prise en compte en cours�
   });
 });
 
+// Issue #517: once sent, the waiting card no longer reads « Envoi… » (as if stuck), and its top line tells since when
+// the answer waits, not the time spent at the step.
+test('après un « Ok » envoyé, la carte en attente dit « Envoyé ✓ » et depuis quand la réponse attend', async () => {
+  const visual = issue(2, 'Imprimer la liste', ['factory:feature', 'factory:visual-review'], { pull_request: { url: 'x' }, html_url: 'https://github.com/o/r/pull/2', updated_at: at(48) });
+  await withPanel({ issues: [visual] }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('.ticket.yours button.go[data-go="2"]').click();
+    const held = page.locator('.pending-zone .ticket.pending[data-number="2"]');
+    await held.waitFor();
+    await page.waitForFunction(() => document.querySelector('.pending-zone button.go[data-go="2"]')?.textContent.trim() === 'Envoyé ✓', null, { timeout: 10000 });
+    assert.match(await held.locator('button.go').getAttribute('aria-label'), /^ok envoyé pour #2 /);
+    assert.equal((await held.locator('.since').textContent()).trim(), 'envoyé à l\'instant');
+  });
+});
+
 test('une demande bloquée a une carte rouge avec « Bloqué »', async () => {
   const blocked = issue(4, 'Importer un fichier', ['factory:feature', 'factory:building', 'factory:blocked']);
   await withPanel({ issues: [blocked] }, async ({ page, url }) => {
@@ -130,11 +146,11 @@ test('quand rien ne m\'attend, le message « Rien ne vous attend » s\'affiche c
   });
 });
 
-test('le bouton bleu et les deux boutons discrets d\'une carte tiennent sur une seule ligne, même pendant le compte à rebours', async () => {
+test('le bouton bleu et les deux boutons discrets d\'une carte tiennent sur une seule ligne, même pendant l\'envoi', async () => {
   const acceptance = { ...issue(3, 'Trier par saison', ['factory:feature', 'factory:acceptance'], { pull_request: { url: 'x' }, html_url: 'https://github.com/o/r/pull/3' }), comments: 1 };
   const comment = [{ id: 1, body: 'Vous pouvez tester la nouvelle version ici : https://preview.example.com/', user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: new Date().toISOString() }];
   for (const viewport of [{ width: 1280, height: 900 }, { width: 900, height: 800 }, { width: 390, height: 844 }]) {
-    await withPanel({ issues: [acceptance], comments: { 3: comment }, viewport }, async ({ page, url }) => {
+    await withPanel({ issues: [acceptance], comments: { 3: comment }, viewport, writeDelay: 3000 }, async ({ page, url }) => {
       await page.goto(url);
       const actions = page.locator('.ticket.yours[data-number="3"] .card-actions');
       await actions.locator('a[href="https://preview.example.com/"]').waitFor();
@@ -142,9 +158,8 @@ test('le bouton bleu et les deux boutons discrets d\'une carte tiennent sur une 
       assert.equal(await actions.locator('> *').count(), 3);
       assert.equal(await rows(), 1, `${viewport.width}px: « Ok », « Aperçu » and « Recette » share one row`);
       await actions.locator('button.go').click();
-      assert.match(await actions.locator('button.go').textContent(), /Annuler \(\d s\)/);
-      assert.equal(await rows(), 1, `${viewport.width}px: still one row during the countdown`);
-      await actions.locator('button.go').click(); // cancel
+      assert.equal((await actions.locator('button.go').textContent()).trim(), 'Envoi…');
+      assert.equal(await rows(), 1, `${viewport.width}px: still one row while it is sent`);
     });
   }
 });
@@ -167,13 +182,11 @@ test('toucher le fond d\'une carte bloquée ne l\'envoie pas en « Prise en comp
   });
 });
 
-test('le compte à rebours de « go » continue quand le tableau se redessine', async () => {
+test('un « go » touché part une seule fois, même si le tableau se redessine aussitôt', async () => {
   await withPanel({ issues: [spec(1, 'Partager une recette', 30)] }, async ({ page, writes, url }) => {
     await page.goto(url);
     await page.locator('.ticket.yours button.go[data-go="1"]').click();
-    await page.waitForTimeout(1200);
     await page.evaluate(() => window.dispatchEvent(new Event('focus'))); // redraws the board
-    assert.match(await page.locator('.ticket.yours button.go[data-go="1"]').textContent(), /Annuler \(\d s\)/);
     const sent = () => writes.filter((w) => w.path.endsWith('/issues/1/comments')).map((w) => w.body.body);
     for (let i = 0; i < 100 && !sent().length; i++) await page.waitForTimeout(100);
     await page.waitForTimeout(500);
@@ -197,5 +210,7 @@ test('une réponse écrite sur GitHub et pas encore prise attend en « Prise en 
     assert.equal((await held.locator('.ticket[data-number="2"] .doing').textContent()).trim(), 'En attente de GitHub');
     assert.equal(await held.locator('.ticket[data-number="2"] .alert').count(), 0, 'no warning before 10 min');
     assert.match(await held.locator('.ticket[data-number="3"] .alert').textContent(), /^Réponse pas encore prise en compte · GitHub tarde depuis 14 min$/);
+    assert.equal((await held.locator('.ticket[data-number="3"] .since').textContent()).trim(), 'envoyé il y a 14 min');
+    assert.equal((await held.locator('.ticket[data-number="2"] .since').textContent()).trim(), 'envoyé il y a 3 min');
   });
 });

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Creates or updates the factory:* labels in the current repository (GITHUB_REPOSITORY, GITHUB_TOKEN).
 import { fileURLToPath } from 'node:url';
-import { LABEL_DEFS } from './lib/labels.mjs';
+import { LABEL_DEFS, OBSOLETE_LABELS } from './lib/labels.mjs';
 import { github } from './lib/github.mjs';
 
 export async function ensureLabels(gh) {
-  const existing = new Set(((await gh.request('GET', '/repos/{repo}/labels?per_page=100')) || []).map((l) => l.name));
+  const existing = new Set(((await gh.request('GET', '/repos/{repo}/labels?per_page=100')) || []).map((l) => l.name)); // one page: past the first 100 labels, creating an existing one answers 422 and it is updated below
   for (const [name, color, description] of LABEL_DEFS) {
     const update = () => gh.request('PATCH', `/repos/{repo}/labels/${encodeURIComponent(name)}`, { color, description });
     if (existing.has(name)) { await update(); continue; }
@@ -13,6 +13,12 @@ export async function ensureLabels(gh) {
     try { await gh.request('POST', '/repos/{repo}/labels', { name, color, description }); } catch (e) {
       if (!/\b422\b/.test(String(e.message || e))) throw e;
       await update();
+    }
+  }
+  // Labels the factory no longer uses go; one already gone (404) is fine.
+  for (const name of OBSOLETE_LABELS) {
+    try { await gh.request('DELETE', `/repos/{repo}/labels/${encodeURIComponent(name)}`); } catch (e) {
+      if (!/\b404\b/.test(String(e.message || e))) throw e;
     }
   }
 }

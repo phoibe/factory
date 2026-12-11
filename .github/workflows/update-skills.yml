@@ -10,13 +10,18 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # The token stays out of the checkout: the content brought in below is not reviewed yet. Only the push gets it.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: node scripts/vendor.mjs --latest
-      - run: node --test
+      # Only the factory's own tests (test/*.test.mjs), never a test-like file of the vendored packs.
+      - run: npm test
       - name: Open the pull request
         env:
           GH_TOKEN: ${{ github.token }}
@@ -31,7 +36,8 @@ jobs:
           git add -A packs
           git commit -m "chore: update vendored skill packs"
           node scripts/lib/skills-update-body.mjs HEAD~1 > "$RUNNER_TEMP/pr-body.md"
-          git push -f origin "$branch"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth" push -f origin "$branch"
           gh pr create --title "Mise à jour mensuelle des skills" --body-file "$RUNNER_TEMP/pr-body.md" --head "$branch" \
             || gh pr edit "$branch" --body-file "$RUNNER_TEMP/pr-body.md" \
             || echo "::warning::Activez « Allow GitHub Actions to create and approve pull requests » dans Settings → Actions → General."

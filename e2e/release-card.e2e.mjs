@@ -17,6 +17,7 @@ test('après « Confirmer », le message renvoie vers l\'onglet Suivi', async ()
   await withPanel({ config: approval, awaiting: pending }, async ({ page, url }) => {
     await page.goto(url);
     await page.getByRole('button', { name: 'Mise en production (2)' }).click();
+    await page.getByRole('textbox', { name: 'Numéro de version' }).fill('1.0.0');
     await page.getByRole('button', { name: 'Confirmer' }).click();
     await page.locator('#toast', { hasText: 'suivez-la dans l\'onglet Suivi' }).waitFor();
   });
@@ -34,8 +35,9 @@ test('une mise en production en cours : une carte « Mise en production » dans 
   });
 });
 
+// Issue #792: the step is read in the request's watch note (`online`), no label any more.
 test('pendant la vérification du site, l\'étape de la carte passe à « Vérification du site en ligne »', async () => {
-  await withPanel({ config: approval, issues: [releaseIssue(['factory:production', 'factory:release-checking'], '- Ajout du mode sombre (#11)')], comments: { 50: [botComment(note({ state: 'deploying', prs: [{ number: 11, title: 'Ajout du mode sombre' }] }))] } }, async ({ page, url }) => {
+  await withPanel({ config: approval, issues: [releaseIssue(['factory:production'], '- Ajout du mode sombre (#11)\n\n<!-- factory-watch {"kind":"production","online":true} -->')], comments: { 50: [botComment(note({ state: 'deploying', prs: [{ number: 11, title: 'Ajout du mode sombre' }] }))] } }, async ({ page, url }) => {
     await page.goto(url);
     await page.locator('.ticket', { hasText: 'Mise en production' }).first().getByText('Vérification du site en ligne').waitFor();
   });
@@ -46,6 +48,7 @@ test('une mise en production réussie finit dans « Terminé » avec « En ligne
     await page.goto(url);
     const done = page.locator('.lane-done .ticket', { hasText: 'Mise en production' }).first();
     await done.getByText('En ligne ✅').waitFor();
+    await done.getByText('2 modifications').click();
     await done.getByText('Ajout du mode sombre').waitFor();
     await done.getByText('Correction du menu').waitFor();
     const site = done.getByRole('link', { name: /Voir le site en ligne/ });
@@ -92,5 +95,32 @@ test('sur téléphone, la carte de mise en production reste lisible', async () =
     await cardEl.getByText('Mise en ligne en cours').waitFor();
     const box = await cardEl.boundingBox();
     assert.ok(box.width <= 390, `card width ${box.width}`);
+  });
+});
+
+test('une mise en production fermée en cours de route (dernière note « en cours ») ne prétend pas être en ligne', async () => {
+  await withPanel({ config: approval, closed: [closedRelease()], comments: { 50: [botComment(note({ state: 'deploying', prs: [{ number: 11, title: 'Ajout du mode sombre' }] }))] } }, async ({ page, url }) => {
+    await page.goto(url);
+    const done = page.locator('.lane-done .ticket', { hasText: 'Mise en production' }).first();
+    await done.getByText('1 modification', { exact: true }).click();
+    await done.getByText('Ajout du mode sombre').waitFor();
+    assert.equal(await done.getByText(/En ligne/).count(), 0);
+    await done.getByText('Terminée').waitFor();
+  });
+});
+
+// Issue #671: the relay's note lists a change by its PR title; the card names it by its request, else never in commit form.
+test('la liste d\'une mise en production nomme chaque modification par sa demande, ou « Modification n° … »', async () => {
+  const request = issue(11, 'Ajout du mode sombre', ['factory:feature'], { state: 'closed', closed_at: '2026-11-08T10:00:00Z' });
+  const pr = { number: 21, title: 'feat(theme): dark mode (#11)', merged_at: '2026-11-08T10:00:00Z', body: 'Closes #11', html_url: 'https://github.com/o/r/pull/21' };
+  const prs = [{ number: 21, title: pr.title }, { number: 22, title: 'fix(menu): close it on scroll (#12)' }];
+  await withPanel({ config: approval, closed: [closedRelease({ body: '- feat(theme): dark mode (#21)\n- fix(menu): close it on scroll (#22)' }), request], closedPulls: [pr], comments: { 50: [botComment(note({ state: 'live', prs }))] } }, async ({ page, url }) => {
+    await page.goto(url);
+    const done = page.locator('.lane-done .ticket', { hasText: 'Mise en production' }).first();
+    await done.getByText('En ligne ✅').waitFor();
+    await done.getByText('2 modifications').click();
+    await done.getByText('Ajout du mode sombre').waitFor();
+    await done.getByText('Modification n° 22').waitFor();
+    assert.equal(await done.getByText(/feat\(theme\)|fix\(menu\)/).count(), 0);
   });
 });

@@ -1,6 +1,8 @@
 # 372 · Écart de production : étiquette de version pour la mise en ligne externe et les hébergeurs muets
 
 > Demande [#372](https://github.com/phoibe/factory/issues/372) · 2026-11-13
+>
+> Modifiée par la demande n° [#790](https://github.com/phoibe/factory/issues/790)
 
 **En une phrase** : les projets en mise en ligne externe (ex. Pulsar Wheel) et ceux dont l'hébergeur ne prévient pas de la fin de ses publications (ex. yoldmewhen2) affichent eux aussi leur écart de production, grâce à une étiquette de version publiée par le site lui-même.
 

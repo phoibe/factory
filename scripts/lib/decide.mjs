@@ -36,7 +36,7 @@ const has = (labels, l) => labels.includes(l);
 const ignore = (reason) => ({ type: 'ignore', reason });
 const fire = (stage, extra = {}) => ({ type: 'fire', stage, add: [], remove: [], ...extra });
 const STATE_LABELS = [L.grilling, L.specReview, L.queued, L.building, L.blocked];
-const isFactoryIssue = (labels) => [L.feature, L.bug, L.project, L.question, L.audit, L.stack].some((l) => has(labels, l));
+const isFactoryIssue = (labels) => [L.feature, L.bug, L.project, L.question, L.audit, L.uiPolish, L.stack, L.hunt].some((l) => has(labels, l));
 // A project issue (framing) always grills, whatever the config: the vision and the stack are decided there.
 const grillStage = (labels) => (has(labels, L.project) ? 'framing' : 'grilling');
 // The steps a factory PR can be at. An open PR with none of them (and not blocked) is stuck: no one will act on it.
@@ -49,8 +49,8 @@ function startIssue(ev, config, ctx) {
   // A question is answered right away, never queued, and changes no state: each follow-up gets an answer.
   if (has(ev.labels, L.question)) return fire('question');
   if (has(ev.labels, L.project)) return fire('framing', { add: [L.grilling] });
-  // A bug, a general review or a stack sheet needs no spec: it is built right away, or queued.
-  if (has(ev.labels, L.bug) || has(ev.labels, L.audit) || has(ev.labels, L.stack)) {
+  // A bug, a general review, a UI improvement, a stack sheet or a hunt needs no spec: it is built right away, or queued.
+  if ([L.bug, L.audit, L.uiPolish, L.stack, L.hunt].some((l) => has(ev.labels, l))) {
     if (ctx.inFlight >= config.maxParallel) return { type: 'queue', add: [L.queued], remove: [], reason: 'factory pleine' };
     return fire(buildStage(ev.labels), { add: [L.building] });
   }
@@ -65,7 +65,9 @@ function onIssue(ev, config, ctx) {
     if (ev.action === 'reopened' && closeReason(ev.labels)) return { type: 'reopen', reason: "demande fermée par l'agent, rouverte" };
     // A card that gets blocked gives up its place: the queue can move on.
     if (ev.action === 'labeled' && ev.addedLabel === L.blocked && has(ev.labels, L.building)) return { type: 'dequeue', reason: 'carte bloquée : sa place est libre' };
-    const starting = ev.action === 'opened' || (ev.action === 'labeled' && [L.feature, L.bug, L.project, L.question, L.audit, L.stack].includes(ev.addedLabel));
+    // `hunt` is left out on purpose: nobody adds it by hand, the relay opens the card with it (issue #708), so the
+    // workflow filter does not let a `labeled` event for it through.
+    const starting = ev.action === 'opened' || (ev.action === 'labeled' && [L.feature, L.bug, L.project, L.question, L.audit, L.uiPolish, L.stack].includes(ev.addedLabel));
     if (!starting || !isFactoryIssue(ev.labels)) return ignore('événement non pertinent');
     if (ev.action === 'labeled' && ev.openedRecently) return ignore("label posé à l'ouverture : l'ouverture s'en charge");
     if (!ev.fromOwner) return ignore("issue ouverte par quelqu'un d'autre que le propriétaire");
@@ -175,7 +177,8 @@ export function decide(ev, config, ctx) {
 }
 
 // What to do once the automated checks of a PR have finished. `failures` = earlier red runs on this PR.
-export function afterChecks({ result, isBug, acceptanceOn, failures, maxLoops }) {
-  if (result === 'success') return isBug || !acceptanceOn ? 'merge' : 'acceptance';
+// `grows`: the PR grows the engine (issue #801): it always waits for the owner's « ok ».
+export function afterChecks({ result, isBug, acceptanceOn, failures, maxLoops, grows = false }) {
+  if (result === 'success') return grows ? 'acceptance' : isBug || !acceptanceOn ? 'merge' : 'acceptance';
   return failures >= maxLoops ? 'blocked' : 'fix';
 }

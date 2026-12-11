@@ -4,6 +4,11 @@ export const MACHINES = ['dev-server', 'github'];
 export const DEFAULT_LABELS = ['self-hosted'];
 // The variable each workflow's `runs-on` reads in the project (relay.yml, sync.yml). Absent = GitHub's machines.
 export const RUNS_ON_VAR = 'FACTORY_RUNS_ON';
+// The key runners (ADR 0048): a second account of the dev server, registered with the label KEY_LABEL only, that runs
+// the jobs holding a key (relay.yml, sync.yml) and never the project's code. Those jobs read KEYS_VAR, set by the
+// 15-minute check only while a key runner is online: absent = GitHub's machines, never a code runner.
+export const KEY_LABEL = 'factory-cles';
+export const KEYS_VAR = 'FACTORY_RUNS_ON_KEYS';
 // Where the factory keeps the general setting and the last check (a branch of the factory, never main).
 export const STATUS_BRANCH = 'factory-runners';
 export const EXPIRY_WARN_MS = 7 * 24 * 3600_000;
@@ -19,32 +24,119 @@ export function readSettings(raw) {
 }
 
 // Runners connected to GitHub that carry every wanted label. A busy runner is online: its jobs wait their turn.
+const carries = (r, want) => want.every((w) => (r.labels || []).some((l) => lower(l.name ?? l) === w));
 export function onlineRunners(runners, labels) {
   const want = labels.map(lower);
-  return (runners || []).filter((r) => r.status === 'online' && want.every((w) => (r.labels || []).some((l) => lower(l.name ?? l) === w))).length;
+  return (runners || []).filter((r) => r.status === 'online' && carries(r, want)).length;
+}
+
+// Runners installed for the project, online or not.
+export function registeredRunners(runners, labels) {
+  const want = labels.map(lower);
+  return (runners || []).filter((r) => carries(r, want)).length;
+}
+
+// The free space of the dev server (#745, docs/adr/0051): the server writes `{"free":<0-100>,"at":<epoch s>}` in
+// this Actions variable of the factory every 5 minutes; the check reads it as an env value (runners.yml).
+export const DISK_VAR = 'FACTORY_DEV_DISK';
+export const DISK_FRESH_MS = 30 * 60_000; // an older reading is unknown
+const DISK_AHEAD_MS = 5 * 60_000; // a server clock a little ahead is tolerated, not more
+export const DISK_LOW = 15; // the owner is warned under this free percentage
+export const DISK_FULL = 5; // under this, new jobs go to GitHub's machines…
+export const DISK_BACK = 10; // …until the free space is back above this
+
+// The free percentage of a fresh reading, else null (unknown): never a guess from a broken or stale value.
+export function readDisk(raw, now) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  let v;
+  try { v = JSON.parse(raw); } catch { return null; }
+  if (!v || typeof v !== 'object') return null;
+  const { free, at } = v;
+  if (!Number.isInteger(free) || free < 0 || free > 100) return null;
+  if (typeof at !== 'number' || !Number.isFinite(at)) return null;
+  if (now - at * 1000 > DISK_FRESH_MS || at * 1000 - now > DISK_AHEAD_MS) return null;
+  return free;
+}
+
+// The last cleanup of the dev server (#749), which the same reading carries as `"cleanup":{"at":<epoch s>,"freed":
+// <bytes>}`: `{ at: <ms>, freed }`, else null. Its age does not matter (a cleanup runs once a night at most), only a
+// date ahead of the clock is refused; numbers only, so nothing else of the server reaches the public status.
+export function readCleanup(raw, now) {
+  if (typeof raw !== 'string') return null;
+  let v;
+  try { v = JSON.parse(raw); } catch { return null; }
+  const c = v && typeof v === 'object' ? v.cleanup : null;
+  if (!c || typeof c !== 'object') return null;
+  const { at, freed } = c;
+  if (!Number.isInteger(at) || at * 1000 - now > DISK_AHEAD_MS) return null;
+  if (!Number.isInteger(freed) || freed < 0) return null;
+  return { at: at * 1000, freed };
+}
+
+// status.json.disk after a reading. Unknown keeps the last decision, so nothing switches on a lost reading.
+export function diskStep(prev, free) {
+  const low = Boolean(prev?.low);
+  const full = Boolean(prev?.full);
+  if (free === null || free === undefined) return { free: null, low, full };
+  return { free, low: free < DISK_LOW, full: free < DISK_FULL || (full && free <= DISK_BACK) };
+}
+
+// The space alerts between two checks (owner-fixed wordings): almost full wins over low; one per crossing.
+export function diskAlerts(prev, next) {
+  if (next.free === null) return [];
+  if (next.full && !prev?.full) return [`Serveur de dev presque plein (${next.free} % de place libre) : les tâches passent sur les machines GitHub.`];
+  if (next.low && !prev?.low) return [`Serveur de dev : il reste ${next.free} % de place libre.`];
+  if (!next.low && prev?.low) return [`Serveur de dev : la place est revenue (${next.free} % de place libre).`];
+  return [];
 }
 
 // `project`: the project's own setting (`default` follows `general`). `key`: ok, missing or refused.
-export function decideMachine({ isPrivate, project, general, key, online }) {
+// `full`: the dev server is almost full (diskStep): its runners stay online but take no new job.
+export function decideMachine({ isPrivate, project, general, key, online, full = false }) {
   if (!isPrivate) return { machine: 'github', reason: 'public' };
   const wanted = MACHINES.includes(project) ? project : general;
   if (wanted !== 'dev-server') return { machine: 'github', reason: 'setting' };
   if (key !== 'ok') return { machine: 'github', reason: 'no-key' };
-  return online > 0 ? { machine: 'dev-server', reason: 'online' } : { machine: 'github', reason: 'offline' };
+  if (!(online > 0)) return { machine: 'github', reason: 'offline' };
+  return full ? { machine: 'github', reason: 'full' } : { machine: 'dev-server', reason: 'online' };
+}
+
+// Where the key jobs of a project run. `onServer`: on its key runners (they are online). `toSecure`: the project uses
+// the server for its code but has no key runner yet (installed before ADR 0048): its key jobs stay on GitHub's
+// machines until the owner runs the install command again.
+export function decideKeys({ isPrivate, project, general, key, codeRegistered, keysRegistered, keysOnline }) {
+  const wanted = MACHINES.includes(project) ? project : general;
+  if (!isPrivate || wanted !== 'dev-server' || key !== 'ok') return { onServer: false, toSecure: false };
+  return { onServer: keysOnline > 0, toSecure: keysRegistered === 0 && codeRegistered > 0 };
 }
 
 export const runsOnValue = (labels) => JSON.stringify(labels);
 
 // Jobs of a run still waiting for (or held by) a self-hosted runner: cancelled and re-run on GitHub after a switch.
 // `labels`: those the project's jobs asked for (its FACTORY_RUNS_ON); a job asking for all of them, or for any
-// self-hosted runner, is one of the server's.
+// self-hosted runner, is one of the server's. A job asking for a key runner is not: the code runners going down never
+// cancels a run that only waits on a key runner.
+const UNFINISHED = ['queued', 'in_progress', 'waiting', 'pending'];
 export function stuckJobs(jobs, labels = DEFAULT_LABELS) {
   const want = labels.map(lower);
   return (jobs || []).filter((j) => {
-    if (!['queued', 'in_progress', 'waiting', 'pending'].includes(j.status)) return false;
+    if (!UNFINISHED.includes(j.status)) return false;
     const has = (j.labels || []).map(lower);
+    if (has.includes(KEY_LABEL)) return false;
     return has.includes('self-hosted') || want.every((w) => has.includes(w));
   });
+}
+
+// Jobs of a run still waiting for (or held by) a runner carrying `label`: cancelled and re-run when its variable goes.
+export function labelStuckJobs(jobs, label) {
+  return (jobs || []).filter((j) => UNFINISHED.includes(j.status) && (j.labels || []).map(lower).includes(lower(label)));
+}
+
+// The one-time phone alert for the projects whose key jobs wait for the key runners. Never names a project.
+export function secureAlert(prev, next) {
+  if (prev?.secureNotified) return null;
+  if (!Object.values(next?.projects || {}).some((p) => p.toSecure)) return null;
+  return "Des projets privés sont à sécuriser : leurs tâches qui utilisent vos clés tournent sur les machines GitHub en attendant. Relancez la commande d'installation sur le serveur de dev : elle est dans le panneau, « Paramètres », « Avancé », « Machine des tâches ».";
 }
 
 // The phone alerts between two checks: a project losing or getting back its server, a key lost or about to expire.
@@ -59,8 +151,12 @@ export function alertsFor(prev, next, now = Date.now()) {
   if (!prev) return out;
   for (const [k, p] of Object.entries(next.projects || {})) {
     const before = prev.projects?.[k]?.reason;
-    if (before === 'online' && p.reason === 'offline') out.push(`Serveur de dev hors ligne pour ${p.name} : ses tâches passent sur les machines GitHub en secours.`);
-    if (before === 'offline' && p.reason === 'online') out.push(`Serveur de dev de nouveau en ligne pour ${p.name} : ses tâches y retournent.`);
+    // `down`: a « hors ligne » not yet followed by « de nouveau en ligne ». A server back but almost full keeps it
+    // (the entry's `outage`, set by the check): its jobs stay on GitHub, so « y retournent » would be untrue.
+    // Between online and full the space alerts speak (diskAlerts).
+    const down = before === 'offline' || Boolean(prev.projects?.[k]?.outage);
+    if ((before === 'online' || before === 'full') && !down && p.reason === 'offline') out.push(`Serveur de dev hors ligne pour ${p.name} : ses tâches passent sur les machines GitHub en secours.`);
+    if (down && p.reason === 'online') out.push(`Serveur de dev de nouveau en ligne pour ${p.name} : ses tâches y retournent.`);
   }
   return out;
 }

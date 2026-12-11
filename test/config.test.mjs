@@ -95,19 +95,54 @@ test('machine follows the general setting by default; only dev-server or github 
   assert.ok(warnings.some((w) => w.includes('machine')));
 });
 
-test('production is unset by default (the stack sheet decides), set when asked, and an unknown value is dropped with a warning', async () => {
-  const { effectiveProduction } = await import('../scripts/lib/config-core.mjs');
+test('production: two modes; « Externe » and a « Manuelle » sheet read as « Sur mon accord », and a sensitive project is always on approval', async () => {
+  const { effectiveProduction, PRODUCTION_MODES } = await import('../scripts/lib/config-core.mjs');
+  assert.deepEqual(PRODUCTION_MODES, ['auto', 'approval']);
   assert.equal(resolveConfig({}, catalog).config.production, undefined);
-  for (const mode of ['auto', 'approval', 'external']) assert.equal(resolveConfig({ production: mode }, catalog).config.production, mode);
+  for (const mode of ['auto', 'approval']) assert.equal(resolveConfig({ production: mode }, catalog).config.production, mode);
+  const old = resolveConfig({ production: 'external' }, catalog);
+  assert.equal(old.config.production, 'approval');
+  assert.deepEqual(old.warnings, []);
   const bad = resolveConfig({ production: 'later' }, catalog);
   assert.equal(bad.config.production, undefined);
   assert.equal(bad.warnings.length, 1);
-  // Unset: the sheet decides (« Manuelle » → external, anything else → automatic). Set: the setting wins.
   assert.equal(effectiveProduction({}, null), 'auto');
   assert.equal(effectiveProduction({}, { mode: 'auto' }), 'auto');
-  assert.equal(effectiveProduction({}, { mode: 'manual' }), 'external');
+  assert.equal(effectiveProduction({}, { mode: 'manual' }), 'approval');
   assert.equal(effectiveProduction({ production: 'auto' }, { mode: 'manual' }), 'auto');
-  assert.equal(effectiveProduction({ production: 'external' }, null), 'external');
+  assert.equal(effectiveProduction({ production: 'external' }, null), 'approval');
+  assert.equal(effectiveProduction({ production: 'auto', sensitive: true }, null), 'approval');
+  assert.equal(resolveConfig({ production: 'auto', sensitive: true }, catalog).config.sensitive, true);
+  assert.equal(resolveConfig({}, catalog).config.sensitive, false);
+});
+
+test('default checks: types, style, tests, build, known flaws and CLAUDE.md on; accessibility, journeys, preview and live check off', () => {
+  const { checks } = resolveConfig({}, catalog).config;
+  for (const k of ['typecheck', 'lint', 'test', 'build', 'audit', 'claudeMd']) assert.equal(checks[k], true, k);
+  for (const k of ['a11y', 'e2e', 'preview', 'liveCheck']) assert.equal(checks[k], false, k);
+  // A choice the project already made stays.
+  const kept = resolveConfig({ checks: { a11y: true, e2e: true, lint: false } }, catalog).config.checks;
+  assert.equal(kept.a11y, true);
+  assert.equal(kept.e2e, true);
+  assert.equal(kept.lint, false);
+});
+
+test('project commands: one-line commands kept, an empty or bad one dropped with a warning, none means no key', () => {
+  assert.equal('commands' in resolveConfig({}, catalog).config, false);
+  const { config, warnings } = resolveConfig({ commands: { quick: ' npm run check ', full: 'make full', deploy: './deploy.sh', other: 'x' } }, catalog);
+  assert.deepEqual(config.commands, { quick: 'npm run check', full: 'make full', deploy: './deploy.sh' });
+  assert.equal(warnings.length, 1);
+  const bad = resolveConfig({ commands: { quick: 'a\nb', full: 'x'.repeat(501), deploy: '' } }, catalog);
+  assert.equal('commands' in bad.config, false);
+  assert.equal(bad.warnings.length, 2);
+  assert.equal(resolveConfig({ commands: 'npm test' }, catalog).warnings.length, 1);
+});
+
+test('the retired settings (files without effect, tests that read the docs) are ignored without a warning', () => {
+  const { config, warnings } = resolveConfig({ noEffectPaths: ['notes/'], checksReadDocs: true }, catalog);
+  assert.equal('noEffectPaths' in config, false);
+  assert.equal('checksReadDocs' in config, false);
+  assert.deepEqual(warnings, []);
 });
 
 test('extra checks: kept when valid, left out when none, bad ones dropped with a warning', () => {
@@ -145,3 +180,23 @@ test('checksMinutes defaults to 30 and only an integer from 5 to 180 is kept', (
     assert.ok(warnings.some((w) => w.includes('checksMinutes')));
   }
 });
+
+test('reserveMachine defaults to true and only a boolean is kept', () => {
+  assert.equal(resolveConfig(undefined, catalog).config.reserveMachine, true);
+  assert.equal(resolveConfig({ reserveMachine: false }, catalog).config.reserveMachine, false);
+  assert.equal(resolveConfig({ reserveMachine: true }, catalog).config.reserveMachine, true);
+  for (const bad of ['non', 0]) {
+    const { config, warnings } = resolveConfig({ reserveMachine: bad }, catalog);
+    assert.equal(config.reserveMachine, true, String(bad));
+    assert.ok(warnings.some((w) => w.includes('reserveMachine')), String(bad));
+  }
+});
+
+test('the schema of the rules accepts reserveMachine as a boolean, on by default', async () => {
+  const { readFileSync } = await import('node:fs');
+  const schema = JSON.parse(readFileSync(new URL('../schema/factory.config.schema.json', import.meta.url), 'utf8'));
+  const prop = schema.properties.reserveMachine;
+  assert.equal(prop?.type, 'boolean');
+  assert.equal(prop.default, true);
+});
+

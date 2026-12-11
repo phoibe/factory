@@ -10,7 +10,7 @@ const TU = /\b(tu|toi|ton|ta|tes|Tu|Ton)\b|\bt'[a-zéèêàâ]|\b(Réponds|Écri
 
 test('files read by the owner never use « tu »', () => {
   const files = ['scripts/factory.sh', 'scripts/lib/labels.mjs', 'scripts/lib/run-title.mjs', 'outils/LISEZMOI.txt',
-    'scripts/dev-server.sh', 'docs/serveur-de-dev.md', 'outils/Nouveau projet.command', 'outils/Adopter un projet.command', 'outils/Retirer un projet.command', '.github/workflows/update-skills.yml', 'scripts/lib/skills-update-body.mjs', '.github/workflows/outils.yml',
+    'scripts/dev-server.sh', 'docs/serveur-de-dev.md', 'docs/cle-de-reveil.md', 'outils/Nouveau projet.command', 'outils/Adopter un projet.command', 'outils/Retirer un projet.command', '.github/workflows/update-skills.yml', 'scripts/lib/skills-update-body.mjs', '.github/workflows/outils.yml',
     ...readdirSync(new URL('../.github/ISSUE_TEMPLATE', import.meta.url)).map((f) => `.github/ISSUE_TEMPLATE/${f}`)];
   for (const f of files) {
     const bad = read(f).split('\n').filter((l) => TU.test(l) && !/Tu es l'agent|ROUTINE_PROMPT/.test(l));
@@ -19,7 +19,9 @@ test('files read by the owner never use « tu »', () => {
 });
 
 test('messages posted by the factory (relay) never use « tu »', () => {
-  const quoted = read('scripts/relay.mjs').split('\n').filter((l) => /say\(|fail\(|\+ ["'`]/.test(l) && TU.test(l));
+  // The relay engine is split into scripts/relay/ (issue #401): every part is checked.
+  const parts = readdirSync(new URL('../scripts/relay/', import.meta.url)).map((f) => `scripts/relay/${f}`);
+  const quoted = ['scripts/relay.mjs', ...parts].flatMap((f) => read(f).split('\n')).filter((l) => /say\(|fail\(|\+ ["'`]/.test(l) && TU.test(l));
   assert.deepEqual(quoted, []);
 });
 

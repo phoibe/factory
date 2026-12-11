@@ -9,7 +9,7 @@ import { launchBrowser } from './browser.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PANEL = join(ROOT, 'panel');
-const EXTRA = { '/config-core.mjs': 'scripts/lib/config-core.mjs', '/ratelimit.mjs': 'scripts/lib/ratelimit.mjs', '/answer.mjs': 'scripts/lib/answer.mjs', '/waits.mjs': 'scripts/lib/waits.mjs', '/trust.mjs': 'scripts/lib/trust.mjs', '/catalog.json': 'packs/catalog.json', '/factory.config.json': 'defaults/factory.config.json' };
+const EXTRA = { '/config-core.mjs': 'scripts/lib/config-core.mjs', '/ratelimit.mjs': 'scripts/lib/ratelimit.mjs', '/answer.mjs': 'scripts/lib/answer.mjs', '/waits.mjs': 'scripts/lib/waits.mjs', '/trust.mjs': 'scripts/lib/trust.mjs', '/models.mjs': 'scripts/lib/models.mjs', '/prices.mjs': 'scripts/lib/prices.mjs', '/contract.mjs': 'scripts/lib/contract.mjs', '/catalog.json': 'packs/catalog.json', '/factory.config.json': 'defaults/factory.config.json' };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json' };
 const issue = (number, labels) => ({ number, title: `Carte ${number}`, state: 'open', labels: labels.map((name) => ({ name })), comments: 0, html_url: `http://x/${number}`, created_at: new Date(Date.now() - 300000).toISOString(), updated_at: new Date().toISOString(), user: { login: 'a' }, body: '' });
 const repo = (name) => ({ full_name: `o/${name}`, name, owner: { login: 'o' }, private: true, html_url: `http://x/o/${name}`, homepage: '' });
@@ -56,15 +56,15 @@ test('a project with a broken settings file still opens, with the default settin
   });
 });
 
-test('a « go » counting down is cancelled when another project is opened', async () => {
+test('a « go » sent before opening another project is posted once, on its own project', async () => {
   await withPanel({ a: '{}', b: '{}' }, async ({ context, page, posts, url }) => {
     await context.addInitScript(() => { localStorage.setItem('factory.token', 'test'); localStorage.setItem('factory.project', 'o/a'); });
     await page.goto(url);
     await page.locator('button.go[data-go="1"]').click();
     await page.locator('#projects .project-item', { hasText: /^b$/ }).click();
     await page.waitForFunction(() => document.querySelector('#project-name').textContent === 'b');
-    await page.waitForTimeout(6500);
-    assert.deepEqual(posts.filter((p) => p.endsWith('/comments')), []);
-    assert.equal(await page.locator('button.go[data-go="1"]').textContent(), 'go');
+    for (let t = Date.now(); !posts.some((p) => p.endsWith('/comments')) && Date.now() - t < 5000;) await page.waitForTimeout(50);
+    await page.waitForTimeout(300); // nothing more is posted afterwards
+    assert.deepEqual(posts.filter((p) => p.endsWith('/comments')), ['/repos/o/a/issues/1/comments']);
   });
 });

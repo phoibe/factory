@@ -7,12 +7,12 @@ import { withPanel, issue } from './fixture.mjs';
 const SHEET = readFileSync(new URL('../STACK.md', import.meta.url), 'utf8');
 const withSheet = { files: { 'STACK.md': SHEET }, fileDates: { 'STACK.md': '2026-11-06T15:00:00Z' } };
 
-test('le bouton « Stack technique » est en haut, à côté de « Review générale »', async () => {
+test('le bouton « Stack technique » est en haut, juste après « Review générale » et « Amélioration UI »', async () => {
   await withPanel(withSheet, async ({ page, url }) => {
     await page.goto(url);
     const button = page.getByRole('button', { name: 'Stack technique' });
     await button.waitFor();
-    assert.equal(await page.locator('#general-review + #stack-open').count(), 1);
+    assert.equal(await page.locator('#general-review + #ui-polish + #stack-open').count(), 1);
   });
 });
 
@@ -83,5 +83,16 @@ test('si la fiche ne se charge pas, je peux réessayer, sans message technique',
     failing.clear();
     await page.getByRole('button', { name: 'Réessayer' }).click();
     await page.waitForSelector('#stack-body h3');
+  });
+});
+
+// Review #556, round 2, finding 6: the scrollable sheet takes the keyboard focus; a screen reader must hear what it is.
+test('la fiche qui défile au clavier est une région nommée « Stack technique »', async () => {
+  await withPanel(withSheet, async ({ page, url }) => {
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Stack technique' }).click();
+    await page.waitForSelector('#stack[open] #stack-body h3');
+    await page.getByRole('region', { name: 'Stack technique' }).waitFor({ timeout: 1000 });
+    assert.equal(await page.locator('#stack-body').getAttribute('role'), 'region');
   });
 });

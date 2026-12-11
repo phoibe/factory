@@ -1,3 +1,5 @@
+import { changeTitle } from './lib.mjs';
+
 // The production gap (issue #369): which validated changes are not on the live site yet. Pure functions, tested in
 // test/panel-production.test.mjs; the panel (app.mjs) reads GitHub and draws the line under the project's name.
 // A version is live only when its host reported a successful publication: never because « the site answers ».
@@ -28,13 +30,13 @@ export function deploymentState(deployments, statusesById) {
 }
 
 const closesOf = (body) => Number(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i.exec(body || '')?.[1]) || null;
-const item = (p) => ({ number: p.number, issue: closesOf(p.body) || p.number, title: p.title || `Modification n° ${p.number}`, mergedAt: p.merged_at });
+const item = (p) => ({ number: p.number, issue: closesOf(p.body) || p.number, title: changeTitle(p), mergedAt: p.merged_at });
 
 // The merged PRs whose merge commit is not live (`aheadShas`: the commits of the validated branch missing from the
 // live one), oldest first. A PR the factory undid (live revert « claude/revert-pr-<n> ») comes back until the PR that
 // closes its redo request is merged: that one then stands for it until it is live.
 export function gapItems(pulls, aheadShas) {
-  const merged = (pulls || []).filter((p) => p.merged_at && p.head?.ref !== 'preprod');
+  const merged = (pulls || []).filter((p) => p.merged_at);
   const out = merged.filter((p) => aheadShas.has(p.merge_commit_sha)).map(item);
   for (const r of merged) {
     const undone = Number(/^claude\/revert-pr-(\d+)$/.exec(r.head?.ref || '')?.[1]);
@@ -50,10 +52,7 @@ export function gapItems(pulls, aheadShas) {
 const count = (n) => `${n} modification${n > 1 ? 's' : ''} d'écart`;
 const unknown = (why) => ({ kind: 'unknown', text: 'En ligne : version inconnue', items: [], why });
 
-const NO_TAG = {
-  external: 'Mise en ligne hors de la factory, et le site ne donne pas encore son étiquette de version.',
-  silent: 'L\'hébergeur ne prévient pas GitHub, et le site ne donne pas encore son étiquette de version.',
-};
+const NO_TAG = 'L\'hébergeur ne prévient pas GitHub, et le site ne donne pas encore son étiquette de version.';
 const NONE = { kind: 'none', text: '', items: [] };
 
 // The line once the live commit is known: up to date, or the validated changes it lacks.
@@ -66,19 +65,19 @@ function liveView({ aheadShas, pulls, truncated }, latest = 'success') {
   return { kind: 'gap', text: `En ligne : ${count(items.length)}`, items };
 }
 
-// Whether the version tag (issue #372) says what is live: external production, or a site whose host reports no live
-// deployment to GitHub. Projects without a site show nothing.
-export const tagged = ({ mode, hasSite, deployments }) => Boolean(hasSite) && (mode === 'external' || !(deployments || []).some((d) => isLiveEnv(d.environment)));
+// Whether the version tag (issue #372) says what is live: a site whose host reports no live deployment to GitHub.
+// Projects without a site show nothing.
+export const tagged = ({ hasSite, deployments }) => Boolean(hasSite) && !(deployments || []).some((d) => isLiveEnv(d.environment));
 
-// What the line under the project's name says. `mode`: 'auto' | 'approval' | 'external'. `hasSite`: the project
+// What the line under the project's name says. `mode`: 'auto' | 'approval'. `hasSite`: the project
 // has a site address. `aheadShas`: Set (see gapItems). `error`: GitHub could not be read. `tagSha`: the commit the
 // site's version tag names (refs/factory/live), null when the site gives none.
 export function gapView(input) {
-  const { mode, hasSite, deployments, statusesById, aheadShas, pulls, error, tagSha } = input;
+  const { hasSite, deployments, statusesById, aheadShas, pulls, error, tagSha } = input;
   const live = (deployments || []).some((d) => isLiveEnv(d.environment));
-  if (!hasSite && (mode === 'external' || !live)) return NONE;
+  if (!hasSite && !live) return NONE;
   if (error) return unknown('GitHub ne répond pas pour le moment : la version en ligne n\'a pas pu être lue.');
-  if (tagged(input)) return tagSha ? liveView(input) : unknown(NO_TAG[mode === 'external' ? 'external' : 'silent']);
+  if (tagged(input)) return tagSha ? liveView(input) : unknown(NO_TAG);
   const { liveSha, latest } = deploymentState(deployments, statusesById || {});
   if (latest === 'gone') return unknown('L\'hébergeur a retiré la dernière publication : on ne sait plus quelle version est en ligne.');
   if (latest === 'pending') return { kind: 'deploying', text: 'En ligne : publication en cours…', items: liveSha ? gapItems(pulls, aheadShas || new Set()) : [] };

@@ -100,6 +100,33 @@ test('sur téléphone, toucher le nom du projet ouvre la liste en plein écran ;
   });
 });
 
+// Issue #692: on a phone, the project's name in the switch button was always cut by 8 px (« Pulsarwh… »),
+// and a very long name pushed the page sideways instead of ending with « … ».
+test('sur téléphone, le nom du projet s\'affiche en entier ; un nom trop long finit par « … » au bord de l\'écran sans faire déborder la page', async () => {
+  const long = 'o/' + 'un-nom-de-projet-vraiment-tres-long-pour-un-telephone-xyz';
+  await withPanel({ repos: [...repos, 'o/Pulsarwheel', long], viewport: { width: 390, height: 800 } }, async ({ page, url }) => {
+    const open = async (name) => {
+      await page.evaluate((n) => localStorage.setItem('factory.project', n), name);
+      await page.goto(url);
+      await page.waitForFunction((n) => document.getElementById('project-switch-name')?.textContent === n, name.slice(2));
+      await page.evaluate(() => document.fonts.ready);
+      return page.evaluate(() => {
+        const name = document.getElementById('project-switch-name');
+        const button = document.getElementById('project-switch').getBoundingClientRect();
+        const head = document.querySelector('.project-head').getBoundingClientRect();
+        return { scroll: name.scrollWidth, client: name.clientWidth, page: document.documentElement.scrollWidth, buttonRight: button.right, headRight: head.right };
+      });
+    };
+    await page.goto(url);
+    const short = await open('o/Pulsarwheel');
+    assert.ok(short.scroll <= short.client, `short name not cut: ${JSON.stringify(short)}`);
+    const cut = await open(long);
+    assert.ok(cut.page <= 390, `page does not overflow: ${JSON.stringify(cut)}`);
+    assert.ok(cut.scroll > cut.client, `long name ends with « … »: ${JSON.stringify(cut)}`);
+    assert.ok(Math.abs(cut.headRight - cut.buttonRight) <= 2, `button reaches the edge of the line: ${JSON.stringify(cut)}`);
+  });
+});
+
 test('sans projet mémorisé, le panneau ouvre le projet le plus récemment modifié, pas le premier de la liste', async () => {
   await withPanel({ repos, repoIssues, viewport: { width: 1280, height: 800 } }, async ({ page, url }) => {
     await page.goto(url);
@@ -125,7 +152,7 @@ test('quand une demande d\'un autre projet change d\'état, son point se met à 
   });
 });
 
-test('un autre projet dont la demande attend seulement la fusion d\'une autre (« Attend #… ») a un point gris', async () => {
+test('un autre projet dont la demande attend seulement la fusion d\'une autre (« En attente de la n° … ») a un point gris', async () => {
   const waiting = { 'o/delta': [issue(4, 'Attend', ['factory:feature', 'factory:building', 'factory:blocked'], { comments: 1 })] };
   const repoComments = { 'o/delta': { 4: [{ id: 1, body: '<!-- factory-agent -->\nJ\'attends.\n<!-- factory-waits-for #12 -->', user: { login: 'o' }, created_at: new Date().toISOString(), html_url: 'https://github.com/o/delta/issues/4#issuecomment-1' }] } };
   await withPanel({ repos, repoIssues: { ...repoIssues, ...waiting }, repoComments, viewport: { width: 1280, height: 800 } }, async ({ page, url }) => {

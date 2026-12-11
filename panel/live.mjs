@@ -1,6 +1,24 @@
 // Pure helpers for the live board (tested in test/panel-live.test.mjs).
-import { COLUMNS, columnFor } from './lib.mjs?v=25';
+import { COLUMNS, columnFor } from './lib.mjs';
 import { humanMinutes, rangeText } from './eta.mjs';
+import { readRelaunch } from './relaunch.mjs';
+
+// Issue #383: the card's launch failed for a moment and the factory starts it again by itself. An answered blocked card
+// counts too; only a launch given up after 3 hours (or refused by a setting) waits for the owner. A card set aside by
+// the plan limit (issue #633) is not relaunched at a time of its own: see planLimitWaits.
+export const relaunchWaits = (item) => {
+  if (!(item.labels || []).includes('factory:relaunch')) return false;
+  const state = readRelaunch(item.body);
+  return !state?.blocked && !state?.planLimit;
+};
+
+// Issue #633: the card (or the PR copy of its state) set aside because Claude refused a model for the plan limit;
+// its saved state, or null.
+export function planLimitWaits(item) {
+  if (!(item.labels || []).includes('factory:relaunch')) return null;
+  const state = readRelaunch(item.body);
+  return state?.planLimit ? state : null;
+}
 
 const STEPS = [
   { id: 'grilling', name: 'Questions' },
@@ -20,7 +38,7 @@ const ACTIONS = {
 
 // The steps an item goes through. Bugs, general reviews and stack sheets have no questions and no spec.
 export function stepsFor(labels) {
-  return ['factory:bug', 'factory:audit', 'factory:stack'].some((l) => labels.includes(l)) ? STEPS.slice(2) : STEPS;
+  return ['factory:bug', 'factory:audit', 'factory:ui-polish', 'factory:stack', 'factory:hunt'].some((l) => labels.includes(l)) ? STEPS.slice(2) : STEPS;
 }
 
 // Where the card stands in its flow, or null when it cannot be told (a blocked item with no other state).
@@ -40,17 +58,57 @@ export function laneFor(item) {
   if (item.column === 'queued') return 'queued';
   if (item.column === 'release') return 'working'; // issue #370: a release in progress sits with the agents' work
   if (item.labels.includes('factory:running')) return 'working';
+  // Issue #383: its launch failed for a moment, the factory relaunches it alone (until blocked after 3 hours).
+  if (relaunchWaits(item)) return 'working';
+  // Issue #633: only the first card of a plan limit waits for your answer (it rang); the others start again with it,
+  // nothing is asked of you: in the queue when blocked, with the work in progress otherwise (a held fix).
+  const limit = planLimitWaits(item)?.planLimit;
+  if (limit && !limit.first) return item.column === 'blocked' ? 'queued' : 'working';
   if (item.column === 'blocked' && item.waits?.length) return 'queued';
   return COLUMNS.find((c) => c.id === item.column)?.yours ? 'yours' : 'working';
 }
 
 export const actionFor = (column) => ACTIONS[column] || null;
 
-// « Attend #12 · Ajouter un compte » (a single request whose title is known) or « Attend #12, #15 ».
-export function waitsText(waits, titles = new Map()) {
-  const title = waits.length === 1 ? titles.get(waits[0]) : null;
-  return `Attend ${waits.map((n) => `#${n}`).join(', ')}${title ? ` · ${title}` : ''}`;
+// Issue #674: past this long without a sign of life, an agent whose card waits for the owner has stopped and only left
+// its lock behind (the relay frees it on a later event: early once the agent handed its PR to the checks, otherwise
+// when the lock is old, scripts/relay/state.mjs). Same delay as ALIVE_MINUTES in scripts/relay/shared.mjs (the
+// panel cannot import it): the sign of life beats every 10 minutes while the agent works.
+export const QUIET_MINUTES = 30;
+
+// The card's last sign of life (ms): its agent's note (aliveFrom), or the start of its lock when later (a new run on
+// an old note). Null when the card has no note: nothing is known, the board shows the lock as before.
+export function lastSign(alive, events, number) {
+  if (alive == null) return null;
+  const lock = (events || []).filter((e) => e.issue?.number === number && e.event === 'labeled' && e.label?.name === 'factory:running')
+    .map((e) => Date.parse(e.created_at)).filter(Number.isFinite);
+  return Math.max(alive, ...lock);
 }
+
+// True when the card carries the agent's lock but waits for the owner (questions, spec, captures, recette, blocked)
+// and its agent gave no sign of life for QUIET_MINUTES: the board shows the owner's turn, not « Un agent travaille ».
+export function agentQuiet(card, sign, now) {
+  if (!(card.labels || []).includes('factory:running') || sign == null) return false;
+  if (!COLUMNS.find((c) => c.id === card.column)?.yours) return false;
+  return now - sign > QUIET_MINUTES * 60_000;
+}
+
+// Issue #722: « En attente de la n° 12 · Ajouter un compte » (one request, its title when known), « En attente des n° 12
+// et 15 », « En attente des n° 12, 15 et 18 » (no titles), in pieces: strings and the links { number, text } to the
+// awaited requests (« n° 12 » alone, each number alone from two on). Joined, the texts give the label.
+export function waitsParts(waits, titles = new Map()) {
+  if (waits.length === 1) {
+    const title = titles.get(waits[0]);
+    return ['En attente de la ', { number: waits[0], text: `n° ${waits[0]}` }, ...(title ? [` · ${title}`] : [])];
+  }
+  const parts = ['En attente des n° '];
+  waits.forEach((n, i) => {
+    if (i) parts.push(i === waits.length - 1 ? ' et ' : ', ');
+    parts.push({ number: n, text: String(n) });
+  });
+  return parts;
+}
+export const waitsText = (waits, titles = new Map()) => waitsParts(waits, titles).map((p) => (typeof p === 'string' ? p : p.text)).join('');
 
 // The card's time line. `waitsMerged`: all its requests are in « Terminé », the factory is about to resume it.
 export const waitsEta = (c) => (c.waitsMerged ? 'Reprise imminente' : `Repart seule dès ${c.waits.length > 1 ? 'leur' : 'sa'} fusion`);
@@ -78,11 +136,10 @@ export function agoText(ms) {
 }
 
 // Text of the « En direct » line. It must never be empty: the line changes height when its text arrives,
-// which pushes every card down after they were measured for the slide animation.
+// which pushes every card down after they were measured for the slide animation. `ms` null: the project was never read yet.
 export function statusText(failures, ms) {
-  return failures > 0
-    ? 'Connexion à GitHub perdue · nouvel essai automatique'
-    : `En direct · à jour ${agoText(ms)}`;
+  if (failures > 0) return 'Connexion à GitHub perdue · nouvel essai automatique';
+  return ms == null ? 'En direct · mise à jour…' : `En direct · à jour ${agoText(ms)}`;
 }
 
 // Milliseconds between two refreshes: 8 s when the owner is active, 30 s when idle, doubled after each failure, at most 5 min.
@@ -116,19 +173,53 @@ export function syncTimes(old, fresh) {
 export function timeLine(e) {
   if (e.status === 'queued') return "Démarre dès qu'une place se libère";
   if (e.status === 'yours') return `Ensuite ~${humanMinutes(e.total)} de travail des agents`;
-  if (e.overrun) return 'Plus long que prévu · nouvelle estimation en cours';
+  // Issue #770: past the expected end, the board's own figure of what is left (never a promise of a new one).
+  if (e.overrun) return `Plus long que prévu · encore environ ${humanMinutes(e.next)}`;
   const text = rangeText(e.nextLow, e.nextHigh);
   return `${text[0].toUpperCase()}${text.slice(1)} avant la suite`;
 }
 
+// Issue #770: the phase of a build, as the card's step line names it (« Étape 3/6 · Construction · relecture »).
+export const PHASE_WORDS = { plan: 'plan', ecriture: 'écriture', relecture: 'relecture', captures: 'captures' };
+export function stepName(p, { upcoming = false, phase = null } = {}) {
+  const word = Object.hasOwn(PHASE_WORDS, phase ?? '') ? ` · ${PHASE_WORDS[phase]}` : '';
+  return `Étape ${p.index + 1}/${p.total} · ${p.name}${word}${upcoming ? ' à venir' : ''}`;
+}
+
 // What waits for the owner, oldest wait first. reply 'go' = a plain « go » answers it (the spec), 'ok' = a plain « ok »
-// answers it (the captures, the recette); 'open' = needs text or a look.
+// answers it (the captures, the recette), 'all' = a plain « oui à tout » answers it (a questions card whose agent round
+// proposes it, `offersAll`, issue #620); 'open' = needs text or a look.
 const REPLIES = { spec: 'go', visual: 'ok', acceptance: 'ok' };
+const replyFor = (c) => REPLIES[c.column] || (c.column === 'grilling' && c.offersAll ? 'all' : 'open');
 export function yoursList(cards) {
   return cards
     .filter((c) => laneFor(c) === 'yours')
     .sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at))
-    .map((c) => ({ ...c, reply: REPLIES[c.column] || 'open' }));
+    .map((c) => ({ ...c, reply: replyFor(c) }));
+}
+
+// Issue #620: true when the agent's last message on a card (oldest first, factory notes of strangers already taken out
+// by trustNotes) proposes « oui à tout », as every round of questions ends. Only the agent's own messages count (its
+// marker, from a trusted author); the phone alert the factory adds after a round is not a new message of the agent.
+const AGENT = '<!-- factory-agent -->';
+const YES_TO_ALL = /«\s*oui à tout\s*»/i;
+// Nor are the factory's session note (edited or created at each launch of the agent) and an estimate the agent posts
+// alone (a size, no question; the spec carries one too, and is a new message).
+const notAMessage = (body) => body.includes('<!-- factory-notified -->') || body.includes('<!-- factory-session -->')
+  || (body.includes('<!-- factory-estimate') && !body.includes('<!-- factory-spec -->') && !YES_TO_ALL.test(body) && !body.includes('?'));
+// `yesToAllRound` gives that message's id (each new round gets a fresh button), or null.
+export function yesToAllRound(comments) {
+  const last = [...(comments || [])].reverse().find((c) => !c?.untrusted && String(c?.body || '').includes(AGENT) && !notAMessage(String(c.body)));
+  return last && YES_TO_ALL.test(String(last.body)) ? String(last.id ?? last.created_at ?? 'round') : null;
+}
+export const offersYesToAll = (comments) => yesToAllRound(comments) != null;
+
+// Issue #722: when the agent last handed the card back to the owner (ms): its last real message (a question, the spec,
+// its captures…), under the same rules as yesToAllRound. Null when there is none.
+export function handedBackAt(comments) {
+  const last = [...(comments || [])].reverse().find((c) => !c?.untrusted && String(c?.body || '').includes(AGENT) && !notAMessage(String(c.body)));
+  const t = last ? Date.parse(last.created_at) : NaN;
+  return Number.isFinite(t) ? t : null;
 }
 
 // A card slides only when it moved by a real distance. A text that changes length ("il y a 2 min" → "il y a 3 min")

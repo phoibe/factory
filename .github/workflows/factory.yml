@@ -1,5 +1,8 @@
 # The software factory. All the logic lives in phoibe/factory; this file only forwards events to it.
 name: Factory
+# A tick dispatched by the factory's wake-ups is named so (scripts/lib/tick.mjs): a stopped one is not re-run. Any other
+# run keeps the name GitHub gives its event (whitespace only).
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.payload == '{"tick":true}' && 'Factory tick' || ' ' }}
 on:
   issues:
     types: [opened, labeled, unlabeled, closed, reopened]
@@ -9,9 +12,6 @@ on:
     types: [opened, reopened, synchronize, labeled, unlabeled, closed]
   pull_request_review:
     types: [submitted]
-  # Safety net: restarts the queue when a place was freed without an event the queue listens to.
-  schedule:
-    - cron: '*/5 * * * *'
   # Used by the factory itself to start an agent on GitHub Actions (runner "github-actions").
   workflow_dispatch:
     inputs:
@@ -30,8 +30,9 @@ permissions:
 jobs:
   factory:
     # Cheap filters, so that label changes and the agent's own messages cost no Actions minutes.
+    # « Garder » (kept) and a blocked card let a waiting card take a free place now: every event fills the free places (issue #406).
     if: >-
-      (github.event_name != 'issues' || github.event.action != 'labeled' || github.event.label.name == 'factory:feature' || github.event.label.name == 'factory:bug' || github.event.label.name == 'factory:project' || github.event.label.name == 'factory:question' || github.event.label.name == 'factory:audit' || github.event.label.name == 'factory:stack') &&
+      (github.event_name != 'issues' || github.event.action != 'labeled' || github.event.label.name == 'factory:feature' || github.event.label.name == 'factory:bug' || github.event.label.name == 'factory:project' || github.event.label.name == 'factory:question' || github.event.label.name == 'factory:audit' || github.event.label.name == 'factory:stack' || github.event.label.name == 'factory:kept' || github.event.label.name == 'factory:blocked' || github.event.label.name == 'factory:ui-polish') &&
       (github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'factory:checks') &&
       ((github.event_name != 'issues' && github.event_name != 'pull_request') || github.event.action != 'unlabeled' || github.event.label.name == 'factory:running' || github.event.label.name == 'factory:building') &&
       (github.event_name != 'issue_comment' || !contains(github.event.comment.body, '<!-- factory-agent -->'))
