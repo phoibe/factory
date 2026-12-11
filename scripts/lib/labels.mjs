@@ -55,7 +55,7 @@ export const LABEL_DEFS = [
   [L.audit, '1d76db', 'Review générale : critique et correction de tous les écrans, puis revue de tout le code'],
   [L.uiPolish, '1d76db', "Amélioration UI : jusqu'à 3 tours de critique et correction de tous les écrans"],
   [L.stack, '1d76db', 'Fiche stack technique à établir : technologies, bibliothèques et services du projet'],
-  [L.hunt, '1d76db', 'Chasse aux erreurs répétées : lancée seule toutes les 50 demandes livrées'],
+  [L.hunt, '1d76db', 'Chasse aux erreurs répétées : proposée toutes les 50 demandes livrées, lancée par « Garder »'],
   [L.question, 'd4c5f9', "Question au sujet du projet : l'agent répond sans rien modifier"],
   [L.grilling, 'fbca04', 'Questions en cours pour clarifier la feature'],
   [L.specReview, 'fbca04', 'Spec à valider : réponds « go »'],
@@ -95,6 +95,9 @@ export const VISUAL_OK_MARKER = '<!-- factory-visual-ok -->';
 export const SESSION_MARKER = '<!-- factory-session -->';
 // In a PR body: the agent says the owner has nothing to see or try (tests, refactoring, robustness).
 export const NOTHING_TO_TEST_MARKER = '<!-- factory-nothing-to-test -->';
+// In a PR body of the factory itself (issue #801): the PR adds a setting or a mechanism. Like a PR that raises the
+// engine's ceiling (engine-ceiling.json among its files), it is never merged alone: it waits for the owner's « ok ».
+export const ENGINE_GROWS_MARKER = '<!-- factory-engine-grows -->';
 // In a PR body: the factory undoes a delivery that broke the live site. Merged as soon as its checks are green.
 export const REVERT_MARKER = '<!-- factory-revert -->';
 // In an issue body: written by the factory after a broken delivery. Not an idea to sort: it starts at once.

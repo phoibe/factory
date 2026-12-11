@@ -177,7 +177,8 @@ export function decide(ev, config, ctx) {
 }
 
 // What to do once the automated checks of a PR have finished. `failures` = earlier red runs on this PR.
-export function afterChecks({ result, isBug, acceptanceOn, failures, maxLoops }) {
-  if (result === 'success') return isBug || !acceptanceOn ? 'merge' : 'acceptance';
+// `grows`: the PR grows the engine (issue #801): it always waits for the owner's « ok ».
+export function afterChecks({ result, isBug, acceptanceOn, failures, maxLoops, grows = false }) {
+  if (result === 'success') return grows ? 'acceptance' : isBug || !acceptanceOn ? 'merge' : 'acceptance';
   return failures >= maxLoops ? 'blocked' : 'fix';
 }

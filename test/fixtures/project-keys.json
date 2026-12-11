@@ -1,0 +1,13 @@
+{
+  "about": "Keys of the projects the factory follows: the first 16 hex of SHA-256 of the lowercased owner/name (repoKey of panel/machine.mjs), as in the dev server status file of the factory-runners branch. Never a name. Refresh: copy the keys of projects in status.json of that branch.",
+  "keys": [
+    "0c297ad5e6d8d9af",
+    "13c9db63b3bec2be",
+    "254e4c21ade6cdfa",
+    "2e7e558342bc9d65",
+    "35067a9fde96bc84",
+    "4f72ae7b744d6c66",
+    "695e35c1ebe0912c",
+    "84aa29a413c2f7c8"
+  ]
+}

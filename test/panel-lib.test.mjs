@@ -244,8 +244,11 @@ test('ideas to sort: what the agent proposed, not kept, not started; the owner\'
     { number: 6, body: A, labels: ['factory:feature'], pull_request: {} },
     { number: 7, body: A, labels: ['factory:question'] },
     { number: 8, body: A, labels: ['factory:feature', 'factory:running'] },
+    // Issue #801: the repeated-error hunt is proposed like any idea, and leaves the list once kept.
+    { number: 9, body: A, labels: ['factory:hunt'] },
+    { number: 10, body: A, labels: ['factory:hunt', 'factory:kept'] },
   ];
-  assert.deepEqual(ideaItems(items).map((i) => i.number), [1, 5]);
+  assert.deepEqual(ideaItems(items).map((i) => i.number), [1, 5, 9]);
 });
 
 test('an idea written by a stranger on a public project is not an idea to sort', async () => {

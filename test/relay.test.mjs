@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRelay, writeOutputs, eventFromPayload, linkedIssue, DELIVERY_MARKER, ignoredEvent } from '../scripts/relay.mjs';
-import { L, AGENT_MARKER, CHECKS_FAILED_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PROD_BUG_MARKER, VISUAL_OK_MARKER, UPDATE_BRANCH_MARKER } from '../scripts/lib/labels.mjs';
+import { L, AGENT_MARKER, CHECKS_FAILED_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PROD_BUG_MARKER, VISUAL_OK_MARKER, UPDATE_BRANCH_MARKER, ENGINE_GROWS_MARKER } from '../scripts/lib/labels.mjs';
 import { RateLimited } from '../scripts/lib/ratelimit.mjs';
 import { readWatch } from '../scripts/lib/watch.mjs';
 
@@ -507,6 +507,35 @@ test('a PR the agent marks « nothing to test » goes live on green checks, with
   assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10));
   assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[2] === L.acceptance));
   assert.ok(!gh.calls.some((c) => c[0] === 'dispatch' && /previewCheck/.test(c[3]?.payload || '')));
+});
+
+// Issue #801: a PR that grows the engine (it raises the ceiling, or says it adds a setting or a mechanism) is never
+// merged alone, even when nothing changes on screen, when it is a bug fix or when the project has no preview.
+test('a PR that grows the engine waits for the owner\'s « ok », whatever would have merged it alone', async () => {
+  const cases = [
+    { labels: [L.feature, L.building], body: `Closes #1\n${NOTHING_TO_TEST_MARKER}\n${ENGINE_GROWS_MARKER}`, files: [{ filename: 'scripts/x.mjs' }] },
+    { labels: [L.bug, L.building], body: 'Closes #1', files: [{ filename: 'engine-ceiling.json' }, { filename: 'scripts/x.mjs' }] },
+    { labels: [L.feature, L.building], body: `Closes #1\n${ENGINE_GROWS_MARKER}`, files: [{ filename: 'scripts/x.mjs' }] },
+  ];
+  for (const c of cases) {
+    const gh = fakeGh({ issues: [{ number: 1, labels: c.labels }], prs: [{ number: 10, body: c.body, head: { sha: 'abc' }, labels: [L.checks] }], files: { 10: c.files } });
+    gh.getContent = async () => null;
+    const conf = { ...config, checks: { ...config.checks, preview: false } }; // the factory has no preview
+    await createRelay({ gh, repo: 'r', config: conf, env, log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
+    assert.ok(!gh.calls.some((c2) => c2[0] === 'merge'), c.body);
+    assert.ok(gh.calls.some((c2) => c2[0] === 'add' && c2[1] === 10 && c2[2] === L.acceptance), c.body);
+  }
+});
+
+test('a PR that raises the ceiling still waits when its files could not be read once', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.bug, L.building] }], prs: [{ number: 10, body: 'Closes #1', head: { sha: 'abc' }, labels: [L.checks] }], files: { 10: [{ filename: 'engine-ceiling.json' }] } });
+  gh.getContent = async () => null;
+  const real = gh.listPrFiles;
+  let failed = false;
+  gh.listPrFiles = async (n) => { if (!failed) { failed = true; throw new Error('502 Bad Gateway'); } return real(n); };
+  await createRelay({ gh, repo: 'r', config: { ...config, checks: { ...config.checks, preview: false } }, env, log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10 });
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.acceptance));
 });
 
 test('« nothing to test » is ignored when a screen changed', async () => {

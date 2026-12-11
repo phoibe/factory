@@ -146,7 +146,7 @@ test('the hunt cleans the list at every hunt, in a commit the owner can refuse (
 
 test('an error coming from the factory becomes one idea upstream, never twice nor refused (issue #708)', () => {
   const eight = point('8. **Erreurs venues de la factory**', '9. **Résumé');
-  for (const s of ['ouvre une idée dans la factory', '<!-- factory-hunt-idea -->', 'sans `factory:kept`', 'avec les liens des cas',
+  for (const s of ['ouvre une idée dans la factory', '<!-- factory-hunt-idea -->', 'sans `factory:kept`', "sans nom ni lien d'un projet",
     'Jamais deux fois pour la même erreur', 'jamais une idée déjà refusée',
     'gh api --paginate "repos/<factory>/issues?labels=factory:feature&state=all&per_page=100"',
     'Sauf pour la factory elle-même (`repo` et `factory` du payload sont le même dépôt) : corrige alors la source dans `agent/` ou `scripts/`, jamais `.factory/`.']) {

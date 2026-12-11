@@ -35,7 +35,7 @@ test('a finding becomes a rule from the first case, with a proven protection, ou
 
 test('a finding too big is a separate request, said in the summary, with no exploitable detail (issue #712)', () => {
   assert.ok(flat.includes('## Passe de sécurité'), 'section missing');
-  const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
+  const five = pass.slice(pass.indexOf('5. **Idée à trier**'), pass.indexOf('6. **Résumé « Sécurité »'));
   for (const s of ['étape 4 « Hors périmètre »', '« non corrigée ici »', 'jamais passée sous silence'])
     assert.ok(five.includes(s), `missing: ${s}`);
   const six = pass.slice(pass.indexOf('6. **Résumé « Sécurité »'));
@@ -78,7 +78,7 @@ test('a sensitive request turns each security finding into a rule, and AGENT.md 
 });
 
 test('a security finding left « non corrigée ici » waits in « Idées à trier », and its fixing request adds the rule (issue #755)', () => {
-  const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
+  const five = pass.slice(pass.indexOf('5. **Idée à trier**'), pass.indexOf('6. **Résumé « Sécurité »'));
   for (const s of ['sans `factory:kept`', '« Idées à trier »', '« Sécurité : »', 'même si elle ressemble à une idée refusée',
     'sa correction doit ajouter', '« Pièges connus »', 'protection prouvée', '« non corrigée ici »'])
     assert.ok(five.includes(s), `missing: ${s}`);
@@ -91,13 +91,13 @@ test('a security finding left « non corrigée ici » waits in « Idées à trie
 });
 
 test('a finding already opened is looked up among trusted requests, read through thread.mjs (issue #755)', () => {
-  const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
+  const five = pass.slice(pass.indexOf('5. **Idée à trier**'), pass.indexOf('6. **Résumé « Sécurité »'));
   for (const s of ['--paginate', 'startswith("Sécurité : ")', '.author_association == "OWNER"', 'thread.mjs'])
     assert.ok(five.includes(s), `missing: ${s}`);
 });
 
 test('a waiting finding is not opened twice, a discarded one is not reopened (issue #755)', () => {
-  const five = pass.slice(pass.indexOf('5. **Trop gros'), pass.indexOf('6. **Résumé « Sécurité »'));
+  const five = pass.slice(pass.indexOf('5. **Idée à trier**'), pass.indexOf('6. **Résumé « Sécurité »'));
   for (const s of ['pas ouverte une deuxième fois', 'jamais rouverte', 'même si la faille est toujours là', '`not_planned`'])
     assert.ok(five.includes(s), `missing: ${s}`);
   const six = pass.slice(pass.indexOf('6. **Résumé « Sécurité »'));

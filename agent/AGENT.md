@@ -122,6 +122,7 @@ de lui. Sur la PR, tu poses `factory:checks` (même contrôles désactivés) ; l
   puis leur fil avec `node .factory/scripts/thread.mjs <numéro>`) ni déjà demandée (`gh api --paginate "R/issues?state=open&per_page=100" --jq '.[] | select((.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "\(.user.login) #\(.number) \(.title)" | gsub("[\r\n\u2028\u2029]"; " ")' | node .factory/scripts/writers.mjs`).
   Ces listes ne gardent que les demandes du propriétaire, de son équipe et de la factory (`writers.mjs` retire les membres qui ne
   peuvent que lire). **Un refus de sa part** se note dans `docs/adr/` (une phrase), dans la PR en cours ou la prochaine PR de documents.
+  Une idée à toi finit par « Ajoute : … · Retire : … · Durée d'une traversée : … » ; jamais une qui ajoute un mécanisme sans en retirer un.
 
 ## Code et Git
 

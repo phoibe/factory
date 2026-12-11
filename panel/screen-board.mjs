@@ -834,14 +834,16 @@ async function sortIdea(i, keep, pick) {
   leaveIdea(i.number, keep);
   // The one message left: without automatic pick, a kept idea still waits for the owner to write in it.
   const reminder = 'Idée gardée. Écrivez dedans pour la lancer.';
-  if (keep && !pick) toast(reminder);
+  // A kept hunt starts by itself within minutes, whatever the automatic pick (issue #801).
+  const hunt = i.labels.includes('factory:hunt');
+  if (keep && !pick && !hunt) toast(reminder);
   try {
     if (keep) await api(`/repos/${repo}/issues/${i.number}/labels`, { method: 'POST', body: JSON.stringify({ labels: ['factory:kept'] }) });
     else await api(`/repos/${repo}/issues/${i.number}`, { method: 'PATCH', body: JSON.stringify({ state: 'closed', state_reason: 'not_planned' }) });
     sortingIdea(repo).set(i.number, 'sent');
     // Kept with automatic pick on: it may take a free place now. Older project workflows ignore the kept label,
     // so the board wakes the factory itself (issue #406).
-    if (keep && pick) call('wakeFactory', target, { say: true });
+    if (keep && (pick || hunt)) call('wakeFactory', target, { say: true });
     if (live.repo === repo) refresh();
   } catch (e) {
     console.warn(`Idea #${i.number} not sorted`, e);

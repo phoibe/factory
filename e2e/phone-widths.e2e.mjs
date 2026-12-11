@@ -163,6 +163,7 @@ async function sweep({ login = false, screens }) {
   const options = login ? { token: false } : {
     issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES, 'status.json': STATUS }, usage: USAGE,
     chatServer: { answer: 'Bien reçu.' }, device: { hasTouch: true, isMobile: true }, stuck: STUCK,
+    traversal: { entries: [{ issue: 1, mergedAt: '2026-12-01T10:00:00Z', minutes: 754 }] }, // issue #801: the longest line, « 12 h 34 »
   };
   await withPanel({ ...options, viewport: { width: WIDTHS[0], height: 800 } }, async ({ page, url, chatKey }) => {
     const keyAsUsual = { ...chatKey };

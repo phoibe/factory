@@ -1,16 +1,18 @@
 // « Suite complète » (issue #790): the line under the project's name and its button. The relay keeps the result in a
 // factory state (refs/factory/state-suite, whose commit message is { sha, state, at }): read here, never written.
+// Issue #801: under it, the mean traversal of the latest delivered requests (refs/factory/state-traversal).
 import { suiteLine } from './suite-line.mjs';
+import { traversalLine, TRAVERSAL_STATE } from './traversal.mjs';
 import { $, app, onReset, toast } from './common.mjs';
 import { api } from './github.mjs';
 import { errorText } from './errors.mjs';
 
 // The project the line was read for, its state, main's head when it was read, and the minute timer while a pass runs.
-const suite = { repo: null, state: null, head: null, timer: null };
+const suite = { repo: null, state: null, head: null, timer: null, traversal: null };
 const POLL_MS = 60_000;
 
-async function readState(repo) {
-  const ref = await api(`/repos/${repo}/git/ref/factory/state-suite`, { cache: 'no-store' }).catch((e) => { if (e?.status === 404) return null; throw e; });
+async function readState(repo, name = 'suite') {
+  const ref = await api(`/repos/${repo}/git/ref/factory/state-${name}`, { cache: 'no-store' }).catch((e) => { if (e?.status === 404) return null; throw e; });
   if (!ref?.object?.sha) return null;
   const commit = await api(`/repos/${repo}/git/commits/${ref.object.sha}`);
   try { return JSON.parse(commit?.message || 'null'); } catch { return null; }
@@ -30,6 +32,11 @@ export function drawSuite() {
   $('suite-why').hidden = !view.run;
   if (view.run) $('suite-why').href = `https://github.com/${project.repo.full_name}/actions/runs/${view.run}`;
   $('suite-run').disabled = view.tone === 'busy';
+  // The traversal line: hidden until read, and while no request was delivered.
+  const crossing = mine ? traversalLine(suite.traversal) : null;
+  $('traversal-line').hidden = !crossing;
+  $('traversal-line').textContent = crossing?.text || '';
+  $('traversal-line').dataset.tone = crossing?.tone || 'none';
 }
 
 export async function refreshSuite() {
@@ -41,11 +48,14 @@ export async function refreshSuite() {
   // A failed read never shows a false « jamais lancée »: the line stays hidden until it is read.
   try { state = await readState(repo); } catch { if (app.current === project && suite.repo !== repo) $('suite-line').hidden = true; return; }
   const head = state?.sha ? await readHead(repo, project.repo.default_branch || 'main') : null;
+  // An unreadable traversal only hides its line.
+  const traversal = await readState(repo, TRAVERSAL_STATE).catch(() => null);
   if (app.current !== project) return;
   $('suite-line').hidden = false;
   suite.repo = repo;
   suite.state = state;
   suite.head = head;
+  suite.traversal = traversal;
   drawSuite();
   if (state?.state === 'running') suite.timer = setTimeout(() => { if (app.current === project) refreshSuite().catch(() => {}); }, POLL_MS);
 }
@@ -73,5 +83,5 @@ $('suite-run').addEventListener('click', async () => {
 
 onReset(() => {
   clearTimeout(suite.timer);
-  suite.repo = null; suite.state = null; suite.head = null; suite.timer = null;
+  suite.repo = null; suite.state = null; suite.head = null; suite.timer = null; suite.traversal = null;
 });

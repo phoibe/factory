@@ -1,5 +1,5 @@
-// Issue #708: every 50 delivered requests, the relay's guard opens a « Chasse aux erreurs répétées » card and starts it
-// through the real decision path (decide.mjs), like the stack sheet card.
+// Issue #708: every 50 delivered requests, the relay's guard opens a « Chasse aux erreurs répétées » card. Issue #801: the
+// card is an idea to sort; only the owner's « Garder » (factory:kept) starts it, through the real decision path.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay } from '../scripts/relay.mjs';
@@ -65,6 +65,8 @@ async function tick(gh, sent = [], logs = []) {
   return { sent, logs };
 }
 
+// First launches only: in this world no agent ever answers, so the guard relaunches a building card at every tick.
+const launchesOf = (sent, n) => sent.map((s) => payloadOf(s.init.body)).filter((p) => p.issue === n && !p.relaunch);
 const huntCards = (gh) => gh.calls.filter((c) => c[0] === 'create' && c[1] === TITLE);
 // A request delivered by a merged PR from its factory branch.
 let num = 1000;
@@ -77,28 +79,37 @@ function delivered(labels, mergedAt, { merged = true } = {}) {
 }
 const worldWith = (opts, deliveries = []) => huntWorld({ ...opts, issues: [...(opts.issues || []), ...deliveries.map((d) => d.issue)], prs: [...(opts.prs || []), ...deliveries.map((d) => d.pr)] });
 
-test('the 50th delivery opens the hunt card, kept, and starts it at once through the decision path', async () => {
+test('the 50th delivery opens the hunt card as an idea to sort, never started by itself', async () => {
   const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, [delivered([L.feature], at(10))]);
-  const { sent } = await tick(gh);
+  const sent = [];
+  for (let k = 0; k < 3; k++) await tick(gh, sent);
   const made = huntCards(gh);
   assert.equal(made.length, 1);
-  assert.deepEqual(made[0][3], [L.hunt, L.kept]);
+  assert.deepEqual(made[0][3], [L.hunt]);
   assert.ok(made[0][2].startsWith(AGENT_MARKER));
   const n = world.issues.find((i) => i.title === TITLE).number;
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === n && c[2] === L.building), 'started (building)');
-  const launch = sent.map((s) => payloadOf(s.init.body)).find((p) => p.issue === n);
-  assert.equal(launch?.stage, 'hunt');
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c[1] === n), 'no step label');
+  assert.equal(launchesOf(sent, n).length, 0, 'not launched');
   assert.deepEqual(world.refs.hunt, { count: 0, last: at(10) });
 });
 
-test('the factory full: the hunt card waits in the queue', async () => {
+test('« Garder » on the hunt idea starts it at the next tick, once; the factory full, it waits in the queue', async () => {
+  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, [delivered([L.feature], at(10))]);
+  const sent = [];
+  await tick(gh, sent);
+  const card = world.issues.find((i) => i.title === TITLE);
+  card.labels.push(L.kept);
+  for (let k = 0; k < 3; k++) await tick(gh, sent);
+  assert.ok(card.labels.includes(L.building), card.labels.join(', '));
+  assert.equal(launchesOf(sent, card.number).length, 1);
+  assert.equal(launchesOf(sent, card.number)[0].stage, 'hunt');
+
   const busy = [{ number: 1, labels: [L.feature, L.building] }, { number: 2, labels: [L.bug, L.building] }];
-  const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) }, issues: busy }, [delivered([L.bug], at(10))]);
-  const { sent } = await tick(gh);
-  const n = world.issues.find((i) => i.title === TITLE)?.number;
-  assert.ok(n, 'card opened');
-  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === n && c[2] === L.queued));
-  assert.ok(!sent.some((s) => payloadOf(s.init.body).issue === n), 'not launched');
+  const full = huntWorld({ hunt: { count: 0, last: at(0) }, issues: [...busy, { number: 42, title: TITLE, body: AGENT_MARKER, labels: [L.hunt, L.kept] }] });
+  const none = [];
+  await tick(full.gh, none);
+  assert.ok(full.gh.calls.some((c) => c[0] === 'add' && c[1] === 42 && c[2] === L.queued));
+  assert.equal(launchesOf(none, 42).length, 0);
 });
 
 const done = (n, labels, closedAt = at(5), extra = {}) => ({ number: n, open: false, labels, state_reason: 'completed', closed_at: closedAt, ...extra });
@@ -221,12 +232,10 @@ test('first run while the closed PRs could not be read: the merges already in th
   assert.equal(world.refs.hunt.count, 40);
 });
 
-// Final review of #708: a card created but never started (an answer lost after the creation) would hold the count at
-// 0 for ever, autoPick skipping it. The guard starts it at a later tick, once, like ensureHunt does.
-// First launches only: in this world no agent ever answers, so the guard relaunches a building card at every tick.
-const launchesOf = (sent, n) => sent.map((s) => payloadOf(s.init.body)).filter((p) => p.issue === n && !p.relaunch);
+// Final review of #708: a card created but never started would hold the count at 0 for ever, autoPick skipping it.
+// Issue #801: an idea is never started by itself; once kept, the guard starts it at a later tick, once.
 
-test('the card created but GitHub\'s answer lost: a later tick starts it, once', async () => {
+test('the card created but GitHub\'s answer lost: no second card, and it waits for « Garder »', async () => {
   const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, [delivered([L.feature], at(10))]);
   world.createLost = true;
   await tick(gh);
@@ -235,13 +244,11 @@ test('the card created but GitHub\'s answer lost: a later tick starts it, once',
   for (let k = 0; k < 4; k++) await tick(gh, sent);
   assert.equal(huntCards(gh).length, 1);
   const card = world.issues.find((i) => i.title === TITLE);
-  assert.ok(card.labels.includes(L.building), card.labels.join(', '));
-  const launches = launchesOf(sent, card.number);
-  assert.equal(launches.length, 1);
-  assert.equal(launches[0].stage, 'hunt');
+  assert.deepEqual(card.labels, [L.hunt]);
+  assert.equal(launchesOf(sent, card.number).length, 0);
 });
 
-test('the counter not saved right after the card is created: the card starts all the same', async () => {
+test('the counter not saved right after the card is created: no second card, the count reset later', async () => {
   const { gh, world } = worldWith({ hunt: { count: 49, last: at(0) } }, [delivered([L.feature], at(10))]);
   const real = gh.setState;
   let failed = false;
@@ -250,8 +257,7 @@ test('the counter not saved right after the card is created: the card starts all
   for (let k = 0; k < 3; k++) await tick(gh, sent);
   assert.equal(huntCards(gh).length, 1);
   const card = world.issues.find((i) => i.title === TITLE);
-  assert.ok(card.labels.includes(L.building), card.labels.join(', '));
-  assert.equal(launchesOf(sent, card.number).length, 1);
+  assert.equal(launchesOf(sent, card.number).length, 0);
   assert.deepEqual(world.refs.hunt, { count: 0, last: at(10) });
 });
 
@@ -293,6 +299,15 @@ test('a stranded card with the routine secrets missing: one message, then it wai
   withComments(gh);
   for (let k = 0; k < 5; k++) await tickWith(gh, { fetchImpl: fetchOk([]), env: {} });
   assert.equal(commentsOn(gh, 42).length, 1, JSON.stringify(commentsOn(gh, 42)));
+});
+
+test('a stranger\'s comment on the kept hunt idea does not hold it back: it starts', async () => {
+  const { gh, world } = huntWorld({ hunt: { count: 0, last: at(0) }, issues: strandedCard() });
+  gh.listComments = async () => [{ body: 'hello', user: { login: 'stranger' }, author_association: 'NONE' }];
+  const sent = [];
+  for (let k = 0; k < 3; k++) await tick(gh, sent);
+  assert.ok(world.issues[0].labels.includes(L.building), world.issues[0].labels.join(', '));
+  assert.equal(launchesOf(sent, 42).length, 1);
 });
 
 test('a stranded card is not started during the plan limit pause, and starts once it is over', async () => {

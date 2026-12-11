@@ -1,7 +1,7 @@
 // Part of the relay engine (scripts/relay.mjs): reacting to events (a message, a « go », a label, the end of a run), previews, captures and the end-of-run report.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { decide, afterChecks } from '../lib/decide.mjs';
-import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PRODUCTION_MARKER, startsWithMarker } from '../lib/labels.mjs';
+import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, ENGINE_GROWS_MARKER, REVERT_MARKER, PRODUCTION_MARKER, startsWithMarker } from '../lib/labels.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
 import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
@@ -16,6 +16,7 @@ import { TICK_PAYLOAD } from '../lib/tick.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
 import { SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, MACHINE_RETRY_MS, OUTAGE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace } from './shared.mjs';
+import { CEILING_FILE } from '../lib/engine-size.mjs';
 
 // A deployment status after which no preview will come on that deployment.
 const PREVIEW_ENDED = new Set(['failure', 'error', 'inactive']);
@@ -753,7 +754,8 @@ export function eventsPart(ctx) {
     // Green checks on a visible change: captures pushed but never posted are posted now (issue #455), and the
     // « Fabrication » says whether any were shown; the PR goes on either way (issue #788). Unreadable files: no change.
     let prFiles = null;
-    try { prFiles = (await gh.listPrFiles(prNumber)) || []; } catch (e) { log(`fabrication: ${e.message}`); }
+    // Read twice at most: a PR that raises the engine's ceiling must never merge alone on a failed read (issue #801).
+    for (let k = 0; k < 2 && !prFiles; k++) try { prFiles = (await gh.listPrFiles(prNumber)) || []; } catch (e) { log(`fabrication: ${e.message}`); }
     const ui = Boolean(prFiles) && uiChanged(prFiles.filter((f) => f.status !== 'removed'));
     let captures = null;
     if (result === 'success' && ui && config.stages.screenshots !== false && !reverting) {
@@ -767,13 +769,16 @@ export function eventsPart(ctx) {
     const comments = (await gh.listComments(prNumber)) || [];
     const lastReset = comments.map((c) => (c.body || '').includes(CHECKS_RESET_MARKER)).lastIndexOf(true);
     const failures = comments.slice(lastReset + 1).filter((c) => (c.body || '').includes(CHECKS_FAILED_MARKER)).length;
-    const next = afterChecks({ result, isBug, acceptanceOn: config.stages.acceptance, failures, maxLoops: config.review.maxLoops });
+    // A PR that grows the engine (issue #801): it raises the ceiling, or says it adds a setting or a mechanism. Files that
+    // stay unreadable: it waits for the owner's « ok » all the same, never merged alone on a doubt.
+    const grows = !reverting && (String(pr.body || '').includes(ENGINE_GROWS_MARKER) || (!prFiles && Boolean(gh.listPrFiles)) || Boolean(prFiles?.some((f) => f.filename === CEILING_FILE)));
+    const next = afterChecks({ result, isBug, acceptanceOn: config.stages.acceptance, failures, maxLoops: config.review.maxLoops, grows });
     log(`checks ${result} -> ${next}`);
     if (next === 'merge') return mergePr(prNumber, pr.head.sha);
     // Captures already approved (their label goes last, see visual-ok) are no longer waiting for the owner.
     const inVisual = next === 'acceptance' && (await liveLabels(prNumber)).includes(L.visualReview) && !visualApproved(comments);
     // Nothing the owner can see or try (the agent said so, and no screen changed): no recette, no alert (owner's rule).
-    if (next === 'acceptance' && !inVisual && !ui && String(pr.body || '').includes(NOTHING_TO_TEST_MARKER)) {
+    if (next === 'acceptance' && !grows && !inVisual && !ui && String(pr.body || '').includes(NOTHING_TO_TEST_MARKER)) {
       await gh.comment(prNumber, say("Les contrôles automatiques sont tous verts ✅\n\nRien ne change à l'écran ni dans l'usage de l'appli, il n'y a donc rien à tester : je mets en ligne directement."));
       return mergePr(prNumber, pr.head.sha);
     }
@@ -809,9 +814,16 @@ export function eventsPart(ctx) {
       await gh.comment(prNumber, say(`Les contrôles automatiques sont tous verts ✅${where}\n\nRépondez « ok » pour mettre en ligne directement, ou dites-moi ce qu'il faut retoucher.`));
       return;
     }
+    // The owner's « ok » on the captures is their « ok » on a PR that grows the engine too (issue #801).
     if (next === 'acceptance' && visualApproved(comments)) {
       await gh.comment(prNumber, say('Les contrôles automatiques sont tous verts ✅ et vous avez validé les captures : je mets en ligne.'));
       return mergePr(prNumber, pr.head.sha);
+    }
+    if (next === 'acceptance' && grows && !previews) {
+      for (const l of [L.checks, L.fixing]) await gh.removeLabel(prNumber, l);
+      await gh.addLabels(prNumber, [L.acceptance]);
+      await gh.comment(prNumber, say("Les contrôles automatiques sont tous verts ✅\n\nCette modification agrandit la factory (elle relève son plafond, ou ajoute un réglage ou un mécanisme) : elle attend votre accord. Lisez sa partie « Ajouts / retraits / effet sur la durée », puis répondez « ok » pour la mettre en ligne, ou dites-moi ce qu'il faut changer."));
+      return;
     }
     if (next === 'acceptance') {
       // No preview, nothing to try: the spec and any captures were already validated, so it goes live (owner's rule).

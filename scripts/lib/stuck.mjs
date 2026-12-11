@@ -7,6 +7,10 @@ import { L } from './labels.mjs';
 
 export { STUCK_STATE, STUCK_REASONS, stuckLine } from '../../panel/stuck.mjs';
 
+// The automatic repairs the engine keeps (scripts/relay/stuck.mjs, repairOf), counted by the engine's ceiling
+// (issue #801): a new one is a new mechanism, which waits for the owner's « ok ».
+export const REPAIRS = ['R1 relaunch the stopped agent', 'R2 finish a merged card', 'R3 release a stale lock'];
+
 export const STUCK_MS = 60 * 60_000;
 export const RED_AFTER_MS = 15 * 60_000;
 // On the repairs' own comments: they are no move of the card.
