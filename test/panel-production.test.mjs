@@ -126,10 +126,10 @@ test('a deployment the host deactivated is no longer the live version', () => {
 });
 
 test('the live environments are read with the same rule as the factory itself', async () => {
-  const relay = await import('../scripts/relay.mjs');
-  for (const env of ['Production', 'Production – app-skyk', 'github-pages', 'Preview', 'staging', '', null]) {
-    assert.equal(isLiveEnv(env), relay.isLiveEnv(env), `${env}`);
-  }
+  const shared = await import('../scripts/relay/shared.mjs');
+  assert.equal(shared.isLiveEnv, isLiveEnv, 'one function for both (review #813)');
+  for (const env of ['Production', 'Production – app-skyk', 'github-pages']) assert.ok(isLiveEnv(env), `${env}`);
+  for (const env of ['Preview', 'staging', '', null]) assert.ok(!isLiveEnv(env), `${env}`);
 });
 
 // Issue #671: the gap never shows a commit-style (English) title; a plain one loses only its « (#n) ».

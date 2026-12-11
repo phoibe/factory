@@ -132,7 +132,7 @@ test('chat server: NDJSON lines are read as they arrive, a cut line waits for th
 });
 
 test('chat server: a stored conversation becomes bubbles, the list keeps open ones first', async () => {
-  const { serverMessages, serverList } = await import('../panel/chat.mjs');
+  const { serverMessages, sortChats: serverList } = await import('../panel/chat.mjs');
   const conv = { messages: [
     { who: 'me', text: 'Exporter ?', images: ['attachments/chat/1-a.jpg'], at: 't1' },
     { who: 'agent', text: 'Pas encore.', at: 't2', issues: [{ title: 'Export', url: 'https://github.com/a/b/issues/3', kind: 'feature' }] },

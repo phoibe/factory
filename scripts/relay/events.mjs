@@ -897,35 +897,25 @@ export function eventsPart(ctx) {
       : `Les contrôles automatiques échouent encore après ${config.review.maxLoops} tentatives de correction, donc je m'arrête pour ne pas tourner en rond.\n\nLe détail technique est dans la PR #${prNumber}. Vous pouvez répondre ici par « réessaie » pour relancer une tentative, ou me dire de simplifier la feature.`));
   }
 
-  // End of an agent run on GitHub Actions. Releases the lock if the agent did not, then replays in a fresh workflow run
-  // (which has the checks and report jobs a replay may need) what the agent's own writes no longer trigger: since issue
-  // #735 it writes with the workflow's token, which starts no workflow. Its lock's removal is replayed as an `unlabeled
-  // factory:running` (close requests, deferred messages, auto-go), the PR it left with `factory:checks` gets its checks,
-  // and its documents PR is merged. Each step stands alone: one failing is logged and the others go on.
   // The first retry after an outage, about 2 minutes later: run by the report job once the lock is released, so that
   // the other decisions go on meanwhile. Never throws: GitHub may still be down, and the tick starts it again later.
   async function retrySoon(prNumber) {
     const ms = outputs.retryInMs;
-    if (!ms) return;
     delete outputs.retryInMs;
+    await dispatchLater(ms, JSON.stringify({ checksFor: prNumber }), `checks of #${prNumber} retried after an outage`);
+  }
+  // The first relaunch, 2 minutes after a first failure: run by its own job once the decision is over (relay.yml), so
+  // that nothing waits behind it.
+  const relaunchSoon = (ms = outputs.relaunchInMs) => dispatchLater(Number(ms), TICK_PAYLOAD, 'relaunch of the waiting launches asked for');
+  // One dispatch of the project's workflow after `ms`. Never throws: the tick does it later anyway.
+  async function dispatchLater(ms, payload, said) {
+    if (!ms) return;
     try {
       await sleep(ms);
       const ref = (await gh.getRepo())?.default_branch || 'main';
-      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: JSON.stringify({ checksFor: prNumber }) });
-      log(`checks of #${prNumber} retried after an outage`);
-    } catch (e) { log(`retry after an outage not started (${String(e.message || e).slice(0, 80)}): the tick will`); }
-  }
-
-  // The first relaunch, 2 minutes after a first failure: run by its own job once the decision is over (relay.yml), so
-  // that nothing waits behind it. Never throws: the tick starts it later anyway.
-  async function relaunchSoon(ms = outputs.relaunchInMs) {
-    if (!ms) return;
-    try {
-      await sleep(Number(ms));
-      const ref = (await gh.getRepo())?.default_branch || 'main';
-      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload: TICK_PAYLOAD });
-      log('relaunch of the waiting launches asked for');
-    } catch (e) { log(`relaunch not asked for (${String(e.message || e).slice(0, 80)}): the tick will`); }
+      await gh.dispatch(PROJECT_WORKFLOW, ref, { payload });
+      log(said);
+    } catch (e) { log(`${said}: not done (${String(e.message || e).slice(0, 80)}): the tick will`); }
   }
 
   // Issue #384: the factory's own steps (a report that merges or blocks a card, a live check) write with the workflow's token, which raises no event: nothing else would fill the place they
@@ -944,5 +934,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, refilling, refill, outageBlockedPr };
+  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, dispatchLater, refilling, refill, outageBlockedPr };
 }

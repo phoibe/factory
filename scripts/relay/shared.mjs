@@ -115,9 +115,8 @@ export function redoOf(body) {
   const sha = /cherry-pick ([0-9a-f]{7,40})/.exec(text)?.[1] || null;
   return pr ? { pr, sha } : null;
 }
-// The deployments that are the live site (not a PR preview). Vercel names it « Production », or « Production – <its
-// project> » when the repository is linked to more than one Vercel project (yoldmewhen2's is « …-skyk »).
-export const isLiveEnv = (env) => /^(production(\s+[–—-]\s+\S.*)?|github-pages)$/i.test(String(env || '').trim());
+// The deployments that are the live site (not a PR preview): one rule with the panel.
+export { isLiveEnv } from '../../panel/production.mjs';
 // The issue a factory branch was made for (claude/issue-<n>-…), even when its PR forgot « Closes #n ».
 export const branchIssue = (pr) => Number(/^claude\/issue-(\d+)-/.exec(pr?.head?.ref || '')?.[1]) || null;
 // The issue a PR delivers: its « Closes #n », else the one its branch was made for.

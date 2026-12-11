@@ -392,7 +392,6 @@ export function contextBlock(messages, max = 20000) {
 // Open conversations first, then the finished ones, most recently active first.
 export const sortChats = (list) => [...(list || [])]
   .sort((a, b) => (b.state === 'open') - (a.state === 'open') || (Date.parse(b.updated) || 0) - (Date.parse(a.updated) || 0));
-export const serverList = sortChats;
 // Both paths in one list (live entries from the `factory-chat` index, slow ones from the issues), mixed by date.
 export const chatList = (index, issues) => sortChats([
   ...(Array.isArray(index) ? index : []).map((e) => ({ ...e, key: e.id })),

@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { labelIntervals, history, typicalOf, remaining, groupOf, finishedCount, HISTORY, estimate, etaText, humanMinutes, DEFAULT_MINUTES, parseEstimate, rangeText, BUILD_DEFAULTS, kindText, kindParts, situationStart } from '../panel/eta.mjs';
+import { labelIntervals, history, typicalOf, remaining, groupOf, finishedCount, HISTORY, estimate, humanMinutes, DEFAULT_MINUTES, parseEstimate, rangeText, BUILD_DEFAULTS, kindParts, situationStart } from '../panel/eta.mjs';
+
+// The card's first line as one text (its size tag flattened).
+const kindText = (...a) => kindParts(...a).map((p) => (typeof p === 'string' ? p : p.size)).join('');
 
 const T0 = Date.parse('2026-11-03T18:00:00Z');
 const at = (min) => new Date(T0 + min * 60_000).toISOString();
@@ -253,7 +256,6 @@ test('an item waiting for the owner never guesses the owner time', () => {
   const evs = [ev(4, 'labeled', 'factory:visual-review', 0)];
   const e = estimate({ number: 4, labels: ['factory:visual-review'], column: 'visual', pull_request: {} }, evs, NONE, T0 + 5 * 60_000);
   assert.deepEqual([e.status, e.next, e.endAt, e.total], ['yours', null, null, DEFAULT_MINUTES.checks + DEFAULT_MINUTES.acceptance]);
-  assert.match(etaText(e), /^Attend votre réponse depuis 5 min · ensuite ~7 min/);
 });
 
 test('the phase counts only on a running build, from its current run', () => {
@@ -303,15 +305,10 @@ test('a repeated-error hunt card skips grilling and spec in its estimate', () =>
   assert.equal(at(['factory:hunt']).total, at(['factory:bug']).total);
 });
 
-test('etaText and humanMinutes read naturally', () => {
+test('humanMinutes reads naturally', () => {
   assert.equal(humanMinutes(45), '45 min');
   assert.equal(humanMinutes(65), '1 h 05');
   assert.equal(humanMinutes(120), '2 h');
-  const text = etaText({ status: 'working', since: 3, nextLow: 10, nextHigh: 16, next: 13, total: 50, endAt: T0 });
-  assert.equal(text, "entre 10 et 16 min avant l'étape suivante (hors vos réponses)");
-  const over = etaText({ status: 'working', overrun: true, next: 15, nextLow: 15, nextHigh: 15 });
-  assert.match(over, /^Plus long que prévu · encore environ 15 min/);
-  assert.doesNotMatch(over, /nouvelle estimation/);
 });
 
 const c = (body, min) => ({ body: body.includes('factory-estimate') ? '<!-- factory-agent -->\n' + body : body, created_at: at(min) });

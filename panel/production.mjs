@@ -4,7 +4,8 @@ import { changeTitle } from './lib.mjs';
 // test/panel-production.test.mjs; the panel (app.mjs) reads GitHub and draws the line under the project's name.
 // A version is live only when its host reported a successful publication: never because « the site answers ».
 
-// The deployments that are the live site (not a PR preview): the same rule as scripts/relay.mjs.
+// The deployments that are the live site (not a PR preview), for the panel and the relay. Vercel names it
+// « Production », or « Production – <its project> » when the repository is linked to more than one Vercel project.
 export const isLiveEnv = (env) => /^(production(\s+[–—-]\s+\S.*)?|github-pages)$/i.test(String(env || '').trim());
 
 const PENDING = new Set(['pending', 'queued', 'in_progress']);
