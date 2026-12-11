@@ -36,7 +36,7 @@ export async function loadProjects() {
     // Never the browser's copy (kept a minute): a stale push date would skip a file changed meanwhile.
     const batch = await api(`/user/repos?affiliation=owner&sort=pushed&per_page=100&page=${page}`, { cache: 'no-store' });
     repos.push(...batch);
-    if (batch.length < 100) break;
+    if (!batch.length) break;
   }
   const failed = [];
   const seen = new Map();
@@ -214,7 +214,7 @@ async function projectStateOf(repo) {
     for (let page = 1; page <= 10; page++) {
       const { data } = await cachedGet(`/repos/${repo}/issues?state=open&per_page=100&page=${page}`);
       issues.push(...data);
-      if (data.length < 100) break;
+      if (!data.length) break;
     }
     const waits = new Map();
     for (const n of blockedNumbers(issues)) {

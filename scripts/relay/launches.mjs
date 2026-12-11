@@ -456,7 +456,7 @@ export function launchesPart(ctx) {
         const page = (await gh.listClosedPullsPage(pages + 1)) || [];
         pages += 1;
         addPulls(page);
-        if (page.length < 100) { pages = 5; break; }
+        if (!page.length) { pages = 5; break; } // an empty page only ends the list (a short one may be cut)
       }
     };
     // A 404 gives null (the request is gone), and so does a 410 (deleted); any other error throws and the card is

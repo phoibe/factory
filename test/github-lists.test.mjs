@@ -63,7 +63,33 @@ test('every list the code reads is read on all its pages, or says why one page i
   const bad = [];
   for (const file of files) {
     readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
-      if (/per_page=/.test(line) && !pagedLine(line)) bad.push(`${relative(CODE_ROOT, file)}:${i + 1}: this list is read on one page only. If more than one page can exist, read it with paginate(…) (scripts/lib/github.mjs) or loop until an empty page, and say what the screen shows for the part not read. If one page is really enough, say why on the line: // one page: <reason>.`);
+      // Review #813: also `per_page: '100'` in a URLSearchParams object (listIssues read one page only).
+      if (/per_page['"]?\s*[:=]/.test(line) && !pagedLine(line)) bad.push(`${relative(CODE_ROOT, file)}:${i + 1}: this list is read on one page only. If more than one page can exist, read it with paginate(…) (scripts/lib/github.mjs) or loop until an empty page, and say what the screen shows for the part not read. If one page is really enough, say why on the line: // one page: <reason>.`);
+    });
+  }
+  assert.deepEqual(bad, [], bad.join('\n'));
+});
+
+// Hunt #813, family « une liste lue sur une seule page, ou arrêtée au nombre annoncé » (#783, #770, #553, #586): a page
+// shorter than asked is not the last one (GitHub drops hidden or spam items after cutting its pages), and a count
+// GitHub announces may be stale. The reading stops on an empty page only.
+export const shortPageStop = (line) => /\.length\s*<\s*(?:30|50|100|PER_PAGE|perPage)\b/.test(line) && /\b(?:break|return)\b/.test(line)
+  || /\bpage\s*<=?\s*Math\.ceil\(/.test(line);
+
+test('the short-page check sees a stop on a short page or on a count, not on an empty page', () => {
+  assert.ok(shortPageStop('    if (batch.length < 100) break;'));
+  assert.ok(shortPageStop('      if (items.length < 100) return all;'));
+  assert.ok(shortPageStop('  for (let page = 1; page <= Math.ceil(d.comments / 100); page++) {'));
+  assert.ok(!shortPageStop('    if (!batch.length) break;'));
+  assert.ok(!shortPageStop('  if (list.length < 3) return null;'));
+});
+
+test('no list stops its reading on a short page or on a count GitHub announced', () => {
+  const files = ['scripts', 'panel', join('agent', 'scripts')].flatMap((d) => walk(join(CODE_ROOT, d)));
+  const bad = [];
+  for (const file of files) {
+    readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+      if (shortPageStop(line)) bad.push(`${relative(CODE_ROOT, file)}:${i + 1}: the reading stops on a short page or on a count. GitHub may cut a page short and still have more: stop on an empty page only (if (!page.length) break;).`);
     });
   }
   assert.deepEqual(bad, [], bad.join('\n'));

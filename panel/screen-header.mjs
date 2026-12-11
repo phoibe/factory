@@ -60,7 +60,7 @@ export async function refreshRuns() {
         // A project GitHub no longer shows (404) counts no start, as before; it never stops the whole counter.
         const batch = (await cachedGet(`/repos/${p.repo.full_name}/issues/events?per_page=100&page=${page}`).catch((e) => { if (e.status === 404) return { data: [] }; throw e; })).data || [];
         events.push(...batch);
-        if (batch.length < 100 || Date.parse(batch.at(-1).created_at) < from) break;
+        if (!batch.length || Date.parse(batch.at(-1).created_at) < from) break;
       }
       return runsToday(events);
     });

@@ -73,7 +73,7 @@ function fakeGh({ cards, pulls = [] }) {
       if (!cards[m[1]]) throw new Error('HTTP 404');
       return JSON.stringify({ number: Number(m[1]), labels: card(m[1]).labels.map((name) => ({ name })) });
     }
-    if (/\/pulls\?/.test(path)) return JSON.stringify(pulls);
+    if (/\/pulls\?/.test(path)) return JSON.stringify(/[?&]page=(?:[2-9]|\d\d)/.test(path) ? [] : pulls); // then the empty page
     throw new Error(`unexpected ${args.join(' ')}`);
   };
   return { gh, calls, deleted: () => calls.filter((a) => a.includes('DELETE')).map((a) => Number(/issues\/(\d+)\//.exec(a.find((x) => /^repos\//.test(x)))[1])) };
@@ -183,8 +183,8 @@ function hookDir({ stage, built = false, cards = case674() }) {
   mkdirSync(bin);
   const log = join(dir, 'gh.log');
   const routes = Object.entries(cards).flatMap(([n, c]) => [
-    `  *issues/${n}/events*page=1*) echo '${JSON.stringify(c.events || [])}' ;;`,
-    `  *issues/${n}/comments*page=1*) echo '${JSON.stringify(c.comments || [])}' ;;`,
+    `  *issues/${n}/events*page=1) echo '${JSON.stringify(c.events || [])}' ;;`,
+    `  *issues/${n}/comments*page=1) echo '${JSON.stringify(c.comments || [])}' ;;`,
     `  *issues/${n}) echo '${JSON.stringify({ number: Number(n), labels: c.labels.map((name) => ({ name })) })}' ;;`,
   ]);
   writeFileSync(join(bin, 'gh'), `#!/bin/sh

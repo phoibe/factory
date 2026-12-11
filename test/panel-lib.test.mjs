@@ -197,7 +197,7 @@ test('chatServerAddress builds the secret address from the published template', 
 
 test('allPages reads every page of a list', async () => {
   const pages = [Array(100).fill(1), Array(100).fill(2), Array(5).fill(3)];
-  assert.equal((await allPages(async (p) => pages[p - 1])).length, 205);
+  assert.equal((await allPages(async (p) => pages[p - 1] || [])).length, 205); // read until an empty page (review #813)
   assert.equal((await allPages(async () => Array(100).fill(1), 3)).length, 300);
 });
 

@@ -334,7 +334,7 @@ export async function allPages(get, max = 10) {
   for (let page = 1; page <= max; page++) {
     const batch = await get(page);
     out.push(...batch);
-    if (batch.length < 100) break;
+    if (!batch.length) break;
   }
   return out;
 }

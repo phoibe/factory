@@ -38,7 +38,7 @@ function knownIssues(repo) {
     const hit = etags.get(`/repos/${repo}/issues?state=open&per_page=100&page=${page}`);
     if (!hit) return null;
     issues.push(...hit.data);
-    if (hit.data.length < 100) break;
+    if (!hit.data.length) break;
   }
   return issues.map((i) => ({ ...i, labels: i.labels.map((l) => l.name ?? l) }));
 }
@@ -100,7 +100,7 @@ async function refresh() {
         const res = await cachedGet(`/repos/${repo}/issues?state=open&per_page=100&page=${page}`);
         all.data.push(...res.data);
         all.changed ||= res.changed;
-        if (res.data.length < 100) break;
+        if (!res.data.length) break;
       }
       return all;
     };
