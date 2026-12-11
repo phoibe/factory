@@ -3,9 +3,11 @@
   "runner": "claude-cloud",
   "machine": "default",
   "maxParallel": 2,
-  "autoPick": true,
+  "autoPick": false,
   "maxQuestions": 2,
   "checksMinutes": 30,
+  "reserveMachine": true,
+  "nonTestWorkflows": [],
   "stack": "JavaScript sans dépendance (modules Node.js et navigateur), tests intégrés node --test, GitHub Actions et GitHub Pages pour le panneau",
   "stages": {
     "grilling": true,
@@ -28,7 +30,10 @@
     "build": true,
     "a11y": true,
     "e2e": true,
-    "audit": true
+    "audit": true,
+    "claudeMd": true,
+    "preview": false,
+    "liveCheck": false
   },
   "skills": {
     "superpowers": {
@@ -95,5 +100,6 @@
         "webapp-testing": true
       }
     }
-  }
+  },
+  "sensitive": false
 }
