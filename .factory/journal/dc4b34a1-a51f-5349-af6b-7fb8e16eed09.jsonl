@@ -1,0 +1,11 @@
+{"t":"2026-12-11T17:19:47.753Z","kind":"run","stage":"bugfix","issue":811,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-11T17:19:55.141Z","kind":"skill","name":"systematic-debugging","id":"toolu_01YFJfNgcUG2KxdQdHbtqZEV"}
+{"t":"2026-12-11T17:22:05.035Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=…  assert.equal(columnFor(['bug']), null);\n});\n\"\"\",\"\"\"  assert.equal(columnFor(['bug']), null);\n});\n\n// Issue #811: a PR left with an agent's stage (fixing, building…) but ","ok":true,"id":"toolu_01CkKCtXNqx4ptg2oQsTdard"}
+{"t":"2026-12-11T17:22:07.729Z","kind":"test","cmd":"node --test test/panel-lib.test.mjs 2>&1 | grep -E \"^# (pass|fail)|^not ok\" | head","ok":false,"id":"toolu_01Hrm5ymiArfiwEkPqBfUA1u"}
+{"t":"2026-12-11T17:22:10.404Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=…  if (set.has('factory:fixing')) return 'checks';\"\"\",\"\"\"  if (set.has('factory:fixing') && !set.has('factory:blocked')) return 'checks'; // issue #811: blocked always wins","ok":true,"id":"toolu_011ooaSt5njpoMcKUqTDMjuY"}
+{"t":"2026-12-11T17:22:22.165Z","kind":"design","scope":"retouche","id":"toolu_01KHZropKsUGZ1jHRcVsgBKa"}
+{"t":"2026-12-11T17:22:27.345Z","kind":"agent","model":"opus","effort":null,"role":"think","task":"final-review","label":"issue 811","id":"toolu_015PBKM1iNfmbL65W48d9zEh"}
+{"t":"2026-12-11T17:22:28.311Z","kind":"skill","name":"requesting-code-review","id":"toolu_019EmWFigAbuf4aiXMujpZEs"}
+{"t":"2026-12-11T17:24:37.450Z","kind":"test","cmd":"grep -rn \"labels.fixing\\|'factory:fixing'\" scripts panel agent .factory/scripts 2>/dev/null | grep -v test | head -20; npm test 2>&1 | tail -15; node -e \"\nimport('./panel/lib.mjs').then(async (l)=>{co","ok":true,"id":"toolu_01Qv7z6XKAAK47wvtCNmaej5"}
+{"t":"2026-12-11T17:24:42.076Z","kind":"test","cmd":"node --input-type=module -e \"\nconst l=… import('./panel/lib.mjs');const v=… import('./panel/live.mjs');\nconst labels=… col=…\nconsole.log(col, l.waitsForOwner(labels), v.laneFor({labels,column:col}), J","ok":true,"id":"toolu_01LGFxzSGdENDAiyhEjt3sy7"}
+{"t":"2026-12-11T17:27:51.854Z","kind":"test","cmd":"npm test > /tmp/claude-0/-home-user-factory/dc4b34a1-a51f-5349-af6b-7fb8e16eed09/scratchpad/t2.txt 2>&1; grep -E \"^# (pass|fail)|^not ok\" /tmp/claude-0/-home-user-factory/dc4b34a1-a51f-5349-af6b-7fb8e","ok":true,"id":"toolu_01GXB89tWK7KRSwScthawYuf"}

@@ -18,7 +18,7 @@ const PRIORITY = ['blocked', 'acceptance', 'visual', 'checks', 'spec', 'grilling
 // The single board column for an issue or PR, from its labels. Null when it is not a factory item.
 export function columnFor(labels) {
   const set = new Set(labels);
-  if (set.has('factory:fixing')) return 'checks';
+  if (set.has('factory:fixing') && !set.has('factory:blocked')) return 'checks'; // issue #811: blocked always wins
   for (const id of PRIORITY) if (set.has(COLUMNS.find((c) => c.id === id).label)) return id;
   return null;
 }
