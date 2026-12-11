@@ -4,7 +4,7 @@
 
 **Goal:** the factory opens, once per followed project, a trusted, already-decided request « Se conformer au contrat de la factory » (same body everywhere, no project name), from the heartbeat once the project is synced or from a panel button; the template repository is born conformant.
 
-**Architecture:** pure helpers in `scripts/lib/contract.mjs` (shared with the panel); relay part `scripts/relay/contract.mjs` (`contractPart`, state ref `contract`), a copy of the resilient pattern of `scripts/relay/suites.mjs` (opening → createIssue → look again on failure → `startIfBare`); panel part `panel/contract.mjs` shown in « Paramètres › Ce projet ».
+**Architecture:** pure helpers in `scripts/lib/contract.mjs` (shared with the panel); relay part `scripts/relay/contract.mjs` (`contractPart`, state ref `contract`), a copy of the resilient pattern of `scripts/relay/suites.mjs` (opening → createIssue → look again on failure → `startIfBare`); panel part `panel/contract-box.mjs` shown in « Paramètres › Ce projet ».
 
 **Tech Stack:** Node ESM, `node:test`, Playwright e2e. **Spec:** issue #794, ADR `docs/adr/0065-chaque-projet-est-ramene-au-contrat-par-une-demande-ouverte-par-la-factory.md`.
 
@@ -44,7 +44,7 @@
 
 ### Task 3: Panel button and link
 
-**Files:** Create `panel/contract.mjs`; Modify `panel/screen-rules.mjs` (import `contractBox`, `refreshContract`; add `contractBox(app.current)` after `suitesBox(app.current)` in the `rules-project` section; call `refreshContract` where `refreshSuites` is called), `e2e/phone-widths.e2e.mjs` (« Paramètres » waits also for `#contract-box`), panel CSS only if the box needs it (reuse `runner-alert`/`secondary`).
+**Files:** Create `panel/contract-box.mjs`; Modify `panel/screen-rules.mjs` (import `contractBox`, `refreshContract`; add `contractBox(app.current)` after `suitesBox(app.current)` in the `rules-project` section; call `refreshContract` where `refreshSuites` is called), `e2e/phone-widths.e2e.mjs` (« Paramètres » waits also for `#contract-box`), panel CSS only if the box needs it (reuse `runner-alert`/`secondary`).
 
 **Produces:** `contractBox(project) → Element|null` with id `contract-box`: null for the factory repository; link `Mise au contrat : #n` (`https://github.com/<full>/issues/<n>`, `target=_blank rel=noopener`) when `contractCard(call('openIssues'), owner)` finds one or the state ref read shows `card` as an integer; « La demande va s'ouvrir dans ce projet d'ici une minute. » while asked (≤ `ASK_MS` 10 min); else button « Mettre ce projet au contrat » dispatching `CONTRACT_PAYLOAD` to `factory.yml` exactly like `askCorrection` of `panel/suites.mjs`. `refreshContract(project)` reads `refs/factory/state-contract` like `readState` of `panel/suite.mjs` (404 → null), at most every 5 minutes. Module memory (`seen`, `asked`, `round`, `redraw`) cleared in `onReset`; `const project = app.current` and `const session = app.token` kept before every `await`, checked after.
 
@@ -53,7 +53,7 @@
 
 ### Task 4: Docs
 
-**Files:** Modify `README.md` (one bullet after the « suite complète » line: the contract request, once per project, the panel button, link to ADR 0065), `docs/adr/0065-…md` (add « Mise en œuvre : `scripts/relay/contract.mjs`, `panel/contract.mjs` »). No changelog in this repo: the PR notes carry it.
+**Files:** Modify `README.md` (one bullet after the « suite complète » line: the contract request, once per project, the panel button, link to ADR 0065), `docs/adr/0065-…md` (add « Mise en œuvre : `scripts/relay/contract.mjs`, `panel/contract-box.mjs` »). No changelog in this repo: the PR notes carry it.
 
 - [ ] `npm test` green (doc tests included); commit.
 
