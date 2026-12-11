@@ -3,7 +3,7 @@
  "title": "Le bottleneck de la factory aujourd'hui est la phase de contrôle.…",
  "state": "open",
  "created": "2026-12-11T16:43:59Z",
- "updated": "2026-12-11T16:46:08Z",
+ "updated": "2026-12-11T19:46:16Z",
  "messages": [
   {
    "who": "me",
@@ -41,6 +41,26 @@
      "kind": "feature",
      "title": "Pile des contrôles partagée entre projets, réordonnable par glisser-déposer",
      "body": "Demande du propriétaire : le goulot de la factory est la phase de contrôle, car le nombre de contrôles simultanés est limité. Ils veulent une vue jolie et visuelle de la pile des demandes en attente de contrôle, et pouvoir changer leur priorité par glisser-déposer.\n\nPrécision importante : cette pile rassemble des demandes de plusieurs projets, qui se partagent les runners du serveur de dev. La vue doit donc être commune à tous les projets, et pas propre à un seul.\n\nCe qui est attendu :\n- Une vue avec les contrôles en cours (places de runners occupées sur le total en ligne), puis les suivants dans leur ordre de passage. Chaque ligne indique le projet et la demande.\n- Un glisser-déposer pour réordonner les suivants : la demande placée en tête passe en premier dès qu'un runner se libère.\n- Un déplacement qui ne coupe jamais un contrôle déjà en cours.\n\nContexte trouvé : la factory sait compter les runners en ligne et repérer les contrôles bloqués faute de runner, mais elle n'a aucune vue de la pile ni aucune priorité. Les contrôles en trop attendent dans la file de GitHub, qui décide seule de l'ordre. Pour respecter une priorité choisie, la factory devra décider elle-même quand lancer chaque contrôle au lieu de tous les envoyer d'un coup.",
+     "state": "pending"
+    }
+   ]
+  },
+  {
+   "who": "me",
+   "text": "J'ai lancé une review générale de la factory suite à sa refonte, et j'ai 15 suggestions d'amélioration. J'aimerais que les améliorations soient filtrées selon leur pertinence : pour un risque de sécurité par exemple, on multiplierait la probabilité par la gravité. Quelque chose qui a peu de choses de se produire et dont l'impact serait finalement faible ne mérite pas une suggestion. Il faut que pour chaque suggestion, l'apport soit clairement défini et si possible quantifié. Et que l'on rejette automatiquement ce qui n'en vaut pas la peine.",
+   "images": [],
+   "at": "2026-12-11T19:46:16Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, c'est une bonne idée. Aujourd'hui rien de tel n'est prévu.\n\nD'après mes recherches, la review générale relit le code partie par partie, puis fait une synthèse. Chaque point relevé devient une suggestion. Je n'ai trouvé aucun calcul de pertinence ni aucun seuil de rejet, et aucune suggestion n'est écartée automatiquement. Je n'ai pas pu vérifier le détail du tri actuel avec certitude.\n\nCe que la fiche pourrait demander :\n- **Une note par suggestion.** La note serait la probabilité multipliée par la gravité, chacune sur une échelle simple de 1 à 5. Cela marche pour la sécurité, et aussi pour les bugs (fréquence × effet pour l'utilisateur) et pour la maintenance (fréquence de la gêne × temps perdu).\n- **Un apport écrit pour chaque suggestion.** Il dirait ce qu'on y gagne, chiffré quand c'est possible (par exemple « touche 3 écrans sur 10 », « évite environ 1 h de reprise par mois », « risque jugé 1 fois par an »). Une suggestion sans apport défini serait refusée d'office.\n- **Un seuil de rejet automatique.** Sous le seuil, la suggestion ne devient pas une demande. Elle est rangée dans un « écarté » avec sa note et sa raison, pour que vous puissiez contrôler ce qui a été jeté.\n- **Un coût dans le calcul.** Une grosse correction pour un gain minime serait aussi écartée, donc la note compare l'apport à l'effort.\n\n⚠️ Je propose de garder la liste des suggestions écartées visible dans le résumé de la review. Sans elle, le filtre pourrait cacher une vraie alerte sans que vous le sachiez.\n\nPour vos 15 suggestions actuelles, la fiche ne les retrie pas. Elle ne vaudra qu'à partir de la prochaine review. Dites-le-moi si vous voulez aussi les retrier.\n\nMa certitude : je l'ai lu dans le code et dans les fiches des reviews précédentes. Aucun test de ma part, et je n'ai rien trouvé qui existe déjà sur ce sujet. Aucune demande ouverte ne traite ce sujet.\n\n➡️ Relisez la carte ci-dessous et cliquez sur « Créer cette demande » si elle vous convient. Sinon, dites-moi ce qu'il faut changer, par exemple le seuil ou les échelles.",
+   "at": "2026-12-11T19:46:16Z",
+   "proposals": [
+    {
+     "id": "c401021b-0",
+     "kind": "feature",
+     "title": "Review générale : noter chaque suggestion et rejeter automatiquement celles qui n'en valent pas la peine",
+     "body": "Demande du propriétaire : suite à une review générale de la factory après sa refonte, 15 suggestions d'amélioration sont remontées. Il veut qu'elles soient filtrées selon leur pertinence. Pour un risque de sécurité, on multiplierait la probabilité par la gravité. Une suggestion qui a peu de chances de se produire et dont l'impact serait faible ne mérite pas d'être proposée. Pour chaque suggestion, l'apport doit être clairement défini et, si possible, chiffré. Ce qui n'en vaut pas la peine doit être rejeté automatiquement.\n\nContexte trouvé : la review générale relit le code partie par partie, puis fait une synthèse. Je n'ai trouvé aucun calcul de pertinence ni aucun seuil de rejet. Rien ne compare l'apport d'une suggestion à son coût.\n\nCe que la fiche doit couvrir :\n- Chaque suggestion reçoit une note : probabilité × gravité, sur des échelles simples (1 à 5). Pour les bugs, on utilise fréquence × effet pour l'utilisateur. Pour la maintenance, fréquence de la gêne × temps perdu.\n- Chaque suggestion écrit son apport en clair, chiffré quand c'est possible. Sans apport défini, elle est refusée.\n- L'effort de la correction est comparé à l'apport. Une grosse correction pour un gain minime est écartée.\n- Une suggestion sous le seuil n'est pas transformée en demande. Elle est rangée dans une liste « écartées » avec sa note et sa raison, visible dans le résumé de la review pour que le propriétaire puisse contrôler.\n- Le seuil et les échelles sont expliqués simplement dans la fiche et réglables ensuite.\n\nHors périmètre : retrier les 15 suggestions déjà reçues (à confirmer avec le propriétaire).",
      "state": "pending"
     }
    ]
