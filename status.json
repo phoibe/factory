@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-11T10:22:17.283Z",
+  "checkedAt": "2026-12-12T03:30:02.216Z",
   "key": "ok",
   "general": "dev-server",
   "labels": [
@@ -30,22 +30,21 @@
     "35067a9fde96bc84": {
       "machine": "dev-server",
       "reason": "online",
-      "online": 2,
-      "keys": false,
-      "toSecure": true,
+      "online": 1,
+      "keys": true,
       "since": "2026-11-19T02:02:03.689Z"
     },
     "84aa29a413c2f7c8": {
       "machine": "dev-server",
       "reason": "online",
-      "online": 2,
+      "online": 1,
       "keys": true,
       "since": "2026-11-09T19:59:29.406Z"
     },
     "695e35c1ebe0912c": {
       "machine": "dev-server",
       "reason": "online",
-      "online": 2,
+      "online": 1,
       "keys": true,
       "since": "2026-11-07T09:49:20.785Z"
     },
@@ -65,11 +64,11 @@
     }
   },
   "disk": {
-    "free": 19,
+    "free": 20,
     "low": false,
     "full": false,
     "cleanup": {
-      "at": 1796984031000,
+      "at": 1797041635000,
       "freed": 0
     }
   },
