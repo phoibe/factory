@@ -3,7 +3,7 @@
  "title": "Le bottleneck de la factory aujourd'hui est la phase de contrôle.…",
  "state": "open",
  "created": "2026-12-11T16:43:59Z",
- "updated": "2026-12-11T19:46:16Z",
+ "updated": "2026-12-14T15:58:18Z",
  "messages": [
   {
    "who": "me",
@@ -64,6 +64,17 @@
      "state": "pending"
     }
    ]
+  },
+  {
+   "who": "me",
+   "text": "Commence par retrier les suggestions actuelles de pulsar wheel, retire celles dont l'intérêt est finalement limité et ne lance pas encore les autres",
+   "images": [],
+   "at": "2026-12-14T15:58:18Z"
+  },
+  {
+   "who": "agent",
+   "text": "Je ne peux pas faire ce tri pour l'instant, et je n'ai rien retiré ni lancé.\n\nLes 15 suggestions de la review de Pulsar Wheel ne sont pas dans le projet auquel j'ai accès. Je n'y trouve que les fiches déjà livrées. Je n'ai donc pas leur texte, et je ne veux pas noter à l'aveugle des suggestions que je n'ai pas lues. Je ne peux de toute façon que lire : supprimer ou écarter des suggestions n'est pas dans mes moyens.\n\nAujourd'hui, ce retri n'existe pas non plus dans la factory. Le filtre par note n'est qu'une proposition, et la carte n'est pas encore créée.\n\nPour avancer, voici deux possibilités :\n- Vous me collez ici le texte des 15 suggestions. Je les note une par une (probabilité × gravité, avec l'apport chiffré quand c'est possible). Je vous propose ensuite ce qui serait écarté, avec la raison de chaque rejet.\n- Vous créez la carte du filtre, et le retri des suggestions actuelles y est ajouté comme demande explicite.\n\n➡️ Dites-moi laquelle vous préférez. Dans les deux cas, je ne lance rien tant que vous n'avez pas validé la liste de celles à garder.",
+   "at": "2026-12-14T15:58:18Z"
   }
  ]
 }
