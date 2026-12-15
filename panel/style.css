@@ -872,7 +872,7 @@ details.advanced fieldset > legend { font-weight: 600; }
 /* Issue #845: the PRs at the checks step the pile does not hold; no handle, so the text keeps the row's own margin. */
 .pile-off-row { padding: 10px 16px; border-top: 1px solid var(--line); }
 .pile-off-row:first-child { border-top: none; }
-.pile-list + .pile-next { margin-top: 24px; }
+.pile-off-title { margin-top: 24px; }
 @media (max-width: 600px) {
   .pile-now { flex-wrap: wrap; padding: 14px 16px; }
   .pile-since { flex-basis: 100%; padding-left: 20px; }

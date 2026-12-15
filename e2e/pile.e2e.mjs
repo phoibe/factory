@@ -145,16 +145,26 @@ test('une demande à l\'étape Contrôles hors de la pile est montrée avec la r
   const pr = (number, title, labels) => ({ number, title, state: 'open', labels: labels.map((name) => ({ name })), pull_request: {}, user: { login: 'o' }, author_association: 'OWNER', body: '' });
   const repoIssues = {
     'o/pub': [pr(844, 'Version publique', ['factory:checks']), pr(845, 'Pas aux contrôles', ['factory:building'])],
-    'o/nord': [pr(629, 'Celle qui tient la machine', ['factory:checks']), pr(631, 'Pas encore arrivée', ['factory:checks'])],
+    'o/nord': [pr(629, 'Celle qui tient la machine', ['factory:checks']), pr(631, 'Pas encore arrivée', ['factory:checks']), pr(632, 'En correction', ['factory:fixing'])],
   };
   await withPanel({ repos: [...repos, 'o/pub'], publicRepos: ['o/pub'], names, actions: ACTIONS, repoIssues, factoryFiles: { 'status.json': STATUS } }, async ({ page, url }) => {
     await openPile(page, url);
     await page.getByRole('heading', { name: /Hors de la pile/ }).waitFor({ timeout: 30_000 });
     const off = await page.locator('.pile-off-row').allTextContents();
-    assert.equal(off.length, 2);
+    assert.equal(off.length, 3);
     assert.match(off[0], /Pas encore arrivée.*Atlas Nord.*#631.*pas encore dans la file/);
-    assert.match(off[1], /Version publique.*pub.*#844.*machines GitHub/);
+    assert.match(off[1], /En correction.*Atlas Nord.*#632.*l'agent la corrige/);
+    assert.match(off[2], /Version publique.*pub.*#844.*machines GitHub/);
     // The pile itself is unchanged.
+    assert.deepEqual(await rows(page), [P12, MAIN, P630]);
+  });
+});
+
+// Final review of #845: a project whose requests cannot be read never takes the pile down; the page says so.
+test('une demande illisible ne cache pas la pile : la page le dit en une ligne', async () => {
+  await withPanel({ repos: [...repos, 'o/pub'], publicRepos: ['o/pub'], names, actions: ACTIONS, failing: new Set(['/repos/o/pub/issues']), factoryFiles: { 'status.json': STATUS } }, async ({ page, url }) => {
+    await openPile(page, url);
+    await page.getByText(/n'ont pas pu être lues/).waitFor({ timeout: 30_000 });
     assert.deepEqual(await rows(page), [P12, MAIN, P630]);
   });
 });

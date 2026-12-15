@@ -15,7 +15,7 @@ provide('closePile', closePile);
 
 const EVERY_MS = 30_000;
 const runnersFile = (path) => readRunnersFile(api, path);
-// `data`: { onQueue, holder, waiting, elsewhere } as last read; `sha`: the order file's, for the next write; `seq`: the read on
+// `data`: { onQueue, holder, waiting, elsewhere, unread } as last read; `sha`: the order file's, for the next write; `seq`: the read on
 // its way (a newer read or a close drops an older one); `saving`: writes on their way (a read then keeps the order shown).
 const PILE_START = { from: null, timer: null, seq: 0, data: null, sha: null, failed: false, saving: 0, said: '', dragging: false, movedAt: 0 };
 const pile = { ...PILE_START };
@@ -80,12 +80,15 @@ async function passesOf(project) {
   return out;
 }
 
-// Issue #845: every open PR at the checks step, in every project (public ones too), by a trusted author.
+// Issue #845: the open PRs of the board's « Contrôles » column (factory:checks or factory:fixing), in every project,
+// by trusted authors; null when unreadable (the page then says so, the pile itself stays).
 async function checksCards(project, onQueue) {
   const full = project.repo.full_name;
-  const list = (await cachedGet(`/repos/${full}/issues?state=open&labels=${encodeURIComponent('factory:checks')}&per_page=100`)).data || []; // one page: a project has a handful of PRs at the checks step at once
-  return list.filter((i) => i.pull_request && (i.labels || []).some((l) => (l?.name ?? l) === 'factory:checks') && trustedCard(i, full.split('/')[0]))
-    .map((i) => ({ full, project: project.repo.name, number: i.number, title: i.title, onQueue }));
+  const read = (label) => cachedGet(`/repos/${full}/issues?state=open&labels=${encodeURIComponent(label)}&per_page=100`).then((r) => r.data || []); // one page: a project has a handful of PRs at the checks step at once
+  const lists = await Promise.all([read('factory:checks'), read('factory:fixing')]).catch(() => null);
+  if (!lists) return null;
+  const byNumber = new Map(lists.flat().filter((i) => i.pull_request && trustedCard(i, full.split('/')[0])).map((i) => [i.number, i]));
+  return [...byNumber.values()].map((i) => ({ full, project: project.repo.name, number: i.number, title: i.title, labels: (i.labels || []).map((l) => l?.name ?? l), onQueue }));
 }
 
 async function titleOf(full, number) {
@@ -111,14 +114,14 @@ async function load() {
     }
     const [entries, cards] = await Promise.all([
       mapLimit(queued, 3, passesOf).then((x) => x.flat()),
-      mapLimit(projects, 3, (p) => checksCards(p, queued.includes(p))).then((x) => x.flat()),
+      mapLimit(projects, 3, (p) => checksCards(p, queued.includes(p))),
     ]);
     for (const e of entries) e.title = e.kind === 'pr' ? await titleOf(e.full, e.pr) : null;
     if (seq !== pile.seq || app.token !== session) return;
     // A move on its way, a row under the finger, or a move made since this read began: the order shown is the owner's,
     // never the file read before it was written.
     if (!pile.saving && !pile.dragging && startedAt > pile.movedAt) {
-      pile.data = { onQueue: queued.length, ...buildPile(entries, order.json?.order), elsewhere: offPile(cards, entries) };
+      pile.data = { onQueue: queued.length, ...buildPile(entries, order.json?.order), elsewhere: offPile(cards.filter(Boolean).flat(), entries), unread: cards.includes(null) };
       pile.sha = order.sha;
     }
     pile.failed = false;
@@ -255,10 +258,11 @@ function row(w, i, now, count) {
 }
 
 // Issue #845: the PRs at the checks step that the pile does not hold, each with the reason.
-function elsewhereBlock(list) {
-  if (!list.length) return [];
+function elsewhereBlock({ elsewhere: list, unread }) {
+  const failed = unread ? [el('p', { class: 'muted small' }, 'Certaines demandes à l\'étape Contrôles n\'ont pas pu être lues. Nouvel essai dans 30 secondes.')] : [];
+  if (!list.length) return failed;
   return [
-    el('h2', { class: 'pile-next' }, 'Hors de la pile', el('span', { class: 'count' }, String(list.length))),
+    el('h2', { class: 'pile-next pile-off-title' }, 'Hors de la pile', el('span', { class: 'count' }, String(list.length))),
     el('ul', { class: 'pile-list pile-off' }, ...list.map((c) => el('li', { class: 'pile-off-row' },
       el('div', { class: 'pile-main' },
         el('p', { class: 'pile-title', 'data-may-cut': '' }, c.title || `Demande #${c.number}`),
@@ -266,6 +270,7 @@ function elsewhereBlock(list) {
           el('span', { 'data-may-cut': '' }, c.project),
           el('span', {}, `#${c.number}`),
           el('span', {}, offPileReason(c.why))))))),
+    ...failed,
   ];
 }
 
@@ -278,7 +283,7 @@ function render(focusPass = null) {
     parts.push(el('p', { class: 'muted' }, pile.failed ? 'Impossible de lire la pile pour l\'instant. Nouvel essai dans 30 secondes.' : 'Chargement…'));
   } else if (!data.onQueue) {
     parts.push(el('p', { class: 'pile-empty' }, 'Le serveur de dev ne fait pas de contrôles pour l\'instant\u00a0: ils passent sur les machines GitHub, sans attendre.'));
-    parts.push(...elsewhereBlock(data.elsewhere));
+    parts.push(...elsewhereBlock(data));
   } else {
     parts.push(holderBlock(data.holder, now));
     parts.push(el('h2', { class: 'pile-next' }, 'À suivre', el('span', { class: 'count' }, String(data.waiting.length))));
@@ -288,7 +293,7 @@ function render(focusPass = null) {
       parts.push(el('p', { id: 'pile-help', class: 'muted small' }, 'Glissez une ligne par sa poignée pour changer l\'ordre. Le contrôle en cours n\'est jamais interrompu.',
         el('span', { class: 'visually-hidden' }, ' Au clavier\u00a0: flèches haut et bas sur la poignée.')));
     }
-    parts.push(...elsewhereBlock(data.elsewhere));
+    parts.push(...elsewhereBlock(data));
     if (pile.failed) parts.push(el('p', { class: 'muted small' }, 'Pile non mise à jour\u00a0: GitHub ne répond pas, nouvel essai dans 30 secondes.'));
   }
   $('pile').toggleAttribute('aria-busy', !data);
