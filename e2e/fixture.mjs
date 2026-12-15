@@ -425,7 +425,7 @@ export async function withPanel({ root = null, issues = [], token = true, files 
   } finally {
     // Issue #842: a fake answer still in flight when the journey ends (a tab the panel opened, a slow write) must not
     // fail the journey once the browser is closing.
-    await context?.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
+    for (const routed of [...(context?.pages() || []), context].filter(Boolean)) await routed.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
     await browser.close();
     server.close();
     chatHttp?.closeAllConnections();

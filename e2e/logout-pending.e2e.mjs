@@ -57,7 +57,9 @@ test('un réglage changé pendant l\'enregistrement reste « non enregistré »'
     await page.locator('#stage-plan').click();
     slowReads.push([/\/contents\/factory\.config\.json/, 500]);
     await page.getByRole('button', { name: 'Enregistrer' }).click();
-    for (let i = 0; i < 40 && !writes.some((w) => w.method === 'PUT' && w.path.endsWith('/factory.config.json')); i++) await page.waitForTimeout(50);
+    const writing = () => writes.some((w) => w.method === 'PUT' && w.path.endsWith('/factory.config.json'));
+    for (let i = 0; i < 100 && !writing(); i++) await page.waitForTimeout(50);
+    assert.ok(writing(), 'the settings were never written');
     await page.locator('#stage-tdd').click();
     await page.getByText('Paramètres enregistrés', { exact: false }).waitFor({ timeout: 10_000 });
     await page.getByText('Modifications non enregistrées').waitFor({ timeout: 5000 });
