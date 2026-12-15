@@ -478,7 +478,17 @@ même commande.
   au redémarrage du serveur.
 - Voir qui tient la machine et qui attend, sur le serveur : `node .factory/scripts/machine-turn.mjs status` (depuis
   un projet ; dans la factory, `node agent/scripts/machine-turn.mjs status`). Réponse en JSON :
-  `{ "holder": { "id", "kind", "label", "since", "pid" } | null, "queue": [ … ] }`, la file dans l'ordre d'arrivée.
+  `{ "holder": { "id", "kind", "label", "since", "pid" } | null, "queue": [ … ] }`, la file dans l'ordre où elle sera servie.
+- Ordre choisi par le propriétaire (issue #834, « Pile des contrôles » du panneau) : le panneau écrit
+  `turn-order.json` sur la branche `factory-runners` de la factory, `{ "order": [ … ], "at": … }`, la liste des
+  passages qui attendent dans l'ordre voulu. Un passage y est nommé par une clé hachée, jamais par un nom : les
+  24 premiers caractères du sha256 de `<dépôt en minuscules>|<id du lancement>|<tentative>`. Chaque ticket porte sa
+  clé (`pass`). Un passage qui attend lit ce fichier sur l'API de GitHub au plus toutes les 30 s s'il a un jeton
+  (suites de branche), toutes les 2 min sinon (contrôles des PR : leur étape ne reçoit aucun jeton), et le garde
+  dans le dossier d'état (`order-<uid>.json`, un par compte) pour les autres. Les passages de la liste passent
+  d'abord, dans son ordre ; les autres suivent dans l'ordre d'arrivée, donc un nouveau passage se range à la fin.
+  L'ordre ne décide que du prochain passage à prendre la machine : celui qui la tient n'est jamais interrompu. Un
+  fichier absent ou illisible, ou GitHub en panne : le dernier ordre lu, ou l'ordre d'arrivée.
 - Dans `relay.yml`, la tâche des contrôles commence par l'étape `Machine turn (PR #<n>)`
   (`machine-turn.mjs reserve --kind pr`) et finit par `Give the machine back` (`machine-turn.mjs release`, toujours
   jouée). La réservation est confiée à un petit processus détaché qui vit jusqu'à la fin de la tâche (ou au plus la
