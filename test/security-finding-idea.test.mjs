@@ -3,6 +3,7 @@
 // shows it in « Idées à trier », and the relay never starts it by itself: not on its opening event, not by autoPick.
 // Run through the real board filter (panel/lib.mjs) and the real relay (scripts/relay.mjs), with a fake GitHub.
 import { test } from 'node:test';
+import { withLabelEvents } from './label-events.mjs';
 import assert from 'node:assert/strict';
 import { createRelay, eventFromPayload } from '../scripts/relay.mjs';
 import { L, AGENT_MARKER, isIdea } from '../scripts/lib/labels.mjs';
@@ -35,7 +36,7 @@ function fakeGh(issues) {
     listIssues: async ({ labels } = {}) => issues.filter((i) => i.state !== 'closed' && (!labels || (i.labels || []).includes(labels))).map(shape),
     listOpenIssues: async () => issues.filter((i) => i.state !== 'closed').map(shape),
     listComments: async () => [],
-    listEvents: async () => [],
+    listEvents: async (n) => withLabelEvents(find(n)?.labels),
     listPrFiles: async () => [],
     comment: async (n) => calls.push(['comment', n]),
     addLabels: async (n, ls) => { calls.push(['add', n, ...ls]); const i = find(n); if (i) i.labels = [...new Set([...(i.labels || []), ...ls])]; },

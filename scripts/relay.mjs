@@ -38,7 +38,8 @@ import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobM
 
 // The engine lives in scripts/relay/: one file per job, composed by createRelay below. Their public names stay exported here.
 export { DELIVERY_MARKER, RATE_LIMIT_STEP, rateLimitHandled, linkedIssue, vercelPreview } from './relay/shared.mjs';
-import { eventFromPayload, strangerMessage, ignoredEvent } from './relay/events.mjs';
+import { eventFromPayload, strangerMessage, ignoredEvent, withSenderTrust } from './relay/events.mjs';
+import { trustedActor } from './lib/trust.mjs';
 export { eventFromPayload, strangerMessage, ignoredEvent };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
@@ -105,7 +106,9 @@ async function main() {
   if (command === 'decide') {
     const payload = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
     // Issue #738: a read-only member of an organisation's project is an outsider in the event too.
-    const ev = eventFromPayload(process.env.GITHUB_EVENT_NAME, await gh.writersOnly(payload));
+    // Issue #817: a label gesture counts only from someone who may move a card (owner, factory bots, writers).
+    const ev = await withSenderTrust(eventFromPayload(process.env.GITHUB_EVENT_NAME, await gh.writersOnly(payload)),
+      (login) => trustedActor(login, ownerLogin, gh.isWriter));
     // A stranger's comment, or his own request opened, closed or reopened, decides nothing: it never waits for the lock
     // nor delays the owner's events behind it.
     if (strangerMessage(ev)) console.log("decision: ignore (message ou demande de quelqu'un d'autre que le propriétaire)");

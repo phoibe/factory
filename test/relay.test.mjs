@@ -1,4 +1,5 @@
 import { payloadModels } from '../scripts/lib/models.mjs';
+import { withLabelEvents } from './label-events.mjs';
 import { test } from 'node:test';
 import { fromJobOutput } from '../scripts/lib/job-output.mjs';
 import assert from 'node:assert/strict';
@@ -196,7 +197,7 @@ function fakeGh(state) {
     listIssues: async ({ labels }) => state.issues.filter((i) => i.open !== false && i.labels.includes(labels)).map((i) => ({ ...i, labels: i.labels.map((name) => ({ name })) })),
     listOpenIssues: async () => [...state.issues, ...state.prs.map((p) => ({ ...p, pull_request: {} }))].filter((i) => i.open !== false && i.state !== 'closed').map((i) => ({ ...i, state: 'open', labels: (i.labels || []).map((name) => ({ name })) })),
     listComments: async (n) => state.comments?.[n] || [],
-    listEvents: async (n) => state.events?.[n] || [],
+    listEvents: async (n) => withLabelEvents(issue(n)?.labels, state.events?.[n]),
     comment: async (n, body) => calls.push(['comment', n, body]),
     addLabels: async (n, ls) => { calls.push(['add', n, ...ls]); const i = issue(n); if (i) { i.labels = i.labels || []; i.labels.push(...ls); } },
     removeLabel: async (n, l) => { calls.push(['remove', n, l]); const i = issue(n); if (i) i.labels = (i.labels || []).filter((x) => x !== l); },

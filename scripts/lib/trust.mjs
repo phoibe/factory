@@ -25,6 +25,23 @@ export function trustedCard(issue, owner) {
   return !('user' in issue) || trustedAuthor(issue, owner);
 }
 
+// Issue #817: whether the person behind a label gesture (or the last one who added a label) may move a card: the owner
+// and the factory's bots without a question, anyone else only when GitHub says he can write (`isWriter`, which throws
+// when GitHub is down: nobody is trusted by default, the step is replayed).
+export async function trustedActor(login, owner, isWriter) {
+  const who = String(login || '').toLowerCase();
+  if (!who) return false;
+  if ((owner && who === String(owner).toLowerCase()) || BOTS.includes(who)) return true;
+  return (await isWriter(login)) === true;
+}
+
+// Issue #817: a label that unlocks a later step counts only when the last one who added it (its latest `labeled`
+// event in the card's events) is trusted; never added in the events read, it does not count.
+export async function labelSetByTrusted(events, label, isTrusted) {
+  const last = (Array.isArray(events) ? events : []).filter((e) => e?.event === 'labeled' && e.label?.name === label).pop();
+  return Boolean(last) && (await isTrusted(last.actor?.login)) === true;
+}
+
 // Issue #738: the association given to a member or collaborator GitHub says can only read (or triage) the project.
 // No role set contains it, so such an author is an outsider everywhere the factory tells one apart.
 export const READ_ONLY = 'READ_ONLY';

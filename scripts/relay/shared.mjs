@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, PROD_BUG_MARKER } from '../lib/labels.mjs';
 import { isGitHubDown, isRateLimited, MAX_PAUSE_MS } from '../lib/ratelimit.mjs';
 import { syncFingerprint } from '../lib/fingerprint.mjs';
+import { labelSetByTrusted, trustedActor } from '../lib/trust.mjs';
 
 // The shots table written by `shots.mjs publish` links images on this branch: its presence proves captures were shown.
 export const SHOTS_BRANCH = 'claude/factory-assets';
@@ -95,6 +96,12 @@ export const rateLimitHandled = (command) => ['decide', 'release', 'report', 'pr
 export { OUTAGE_RETRY_MS } from '../lib/outage.mjs';
 // Saved at the end of a request's description when the agent closes it by itself: the step to resume and its PRs.
 export const REOPEN_MARKER = '<!-- factory-reopen';
+// Issue #817: whether the last one who added `label` on card `n` may move it (the owner, the factory's bots, or someone who
+// can write); GitHub down throws, so the step stops and is replayed.
+export async function labelTrusted(gh, repo, n, label) {
+  return labelSetByTrusted(await gh.listEvents(n), label, (login) => trustedActor(login, String(repo || '').split('/')[0], gh.isWriter));
+}
+
 export const REOPEN_LABELS = [L.grilling, L.specReview, L.queued, L.building, L.resumeQueued, L.autoGo];
 // A PR comes back only at the steps where it waits for the owner; at any other step the end of the agent's run
 // restarts its checks.

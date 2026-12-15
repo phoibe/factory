@@ -141,6 +141,10 @@ export function decide(ev, config, ctx) {
   if (ev.kind === 'dispatch') return ev.payload ? { type: 'agent', reason: 'lancement de l\'agent sur GitHub Actions' } : ignore('rien à lancer');
   // Periodic safety net: a place can be freed without any event the queue listens to.
   if (ev.kind === 'tick') return { type: 'dequeue', reason: 'vérification régulière de la file' };
+  // Issue #817: a label gesture by someone who cannot write in the project moves nothing.
+  if (['issues', 'pull_request'].includes(ev.event) && ['labeled', 'unlabeled'].includes(ev.action) && ev.senderTrusted === false) {
+    return ignore("étiquette posée ou retirée par quelqu'un qui ne peut pas écrire dans le projet");
+  }
   if (ev.event === 'issues' && ev.action === 'unlabeled' && ev.removedLabel === L.building) {
     return { type: 'dequeue', reason: 'une place vient de se libérer' };
   }

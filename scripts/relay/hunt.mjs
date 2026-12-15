@@ -4,7 +4,7 @@
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { huntStep, countHistory, isDelivery } from '../lib/hunt.mjs';
-import { branchIssue, linkedIssue, names } from './shared.mjs';
+import { branchIssue, linkedIssue, names, labelTrusted } from './shared.mjs';
 import { trustedCard, trustedAuthor } from '../lib/trust.mjs';
 
 export const HUNT_TITLE = 'Chasse aux erreurs répétées';
@@ -112,6 +112,8 @@ export function huntPart(ctx) {
       if (((await gh.listComments(card.number)) || []).some((c) => trustedAuthor(c, ownerOf(repo)))) continue;
       const labels = await liveLabels(card.number);
       if (!labels.every((l) => !l.startsWith('factory:') || l === L.hunt || l === L.kept)) continue;
+      // Issue #817: « Garder » counts only from someone who may move a card (never one who can only triage).
+      if (!(await labelTrusted(gh, repo, card.number, L.kept))) continue;
       log(`hunt: card #${card.number} never started, started now`);
       await startHuntCard(card.number, labels);
     }

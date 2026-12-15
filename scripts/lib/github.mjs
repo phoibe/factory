@@ -254,6 +254,8 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     usage: () => structuredClone(use),
     // Any GitHub answer (a webhook payload too) with its read-only members downgraded (issue #738), see guard.
     writersOnly: onlyWriters,
+    // Whether this person can write in the project (issue #817: the author of a label gesture), asked once per pass.
+    isWriter,
     queueLock,
     assertTurn,
     getState,

@@ -1,6 +1,7 @@
 // Issue #633: Claude refuses a model because the plan is full. The relay sets the card aside, alerts the owner once,
 // pauses every automatic launch, and starts the cards again at the end time or on the owner's answer.
 import { test } from 'node:test';
+import { withLabelEvents } from './label-events.mjs';
 import assert from 'node:assert/strict';
 import { createRelay } from '../scripts/relay.mjs';
 import { L, SESSION_MARKER, AGENT_MARKER } from '../scripts/lib/labels.mjs';
@@ -45,7 +46,7 @@ function fakeGh(state, clock) {
     getState: async (name) => (state.refs ||= {})[name] ?? null,
     setState: async (name, value) => { state.refs ||= {}; if (value) state.refs[name] = value; else delete state.refs[name]; },
     listComments: async (n) => state.comments[n] || [],
-    listEvents: async (n) => state.events[n] || [],
+    listEvents: async (n) => withLabelEvents([...state.issues, ...state.prs].find((i) => i.number === n)?.labels, state.events[n]),
     comment: async (n, body) => {
       calls.push(['comment', n, body]);
       const c = { id: ++id, body, user: { login: 'github-actions[bot]' }, created_at: iso(clock.t) };
