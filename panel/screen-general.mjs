@@ -54,6 +54,7 @@ async function openGeneral(from = $('general-open')) {
   const open = !$('general-view').hidden;
   if (!open) general.from = from;
   call('closeUsage'); // the top button, from the « Consommation » page: back to the general page itself
+  call('closePile'); // one page apart at a time (issue #834)
   const session = app.token, project = app.current;
   // What was edited stays while the page is dirty: it is read again only when clean (or when it could not be read).
   const clean = !generalDirty() || general.unreadable;
