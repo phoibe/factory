@@ -32,3 +32,5 @@
 {"t":"2026-12-15T14:07:37.687Z","kind":"test","cmd":"timeout 300 node --test test/engine-ceiling.test.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)|\\+  |-  \" | head; sed -n 1,30p test/engine-ceiling.test.mjs","ok":false,"id":"toolu_01AuzbgUWebxsqxZ8rrarKHP"}
 {"t":"2026-12-15T14:08:40.846Z","kind":"test","cmd":"node scripts/engine-size.mjs --base origin/main 2>&1 | tail -20; (npm test 2>&1 | tail -25) ","ok":false,"id":"toolu_01JqeG9T1jjPT3Fg1fWJC1bT"}
 {"t":"2026-12-15T14:09:42.103Z","kind":"test","cmd":"node scripts/engine-size.mjs --write | tail -1; timeout 600 node --test test/engine-ceiling.test.mjs test/dev-server.test.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)\"","ok":true,"id":"toolu_01S7SLSqHGPqMBDgC2rHvigj"}
+{"t":"2026-12-15T14:13:49.833Z","kind":"test","cmd":"cat /tmp/x 2>/dev/null; npm test 2>&1 | grep -n \"^not ok\" ; ","ok":true,"id":"toolu_011mawJapP8u4Sz6sxygUTmr"}
+{"t":"2026-12-15T14:16:37.876Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 600 node --test e2e/ideas.e2e.mjs e2e/oui-pour-tout.e2e.mjs e2e/quota-gauges.e2e.mjs 2>&1 | grep -E \"^not ok|^# (pass|fail)|error:|Error:\" | head -20","ok":true,"id":"toolu_01NZV4BLgBt3zsPCquNRxZYC"}
