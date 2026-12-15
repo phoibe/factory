@@ -132,6 +132,14 @@ _À éviter_ : budget de code, limite de taille, quota
 La remise à niveau de toute l'appli d'un projet, que le propriétaire lance à la main depuis le tableau de bord : une passe design sur tous les écrans, puis une relecture de tout le code, chacune suivie de ses corrections, puis la chasse aux erreurs répétées avec sa passe de sécurité, comme pour une chasse lancée seule.
 _À éviter_ : audit, revue complète
 
+**Note de pertinence** :
+La note de 1 à 25 qu'une review générale donne à chaque suggestion avant qu'elle ne devienne une idée à trier : probabilité × gravité pour un risque, fréquence × effet pour l'utilisateur pour un bug, fréquence de la gêne × temps perdu pour la maintenance, chacun de 1 à 5. Elle va avec un coût de 1 à 5 (de quelques lignes à un gros chantier) et un apport écrit, chiffré quand c'est possible. Une suggestion est gardée si sa note vaut au moins 6 et au moins 3 fois son coût ; sinon, ou sans apport défini, elle est écartée. Une faille qui touche à l'argent, aux secrets ou aux données d'une autre personne n'est jamais écartée ainsi.
+_À éviter_ : score, priorité, criticité
+
+**Suggestion écartée** :
+Une suggestion d'une review générale qui n'atteint pas le seuil de sa note de pertinence : elle ne devient pas une demande, et reste listée avec sa note et sa raison dans le résumé de la review pour que le propriétaire contrôle ce qui a été jeté.
+_À éviter_ : rejet, idée supprimée
+
 **Relecture partie par partie** :
 Pendant une review générale, la relecture de tout le code d'une grande partie de l'appli ; il y en a une par grande partie, faites en même temps, avant la synthèse qui réunit leurs constats.
 _À éviter_ : sous-revue, relecture finale (celle d'avant chaque PR)
