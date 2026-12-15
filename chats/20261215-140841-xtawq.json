@@ -1,0 +1,20 @@
+{
+ "id": "20261215-140841-xtawq",
+ "title": "J'ai lancé la suite de tests sur le projet Pulsar Wheel, et j'ai…",
+ "state": "open",
+ "created": "2026-12-15T14:09:03Z",
+ "updated": "2026-12-15T14:09:03Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "J'ai lancé la suite de tests sur le projet Pulsar Wheel, et j'ai l'impression que ça n'a pas abouti et que ça s'est arrêté.",
+   "images": [],
+   "at": "2026-12-15T14:09:03Z"
+  },
+  {
+   "who": "agent",
+   "text": "Je n'ai pas accès à votre lancement lui-même, seulement à ce que la factory prévoit. Deux cas normaux peuvent donner cette impression d'arrêt.\n\n- **La suite attend la machine.** Le jour, les suites de Pulsar Wheel passent après les demandes de modification (PR). Elles ne démarrent que s'il n'y en a aucune en attente. La nuit (22 h → 7 h), elles passent dans l'ordre d'arrivée. Une suite qui attend n'échoue jamais à cause de l'attente. Elle passe dans la nuit suivante en gardant son rang. Le tableau du projet doit alors afficher une ligne discrète du type « La suite de main attend la machine depuis 2 h 10 : les PR passent d'abord ».\n- **La suite a été remplacée.** Si vous avez lancé deux fois la même suite sur la même branche, seule la plus récente garde sa place. L'ancienne s'arrête sans rien tester et apparaît comme **annulée** (en gris), jamais en rouge. Ce cas s'est produit le 10/12 sur `main`, avec deux lancements à 13 h 35 et 13 h 40.\n\nCes deux comportements sont décrits dans la fiche produit de la demande n° 783. Je n'ai pas vérifié leur code ni leurs tests, et je ne vois pas l'état réel de votre lancement.\n\n➡️ Regardez l'état de la suite dans le tableau de Pulsar Wheel. Si elle est grise ou « annulée », un lancement plus récent l'a remplacée. Si une ligne dit qu'elle attend la machine, patientez. Si elle est rouge, ou s'arrête sans aucun message alors qu'aucune attente n'est affichée, ce serait un vrai défaut. Dites-moi alors ce que vous voyez (couleur, message, heure) et je vous prépare une fiche bug.",
+   "at": "2026-12-15T14:09:03Z"
+  }
+ ]
+}
