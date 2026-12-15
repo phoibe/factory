@@ -48,11 +48,16 @@ test('le message en cours d\'écriture sur « Agent » ne reste pas après « Se
 
 // Review #813: a box ticked while GitHub is saving was shown « Tout est enregistré » but never written.
 test('un réglage changé pendant l\'enregistrement reste « non enregistré »', async () => {
-  await withPanel({ writeDelay: 1500 }, async ({ page, url }) => {
+  // Issue #842: the box is ticked once the file is being written, never while the panel still reads it back before the
+  // write (a box ticked then is part of what is written). The slow read makes that moment last, as on a busy runner.
+  const slowReads = [];
+  await withPanel({ writeDelay: 1500, slowReads }, async ({ page, writes, url }) => {
     await page.goto(url);
     await page.getByRole('tab', { name: 'Paramètres' }).click();
     await page.locator('#stage-plan').click();
+    slowReads.push([/\/contents\/factory\.config\.json/, 500]);
     await page.getByRole('button', { name: 'Enregistrer' }).click();
+    for (let i = 0; i < 40 && !writes.some((w) => w.method === 'PUT' && w.path.endsWith('/factory.config.json')); i++) await page.waitForTimeout(50);
     await page.locator('#stage-tdd').click();
     await page.getByText('Paramètres enregistrés', { exact: false }).waitFor({ timeout: 10_000 });
     await page.getByText('Modifications non enregistrées').waitFor({ timeout: 5000 });

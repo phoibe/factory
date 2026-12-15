@@ -101,8 +101,9 @@ export async function withPanel({ root = null, issues = [], token = true, files 
   keyDates.secret = key.value == null ? null : new Date(Date.parse(keyDates.variable) + (key.secretStale ? -60_000 : 60_000)).toISOString();
   const chatFile = (CHAT) => (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ template: key.deployed == null ? null : `${CHAT}/{key}` }) });
   const underKey = (path) => key.deployed != null && path.startsWith(`/${key.deployed}/`);
+  let context = null;
   try {
-    const context = await browser.newContext(device); // e.g. { hasTouch: true, isMobile: true } for a phone
+    context = await browser.newContext(device); // e.g. { hasTouch: true, isMobile: true } for a phone
     if (token) await context.addInitScript(() => localStorage.setItem('factory.token', 'test'));
     if (token && readToken) await context.addInitScript(() => { if (!sessionStorage.getItem('fixture.read')) { sessionStorage.setItem('fixture.read', '1'); localStorage.setItem('factory.chatToken', 'github_pat_lecture'); } });
     await context.route('https://github.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: 'github' }));
@@ -422,6 +423,9 @@ export async function withPanel({ root = null, issues = [], token = true, files 
     });
     await journey({ page, writes, gaugeAsks, reads, probes, chatCalls, chatBranch, chatKey: key, context, browser, url: `http://localhost:${server.address().port}/` });
   } finally {
+    // Issue #842: a fake answer still in flight when the journey ends (a tab the panel opened, a slow write) must not
+    // fail the journey once the browser is closing.
+    await context?.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
     await browser.close();
     server.close();
     chatHttp?.closeAllConnections();
