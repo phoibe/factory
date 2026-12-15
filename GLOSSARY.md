@@ -224,6 +224,10 @@ _À éviter_ : verrou, lock, sémaphore
 L'état d'une modification dont le passage de contrôles n'a pas encore commencé parce qu'un autre tient le serveur de dev. Ce n'est ni un contrôle rouge ni une panne passagère, et ce temps ne compte pas dans la durée maximale des contrôles.
 _À éviter_ : file d'attente (qui désigne les demandes en attente d'une place), attente dépassée, timeout
 
+**Pile des contrôles** :
+La vue commune à tous les projets, ouverte depuis le menu général et non depuis un projet, qui montre le passage de contrôles qui tient le serveur de dev puis, dans leur ordre de passage, les modifications et suites de branche en attente de la machine. Le propriétaire y change cet ordre ; un déplacement ne vaut que pour le passage qui attend, ne coupe jamais celui en cours, et tout nouveau venu se range à la fin.
+_À éviter_ : file d'attente (qui désigne les demandes en attente d'une place), onglet Contrôles, priorité permanente
+
 **Suite de branche** :
 Les tests qu'un projet lance lui-même sur une de ses branches (`main`) ou à heure fixe, en dehors de toute modification en cours. Sur le serveur de dev, elle attend son tour : le jour après les modifications qui attendent la machine, la nuit dans l'ordre d'arrivée. Une mise en ligne, un aperçu ou la remise à jour d'un environnement de dev n'en sont pas : ils ne testent rien et n'attendent pas.
 _À éviter_ : suite de main, contrôles de branche
