@@ -3,7 +3,7 @@
  "title": "Il y a bien 15 idées en attente de tri pour le projet Factory. Je…",
  "state": "open",
  "created": "2026-12-15T13:45:02Z",
- "updated": "2026-12-15T13:47:22Z",
+ "updated": "2026-12-15T13:52:42Z",
  "messages": [
   {
    "who": "me",
@@ -28,6 +28,17 @@
    "who": "agent",
    "text": "Merci, je vois maintenant les 15 idées. Ce sont exactement les demandes n° 814 à 828. Je me trompais en disant que je ne les voyais pas : elles étaient déjà dans la liste jointe.\n\nJe ne peux toujours pas cliquer sur « Jeter » à votre place. Je n'ai pas non plus vos critères de tri, car ils ne figurent pas dans cette conversation.\n\nVoici ce que je constate d'après les titres :\n- **11 idées de sécurité (n° 814 à 824).** Elles visent chacune un point précis : l'adresse du panneau, les messages du robot, les droits des personnes extérieures, les secrets dans le journal, l'ordre des étapes de mise en version.\n- **4 idées de rangement ou de fiabilité (n° 825 à 828).** Trois d'entre elles réunissent en un seul endroit des choses aujourd'hui dispersées : la décision du moteur, l'ouverture des cartes, le dossier de règles. La dernière (n° 828) garantit que votre « ok » de recette ne fusionne qu'une version aux contrôles verts.\n- **Aucun doublon évident entre elles.** Chaque titre parle d'un sujet distinct.\n\n➡️ Rappelez-moi vos critères en deux ou trois phrases, par exemple « jeter ce qui est trop technique » ou « garder seulement ce qui protège les données ». Je vérifierai alors chaque idée dans le projet et je vous dirai lesquelles jeter. Vous n'aurez plus qu'à cliquer.",
    "at": "2026-12-15T13:47:22Z"
+  },
+  {
+   "who": "me",
+   "text": "Je ne veux garder que ce qui donne un apport évident en sécurité, en fonctionnalité ou en performance. Pour ce qui est de la sécurité, je suis intéressé pour corriger des choses qui ont une chance d'arriver. Si c'est pour corriger un problème de sécurité qui ne se présentera, pour ainsi dire, jamais, ça n'est pas intéressant pour moi. Il faut donc qu'une fonctionnalité présente un intérêt réel, surtout ramené à son coût de développement. Sinon, on passe.",
+   "images": [],
+   "at": "2026-12-15T13:52:42Z"
+  },
+  {
+   "who": "agent",
+   "text": "Je ne peux toujours pas jeter les idées moi-même. Voici mon tri d'après leurs titres et vos critères. Je n'ai pas vérifié chaque idée en détail, donc c'est un avis à relire, pas une certitude.\n\n**À garder (risque réaliste ou vrai gain)**\n- **n° 828, l'« ok » de recette ne fusionne que des contrôles verts.** C'est le seul cas qui peut arriver à tout moment, par simple inattention. Le coût est faible pour un gain évident.\n- **n° 820, aucun secret en clair dans le journal de l'agent.** Une fuite de ce genre arrive vraiment, et elle est difficile à rattraper une fois publiée.\n- **n° 817, un simple tri d'étiquette ne fait pas avancer une carte.** Cela peut arriver en usage normal, et une carte qui avance par erreur coûte du temps et de l'argent.\n- **n° 816, sur un projet privé d'organisation, les personnes en lecture seule comptent comme extérieures.** C'est réaliste dès que vous ouvrez un projet à une équipe.\n\n**À peser (utile, mais le risque dépend de votre usage)**\n- **n° 823 et n° 822, l'ordre des étapes de mise en version et le verdict des contrôles.** Ils protègent contre un projet piégé. Gardez-les seulement si vous faites tourner du code de tiers.\n- **n° 815, ne croire le robot GitHub Actions que s'il vient de la factory.** Même logique : c'est utile si des personnes extérieures peuvent écrire sur vos projets.\n- **n° 824, l'agent ne joint GitHub que par les outils prévus.** Même logique, à garder surtout si l'agent lit du texte venant d'inconnus.\n\n**À jeter (risque très improbable pour le coût)**\n- **n° 814, adresse du panneau séparée des sites de projet.** C'est un scénario d'attaque très précis, peu probable pour un panneau à usage personnel.\n- **n° 821, la clé de pause ne trahit pas le nom d'un projet.** Le risque est minime.\n- **n° 818, refuser un jeton de lecture qui vise un autre projet.** Il faudrait déjà que quelqu'un détienne un jeton valide.\n- **n° 819, la copie d'une demande reprise ne garde que son texte visible.** Le gain est faible.\n\n**Rangement (n° 825, 826, 827)**\nCes trois idées ne corrigent pas un défaut visible et n'apportent ni sécurité ni vitesse directe. Selon vos critères, je les jetterais. Gardez-les seulement si vous avez déjà senti le moteur devenir difficile à faire évoluer.\n\n➡️ Pour confirmer, il me faudrait le texte complet des idées à peser. Dites-moi lesquelles vous voulez que je vérifie dans le projet.",
+   "at": "2026-12-15T13:52:42Z"
   }
  ]
 }
