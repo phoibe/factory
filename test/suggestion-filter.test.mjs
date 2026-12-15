@@ -38,3 +38,9 @@ test('every path that opens an idea goes through the filter (issue #831)', () =>
   const pass = flat.slice(at('## Passe de sécurité'));
   assert.ok(pass.slice(pass.indexOf('5. **Idée à trier**'), pass.indexOf('6. **Résumé')).includes('« Filtre des suggestions »'), 'security point 5');
 });
+
+test('a standalone hunt keeps every finding, and a discarded one stays in the « Sécurité » summary (issue #831)', () => {
+  assert.ok(filter.includes('Review générale seulement (pas une chasse seule)'));
+  const pass = flat.slice(at('## Passe de sécurité'));
+  assert.ok(pass.slice(pass.indexOf('6. **Résumé « Sécurité »'), pass.indexOf('Puis termine')).includes('« non corrigée, écartée (note N) »'));
+});
