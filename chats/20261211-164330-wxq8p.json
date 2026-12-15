@@ -3,7 +3,7 @@
  "title": "Le bottleneck de la factory aujourd'hui est la phase de contrôle.…",
  "state": "open",
  "created": "2026-12-11T16:43:59Z",
- "updated": "2026-12-14T15:58:18Z",
+ "updated": "2026-12-15T12:28:30Z",
  "messages": [
   {
    "who": "me",
@@ -75,6 +75,26 @@
    "who": "agent",
    "text": "Je ne peux pas faire ce tri pour l'instant, et je n'ai rien retiré ni lancé.\n\nLes 15 suggestions de la review de Pulsar Wheel ne sont pas dans le projet auquel j'ai accès. Je n'y trouve que les fiches déjà livrées. Je n'ai donc pas leur texte, et je ne veux pas noter à l'aveugle des suggestions que je n'ai pas lues. Je ne peux de toute façon que lire : supprimer ou écarter des suggestions n'est pas dans mes moyens.\n\nAujourd'hui, ce retri n'existe pas non plus dans la factory. Le filtre par note n'est qu'une proposition, et la carte n'est pas encore créée.\n\nPour avancer, voici deux possibilités :\n- Vous me collez ici le texte des 15 suggestions. Je les note une par une (probabilité × gravité, avec l'apport chiffré quand c'est possible). Je vous propose ensuite ce qui serait écarté, avec la raison de chaque rejet.\n- Vous créez la carte du filtre, et le retri des suggestions actuelles y est ajouté comme demande explicite.\n\n➡️ Dites-moi laquelle vous préférez. Dans les deux cas, je ne lance rien tant que vous n'avez pas validé la liste de celles à garder.",
    "at": "2026-12-14T15:58:18Z"
+  },
+  {
+   "who": "me",
+   "text": "solution 2",
+   "images": [],
+   "at": "2026-12-15T12:28:30Z"
+  },
+  {
+   "who": "agent",
+   "text": "D'accord, voici la carte du filtre. Le retri des suggestions actuelles de Pulsar Wheel y figure comme demande explicite. Je n'ai rien retiré ni lancé.\n\n⚠️ Le retri touchera les 15 suggestions existantes, mais la fiche prévoit de ne rien lancer avant votre validation de la liste à garder.\n\n➡️ Relisez la carte ci-dessous et cliquez sur « Créer cette demande » si elle vous convient. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-12-15T12:28:30Z",
+   "proposals": [
+    {
+     "id": "8e601033-0",
+     "kind": "feature",
+     "title": "Review générale : noter chaque suggestion, rejeter automatiquement celles qui n'en valent pas la peine, et retrier celles de Pulsar Wheel",
+     "body": "Demande du propriétaire : après une review générale de la factory, il a reçu 15 suggestions d'amélioration. Il veut qu'elles soient filtrées selon leur pertinence. Pour un risque de sécurité, on multiplie la probabilité par la gravité. Une suggestion peu probable et à faible impact ne mérite pas d'exister. Pour chaque suggestion, l'apport doit être clairement défini et, si possible, chiffré. Ce qui n'en vaut pas la peine doit être rejeté automatiquement.\n\nÀ faire :\n- Une note par suggestion : probabilité × gravité, chacune sur une échelle de 1 à 5. Pour les bugs, la note est fréquence × effet pour l'utilisateur. Pour la maintenance, c'est fréquence de la gêne × temps perdu.\n- Un apport écrit pour chaque suggestion, chiffré quand c'est possible (par exemple « touche 3 écrans sur 10 », « évite environ 1 h de reprise par mois »). Une suggestion sans apport défini est refusée d'office.\n- Un coût dans le calcul : une grosse correction pour un gain minime est aussi écartée.\n- Un seuil de rejet automatique. Sous le seuil, la suggestion ne devient pas une demande. Elle est rangée dans un « écarté » avec sa note et sa raison.\n- La liste des suggestions écartées reste visible dans le résumé de la review, pour que le propriétaire puisse contrôler ce qui a été jeté.\n\nRetri des suggestions actuelles (demande explicite du propriétaire) :\n- Appliquer ce filtre aux 15 suggestions déjà produites par la review de Pulsar Wheel.\n- Retirer celles dont l'intérêt est finalement limité, en gardant la note et la raison de chaque rejet.\n- Ne pas lancer les suggestions conservées : elles restent en attente, et le propriétaire valide d'abord la liste à garder.\n\nContexte : d'après les recherches, la review générale relit le code partie par partie puis fait une synthèse, et chaque point relevé devient une suggestion. Il n'existe aujourd'hui ni calcul de pertinence, ni seuil de rejet, ni écart automatique. Aucune demande ouverte ne traite ce sujet. Le texte des 15 suggestions de Pulsar Wheel n'était pas accessible depuis le projet de la factory lors de la discussion.",
+     "state": "pending"
+    }
+   ]
   }
  ]
 }
