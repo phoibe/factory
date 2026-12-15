@@ -869,12 +869,17 @@ details.advanced fieldset > legend { font-weight: 600; }
 /* « Passer en tête » shows on the row pointed at or in focus on a computer; always on a touch screen. */
 @media (hover: hover) and (pointer: fine) and (min-width: 601px) { .pile-row:not(:hover, :focus-within) .pile-top { opacity: 0; } }
 .pile-empty { margin: 0 0 16px; color: var(--muted); max-width: 65ch; }
+/* Issue #845: the PRs at the checks step the pile does not hold; no handle, so the text keeps the row's own margin. */
+.pile-off-row { padding: 10px 16px; border-top: 1px solid var(--line); }
+.pile-off-row:first-child { border-top: none; }
+.pile-off-title { margin-top: 24px; }
 @media (max-width: 600px) {
   .pile-now { flex-wrap: wrap; padding: 14px 16px; }
   .pile-since { flex-basis: 100%; padding-left: 20px; }
   .pile-row { flex-wrap: wrap; }
   .pile-title, .pile-now-title { white-space: normal; overflow-wrap: anywhere; }
   .pile-main { flex-basis: calc(100% - 44px - 1.5ch - 16px); }
+  .pile-off .pile-main { flex-basis: 100%; }
   .pile-top { margin-left: calc(4px + 44px + 8px + 1.5ch + 8px - 12px); }
 }
 #general { padding-bottom: 8px; }

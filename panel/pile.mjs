@@ -3,6 +3,7 @@
 // factory-runners branch; agent/scripts/machine-turn.mjs reads it and serves the listed passes first.
 import { TURN_STEP, turnOf } from './turn.mjs';
 import { humanMinutes } from './eta.mjs';
+import { columnFor } from './lib.mjs';
 
 const MIN = 60_000;
 const DEPLOY_STEP = `${TURN_STEP} (suite complète)`;
@@ -63,3 +64,15 @@ export function moveKey(keys, from, to) {
   out.splice(Math.max(0, Math.min(to, out.length)), 0, k);
   return out;
 }
+
+// Issue #845: the PRs in the board's « Contrôles » column that the pile does not hold, and why: the agent fixes them,
+// their project's checks run on GitHub's machines (public, or set so: they never wait), or they are not in line yet.
+// `cards`: { full, project, number, title, labels, onQueue }; `entries`: the passes read from the runs.
+export function offPile(cards, entries) {
+  const inPile = new Set((Array.isArray(entries) ? entries : []).filter((e) => e.kind === 'pr').map((e) => `${e.full}#${e.pr}`));
+  return (Array.isArray(cards) ? cards : []).filter((c) => columnFor(c.labels) === 'checks' && !inPile.has(`${c.full}#${c.number}`))
+    .map((c) => ({ ...c, why: c.labels.includes('factory:fixing') ? 'fixing' : c.onQueue ? 'starting' : 'github' }))
+    .sort((a, b) => a.project.localeCompare(b.project) || a.number - b.number);
+}
+const REASONS = { github: 'sur les machines GitHub, sans attendre', starting: 'se prépare, pas encore dans la file', fixing: "l'agent la corrige, ses contrôles repartiront ensuite" };
+export const offPileReason = (why) => REASONS[why] || REASONS.starting;
