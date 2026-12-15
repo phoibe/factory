@@ -277,9 +277,9 @@ test('takeOver leaves alone a request that is not an outsider\'s', async () => {
   assert.deepEqual(gh.calls, []);
 });
 
-test('a visibility GitHub does not give counts as public', async () => {
+test('an outsider is cleaned whatever the visibility GitHub gives', async () => {
   const item = { number: 3, title: 't', body: 'x <!-- factory-agent -->', user: { login: 'alice' }, author_association: 'NONE' };
-  const gh = github({ token: 't', repo: 'o/r', isPublic: null, sleep: async () => {}, fetchImpl: async () => ({ ok: true, status: 200, json: async () => structuredClone(item), text: async () => '', headers: new Map() }) });
+  const gh = github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl: async () => ({ ok: true, status: 200, json: async () => structuredClone(item), text: async () => '', headers: new Map() }) });
   assert.equal((await gh.getIssue(3)).untrusted, true);
 });
 
