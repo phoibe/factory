@@ -24,7 +24,8 @@
      "kind": "bug",
      "title": "Pile des contrôles : affiche « aucun contrôle » alors que des cartes sont à l'étape Contrôles",
      "body": "Le propriétaire a deux cartes de la Factory à l'étape « Contrôles automatiques en cours » (étape 5/6) : la modification #844 (demande #842) et la modification #840 (demande #817). La page « Pile des contrôles » affiche pourtant « Aucun contrôle en cours » et « À suivre 0 ».\n\nCe qui a été trouvé : la page ne liste que les contrôles qui ont franchi l'étape où ils demandent la machine du serveur de dev. Un contrôle qui tourne sans passer par cette étape est invisible. L'écran dit « Aucun contrôle en cours », pas « le serveur de dev ne fait pas de contrôles ». La page considère donc le projet comme servi par le serveur de dev, mais ne trouve aucun contrôle à y rattacher.\n\nComportement attendu : tout contrôle visible à l'étape Contrôles sur le tableau doit apparaître dans la pile, soit comme « En cours », soit dans « À suivre ». Sinon, la page doit dire clairement pourquoi il n'est pas listé.\nLa cause exacte reste à confirmer : contrôles lancés sur les machines GitHub, état du serveur illisible, ou type de contrôle non reconnu.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/845"
     }
    ]
   }
