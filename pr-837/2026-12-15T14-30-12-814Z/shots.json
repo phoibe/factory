@@ -1,0 +1,19 @@
+{
+  "files": [
+    "controles--desktop--sombre.png",
+    "controles--desktop.png",
+    "controles--mobile--sombre.png",
+    "controles--mobile.png",
+    "suivi--desktop--sombre.png",
+    "suivi--desktop.png",
+    "suivi--mobile--sombre.png"
+  ],
+  "unchanged": [
+    "suivi--mobile.png"
+  ],
+  "framed": [
+    "suivi--desktop--sombre.png",
+    "suivi--desktop.png",
+    "suivi--mobile--sombre.png"
+  ]
+}
