@@ -137,7 +137,8 @@ function cachedOrder(state) {
     if (!/^order-\d+\.json$/.test(name)) continue;
     try {
       const data = JSON.parse(readFileSync(join(state, name), 'utf8'));
-      if (Number.isFinite(data?.checkedAt) && (!best || data.checkedAt > best.checkedAt)) best = { order: orderList(data.order), etag: data.etag || null, checkedAt: data.checkedAt };
+      // A time to come is no reading: it would stop every job from reading GitHub again.
+      if (Number.isFinite(data?.checkedAt) && data.checkedAt <= Date.now() && (!best || data.checkedAt > best.checkedAt)) best = { order: orderList(data.order), etag: data.etag || null, checkedAt: data.checkedAt };
     } catch { /* unreadable: skipped */ }
   }
   return best;

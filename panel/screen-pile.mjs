@@ -16,7 +16,7 @@ const EVERY_MS = 30_000;
 const runnersFile = (path) => readRunnersFile(api, path);
 // `data`: { onQueue, holder, waiting } as last read; `sha`: the order file's, for the next write; `seq`: the read on
 // its way (a newer read or a close drops an older one); `saving`: writes on their way (a read then keeps the order shown).
-const PILE_START = { from: null, timer: null, seq: 0, data: null, sha: null, failed: false, saving: 0, said: '', dragging: false };
+const PILE_START = { from: null, timer: null, seq: 0, data: null, sha: null, failed: false, saving: 0, said: '', dragging: false, movedAt: 0 };
 const pile = { ...PILE_START };
 const titles = new Map(); // `owner/repo#n` -> the PR's title, read once
 
@@ -89,6 +89,7 @@ async function load() {
   const seq = ++pile.seq;
   const session = app.token;
   const projects = app.projects.slice();
+  const startedAt = Date.now();
   clearTimeout(pile.timer);
   try {
     const [status, order] = await Promise.all([runnersFile('status.json'), runnersFile('turn-order.json')]);
@@ -102,8 +103,9 @@ async function load() {
     const entries = (await mapLimit(queued, 3, passesOf)).flat();
     for (const e of entries) e.title = e.kind === 'pr' ? await titleOf(e.full, e.pr) : null;
     if (seq !== pile.seq || app.token !== session) return;
-    // A move on its way: the order shown is the owner's, never the file read before it was written.
-    if (!pile.saving) {
+    // A move on its way, a row under the finger, or a move made since this read began: the order shown is the owner's,
+    // never the file read before it was written.
+    if (!pile.saving && !pile.dragging && startedAt > pile.movedAt) {
       pile.data = { onQueue: queued.length, ...buildPile(entries, order.json?.order) };
       pile.sha = order.sha;
     }
@@ -145,6 +147,7 @@ async function move(from, to, focusHandle = false) {
   const session = app.token;
   const before = data.waiting;
   const order = moveKey(before.map((w) => w.pass), from, to);
+  pile.movedAt = Date.now();
   const moved = before[from];
   data.waiting = order.map((k) => before.find((w) => w.pass === k));
   pile.said = focusHandle ? `${pileTitle(moved)} passe en n° ${to + 1}.` : ''; // a click: the message says it

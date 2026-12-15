@@ -120,3 +120,20 @@ test('serveur de dev en secours GitHub : la page le dit en une phrase', async ()
     assert.equal(await page.locator('.pile-row').count(), 0);
   });
 });
+
+// Final review of #834: a row held while the page refreshes itself (every 30 s) is still moved and written on drop.
+test('une ligne tenue pendant que la page se met à jour est quand même déplacée au lâcher', async () => {
+  await withPanel({ repos, names, actions: ACTIONS, factoryFiles: { 'status.json': STATUS } }, async ({ page, url, writes }) => {
+    await openPile(page, url);
+    const handle = await page.locator(`.pile-row[data-pass="${P630}"] .pile-handle`).boundingBox();
+    const top = await page.locator('.pile-row').first().boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + handle.width / 2, top.y + 4, { steps: 12 });
+    await page.waitForTimeout(32_000); // the owner holds the row across a refresh: the scenario itself, not a wait for a result
+    await page.mouse.up();
+    await until(page, () => writes.some((w) => w.path === ORDER_PATH));
+    assert.deepEqual(writtenOrder(writes.find((x) => x.path === ORDER_PATH)), [P630, P12, MAIN]);
+    assert.deepEqual(await rows(page), [P630, P12, MAIN]);
+  });
+});
