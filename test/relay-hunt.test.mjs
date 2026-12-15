@@ -40,7 +40,7 @@ function huntWorld({ hunt, issues = [], prs = [], files = STAGE_FILES, hub = nul
       return world.issues.filter((i) => i.open === false && q.get('state') === 'closed' && i.labels.includes(q.get('labels'))).map(asIssue);
     },
     listComments: async () => [],
-    listEvents: async (n) => withLabelEvents(find(n)?.labels),
+    listEvents: async (n) => withLabelEvents(find(n)?.labels, find(n)?.events),
     comment: async (n, body) => calls.push(['comment', n, body]),
     addLabels: async (n, ls) => { calls.push(['add', n, ...ls]); const i = find(n); if (i) i.labels.push(...ls); },
     removeLabel: async (n, l) => { calls.push(['remove', n, l]); const i = find(n); if (i) i.labels = i.labels.filter((x) => x !== l); },
@@ -111,6 +111,16 @@ test('« Garder » on the hunt idea starts it at the next tick, once; the factor
   await tick(full.gh, none);
   assert.ok(full.gh.calls.some((c) => c[0] === 'add' && c[1] === 42 && c[2] === L.queued));
   assert.equal(launchesOf(none, 42).length, 0);
+});
+
+test('« Garder » put by someone who can only triage does not start the hunt idea (issue #817)', async () => {
+  const card = { number: 42, title: TITLE, body: AGENT_MARKER, labels: [L.hunt, L.kept], events: [{ event: 'labeled', label: { name: L.kept }, actor: { login: 'sorter' } }] };
+  const { gh } = huntWorld({ hunt: { count: 0, last: at(0) }, issues: [card] });
+  gh.isWriter = async () => false;
+  const sent = [];
+  for (let k = 0; k < 2; k++) await tick(gh, sent);
+  assert.equal(launchesOf(sent, 42).length, 0);
+  assert.ok(!card.labels.includes(L.building));
 });
 
 const done = (n, labels, closedAt = at(5), extra = {}) => ({ number: n, open: false, labels, state_reason: 'completed', closed_at: closedAt, ...extra });

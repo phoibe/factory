@@ -160,3 +160,12 @@ test('a card a triager put in the queue is not started when a place frees; one t
     assert.equal(fired.length > 0, started, who);
   }
 });
+
+test('the factory\'s own dispatches (a checks request, a replay) carry no sender and are never asked about', async () => {
+  for (const payload of [{ checksFor: 7 }, { replay: 5 }]) {
+    const ev = await withSenderTrust(eventFromPayload('workflow_dispatch', { inputs: { payload: JSON.stringify(payload) }, repository: { owner: { login: OWNER } } }),
+      () => { throw new Error('asked'); });
+    assert.equal(ev.senderTrusted, undefined);
+    assert.equal(strangerMessage(ev), false);
+  }
+});
