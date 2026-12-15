@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The one way the agent reads a thread: a request or a PR, its messages, its reviews and their inline remarks
-// (issue #565). On a public project, a message written by someone outside the project (an outsider: neither the owner,
+// (issue #565). On every project (issue #816), a message written by someone outside the project (an outsider: neither the owner,
 // a writer of the repository, the factory, nor a plugged-in robot) is replaced by a neutral placeholder: the agent
 // gets neither its text, nor its author, nor its date, nor its id. On an organisation's project, a member or collaborator
 // counts as a writer only when GitHub says they can write (issue #738). Copied into each project by scripts/sync.mjs. It reads
@@ -97,17 +97,17 @@ function keep(kind, x, from) {
   return m;
 }
 
-// The thread as the agent may see it. `raw` is what GitHub's REST API sends; only `isPrivate === true` keeps all.
-export function filterThread(raw, { owner, isPrivate, repo }) {
+// The thread as the agent may see it. `raw` is what GitHub's REST API sends. Issue #816: an outsider is left aside
+// whatever the project's visibility (a private or internal project has its read-only members too).
+export function filterThread(raw, { owner, repo }) {
   const { issue = {}, comments = [], reviews = [], reviewComments = [] } = raw;
-  const open = isPrivate === true;
   const all = Object.entries({ comments, reviews, reviewComments })
     .flatMap(([list, items]) => (items || []).map((x) => ({ kind: KIND_OF[list], x })));
   // Oldest first; sort is stable, so equal dates keep their list order.
   all.sort((a, b) => (dateOf(a.x) < dateOf(b.x) ? -1 : dateOf(a.x) > dateOf(b.x) ? 1 : 0));
   const messages = all.map(({ kind, x }) => {
     const from = authorKind(x, owner);
-    if (from === 'outsider' && !open) return { leftAside: true };
+    if (from === 'outsider') return { leftAside: true };
     return keep(kind, x, from);
   });
   // A reply keeps the id it answers only when that remark is shown: the id of a remark left aside is never given.
@@ -119,7 +119,7 @@ export function filterThread(raw, { owner, isPrivate, repo }) {
     }
   }
   const dFrom = authorKind(issue, owner);
-  const sorted = dFrom === 'outsider' && !open;
+  const sorted = dFrom === 'outsider';
   const body = sorted || dFrom === 'bot' ? withoutHiddenText(issue.body) : issue.body ?? '';
   const description = {
     from: dFrom, author: issue.user?.login || '', at: issue.created_at || '', body: body ?? '',
@@ -186,11 +186,10 @@ function allPages(gh, path) {
   }
 }
 
-// The thread as GitHub sends it, whether the project is private, and the project as GitHub names it (its owner
+// The thread as GitHub sends it, and the project as GitHub names it (its owner
 // now, after a transfer or a rename). Any failed read throws: no partial thread.
 export function readThread({ repo, n, gh }) {
   const project = gh(`repos/${repo}`);
-  const isPrivate = project?.private === true;
   const fullName = typeof project?.full_name === 'string' && project.full_name.includes('/') ? project.full_name : repo;
   const owner = project?.owner?.login || fullName.split('/')[0];
   const issue = gh(`repos/${repo}/issues/${n}`);
@@ -203,7 +202,7 @@ export function readThread({ repo, n, gh }) {
   // Issue #738: a member or collaborator who can only read is an outsider here, like anyone else.
   const check = writerCheck(gh, repo, { project });
   for (const key of ['issue', 'comments', 'reviews', 'reviewComments']) raw[key] = writersOnly(raw[key], owner, check);
-  return { raw, isPrivate, owner, fullName };
+  return { raw, owner, fullName };
 }
 
 const USAGE = 'node .factory/scripts/thread.mjs <numéro> [--repo owner/name]';
@@ -226,8 +225,8 @@ export function main(args, { gh = defaultGh, remote = defaultRemote } = {}) {
   if (bad) return { code: 1, out: '', err: `Fil : arguments incorrects. Usage : ${USAGE}` };
   try {
     const repo = given || originRepo(remote);
-    const { raw, isPrivate, owner, fullName } = readThread({ repo, n: Number(num), gh });
-    return { code: 0, out: renderThread(filterThread(raw, { owner, isPrivate, repo: fullName })), err: '' };
+    const { raw, owner, fullName } = readThread({ repo, n: Number(num), gh });
+    return { code: 0, out: renderThread(filterThread(raw, { owner, repo: fullName })), err: '' };
   } catch (e) {
     const cause = String(e?.message || e).split('\n')[0];
     return { code: 1, out: '', err: `Fil : ${cause}. Ne lis pas ce fil autrement : arrête-toi, le passage suivant reprendra.` };
