@@ -137,3 +137,24 @@ test('une ligne tenue pendant que la page se met à jour est quand même déplac
     assert.deepEqual(await rows(page), [P630, P12, MAIN]);
   });
 });
+
+// Issue #845: two PRs at the checks step on the board, and the pile said « Aucun contrôle en cours » and « À suivre 0 »:
+// it only read the projects served by the dev server. A PR at the checks step that the pile does not hold is listed
+// below it, with the reason.
+test('une demande à l\'étape Contrôles hors de la pile est montrée avec la raison', async () => {
+  const pr = (number, title, labels) => ({ number, title, state: 'open', labels: labels.map((name) => ({ name })), pull_request: {}, user: { login: 'o' }, author_association: 'OWNER', body: '' });
+  const repoIssues = {
+    'o/pub': [pr(844, 'Version publique', ['factory:checks']), pr(845, 'Pas aux contrôles', ['factory:building'])],
+    'o/nord': [pr(629, 'Celle qui tient la machine', ['factory:checks']), pr(631, 'Pas encore arrivée', ['factory:checks'])],
+  };
+  await withPanel({ repos: [...repos, 'o/pub'], publicRepos: ['o/pub'], names, actions: ACTIONS, repoIssues, factoryFiles: { 'status.json': STATUS } }, async ({ page, url }) => {
+    await openPile(page, url);
+    await page.getByRole('heading', { name: /Hors de la pile/ }).waitFor({ timeout: 30_000 });
+    const off = await page.locator('.pile-off-row').allTextContents();
+    assert.equal(off.length, 2);
+    assert.match(off[0], /Pas encore arrivée.*Atlas Nord.*#631.*pas encore dans la file/);
+    assert.match(off[1], /Version publique.*pub.*#844.*machines GitHub/);
+    // The pile itself is unchanged.
+    assert.deepEqual(await rows(page), [P12, MAIN, P630]);
+  });
+});

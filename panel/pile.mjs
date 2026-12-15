@@ -63,3 +63,17 @@ export function moveKey(keys, from, to) {
   out.splice(Math.max(0, Math.min(to, out.length)), 0, k);
   return out;
 }
+
+// Issue #845: the PRs at the checks step that are not in the pile, and why: their project's checks run on GitHub's
+// machines (a public project, or one set so: they never wait), or they have not reached the machine yet.
+// `cards`: { full, project, number, title, onQueue }; `entries`: the passes read from the runs.
+export function offPile(cards, entries) {
+  const inPile = new Set((Array.isArray(entries) ? entries : []).filter((e) => e.kind === 'pr').map((e) => `${e.full}#${e.pr}`));
+  return (Array.isArray(cards) ? cards : [])
+    .filter((c) => !inPile.has(`${c.full}#${c.number}`))
+    .map((c) => ({ ...c, why: c.onQueue ? 'starting' : 'github' }))
+    .sort((a, b) => a.project.localeCompare(b.project) || a.number - b.number);
+}
+
+const REASONS = { github: 'sur les machines GitHub, sans attendre', starting: "se prépare, pas encore dans la file" };
+export const offPileReason = (why) => REASONS[why] || REASONS.starting;

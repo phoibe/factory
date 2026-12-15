@@ -1,0 +1,13 @@
+{"t":"2026-12-15T16:01:56.620Z","kind":"run","stage":"bugfix","issue":845,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-15T16:02:07.661Z","kind":"skill","name":"systematic-debugging","id":"toolu_01UgZAiFFPfahaU7bbjFDr19"}
+{"t":"2026-12-15T16:06:01.191Z","kind":"test","cmd":"cat >> test/panel-pile.test.mjs <<'EOF'\n\n// Issue #845: two PRs at the checks step on the board, and the pile said « Aucun contrôle en cours ». Every PR at the\n// checks step is in the pile or listed ","ok":true,"id":"toolu_018yqeJgrWXGkRmxVU4mr4k1"}
+{"t":"2026-12-15T16:06:06.797Z","kind":"test","cmd":"node --test … 2>&1 | grep -E … | head","ok":true,"id":"toolu_0135GBtGWsFr7d9NPqeNVkPm"}
+{"t":"2026-12-15T16:06:11.337Z","kind":"test","cmd":"cat >> panel/pile.mjs <<'EOF'\n\n// Issue #845: the PRs at the checks step that are not in the pile, and why: their project's checks run on GitHub's\n// machines (a public project, or one set so: they ne","ok":true,"id":"toolu_01EEriHuTfqoxfo7fEjkk2mW"}
+{"t":"2026-12-15T16:06:49.719Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\na=…\nassert s.count(a)==1\ns=…  return list.filter((i) => i.pull_request && (i.labels || []).some((l) => (l?.name ?? l) === 'factory:checks') && trustedCard(i, full.split('/')[","ok":false,"id":"toolu_01QiU5eW19DvFNs276oo1TUd"}
+{"t":"2026-12-15T16:06:52.038Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=… \"e2e/pile.e2e.mjs\" 2>&1 | grep -v … | head -40","ok":false,"id":"toolu_017yrEWB2VipLJnxLwt6miqL"}
+{"t":"2026-12-15T16:06:59.753Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=… \"e2e/pile.e2e.mjs\" 2>&1 | grep -E … | head -20","ok":true,"id":"toolu_01Hqnpsde4KFycWiTJYKPGLU"}
+{"t":"2026-12-15T16:07:33.614Z","kind":"test","cmd":"git stash push panel/screen-pile.mjs -q … CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=… \"e2e/pile.e2e.mjs\" 2>&1 | grep -E …; git stash pop -q … git diff --stat","ok":false,"id":"toolu_01TYYKt5AFvza7K1dHRoKaAt"}
+{"t":"2026-12-15T16:07:40.111Z","kind":"test","cmd":"npm test > ….log 2>&1; grep -E … ….log; grep -E … ….log | head","ok":true,"id":"toolu_01LwbejgbbZ2MsatBNrm6Try"}
+{"t":"2026-12-15T16:08:24.947Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -E …; CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=… \"e2e/phone-widths.e2e.mjs\" 2>&1 | grep -E …","ok":true,"id":"toolu_013gXhfoUqwogjzrrckEkHHy"}
+{"t":"2026-12-15T16:08:31.287Z","kind":"design","scope":"retouche","id":"toolu_01JUtzP2FxtvpaUHJuuM7EGL"}
+{"t":"2026-12-15T16:08:40.653Z","kind":"skill","name":"requesting-code-review","id":"toolu_01PsyPraWX7jbLhs2rvJzJru"}

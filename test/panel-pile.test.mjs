@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { passKeyOf, pileTurn, buildPile, moveKey, kindLabel, sinceText, waitingText, pileTitle } from '../panel/pile.mjs';
+import { passKeyOf, pileTurn, buildPile, moveKey, kindLabel, sinceText, waitingText, pileTitle, offPile, offPileReason } from '../panel/pile.mjs';
 import { passKey } from '../agent/scripts/machine-turn.mjs';
 
 const T0 = Date.parse('2026-12-15T10:00:00Z');
@@ -60,4 +60,22 @@ test('moving a pass gives the full new order, the others keeping theirs', () => 
   assert.deepEqual(moveKey(keys, 1, 1), keys);
   assert.deepEqual(moveKey(keys, 1, 9), ['a', 'c', 'd', 'b']);
   assert.deepEqual(keys, ['a', 'b', 'c', 'd'], 'the list given is never changed');
+});
+
+// Issue #845: two PRs at the checks step on the board, and the pile said « Aucun contrôle en cours ». Every PR at the
+// checks step is in the pile or listed below it with the reason it is not.
+test('a PR at the checks step that is not in the pile is listed with the reason', () => {
+  const entries = [{ full: 'o/served', kind: 'pr', pr: 3, state: 'waiting', since: T0 }];
+  const cards = [
+    { full: 'o/served', project: 'served', number: 3, title: 'Dans la file', onQueue: true },
+    { full: 'o/served', project: 'served', number: 4, title: 'Pas encore arrivée', onQueue: true },
+    { full: 'o/public', project: 'public', number: 9, title: 'Sur GitHub', onQueue: false },
+    { full: 'o/public', project: 'public', number: 2, title: 'Aussi sur GitHub', onQueue: false },
+  ];
+  assert.deepEqual(offPile(cards, entries).map((c) => [c.full, c.number, c.why]), [
+    ['o/public', 2, 'github'], ['o/public', 9, 'github'], ['o/served', 4, 'starting'],
+  ]);
+  assert.match(offPileReason('github'), /machines GitHub/);
+  assert.match(offPileReason('starting'), /pas encore/);
+  assert.deepEqual(offPile(null, entries), []);
 });
