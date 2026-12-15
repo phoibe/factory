@@ -115,7 +115,7 @@ test('relay checks job: --kind pr ignores the project settings and the event, ca
   const pr = m.start(SCRIPT, ['reserve', '--kind', 'pr', '--label', 'PR #2', '--hold-min', '70'], jobEnv);
   await until(() => m.queueFiles().length === 1);
   const [ticket] = m.queueFiles();
-  assert.deepEqual(Object.keys(ticket).sort(), ['at', 'id', 'kind', 'label', 'since']);
+  assert.deepEqual(Object.keys(ticket).sort(), ['at', 'id', 'kind', 'label', 'pass', 'since']); // #834: `pass`, a hash, never a name
   await m.release(first);
   const r = await pr.done;
   assert.equal(r.code, 0);

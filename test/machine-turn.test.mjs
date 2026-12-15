@@ -6,7 +6,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { nextInLine, suiteKey, inheritedRank, newerRun } from '../agent/scripts/machine-turn.mjs';
+import { nextInLine, suiteKey, inheritedRank, newerRun, withOrder, passKey } from '../agent/scripts/machine-turn.mjs';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 
 const SCRIPT = fileURLToPath(new URL('../agent/scripts/machine-turn.mjs', import.meta.url));
 const HAS_FLOCK = !spawnSync('flock', ['--version'], { stdio: 'ignore' }).error;
@@ -47,6 +49,7 @@ function machine() {
     FACTORY_MACHINE_POLL_MS: '50',
     FACTORY_MACHINE_OWNER_PID: String(job.pid),
     RUNNER_ENVIRONMENT: 'self-hosted',
+    FACTORY_MACHINE_ORDER_URL: 'http://127.0.0.1:9/turn-order.json', // never GitHub itself from the tests (#834)
   };
   delete env.FACTORY_MACHINE_RESERVED;
   delete env.FACTORY_MACHINE_HOLDER;
@@ -367,4 +370,94 @@ test('the machine files stay readable by every account, whatever the umask', NEE
   assert.ok(held.length > 0, 'a holder file');
   for (const f of held) assert.equal(mode(join(`${m.lock}.d`, 'holder', f)) & 0o444, 0o444, 'the holder file');
   await m.release(done);
+});
+
+// ---- Issue #834: the order chosen in the panel (turn-order.json on the factory's runners branch) ----------------------
+test('a pass the owner put first in the pile goes before the arrival order; the others follow in arrival order', () => {
+  const tickets = [
+    { id: 'a', kind: 'pr', at: 1, pass: 'pa' },
+    { id: 'b', kind: 'branch', at: 2, pass: 'pb' },
+    { id: 'c', kind: 'pr', at: 3, pass: 'pc' },
+    { id: 'd', kind: 'pr', at: 4, pass: 'pd' },
+  ];
+  const ordered = withOrder(tickets, ['pc', 'pa', 'gone']);
+  assert.equal(nextInLine(ordered), 'c');
+  assert.equal(nextInLine(ordered.filter((t) => t.id !== 'c')), 'a');
+  assert.equal(nextInLine(ordered.filter((t) => !['c', 'a'].includes(t.id))), 'b', 'a pass not in the order keeps its arrival place');
+  assert.equal(nextInLine(withOrder(tickets, null)), 'a', 'no order: arrival order');
+  assert.equal(nextInLine(withOrder(tickets, 'junk')), 'a');
+});
+
+test('a pass is known by a hash of its repository, run and attempt, never by a name', () => {
+  const env = { GITHUB_REPOSITORY: 'Owner/Some-Repo', GITHUB_RUN_ID: '42', GITHUB_RUN_ATTEMPT: '2' };
+  const key = passKey(env);
+  assert.match(key, /^[0-9a-f]{24}$/);
+  assert.equal(key, createHash('sha256').update('owner/some-repo|42|2').digest('hex').slice(0, 24));
+  assert.equal(passKey({ ...env, GITHUB_RUN_ATTEMPT: undefined }), createHash('sha256').update('owner/some-repo|42|1').digest('hex').slice(0, 24));
+  assert.notEqual(passKey({ ...env, GITHUB_RUN_ATTEMPT: '3' }), key, 'a re-run is a new pass');
+  assert.equal(passKey({}), null);
+});
+
+// A local server stands for GitHub: it answers the order file, or fails.
+async function orderServer() {
+  const s = { order: [], fail: false, auth: [] };
+  const server = createServer((req, res) => {
+    s.auth.push(req.headers.authorization || null);
+    if (s.fail) { res.writeHead(500); res.end(); return; }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ order: s.order }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  s.url = `http://127.0.0.1:${server.address().port}/turn-order.json`;
+  s.close = () => server.close();
+  return s;
+}
+const pass = (n) => ({ GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: String(n), GITHUB_RUN_ATTEMPT: '1' });
+
+test('the waiting passes are served in the order chosen in the panel, the newcomers after them', NEEDS_FLOCK, async () => {
+  const s = await orderServer();
+  try {
+    const m = machine();
+    Object.assign(m.env, { FACTORY_MACHINE_ORDER_URL: s.url, FACTORY_MACHINE_ORDER_MS: '50' });
+    const first = await m.reserve('first', 'pr', pass(1)).done;
+    const waiting = [];
+    for (const [label, n] of [['A', 2], ['B', 3], ['C', 4]]) {
+      waiting.push(m.reserve(label, 'pr', pass(n)));
+      await until(() => m.status().queue.length === waiting.length);
+    }
+    s.order = [passKey(pass(4)), passKey(pass(2))];
+    await until(() => m.status().queue.map((q) => q.label).join() === 'C,A,B');
+    let last = first;
+    const served = [];
+    for (let i = 0; i < 3; i += 1) {
+      await m.release(last);
+      const holder = await until(() => { const h = m.status().holder; return h && h.label !== served.at(-1) && h.label !== 'first' && h; });
+      served.push(holder.label);
+      last = await waiting[['A', 'B', 'C'].indexOf(holder.label)].done;
+    }
+    assert.deepEqual(served, ['C', 'A', 'B']);
+    assert.ok(s.auth.every((a) => a === null), 'the job token is never sent anywhere but to GitHub');
+    await m.release(last);
+  } finally { s.close(); }
+});
+
+test('an order that cannot be read leaves the line in arrival order', NEEDS_FLOCK, async () => {
+  const s = await orderServer();
+  try {
+    s.fail = true;
+    const m = machine();
+    Object.assign(m.env, { FACTORY_MACHINE_ORDER_URL: s.url, FACTORY_MACHINE_ORDER_MS: '50' });
+    const first = await m.reserve('first', 'pr', pass(1)).done;
+    const a = m.reserve('A', 'pr', { ...pass(2), GITHUB_TOKEN: 'secret-token' });
+    await until(() => m.status().queue.length === 1);
+    const b = m.reserve('B', 'pr', pass(3));
+    await until(() => m.status().queue.length === 2 && s.auth.length > 0);
+    assert.equal(m.status().queue.map((q) => q.label).join(), 'A,B');
+    assert.ok(!s.auth.includes('Bearer secret-token'), 'the token only goes to api.github.com');
+    await m.release(first);
+    const ra = await a.done;
+    assert.equal(m.status().holder.label, 'A');
+    await m.release(ra);
+    await m.release(await b.done);
+  } finally { s.close(); }
 });

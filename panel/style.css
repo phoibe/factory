@@ -24,6 +24,9 @@ a { color: var(--accent); }
 .brand svg { width: 22px; height: 22px; color: var(--text); }
 [hidden] { display: none !important; } /* a hidden button, link or select never shows, whatever its own display */
 nav { display: flex; gap: 8px; align-items: center; min-width: 0; }
+/* Issue #834: six buttons on a computer (« Contrôles » added): a little tighter and a touch smaller, so the menu is no
+   wider than with five and the logo, the gauges and the buttons keep one row from 1200 px with the project list. */
+@media (min-width: 601px) { nav { gap: 4px; } nav > button, nav > .button { padding-inline: 7px; font-size: .9375rem; } }
 main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px; }
 h1 { font-size: 1.75rem; margin: 0 0 4px; }
 h2 { font-size: 1.125rem; margin: 0 0 8px; }
@@ -570,7 +573,7 @@ button:focus-visible, .button:focus-visible, select:focus-visible, input:focus-v
 summary:not(.button):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
 /* The page that is open: « Réglages généraux » looks pressed while its page shows. Colour and an inner line only: a
    bolder label would widen the button and move the top bar. */
-#general-open[aria-pressed="true"] { background: var(--surface); border-color: var(--text); color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
+#general-open[aria-pressed="true"], #pile-open[aria-pressed="true"] { background: var(--surface); border-color: var(--text); color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
 a:not(.main):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 #chat-input:focus-visible, .tabs button:focus-visible, .conv:focus-visible { outline-color: var(--text); }
 #chat-send { background: var(--text); border-color: var(--text); color: var(--bg); }
@@ -829,11 +832,51 @@ details.advanced[open] > summary .advanced-summary { display: none; }
 /* Open, its group titles a touch lighter than the bold default. */
 details.advanced fieldset > legend { font-weight: 600; }
 /* ---- Réglages généraux (issue #544): a page of its own, in place of the project's header, tabs and panels ---- */
-#project-view.on-general > :not(#general-view, #usage-view) { display: none; }
+#project-view.on-general > :not(#general-view, #usage-view, #pile-view) { display: none; }
 .link-button { min-height: 44px; padding: 0; border: none; background: none; color: var(--text); font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .link-button:hover { border: none; }
 .link-button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
 .general-title { margin: 8px 0 24px; }
+/* ---- Pile des contrôles (issue #834): the dev server's line for all projects, a page apart like the general settings ---- */
+#pile-view .general-title { margin-bottom: 8px; }
+.pile-lead { margin: 0 0 20px; max-width: 65ch; text-wrap: pretty; }
+#pile-help { text-wrap: pretty; }
+.pile-now { display: flex; align-items: center; gap: 12px; padding: 16px 20px; margin: 0 0 24px; border: 1px solid var(--ok-line); border-radius: var(--radius); background: var(--ok-soft); }
+.pile-now.idle { border-color: var(--line); background: var(--surface); }
+.pile-now .dot.on, .pile-now .dot.on::after { background: var(--ok); }
+.pile-now-main { flex: 1 1 auto; min-width: 0; }
+.pile-now-title { margin: 2px 0 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pile-now.idle .pile-now-title { margin: 0; font-weight: 500; color: var(--muted); white-space: normal; }
+.pile-since { margin: 0; flex: none; color: var(--muted); font-size: .8125rem; }
+.pile-next { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 1.125rem; }
+.pile-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.pile-row { display: flex; align-items: center; gap: 4px 8px; padding: 8px 12px 8px 4px; border-top: 1px solid var(--line); background: var(--surface); }
+.pile-row:first-child { border-top: none; border-radius: var(--radius) var(--radius) 0 0; }
+.pile-row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.pile-row.dragging { position: relative; z-index: 1; outline: 2px solid var(--text); outline-offset: -1px; }
+.pile-handle { flex: none; display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border: none; background: none; color: var(--muted); cursor: grab; touch-action: none; }
+.pile-handle:hover { border: none; color: var(--text); }
+.pile-handle:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: 6px; }
+.pile-row.dragging .pile-handle { cursor: grabbing; }
+.pile-grip { font-size: 1.125rem; line-height: 1; }
+.pile-rank { flex: none; min-width: 1.5ch; text-align: right; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.pile-main { flex: 1 1 auto; min-width: 0; }
+.pile-title { margin: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 2px 0 0; color: var(--muted); font-size: .8125rem; }
+.pile-meta > span { min-width: 0; overflow-wrap: anywhere; }
+.pile-kind { padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-family: var(--mono); font-size: .8125rem; }
+.pile-top { flex: none; }
+/* « Passer en tête » shows on the row pointed at or in focus on a computer; always on a touch screen. */
+@media (hover: hover) and (pointer: fine) and (min-width: 601px) { .pile-row:not(:hover, :focus-within) .pile-top { opacity: 0; } }
+.pile-empty { margin: 0 0 16px; color: var(--muted); max-width: 65ch; }
+@media (max-width: 600px) {
+  .pile-now { flex-wrap: wrap; padding: 14px 16px; }
+  .pile-since { flex-basis: 100%; padding-left: 20px; }
+  .pile-row { flex-wrap: wrap; }
+  .pile-title, .pile-now-title { white-space: normal; overflow-wrap: anywhere; }
+  .pile-main { flex-basis: calc(100% - 44px - 1.5ch - 16px); }
+  .pile-top { margin-left: calc(4px + 44px + 8px + 1.5ch + 8px - 12px); }
+}
 #general { padding-bottom: 8px; }
 .model-row > div { flex: 1 1 auto; min-width: 0; }
 .model-row label { padding-bottom: 0; }
