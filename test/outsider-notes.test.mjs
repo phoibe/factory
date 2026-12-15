@@ -126,15 +126,11 @@ test('outsiders items nested in an event or a search answer are cleaned, the res
   assert.equal(trustBodies('text', 'acme'), 'text');
 });
 
-test('trustRead cleans only the answers of a public project', () => {
+test("trustRead cleans every project's answers, whatever its visibility (issue #816)", () => {
   const list = [itemWith(NOTES[0], { login: 'alice' }, { author_association: 'NONE' })];
-  const asked = [];
-  const clean = trustRead('/repos/o/r/issues?state=open', list, (full) => { asked.push(full); return false; });
-  assert.deepEqual(asked, ['o/r']);
-  assert.equal(clean[0].untrusted, true);
-  assert.equal(trustRead('/repos/o/r/issues?state=open', list, () => true), list);
-  assert.equal(trustRead('/user/repos', list, () => false), list);
-  assert.equal(trustRead('https://api.github.com/repos/o/r/issues/3', list[0], () => false).untrusted, true);
+  assert.equal(trustRead('/repos/o/r/issues?state=open', list)[0].untrusted, true);
+  assert.equal(trustRead('/user/repos', list), list);
+  assert.equal(trustRead('https://api.github.com/repos/o/r/issues/3', list[0]).untrusted, true);
 });
 
 test('visibleText keeps the visible text and no hidden comment at all', () => {
@@ -184,56 +180,40 @@ async function everyRead(gh) {
 test("on a public project every read of the client strips an outsider's notes and marks the item", async () => {
   for (const kind of NOTES) {
     const issue = outsiderOf(kind);
-    const { gh } = fakeClient(readsOf(issue, asPr(issue)), { isPublic: true });
+    const { gh } = fakeClient(readsOf(issue, asPr(issue)));
     for (const read of await everyRead(gh)) {
       assert.equal(read.untrusted, true, kind.note);
       assert.equal(has(read), false, kind.note);
       assert.equal(kind.found(read), false, kind.note);
     }
     const mine = ownerOf(kind);
-    const { gh: gh2 } = fakeClient({ '/repos/o/r/issues/4': mine }, { isPublic: true });
+    const { gh: gh2 } = fakeClient({ '/repos/o/r/issues/4': mine });
     assert.deepEqual(await gh2.getIssue(4), mine);
   }
 });
 
-test("on a private project an outsider's item is left as GitHub sent it", async () => {
+test("on a private project too an outsider's item is cleaned, and no visibility is asked (issue #816)", async () => {
   const issue = outsiderOf(NOTES[1]);
-  const { gh } = fakeClient(readsOf(issue, asPr(issue)), { isPublic: false });
-  for (const read of await everyRead(gh)) assert.ok(!read.untrusted && has(read));
-  assert.deepEqual(await gh.getIssue(3), issue);
-});
-
-test("the visibility is asked once, and only when an outsider's item is read", async () => {
-  const issue = outsiderOf(NOTES[0]);
-  const repoReads = (calls) => calls.filter((c) => c.path === '/repos/o/r').length;
-  for (const [repo, cleaned] of [[{ private: true }, false], [{ private: false }, true], [undefined, true]]) {
-    const { gh, calls } = fakeClient({ '/repos/o/r/issues/3': issue, '/repos/o/r': repo });
-    const a = await gh.getIssue(3);
-    await gh.getIssue(3);
-    assert.equal(repoReads(calls), 1);
-    assert.equal(a.untrusted === true, cleaned);
-    assert.equal(has(a), !cleaned);
+  for (const repo of [{ private: true }, { private: true, visibility: 'internal' }, { private: false }, undefined]) {
+    const { gh, calls } = fakeClient({ ...readsOf(issue, asPr(issue)), '/repos/o/r': repo });
+    for (const read of await everyRead(gh)) assert.ok(read.untrusted && !has(read));
+    assert.equal(calls.filter((c) => c.path === '/repos/o/r').length, 0);
   }
-  const { gh, calls } = fakeClient({ '/repos/o/r/issues/4': ownerOf(NOTES[0]), '/repos/o/r': { private: false } });
-  await gh.getIssue(4);
-  assert.equal(repoReads(calls), 0);
 });
 
 test("no factory note is written in the description of an outsider's request", async () => {
   const patches = (calls) => calls.filter((c) => c.method === 'PATCH');
   const noted = 'x\n\n<!-- factory-relaunch {} -->';
-  let c = fakeClient({ '/repos/o/r/issues/3': outsiderOf(NOTES[0]) }, { isPublic: true });
+  let c = fakeClient({ '/repos/o/r/issues/3': outsiderOf(NOTES[0]) });
   assert.equal(await c.gh.updateIssue(3, { body: noted }), null);
   assert.deepEqual(patches(c.calls), []);
-  c = fakeClient({ '/repos/o/r/issues/3': outsiderOf(NOTES[0]) }, { isPublic: true });
+  c = fakeClient({ '/repos/o/r/issues/3': outsiderOf(NOTES[0]), '/repos/o/r': { private: true } });
   await c.gh.updateIssue(3, { body: noted, state: 'closed' });
   assert.deepEqual(patches(c.calls).map((p) => p.body), [{ state: 'closed' }]);
-  for (const [item, isPublic] of [[ownerOf(NOTES[0], { number: 3 }), true], [outsiderOf(NOTES[0]), false]]) {
-    c = fakeClient({ '/repos/o/r/issues/3': item }, { isPublic });
-    await c.gh.updateIssue(3, { body: noted });
-    assert.deepEqual(patches(c.calls).map((p) => p.body), [{ body: noted }]);
-  }
-  c = fakeClient({}, { isPublic: true });
+  c = fakeClient({ '/repos/o/r/issues/3': ownerOf(NOTES[0], { number: 3 }) });
+  await c.gh.updateIssue(3, { body: noted });
+  assert.deepEqual(patches(c.calls).map((p) => p.body), [{ body: noted }]);
+  c = fakeClient({});
   await c.gh.updateIssue(3, { body: 'x' });
   assert.deepEqual(c.calls.map((p) => p.method), ['PATCH']);
 });
@@ -245,7 +225,7 @@ test("the webhook's payload does not take an outsider's agent note for the agent
     issue: { number: 3, title: 't', labels: [], user: { login }, author_association: 'NONE', body: AGENT_MARKER },
   });
   assert.equal(eventFromPayload('issues', payload('alice', false)).fromAgent, false);
-  assert.equal(eventFromPayload('issues', payload('alice', true)).fromAgent, true);
+  assert.equal(eventFromPayload('issues', payload('alice', true)).fromAgent, false); // issue #816: private too
   assert.equal(eventFromPayload('issues', payload('phoibe', false)).fromAgent, true);
 });
 
@@ -267,15 +247,14 @@ test("the panel's three GitHub readers clean every answer, and no other read of 
 });
 
 test("through the panel's rule the owner's and the agent's notes keep working on a public project, an outsider's do not", () => {
-  const isPrivate = () => false;
   const idea = { number: 5, title: 'Idée', labels: ['factory:feature'], user: { login: 'claude[bot]' }, author_association: 'NONE', body: `Idée\n${AGENT_MARKER}` };
   const next = Date.now() + 3600_000;
   const card = { number: 6, title: 'Carte', labels: ['factory:relaunch'], user: { login: 'o' }, author_association: 'OWNER', body: `Carte\n\n<!-- factory-relaunch {"stage":"build","next":${next}} -->` };
-  const [i, c] = trustRead('/repos/o/r/issues?state=open', [idea, card], isPrivate);
+  const [i, c] = trustRead('/repos/o/r/issues?state=open', [idea, card]);
   assert.equal(ideaItems([i]).length, 1);
   assert.match(relaunchLine(panelReadRelaunch(c.body)), /^Relance prévue à /);
   const alice = { user: { login: 'alice' }, author_association: 'NONE' };
-  const [i2, c2] = trustRead('/repos/o/r/issues?state=open', [{ ...idea, ...alice }, { ...card, ...alice }], isPrivate);
+  const [i2, c2] = trustRead('/repos/o/r/issues?state=open', [{ ...idea, ...alice }, { ...card, ...alice }]);
   assert.equal(ideaItems([i2]).length, 0);
   assert.equal(relaunchLine(panelReadRelaunch(c2.body)), null);
 });

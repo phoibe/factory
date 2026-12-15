@@ -18,9 +18,7 @@ const RUN_BUDGET_MS = 12 * 60_000; // the run may have waited its turn on the qu
 
 // `timeoutMs`: a request with no answer by then is abandoned (and retried like a network error): a hung connection
 // must not eat the whole job and lose the event it handles.
-// `isPublic`: whether the project is public, when the caller knows it. Unknown, it is asked once, the first time an
-// outsider's issue or PR is read (issue #557).
-export function github({ token, repo, api = 'https://api.github.com', fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), timeoutMs = 60_000, isPublic }) {
+export function github({ token, repo, api = 'https://api.github.com', fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), timeoutMs = 60_000 }) {
   const started = now();
   let paused = 0; // ms spent in rate-limit pauses by this client
   // The network call with its retries; a network error (no answer at all) is retried only for idempotent methods
@@ -112,16 +110,12 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     if (!res.ok) throw down(res.status, new Error(`${method} ${path} -> ${res.status} ${await res.text()}`));
     return res.status === 204 ? null : res.json();
   }
-  // Issue #557: on a public project, the factory notes in the description of an issue or PR opened by an outsider have
-  // no effect. Every answer goes through here, so no method and no caller of request/paginate can skip it. An
-  // unreadable repository counts as public.
-  // Only a project known to be private (`false`) is left as is: an unknown visibility (null) counts as public.
-  // The repository is read once per client (its visibility, and whether a person or an organisation owns it); a failed
-  // read is not kept.
+  // Issue #557: the factory notes in the description of an issue or PR opened by an outsider have no effect. Every
+  // answer goes through here, so no method and no caller of request/paginate can skip it. Issue #816: whatever the
+  // project's visibility (public, private or an enterprise's internal one), with the same trusted people.
+  // The repository is read once per client (whether a person or an organisation owns it); a failed read is not kept.
   let info = null;
   const repoInfo = () => (info ||= rawRequest('GET', '/repos/{repo}').catch((e) => { info = null; throw e; }));
-  let visibility = isPublic === undefined || isPublic === null ? null : Promise.resolve(isPublic !== false);
-  const publicRepo = () => (visibility ||= repoInfo().then((r) => !r?.private, (e) => { visibility = null; throw e; }));
   const owner = repo.split('/')[0];
   // Issue #738: whether a member or collaborator can write in the project, asked once per person by this client (one
   // client = one relay pass: rights removed since the last pass are seen by the next one). A personal project asks
@@ -147,8 +141,7 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
   // through would stop the step, so that its replay wrote a second time.
   async function guard(data, method = 'GET') {
     const seen = method === 'GET' ? await onlyWriters(data) : data;
-    const clean = trustBodies(seen, owner);
-    return clean === seen || !(await publicRepo()) ? seen : clean;
+    return trustBodies(seen, owner);
   }
   const request = async (method, path, body, accept) => guard(await rawRequest(method, path, body, accept, method !== 'GET' ? assertTurn : undefined), method);
   const paginate = async (...args) => guard(await rawPaginate(...args));

@@ -123,7 +123,7 @@ export function trustNotes(comments, owner) {
 // stand for the owner's own cards.
 const isIssueLike = (v) => Number.isInteger(v.number) && typeof v.title === 'string' && 'user' in v;
 
-// Issue #557: on a public project, an issue or PR opened by an outsider has its factory notes taken out of its
+// Issue #557: on every project (issue #816), an issue or PR opened by an outsider has its factory notes taken out of its
 // description and is marked `untrusted` (the relay takes such a request over in a copy). Lists and plain objects are
 // walked, so that an issue nested in an event or a search answer is found too. Never mutates: the same reference
 // comes back when nothing changed.
@@ -146,11 +146,11 @@ export function trustBodies(data, owner) {
   return out || data;
 }
 
-// What the panel reads: cleaned when the address is a project's (`/repos/<owner>/<name>…`) and that project is not
-// private. `isPrivate('<owner>/<name>')` says it.
-export function trustRead(path, data, isPrivate) {
+// What the panel reads: cleaned when the address is a project's (`/repos/<owner>/<name>…`), whatever its visibility
+// (issue #816: a private or internal project trusts the same people as a public one).
+export function trustRead(path, data) {
   const m = /\/repos\/([^/?#]+)\/([^/?#]+)/.exec(String(path || ''));
-  if (!m || isPrivate(`${m[1]}/${m[2]}`)) return data;
+  if (!m) return data;
   return trustBodies(data, m[1]);
 }
 
