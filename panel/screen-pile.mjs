@@ -148,7 +148,7 @@ async function move(from, to, focusHandle = false) {
   const moved = before[from];
   data.waiting = order.map((k) => before.find((w) => w.pass === k));
   pile.said = focusHandle ? `${pileTitle(moved)} passe en n° ${to + 1}.` : ''; // a click: the message says it
-  render(focusHandle ? moved.pass : null);
+  render(moved.pass); // the focus stays with the moved row (its button may be gone)
   if (!focusHandle) toast(`« ${pileTitle(moved)} » passe en n° ${to + 1}.`); // seen, not only read out
   pile.saving += 1;
   try {
@@ -210,7 +210,7 @@ function holderBlock(holder, now) {
   return el('div', { class: 'pile-now' },
     el('span', { class: 'dot on', 'aria-hidden': 'true' }),
     el('div', { class: 'pile-now-main' },
-      el('p', { class: 'pile-meta' }, el('strong', {}, 'En cours'), el('span', { 'data-may-cut': '' }, holder.project), holder.number ? el('span', {}, `#${holder.number}`) : null),
+      el('p', { class: 'pile-meta' }, el('strong', {}, 'En cours'), el('span', { 'data-may-cut': '' }, holder.project), holder.number && holder.title ? el('span', {}, `#${holder.number}`) : null),
       el('p', { class: 'pile-now-title', 'data-may-cut': '' }, pileTitle(holder))),
     el('p', { class: 'pile-since' }, sinceText(holder.since, now)));
 }
@@ -255,9 +255,9 @@ function render(focusPass = null) {
     else {
       parts.push(el('ol', { class: 'pile-list' }, ...data.waiting.map((w, i) => row(w, i, now, data.waiting.length))));
       parts.push(el('p', { id: 'pile-help', class: 'muted small' }, 'Glissez une ligne par sa poignée pour changer l\'ordre. Le contrôle en cours n\'est jamais interrompu.',
-        el('span', { class: 'visually-hidden' }, ' Au clavier : flèches haut et bas sur la poignée.')));
+        el('span', { class: 'visually-hidden' }, ' Au clavier\u00a0: flèches haut et bas sur la poignée.')));
     }
-    if (pile.failed) parts.push(el('p', { class: 'muted small' }, 'Pile non mise à jour : GitHub ne répond pas, nouvel essai dans 30 secondes.'));
+    if (pile.failed) parts.push(el('p', { class: 'muted small' }, 'Pile non mise à jour\u00a0: GitHub ne répond pas, nouvel essai dans 30 secondes.'));
   }
   $('pile').toggleAttribute('aria-busy', !data);
   $('pile').replaceChildren(...parts);
