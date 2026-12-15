@@ -31,7 +31,7 @@ function fakeGh(state) {
     comment: async (n, body) => calls.push(['comment', n, body]),
     addLabels: async (n, ls) => { calls.push(['add', n, ...ls]); const i = find(n); if (i) i.labels = [...new Set([...(i.labels || []), ...ls])]; },
     removeLabel: async (n, l) => { calls.push(['remove', n, l]); const i = find(n); if (i) i.labels = (i.labels || []).filter((x) => x !== l); },
-    merge: async (n) => calls.push(['merge', n]),
+    merge: async (n, sha) => calls.push(['merge', n, sha]),
     closeIssue: async (n) => { calls.push(['close', n]); const i = find(n); if (i) i.open = false; },
     deployments: async () => [{ id: 1 }],
     recentDeployments: async () => state.deployments || [{ id: 1, environment: 'Preview' }],
@@ -66,6 +66,35 @@ test('an acceptance « ok » merges the PR and frees the place of its request', 
   await make(gh).relay.handle(okOn10);
   assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10));
   assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 1 && c[2] === L.building));
+});
+
+// Issue #828: the owner's « ok » merges only the version the green checks ran on.
+const checkedCfg = { ...config, stages: { ...config.stages, checks: true } };
+const checkedPr = (noted, head = 'abc') => [{ number: 10, body: `Closes #1\n\n<!-- factory-checked {"sha":"${noted}"} -->`, head: { sha: head }, labels: [L.acceptance] }];
+
+test('an acceptance « ok » merges the very version its green checks ran on', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: checkedPr('abc') });
+  await make(gh, [], { cfg: checkedCfg }).relay.handle(okOn10);
+  assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10 && c[2] === 'abc'));
+});
+
+test('an acceptance « ok » on a version the checks never saw merges nothing and runs the checks again', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: checkedPr('old') });
+  const { relay } = make(gh, [], { cfg: checkedCfg });
+  const { outputs } = await relay.handle(okOn10);
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
+  assert.deepEqual([outputs.checks, outputs.pr], ['true', '10']);
+  assert.ok((await names(gh, 10)).includes(L.checks));
+  assert.ok(!(await names(gh, 10)).includes(L.acceptance));
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 10));
+  assert.ok((await names(gh, 1)).includes(L.building), 'the request keeps its place');
+});
+
+test('an acceptance « ok » after a push of the factory files alone still merges', async () => {
+  const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: checkedPr('old') });
+  gh.compareAll = async () => ({ status: 'ahead', total_commits: 1, commits: [{}], files: [{ filename: '.factory/AGENT.md' }] });
+  await make(gh, [], { cfg: checkedCfg }).relay.handle(okOn10);
+  assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10 && c[2] === 'abc'));
 });
 
 test('a merge that GitHub refuses sends the branch to be updated instead of stranding it', async () => {

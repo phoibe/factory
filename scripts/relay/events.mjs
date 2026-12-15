@@ -575,9 +575,18 @@ export function eventsPart(ctx) {
         await inPlace({ sleep, log }, `#${n} captures validated`, applyLabels);
         break;
       }
-      case 'merge':
-        await mergePr(n);
+      case 'merge': {
+        // Issue #828: « ok » merges, pinned, only the version its green checks saw (stillGreen); else checks first. The
+        // recette's label goes last: a run stopped half-way is replayed by the tick as this same « ok ».
+        const pr = await gh.getPr(n);
+        const merged = Boolean(pr?.merged || pr?.merged_at);
+        if (!config.stages.checks || !pr || merged || (await stillGreen(gh, pr, log))) { await mergePr(n, merged ? undefined : pr?.head?.sha); break; }
+        await gh.addLabels(n, [L.checks]);
+        await gh.comment(n, say("Une version plus récente de cette modification est arrivée après les contrôles automatiques : je ne la mets pas en ligne sans les avoir relancés. Ils repartent maintenant ; une fois verts, je vous redemanderai « ok »."));
+        await gh.removeLabel(n, L.acceptance);
+        Object.assign(outputs, { checks: 'true', pr: String(n) });
         break;
+      }
       case 'drop':
         await dropCard(n, ownerLogin);
         break;
