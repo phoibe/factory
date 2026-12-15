@@ -110,6 +110,9 @@ export function modelFamily(model) {
   return FAMILIES.find((f) => String(model).toLowerCase().includes(f.toLowerCase())) || String(model);
 }
 
+// A text of the journal in the robot's message: one line, no note, mention nor code mark (#813, #820).
+const plain = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/[<>`@]/g, '').slice(0, 80);
+
 // Without a model, an agent type may still carry its own; « session » is what the factory's agents get.
 const SESSION = 'le modèle de la session';
 const MAX_LABELS = 3;
@@ -117,9 +120,9 @@ export function agentsLine(runs) {
   if (!runs.length) return '**Sous-agents** : non mesuré';
   const groups = new Map();
   for (const a of runs.flatMap((r) => r.agents || [])) {
-    const key = modelFamily(a.model) || SESSION;
+    const key = plain(modelFamily(a.model)) || SESSION;
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(a.label);
+    groups.get(key).push(plain(a.label));
   }
   if (!groups.size) return '**Sous-agents** : aucun';
   const rank = (k) => (k === SESSION ? 99 : FAMILIES.includes(k) ? FAMILIES.indexOf(k) : 50);
@@ -157,9 +160,6 @@ const STAGE_NAMES = {
   hunt: 'Chasse aux erreurs répétées',
 };
 
-// A text of the journal in the robot's message: one line, no note, mention nor code mark (security pass #813).
-const plain = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/[<>`@]/g, '').slice(0, 80);
-
 // Issue #731: the merge guard's refusals (one journal entry each). Its files, de-duplicated, at most 10 shown.
 const guardFiles = (guards) => {
   const files = [...new Set(guards.flatMap((g) => (Array.isArray(g.files) ? g.files : [])).map(plain))];
@@ -187,12 +187,12 @@ export function summarize(runs, { stages = {}, ui = false, small = false, change
     }
   }
   const missing = missingSkills(runs, { stages, ui, small });
-  for (const m of missing) alerts.push(`${STAGE_NAMES[m.stage] || m.stage} : le skill \`${m.skill}\` (${m.label}) n'a pas été utilisé.`);
+  for (const m of missing) alerts.push(`${STAGE_NAMES[m.stage] || plain(m.stage)} : le skill \`${m.skill}\` (${m.label}) n'a pas été utilisé.`);
   if (changelog === false) alerts.push("Journal des changements : la demande n'y a pas d'entrée, alors que le projet en tient un.");
   if (captures === false) alerts.push("Captures : l'écran a changé, mais aucune capture avant/après n'a été montrée.");
   for (const run of runs) {
     if ((run.guards || []).length < MERGE_GUARD_MAX) continue;
-    alerts.push(`${STAGE_NAMES[run.stage] || run.stage || 'Run'} : le contrôle de la mise à jour avec la version commune a refusé l'envoi `
+    alerts.push(`${STAGE_NAMES[run.stage] || plain(run.stage) || 'Run'} : le contrôle de la mise à jour avec la version commune a refusé l'envoi `
       + `${run.guards.length} fois, puis l'a laissé passer${filesNote(run.guards)}. Des changements de la version commune ont pu être perdus : à relire.`);
   }
   // No journal proves nothing either way: a discreet note, never an alert (no red card for it).

@@ -22,18 +22,17 @@ async function askWriter(repo, login) {
 }
 const writers = writerMemo({ ask: askWriter });
 
-// Issue #557: on a public project, an outsider's issue or PR loses its factory notes before anything reads it. A
-// project the panel does not know counts as public. Issue #738: first, on an organisation's project (or one whose
+// Issue #557: an outsider's issue or PR loses its factory notes before anything reads it, on every project (issue
+// #816: private and internal ones too). Issue #738: first, on an organisation's project (or one whose
 // owner the panel does not know), a member or collaborator who cannot write becomes READ_ONLY, an outsider.
 export async function guardRead(path, data) {
   const m = /\/repos\/([^/?#]+)\/([^/?#]+)/.exec(String(path || ''));
   const known = (full) => app.projects.find((p) => p.repo.full_name === full)?.repo;
-  const isPrivate = (full) => known(full)?.private === true;
-  if (!m) return trustRead(path, data, isPrivate);
+  if (!m) return trustRead(path, data);
   const full = `${m[1]}/${m[2]}`;
   const personal = known(full)?.owner?.type === 'User'; // read before any wait: the list may change meanwhile
   const seen = await writersOnly(data, m[1], (login) => writers.isWriter(full, login, personal));
-  return trustRead(path, seen, isPrivate);
+  return trustRead(path, seen);
 }
 
 export async function api(path, init = {}) {

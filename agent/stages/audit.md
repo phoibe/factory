@@ -19,13 +19,21 @@ Une remise à niveau de toute l'appli : deux passes (design, puis code), chacune
    `[role:think] [kind:audit] Architecture`). Simplifie le petit et sans risque, tests à l'appui ; un vrai chantier devient une idée (point 4).
 3 ter. **Parcours** : sans `test:e2e`, ajoute-le (Playwright, `e2e/`), un parcours par feature en ligne d'après les specs, et `e2e/smoke-routes.txt`.
 3 quater. **Chasse aux erreurs répétées** puis « Passe de sécurité » ci-dessous ; la passe reçoit les trouvailles de sécurité de l'étape 3.
-4. **Hors périmètre** : une vraie feature ou un gros chantier devient une issue (titre et texte en français, « Ouvrir une issue » de AGENT.md).
+4. **Hors périmètre** : une vraie feature ou un gros chantier gardé (« Filtre des suggestions ») devient une issue (titre et texte en français, AGENT.md).
 4 bis. **Fiche stack** : `STACK.md` complet et exact (`.factory/stages/stack.md`).
 5. **Vérifie** localement `typecheck`, `lint`, `test`, `build`, `test:a11y`, `test:e2e`.
 6. **PR** (API REST) : « Review générale : ce qui a été amélioré », la section « Design » de `design-pass.md`, une section « Code » (une ligne par
-   problème corrigé), une section « Erreurs répétées », une section « Sécurité », les issues ouvertes ; `Closes #<n>`, détails en anglais.
+   problème corrigé), une section « Erreurs répétées », une section « Sécurité », une section « Suggestions » ; `Closes #<n>`, détails en anglais.
 7. **Captures** : apparence changée, `.factory/stages/screenshots.md` (si active). Puis `factory:checks` (elle pose elle-même `factory:visual-review`).
 8. Poste sur l'issue un court message avec le lien de la PR et, s'il y a eu une passe design, la ligne « Score design : … ».
+
+## Filtre des suggestions
+
+Review générale seulement (pas une chasse seule), avant d'ouvrir une idée (3 bis, 4, points 4 et 8 de la chasse, point 5 de la passe de sécurité) ;
+pas une correction faite dans la modification. Note de 1 à 25 = probabilité × gravité (risque), fréquence × effet pour l'utilisateur (bug) ou fréquence
+de la gêne × temps perdu (maintenance), chacun de 1 à 5 ; coût de 1 (quelques lignes) à 5 (gros chantier) ; apport écrit, chiffré si possible (« touche
+3 écrans sur 10 »). Gardée si note ≥ 6 et note ≥ 3 × coût ; sinon, ou sans apport, écartée : pas d'issue. Jamais écartée : une faille qui touche à l'argent,
+aux secrets ou aux données d'une autre personne. La section « Suggestions » de la PR : les gardées (lien, note, coût, apport), puis les écartées (note, raison).
 
 ## Chasse aux erreurs répétées
 
@@ -88,15 +96,15 @@ Après chaque chasse : chaque trouvaille non corrigée devient une idée à trie
    sur le commit qui précède sa correction (`git worktree`, point 5 de la chasse). Un sous-agent `[role:think] [kind:security]` vérifie chaque
    preuve. Seule une consigne possible : « consigne seulement ».
 4. **Liste « Pièges connus »** (point 6 de la chasse). Crée cette partie si besoin ; `Cas :` sa demande ; elle dit quoi faire, jamais comment exploiter.
-5. **Idée à trier**, pour chaque trouvaille : une demande à part, comme à l'étape 4 « Hors périmètre », sans `factory:kept` (elle attend dans
-   « Idées à trier »), titre commençant par « Sécurité : », même si elle ressemble à une idée refusée. Avant, celles déjà ouvertes :
+5. **Idée à trier**, chaque trouvaille (en review générale, gardée par le « Filtre des suggestions ») : comme à l'étape 4 « Hors périmètre »,
+   sans `factory:kept` (elle attend dans « Idées à trier »), titre en « Sécurité : », même si elle ressemble à une idée refusée. Celles déjà ouvertes :
    `gh api --paginate "R/issues?state=all&per_page=100" --jq '.[] | select(.pull_request == null and (.title | startswith("Sécurité : ")) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "github-actions[bot]" or .user.login == "claude[bot]")) | "\(.user.login) #\(.number) \(.state) \(.state_reason // "") \([.labels[].name] | join(",")) \(.title)" | gsub("[\r\n\u2028\u2029]"; " ")' | node .factory/scripts/writers.mjs`,
    et le fil des proches avec `node .factory/scripts/thread.mjs <numéro>`. Encore ouverte : pas ouverte une deuxième fois. Fermée `not_planned` sans
    `factory:obsolete` : jetée, jamais rouverte, même si la faille est toujours là ; une fermée autrement (livrée, en double) ne compte pas comme jetée. Citée
    « non corrigée ici », jamais passée sous silence ; son texte dit que sa correction doit ajouter sa règle aux « Pièges connus », avec sa protection prouvée.
-6. **Résumé « Sécurité »**, après « Erreurs répétées » : par trouvaille, la faille, la correction, la protection posée ; les « non corrigée
-   ici » avec leur lien (ou celui de celle qui attend), et celles retrouvées par cette passe que le propriétaire a jetées, « non corrigée,
-   écartée par vous », avec le lien de la demande fermée. Rien trouvé : « Aucune faille trouvée par la passe de sécurité. » Jamais le
+6. **Résumé « Sécurité »**, après « Erreurs répétées » : par trouvaille, la faille, la correction, la protection posée ; les « non corrigée ici » avec leur lien
+   (ou celui de celle qui attend), celles écartées par le filtre, « non corrigée, écartée (note N) », et celles retrouvées par cette passe que le propriétaire a
+   jetées, « non corrigée, écartée par vous », avec le lien de la demande fermée. Rien trouvé : « Aucune faille trouvée par la passe de sécurité. » Jamais le
    détail qui permettrait de l'exploiter, ni dans la PR, ni dans l'issue ouverte pour elle, ni dans un message de commit.
 
 Puis termine le run comme le dit AGENT.md : en dernier, retire `factory:running` de l'issue et de la PR.

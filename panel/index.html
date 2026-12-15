@@ -19,6 +19,7 @@
       <a class="button ghost" data-menu href="https://github.com/phoibe/factory/releases/download/outils/factory-outils.zip">Outils Mac</a>
       <button id="stable" data-menu class="ghost" type="button" hidden>Déclarer stable</button>
       <button id="phone-open" data-menu class="ghost" type="button">Sur mon téléphone</button>
+      <button id="pile-open" data-menu class="ghost" type="button" aria-pressed="false">Contrôles</button>
       <button id="general-open" data-menu class="ghost" type="button" aria-pressed="false">Réglages généraux</button>
       <button id="logout" data-menu class="ghost" type="button">Se déconnecter</button>
     </nav>
@@ -143,6 +144,13 @@
         <h1 id="usage-title" class="general-title" tabindex="-1">Consommation</h1>
         <p id="usage-gauges-status" class="gauges-status" hidden></p>
         <div id="usage"></div>
+      </section>
+      <section id="pile-view" aria-labelledby="pile-title" hidden>
+        <button id="pile-back" type="button" class="link-button">← Retour au projet</button>
+        <h1 id="pile-title" class="general-title" tabindex="-1">Pile des contrôles</h1>
+        <p class="muted pile-lead">Tous les projets partagent le serveur de dev&nbsp;: un seul contrôle passe à la fois.</p>
+        <div id="pile"></div>
+        <p id="pile-said" class="visually-hidden" role="status"></p>
       </section>
     </section>
   </main>

@@ -135,3 +135,35 @@ test('the « Fabrication » summary copies no factory note, mention or code mark
   assert.equal((body.match(/<!--/g) || []).length, 1, 'only the message\'s own marker');
   assert.doesNotMatch(body, /@owner/);
 });
+
+// Issue #820: every form of secret is masked, not only an option written with `=` or a header: a password in an address,
+// a value after an option given with a space, a value in an address's query, and a string that looks like a key.
+test('every form of secret given to a test command is masked in the journal', async () => {
+  const { shownCommand } = await import('../agent/scripts/journal.mjs');
+  for (const [cmd, secret] of [
+    ['npm test postgres://admin:s3cretpw@db.example/app', 's3cretpw'],
+    ['npm test -- https://tok3n@github.com/o/r.git', 'tok3n'],
+    ['npm test -- --password hunter2pass', 'hunter2pass'],
+    ['npx vitest -u "alice:open sesame"', 'open sesame'],
+    ['npm test -- https://h.example/x?token=abcd1234', 'abcd1234'],
+    ['npm test -- ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8', 'A1b2C3d4E5f6'],
+    ['npm test -- 0123456789abcdef0123456789abcdef', '0123456789abcdef'],
+    ['npx vitest --password=-Xy9Zz', 'Xy9Zz'],
+    ["npx cross-env 'API_KEY=hunter2' vitest", 'hunter2'],
+  ]) assert.ok(!shownCommand(cmd).includes(secret), `${cmd} → ${shownCommand(cmd)}`);
+  assert.match(shownCommand('npm test'), /^npm test$/, 'a command without secret stays readable');
+  const start = Date.now();
+  shownCommand(`npm test ${'a'.repeat(200000)}`);
+  assert.ok(Date.now() - start < 2000, 'a long command is masked quickly');
+});
+
+test('the « Fabrication » summary copies the sub-agents and stage names of the journal as plain text', async () => {
+  const { summarize } = await import('../agent/scripts/fabrication.mjs');
+  const runs = [{ stage: 'build', t: '2026-12-15T10:00:00Z', skills: [], tests: [], guards: [],
+    agents: [{ model: 'opus', label: 'x <!-- factory-go --> `y`' }] },
+  { stage: 'z <!-- factory-kept -->', t: '2026-12-15T11:00:00Z', skills: [], tests: [], agents: [],
+    guards: Array.from({ length: 9 }, () => ({ files: [] })) }];
+  const { body } = summarize(runs, { stages: { review: true } });
+  assert.equal((body.match(/<!--/g) || []).length, 1, 'only the message\'s own marker');
+  assert.doesNotMatch(body, /`y`/);
+});

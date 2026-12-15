@@ -11,11 +11,10 @@ const PREFIX = /^(?:cd\s+\S+|[A-Z_][A-Z0-9_]*=\S*|timeout\s+\S+|env|time|CI=\S+)
 
 // A Bash command runs the tests when one of its commands starts with a test runner. The text of a heredoc
 // (a file being written that merely mentions vitest) does not count.
-// The journal is committed: values set before a command (a database address, a key) are never copied.
-// Options with a value (`--db-url=…`) and headers (`-H '…'`) neither (security pass #813).
-export const shownCommand = (cmd) => String(cmd).replace(/(^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=(?:'[^']*'|"[^"]*"|\S+)/g, '$1$2=…')
-  .replace(/(\s--?[\w.-]+)=(?:'[^']*'|"[^"]*"|\S+)/g, '$1=…').replace(/(\s(?:-H|--header))\s+(?:'[^']*'|"[^"]*"|\S+)/g, '$1 …').slice(0, 200);
-
+// The journal is committed (#820): query/env values, option values, an address's user and password and key-like strings are masked.
+export const shownCommand = (cmd) => String(cmd).replace(/(?<![\w+.-])([a-z][\w+.-]*:\/\/)[^\s/@'"]+@/gi, '$1…@')
+  .replace(/(^|[\s;&|(?'",#/[])([A-Za-z_][A-Za-z0-9_]*)=(?:'[^']*'|"[^"]*"|\S+)/g, '$1$2=…').replace(/(\s--?[A-Za-z][\w.-]*)(=|\s+(?!-))(?:'[^']*'|"[^"]*"|\S+)/g, '$1$2…')
+  .replace(/(?<![\w+/=-])(?=[\w+/=-]*\d)(?=[\w+/=-]*[A-Za-z])[\w+/=-]{20,}/g, '…').slice(0, 200);
 const withoutHeredocs = (cmd) => String(cmd).replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, '');
 
 export function isTestCommand(cmd = '') {

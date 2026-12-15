@@ -40,6 +40,12 @@ const ISSUES = [
   // Issue #770: a build past its expected end, in « relecture »: both lines wrap at 320 px, never cut.
   issue(4, 'Recalculer les estimations de temps du tableau', ['factory:feature', 'factory:building', 'factory:running'], { comments: 1 }),
 ];
+// Issue #834: « o/r » holds the machine with PR #3, and waits with its main suite and PR #4 (long titles).
+const turnJob = (name, done) => ({ id: 1, status: 'in_progress', started_at: ago(HOUR), steps: [{ name, status: done ? 'completed' : 'in_progress', conclusion: done ? 'success' : null, started_at: ago(80 * MIN), completed_at: done ? ago(70 * MIN) : null }] });
+const ACTIONS = { 'o/r': {
+  runs: [5, 6, 7].map((id) => ({ id, run_attempt: 1, status: 'in_progress', head_branch: id === 6 ? 'main' : `claude/issue-${id}` })),
+  jobs: { 5: [turnJob('Machine turn (PR #3)', true)], 6: [turnJob('Machine turn (suite complète)')], 7: [turnJob('Machine turn (PR #4)')] },
+} };
 const STUCK = { 3: { sig: 's', since: Date.now() - 80 * MIN, red: true, reason: 'not-started', told: true } };
 // Its label history (opened 5 h ago) and the factory's comment with the agent's phase.
 const EVENTS = [
@@ -123,6 +129,12 @@ export const SCREENS = [
     await page.locator('#contract-box button').waitFor();
   } },
   { name: 'Réglages généraux', files: ['screen-general.mjs'], open: general },
+  // Issue #834: the pile, with a pass holding the machine and two waiting (ACTIONS below).
+  { name: 'Pile des contrôles', files: ['screen-pile.mjs'], open: async (page, url) => {
+    await plus(page, url);
+    await page.getByRole('button', { name: 'Contrôles', exact: true }).click();
+    await page.locator('.pile-row').first().waitFor({ timeout: 30_000 });
+  } },
   { name: 'Consommation', files: ['screen-usage.mjs'], open: async (page, url) => {
     await general(page, url);
     await page.getByRole('button', { name: 'Voir la consommation' }).click();
@@ -162,7 +174,7 @@ async function sweep({ login = false, screens }) {
   const failures = [];
   const options = login ? { token: false } : {
     issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES, 'status.json': STATUS }, usage: USAGE,
-    chatServer: { answer: 'Bien reçu.' }, device: { hasTouch: true, isMobile: true }, stuck: STUCK,
+    chatServer: { answer: 'Bien reçu.' }, actions: ACTIONS, device: { hasTouch: true, isMobile: true }, stuck: STUCK,
     traversal: { entries: [{ issue: 1, mergedAt: '2026-12-01T10:00:00Z', minutes: 754 }] }, // issue #801: the longest line, « 12 h 34 »
   };
   await withPanel({ ...options, viewport: { width: WIDTHS[0], height: 800 } }, async ({ page, url, chatKey }) => {

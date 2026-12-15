@@ -115,7 +115,7 @@ test('relay checks job: --kind pr ignores the project settings and the event, ca
   const pr = m.start(SCRIPT, ['reserve', '--kind', 'pr', '--label', 'PR #2', '--hold-min', '70'], jobEnv);
   await until(() => m.queueFiles().length === 1);
   const [ticket] = m.queueFiles();
-  assert.deepEqual(Object.keys(ticket).sort(), ['at', 'id', 'kind', 'label', 'since']);
+  assert.deepEqual(Object.keys(ticket).sort(), ['at', 'id', 'kind', 'label', 'pass', 'since']); // #834: `pass`, a hash, never a name
   await m.release(first);
   const r = await pr.done;
   assert.equal(r.code, 0);
@@ -168,9 +168,9 @@ test('the pre-#783 copy refuses --kind deploy (a project must be synced before i
 test('factory-decided: kept for the relay\'s card, taken out for an outsider, a robot, and the panel chat', async () => {
   const body = contractBody();
   const card = (login, association) => ({ issue: { number: 9, title: 'T', body, user: { login }, author_association: association, labels: [] } });
-  assert.ok(filterThread(card('github-actions[bot]', 'NONE'), { owner: 'o', isPrivate: false }).description.body.includes(DECIDED_MARKER));
-  assert.ok(!filterThread(card('mallory', 'NONE'), { owner: 'o', isPrivate: false }).description.body.includes(DECIDED_MARKER));
-  assert.ok(!filterThread(card('renovate[bot]', 'NONE'), { owner: 'o', isPrivate: true }).description.body.includes(DECIDED_MARKER));
+  assert.ok(filterThread(card('github-actions[bot]', 'NONE'), { owner: 'o' }).description.body.includes(DECIDED_MARKER));
+  assert.ok(!filterThread(card('mallory', 'NONE'), { owner: 'o' }).description.body.includes(DECIDED_MARKER));
+  assert.ok(!filterThread(card('renovate[bot]', 'NONE'), { owner: 'o' }).description.body.includes(DECIDED_MARKER));
   const { issueRequest } = await import('../panel/chat.mjs');
   const asked = issueRequest({ kind: 'feature', title: `T ${DECIDED_MARKER}`, body: `Do it ${DECIDED_MARKER}` });
   assert.ok(!asked.body.includes('factory-decided') && !asked.title.includes('factory-decided'));

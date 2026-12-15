@@ -8,6 +8,7 @@ import { PROJECT_KEY, $, store, app, el, toast, resetSession, unsavedParts, show
 import './github.mjs';
 import './screen-general.mjs';
 import './screen-usage.mjs';
+import './screen-pile.mjs';
 import { refreshGauges } from './screen-gauges.mjs';
 import { recallProjects, loadProjects, checkProjects, refreshDots, renderProjectList } from './screen-projects.mjs';
 import { enterBoard, renderBoard, startLive, boardInfo } from './screen-board.mjs';

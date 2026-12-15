@@ -132,6 +132,14 @@ _À éviter_ : budget de code, limite de taille, quota
 La remise à niveau de toute l'appli d'un projet, que le propriétaire lance à la main depuis le tableau de bord : une passe design sur tous les écrans, puis une relecture de tout le code, chacune suivie de ses corrections, puis la chasse aux erreurs répétées avec sa passe de sécurité, comme pour une chasse lancée seule.
 _À éviter_ : audit, revue complète
 
+**Note de pertinence** :
+La note de 1 à 25 qu'une review générale donne à chaque suggestion avant qu'elle ne devienne une idée à trier : probabilité × gravité pour un risque, fréquence × effet pour l'utilisateur pour un bug, fréquence de la gêne × temps perdu pour la maintenance, chacun de 1 à 5. Elle va avec un coût de 1 à 5 (de quelques lignes à un gros chantier) et un apport écrit, chiffré quand c'est possible. Une suggestion est gardée si sa note vaut au moins 6 et au moins 3 fois son coût ; sinon, ou sans apport défini, elle est écartée. Une faille qui touche à l'argent, aux secrets ou aux données d'une autre personne n'est jamais écartée ainsi.
+_À éviter_ : score, priorité, criticité
+
+**Suggestion écartée** :
+Une suggestion d'une review générale qui n'atteint pas le seuil de sa note de pertinence : elle ne devient pas une demande, et reste listée avec sa note et sa raison dans le résumé de la review pour que le propriétaire contrôle ce qui a été jeté.
+_À éviter_ : rejet, idée supprimée
+
 **Relecture partie par partie** :
 Pendant une review générale, la relecture de tout le code d'une grande partie de l'appli ; il y en a une par grande partie, faites en même temps, avant la synthèse qui réunit leurs constats.
 _À éviter_ : sous-revue, relecture finale (celle d'avant chaque PR)
@@ -215,6 +223,10 @@ _À éviter_ : verrou, lock, sémaphore
 **Attente de la machine** :
 L'état d'une modification dont le passage de contrôles n'a pas encore commencé parce qu'un autre tient le serveur de dev. Ce n'est ni un contrôle rouge ni une panne passagère, et ce temps ne compte pas dans la durée maximale des contrôles.
 _À éviter_ : file d'attente (qui désigne les demandes en attente d'une place), attente dépassée, timeout
+
+**Pile des contrôles** :
+La vue commune à tous les projets, ouverte depuis le menu général et non depuis un projet, qui montre le passage de contrôles qui tient le serveur de dev puis, dans leur ordre de passage, les modifications et suites de branche en attente de la machine. Le propriétaire y change cet ordre ; un déplacement ne vaut que pour le passage qui attend, ne coupe jamais celui en cours, et tout nouveau venu se range à la fin.
+_À éviter_ : file d'attente (qui désigne les demandes en attente d'une place), onglet Contrôles, priorité permanente
 
 **Suite de branche** :
 Les tests qu'un projet lance lui-même sur une de ses branches (`main`) ou à heure fixe, en dehors de toute modification en cours. Sur le serveur de dev, elle attend son tour : le jour après les modifications qui attendent la machine, la nuit dans l'ordre d'arrivée. Une mise en ligne, un aperçu ou la remise à jour d'un environnement de dev n'en sont pas : ils ne testent rien et n'attendent pas.
@@ -309,7 +321,7 @@ _À éviter_ : petite demande (qui parle de la taille, pas de l'apparence), corr
 ## Projets publics
 
 **Inconnu** :
-Sur un projet public, toute personne qui n'est ni le propriétaire, ni quelqu'un à qui il a donné le droit d'écrire dans le projet, ni un robot de la factory, ni un robot branché. Il peut ouvrir une demande, proposer une modification ou écrire un message, mais rien de ce qu'il écrit ne dirige la factory. Un membre de l'organisation à qui appartient le projet, ou une personne invitée sur le projet, qui n'a que le droit de lire en est un aussi.
+Sur un projet public comme sur un projet privé, toute personne qui n'est ni le propriétaire, ni quelqu'un à qui il a donné le droit d'écrire dans le projet, ni un robot de la factory, ni un robot branché. Il peut ouvrir une demande, proposer une modification ou écrire un message, mais rien de ce qu'il écrit ne dirige la factory. Un membre de l'organisation à qui appartient le projet, ou une personne invitée sur le projet, qui n'a que le droit de lire en est un aussi, comme chaque personne de l'entreprise qui peut voir un projet « interne ».
 _À éviter_ : tiers, contributeur extérieur, étranger
 
 **Message laissé de côté** :

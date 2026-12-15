@@ -27,13 +27,13 @@ export function onlyFactoryFiles(compare) {
 }
 
 // Whether a PR's green checks still stand for its head: same commit, or a head that only adds the factory's own files
-// to it, read in full. In doubt (unreadable, rewritten history), false: the checks run. `readChecked` gives the note.
-export async function stillGreen(gh, pr, log = () => {}) {
+// to it, read in full. In doubt (unreadable, rewritten history), false: the checks run, except errors `keep` rethrows.
+export async function stillGreen(gh, pr, log = () => {}, keep = () => false) {
   const note = readChecked(pr?.body);
   const head = pr?.head?.sha;
   if (!note?.sha || !head) return false;
   if (note.sha === head) return true;
   if (!gh.compareAll) return false;
-  const compare = await gh.compareAll(note.sha, head).catch((e) => { log(`PR #${pr.number}: ${e.message || e}, checks again`); return null; });
+  const compare = await gh.compareAll(note.sha, head).catch((e) => { if (keep(e)) throw e; log(`PR #${pr.number}: ${e.message || e}, checks again`); return null; });
   return onlyFactoryFiles(compare);
 }

@@ -12,7 +12,7 @@ const PANEL = join(ROOT, 'panel');
 const EXTRA = { '/config-core.mjs': 'scripts/lib/config-core.mjs', '/ratelimit.mjs': 'scripts/lib/ratelimit.mjs', '/answer.mjs': 'scripts/lib/answer.mjs', '/waits.mjs': 'scripts/lib/waits.mjs', '/trust.mjs': 'scripts/lib/trust.mjs', '/models.mjs': 'scripts/lib/models.mjs', '/prices.mjs': 'scripts/lib/prices.mjs', '/contract.mjs': 'scripts/lib/contract.mjs', '/catalog.json': 'packs/catalog.json', '/factory.config.json': 'defaults/factory.config.json' };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json' };
 const AGENT = '<!-- factory-agent -->\nRepéré pendant la review générale.';
-const issue = (number, title, labels, body = '') => ({ number, title, state: 'open', labels: labels.map((name) => ({ name })), comments: 0, html_url: `http://x/${number}`, created_at: new Date(Date.now() - 300000).toISOString(), updated_at: new Date().toISOString(), user: { login: 'a' }, body });
+const issue = (number, title, labels, body = '') => ({ number, title, state: 'open', labels: labels.map((name) => ({ name })), comments: 0, html_url: `http://x/${number}`, created_at: new Date(Date.now() - 300000).toISOString(), updated_at: new Date().toISOString(), user: { login: 'a' }, author_association: 'OWNER', body });
 
 export function serve() {
   return createServer(async (req, res) => {

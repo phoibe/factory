@@ -52,18 +52,18 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
   }
   // Issue #792: the heartbeat is the factory's wake.yml; an old project trigger's own schedule decides nothing.
   if (eventName === 'schedule') return { ...base, kind: 'schedule', number: null, labels: [], fromOwner: false };
-  // Issue #557: the request as GitHub sent it with the event, its notes taken out (an outsider's on a public project):
+  // Issue #557: the request as GitHub sent it with the event, its notes taken out (an outsider's, whatever the project):
   // a copy is made from this text, not from one its author could change before the relay reads it.
   const snapshotOf = (issue) => {
     if (!issue || issue.pull_request) return undefined;
-    const seen = p.repository?.private === true ? issue : trustBodies(issue, owner);
+    const seen = trustBodies(issue, owner);
     return { title: String(seen.title ?? ''), body: String(seen.body ?? '') };
   };
   if (eventName === 'issues') {
     return {
       ...base, kind: 'issue', number: p.issue.number, labels: names(p.issue.labels),
-      // An outsider's agent note on a public project is not the agent's (issue #557).
-      fromAgent: ((p.repository?.private === true ? p.issue : trustBodies(p.issue, owner))?.body || '').includes(AGENT_MARKER), fromOwner: isOwnerOrApp(p.sender?.login),
+      // An outsider's agent note is not the agent's (issues #557, #816).
+      fromAgent: (trustBodies(p.issue, owner)?.body || '').includes(AGENT_MARKER), fromOwner: isOwnerOrApp(p.sender?.login),
       // An issue form with labels sends "opened" and "labeled" together: the "labeled" one must not start it twice.
       openedRecently: now - Date.parse(p.issue.created_at || 0) < 60_000, snapshot: snapshotOf(p.issue),
       // An outsider acting on his own request (opened, closed, reopened): see strangerMessage (issue #732).
@@ -385,7 +385,7 @@ export function eventsPart(ctx) {
       const issue = await gh.getIssue(ev.number);
       ev = { ...ev, kind: issue?.pull_request ? 'pr' : 'issue' };
     }
-    // A request opened by an outsider on a public project (issue #557): the owner's word there starts a copy.
+    // A request opened by an outsider (issues #557, #816): the owner's word there starts a copy.
     let outsider = false;
     let liveBody = '';
     if (ev.kind !== 'none' && ev.number) {
@@ -575,9 +575,18 @@ export function eventsPart(ctx) {
         await inPlace({ sleep, log }, `#${n} captures validated`, applyLabels);
         break;
       }
-      case 'merge':
-        await mergePr(n);
+      case 'merge': {
+        // Issue #828: « ok » merges, pinned, only the version its green checks saw (stillGreen); else checks first. The
+        // recette's label goes last: a run stopped half-way is replayed by the tick as this same « ok ».
+        const pr = await gh.getPr(n);
+        const merged = Boolean(pr?.merged || pr?.merged_at);
+        if (!config.stages.checks || !pr || merged || (await stillGreen(gh, pr, log, (e) => isRateLimited(e) || isGitHubDown(e)))) { await mergePr(n, merged ? undefined : pr?.head?.sha); break; }
+        await gh.addLabels(n, [L.checks]);
+        await gh.comment(n, say("Les contrôles automatiques n'ont pas tourné sur la toute dernière version de cette modification : je ne la mets pas en ligne sans eux. Ils repartent maintenant, et la suite reprend dès qu'ils sont verts."));
+        await gh.removeLabel(n, L.acceptance);
+        Object.assign(outputs, { checks: 'true', pr: String(n) });
         break;
+      }
       case 'drop':
         await dropCard(n, ownerLogin);
         break;
