@@ -104,7 +104,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     for (const l of labels) {
       if (i.labels.includes(l)) continue;
       i.labels.push(l);
-      i.events.push({ event: 'labeled', label: { name: l }, created_at: iso() });
+      i.events.push({ event: 'labeled', label: { name: l }, actor: sender(actor), created_at: iso() });
       touch(i);
       emit(actor, eventName(i), { action: 'labeled', label: { name: l }, ...itemPayload(i) });
     }
@@ -113,7 +113,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     const i = get(n);
     if (!i || !i.labels.includes(l)) return;
     i.labels = i.labels.filter((x) => x !== l);
-    i.events.push({ event: 'unlabeled', label: { name: l }, created_at: iso() });
+    i.events.push({ event: 'unlabeled', label: { name: l }, actor: sender(actor), created_at: iso() });
     touch(i);
     emit(actor, eventName(i), { action: 'unlabeled', label: { name: l }, ...itemPayload(i) });
   }
@@ -127,7 +127,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   }
   function openIssue(actor, { title, body = '', labels = [] }) {
     const n = ++num;
-    const i = { number: n, title, body, labels: [...labels], open: true, comments: [], events: [], created_at: iso(), updated_at: iso(),
+    const i = { number: n, title, body, labels: [...labels], open: true, comments: [], created_at: iso(), updated_at: iso(),
+      events: labels.map((l) => ({ event: 'labeled', label: { name: l }, actor: sender(actor), created_at: iso() })),
       user: { login: loginOf(actor) }, author_association: associationOf(actor) };
     items.set(n, i);
     emit(actor, 'issues', { action: 'opened', issue: asIssue(i) });
