@@ -148,8 +148,13 @@ test('every form of secret given to a test command is masked in the journal', as
     ['npm test -- https://h.example/x?token=abcd1234', 'abcd1234'],
     ['npm test -- ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8', 'A1b2C3d4E5f6'],
     ['npm test -- 0123456789abcdef0123456789abcdef', '0123456789abcdef'],
+    ['npx vitest --password=-Xy9Zz', 'Xy9Zz'],
+    ["npx cross-env 'API_KEY=hunter2' vitest", 'hunter2'],
   ]) assert.ok(!shownCommand(cmd).includes(secret), `${cmd} → ${shownCommand(cmd)}`);
   assert.match(shownCommand('npm test'), /^npm test$/, 'a command without secret stays readable');
+  const start = Date.now();
+  shownCommand(`npm test ${'a'.repeat(200000)}`);
+  assert.ok(Date.now() - start < 2000, 'a long command is masked quickly');
 });
 
 test('the « Fabrication » summary copies the sub-agents and stage names of the journal as plain text', async () => {
