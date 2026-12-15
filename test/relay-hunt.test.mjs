@@ -1,6 +1,7 @@
 // Issue #708: every 50 delivered requests, the relay's guard opens a « Chasse aux erreurs répétées » card. Issue #801: the
 // card is an idea to sort; only the owner's « Garder » (factory:kept) starts it, through the real decision path.
 import { test } from 'node:test';
+import { withLabelEvents } from './label-events.mjs';
 import assert from 'node:assert/strict';
 import { createRelay } from '../scripts/relay.mjs';
 import { L, AGENT_MARKER } from '../scripts/lib/labels.mjs';
@@ -39,7 +40,7 @@ function huntWorld({ hunt, issues = [], prs = [], files = STAGE_FILES, hub = nul
       return world.issues.filter((i) => i.open === false && q.get('state') === 'closed' && i.labels.includes(q.get('labels'))).map(asIssue);
     },
     listComments: async () => [],
-    listEvents: async () => [],
+    listEvents: async (n) => withLabelEvents(find(n)?.labels),
     comment: async (n, body) => calls.push(['comment', n, body]),
     addLabels: async (n, ls) => { calls.push(['add', n, ...ls]); const i = find(n); if (i) i.labels.push(...ls); },
     removeLabel: async (n, l) => { calls.push(['remove', n, l]); const i = find(n); if (i) i.labels = i.labels.filter((x) => x !== l); },

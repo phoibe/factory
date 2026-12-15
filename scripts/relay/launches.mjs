@@ -10,7 +10,7 @@ import { waitedFor, mergedWaits, mergedMarker, requestState, WAITS_DONE_MARKER, 
 import { payloadModels } from '../lib/models.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
 import { planLimitOf } from '../../agent/scripts/plan-limit.mjs';
-import { PROJECT_WORKFLOW, prIssue, say, names, linkedIssue, inPlace } from './shared.mjs';
+import { PROJECT_WORKFLOW, prIssue, say, names, linkedIssue, inPlace, labelTrusted } from './shared.mjs';
 
 // The factory's own repository: its instructions for the agent, and the owner's settings on its factory-runners branch.
 export const FACTORY_REPO = 'phoibe/factory';
@@ -531,6 +531,8 @@ export function launchesPart(ctx) {
       if (free <= 0) break;
       const labels = await liveLabels(issue.number);
       if (!labels.includes(L.queued)) continue; // another relay run took it
+      // Issue #817: a card queued by someone who may not move it (one who can only triage) waits for the owner.
+      if (!(await labelTrusted(gh, repo, issue.number, L.queued))) { log(`queue: #${issue.number} was not queued by someone who may move it, left alone`); continue; }
       const resumed = labels.includes(L.resumeQueued);
       // Queued by wakeWaiters once its awaited requests were merged (issue #298), not by an owner's answer.
       const merged = resumed ? mergedWaits((await gh.listComments(issue.number)) || []) : [];
@@ -583,6 +585,8 @@ export function launchesPart(ctx) {
       if (free <= 0) break;
       const labels = await liveLabels(issue.number);
       if (labels.some((l) => SKIP.includes(l))) continue; // another run took it
+      // Issue #817: an idea the agent proposed is picked only when « Garder » came from someone who may move a card.
+      if (String(issue.body || '').includes(AGENT_MARKER) && !(await labelTrusted(gh, repo, issue.number, L.kept))) continue;
       const isBug = labels.includes(L.bug);
       if (!isBug && featureRoom <= 0) continue;
       const grilling = !isBug && config.stages.grilling;

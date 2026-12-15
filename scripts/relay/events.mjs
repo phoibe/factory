@@ -15,7 +15,7 @@ import { stillGreen } from '../lib/mix.mjs';
 import { TICK_PAYLOAD } from '../lib/tick.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
-import { SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, MACHINE_RETRY_MS, OUTAGE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace } from './shared.mjs';
+import { SHOTS_BRANCH, checksTimeoutMs, PROJECT_WORKFLOW, MACHINE_RETRY_MS, OUTAGE_RETRY_MS, branchIssue, prIssue, say, names, linkedIssue, vercelPreview, inPlace, labelTrusted } from './shared.mjs';
 import { CEILING_FILE } from '../lib/engine-size.mjs';
 
 // A deployment status after which no preview will come on that deployment.
@@ -26,6 +26,10 @@ const CLOSED_TOLD = "Cette demande est déjà terminée et en ligne, donc je ne 
 export function eventFromPayload(eventName, p, now = Date.now()) {
   const owner = p.repository?.owner?.login;
   const isOwnerOrApp = (login) => Boolean(login) && (login === owner || login === 'claude[bot]');
+  // Issue #817: who made a label gesture. The owner and the factory's bots are trusted at once; anyone else is asked
+  // (withSenderTrust). A synthetic event (a dispatch, a replay) has no sender and stays as it is.
+  const sender = p.sender?.login;
+  const gesture = sender ? { sender, ...(isOwnerOrApp(sender) || sender === 'github-actions[bot]' ? { senderTrusted: true } : {}) } : {};
   const base = { event: eventName, action: p.action, addedLabel: p.label?.name, removedLabel: p.label?.name, fromAgent: false, text: '' };
   if (eventName === 'workflow_dispatch') {
     const payload = p.inputs?.payload || '';
@@ -68,6 +72,7 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
       openedRecently: now - Date.parse(p.issue.created_at || 0) < 60_000, snapshot: snapshotOf(p.issue),
       // An outsider acting on his own request (opened, closed, reopened): see strangerMessage (issue #732).
       outsiderOwn: !isOwnerOrApp(p.sender?.login) && Boolean(p.issue.user?.login) && p.sender?.login === p.issue.user.login && !trustedAuthor(p.issue, owner),
+      ...gesture,
     };
   }
   if (eventName === 'issue_comment') {
@@ -92,6 +97,7 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
     return {
       ...base, kind: 'pr', number: p.pull_request.number, labels: names(p.pull_request.labels),
       merged: Boolean(p.pull_request.merged), headRef: p.pull_request.head?.ref, open: p.pull_request.state === 'open', fromOwner: isOwnerOrApp(p.sender?.login),
+      ...gesture,
     };
   }
   return { ...base, kind: 'none', number: null, labels: [], fromOwner: false };
@@ -104,7 +110,20 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
 // (only a copy the owner starts is), so it changes nothing a pass would act on. The owner's, the app's or a
 // collaborator's events, and anyone's on someone else's issue, still run the pass.
 export const strangerMessage = (ev) => (['issue_comment', 'pull_request_review'].includes(ev?.event) && !ev.fromOwner && !ev.fromApp)
-  || (ev?.event === 'issues' && ev.outsiderOwn === true);
+  || (ev?.event === 'issues' && ev.outsiderOwn === true)
+  || untrustedGesture(ev);
+
+// Issue #817: a label added or removed by someone who cannot write in the project (one who can only triage, on an
+// organisation's project) moves nothing, like a stranger's message: no relay pass at all.
+export const labelGesture = (ev) => ['issues', 'pull_request'].includes(ev?.event) && ['labeled', 'unlabeled'].includes(ev?.action);
+export const untrustedGesture = (ev) => labelGesture(ev) && ev.senderTrusted === false;
+
+// Asks GitHub whether the sender of a label gesture can write (`isTrusted(login)`, which throws when GitHub is down:
+// the event is then replayed, never trusted by default).
+export async function withSenderTrust(ev, isTrusted) {
+  if (!labelGesture(ev) || !ev.sender || ev.senderTrusted !== undefined) return ev;
+  return { ...ev, senderTrusted: (await isTrusted(ev.sender)) === true };
+}
 
 // Issue #792: a project's own cron (an old trigger the panel has not upgraded yet) decides nothing either: the
 // factory's heartbeat (wake.yml) ticks every project.
@@ -395,6 +414,16 @@ export function eventsPart(ctx) {
       ev = { ...ev, labels: names(live?.labels), closed: live?.state === 'closed', ...(live && ev.kind === 'pr' ? { open: live.state === 'open', merged: live.pull_request?.merged_at || null } : {}) }; // webhook labels can be stale
       ctx.lockFresh = await lockFresh(ev.number, ev.labels);
       ctx.inFlight = await inFlight(null, ev.kind === 'issue' ? ev.number : null);
+    }
+    // Issue #817: at the end of a run, a label that closes the card or starts its build counts only when the last one
+    // who added it may move the card (one who can only triage could add it ahead and let the run's end do the rest).
+    if (ev.number && ev.action === 'unlabeled' && ev.removedLabel === L.running) {
+      for (const l of [L.close, L.autoGo]) {
+        if (ev.labels.includes(l) && !(await labelTrusted(gh, repo, ev.number, l))) {
+          log(`#${ev.number}: ${l} was not added by someone who may move the card, left aside`);
+          ev = { ...ev, labels: ev.labels.filter((x) => x !== l) };
+        }
+      }
     }
     // The agent stopped itself on Claude's plan limit (issue #633): its card is set aside for the pause, nothing else.
     if (ev.number && ev.action === 'unlabeled' && ev.removedLabel === L.running && !ev.labels.includes(L.running) && (await setAsideIfNoted(ev.number))) {
