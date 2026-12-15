@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay } from '../scripts/relay.mjs';
 import { L } from '../scripts/lib/labels.mjs';
+import { markGitHubDown, RateLimited } from '../scripts/lib/ratelimit.mjs';
 
 const MIN = 60_000;
 const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
@@ -96,6 +97,16 @@ test('an acceptance « ok » after a push of the factory files alone still merge
   await make(gh, [], { cfg: checkedCfg }).relay.handle(okOn10);
   assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10 && c[2] === 'abc'));
 });
+
+for (const [kind, err] of [['an outage', () => markGitHubDown(Object.assign(new Error('compare -> 502'), { status: 502 }))], ['the rate limit', () => new RateLimited(120_000)]]) {
+  test(`an acceptance « ok » whose comparison meets ${kind} is kept for the replay, not turned into new checks`, async () => {
+    const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: checkedPr('old') });
+    gh.compareAll = async () => { throw err(); };
+    await assert.rejects(make(gh, [], { cfg: checkedCfg }).relay.handle(okOn10));
+    assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
+    assert.ok((await names(gh, 10)).includes(L.acceptance), 'still waiting for its recette');
+  });
+}
 
 test('a merge that GitHub refuses sends the branch to be updated instead of stranding it', async () => {
   const gh = fakeGh({ issues: [{ number: 1, labels: [L.building] }], prs: prs() });

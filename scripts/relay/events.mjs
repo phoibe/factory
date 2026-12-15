@@ -580,9 +580,9 @@ export function eventsPart(ctx) {
         // recette's label goes last: a run stopped half-way is replayed by the tick as this same « ok ».
         const pr = await gh.getPr(n);
         const merged = Boolean(pr?.merged || pr?.merged_at);
-        if (!config.stages.checks || !pr || merged || (await stillGreen(gh, pr, log))) { await mergePr(n, merged ? undefined : pr?.head?.sha); break; }
+        if (!config.stages.checks || !pr || merged || (await stillGreen(gh, pr, log, (e) => isRateLimited(e) || isGitHubDown(e)))) { await mergePr(n, merged ? undefined : pr?.head?.sha); break; }
         await gh.addLabels(n, [L.checks]);
-        await gh.comment(n, say("Une version plus récente de cette modification est arrivée après les contrôles automatiques : je ne la mets pas en ligne sans les avoir relancés. Ils repartent maintenant ; une fois verts, je vous redemanderai « ok »."));
+        await gh.comment(n, say("Les contrôles automatiques n'ont pas tourné sur la toute dernière version de cette modification : je ne la mets pas en ligne sans eux. Ils repartent maintenant, et la suite reprend dès qu'ils sont verts."));
         await gh.removeLabel(n, L.acceptance);
         Object.assign(outputs, { checks: 'true', pr: String(n) });
         break;
