@@ -1,0 +1,20 @@
+{
+ "id": "20261215-134446-65w57",
+ "title": "Il y a bien 15 idées en attente de tri pour le projet Factory. Je…",
+ "state": "open",
+ "created": "2026-12-15T13:45:02Z",
+ "updated": "2026-12-15T13:45:02Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Il y a bien 15 idées en attente de tri pour le projet Factory. Je veux donc que tu regardes chacune de ces idées en attente de tri et que tu rejettes automatiquement celles qui, selon les critères dont nous avons discuté, ne présentent finalement pas d'intérêt. Je lancerai manuellement celles qui restent si elles me plaisent.",
+   "images": [],
+   "at": "2026-12-15T13:45:02Z"
+  },
+  {
+   "who": "agent",
+   "text": "Je ne peux pas faire ça, pour deux raisons.\n\n- **Je ne peux rien rejeter.** Je peux lire le projet et vous répondre, mais je ne modifie rien et je ne peux pas fermer ni rejeter une demande. Seuls vos clics sur le tableau le font.\n- **Je n'ai pas ce qu'il me faut pour trier.** Je ne vois pas les 15 idées en attente de tri. La liste jointe à votre message ne contient que des demandes déjà ouvertes, et la plupart concernent la sécurité. Je n'ai pas non plus les critères dont vous parlez, car cette conversation ne les contient pas.\n\n➡️ Si vous m'envoyez les titres des idées (ou leur texte) et vos critères en quelques phrases, je vérifie chacune dans le projet. Pour chacune, je vous dirai si elle existe déjà, si elle fait doublon avec une demande ouverte, ou si elle n'a pas d'intérêt selon vos critères. Vous n'aurez plus qu'à rejeter celles que je signale et à lancer les autres.",
+   "at": "2026-12-15T13:45:02Z"
+  }
+ ]
+}
