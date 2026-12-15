@@ -25,6 +25,11 @@
 // writes its mark, then looks at the other's: the job about to cancel marks the run as being cancelled (a locked file,
 // gone with its process) then checks that no job of the run has started; a job that takes the machine marks the run as
 // started then checks that it is not being cancelled, and lets the machine go again if it is.
+// #834: the owner may change the order from the panel (« Pile des contrôles »): it writes turn-order.json on the factory's
+// factory-runners branch, the passes listed by a hash (`passKey`, never a name). A waiting job reads it at most every 30 s
+// (every 2 min without a token), keeps it in the state folder for the others, and serves the listed passes first, in that
+// order; the others follow in arrival order. It only decides who takes the machine next: the holder is never touched.
+// Unreadable, missing or late, the order is the last one read, or none (arrival order): it never stops a pass.
 // Only `node:` modules: this file is copied alone into the projects.
 import { spawn, spawnSync } from 'node:child_process';
 import {
@@ -45,6 +50,11 @@ const DEFAULT_CANCEL_GRACE_MS = 300_000;
 const RECHECK_MS = 60_000;
 const STARTED_KEEP_MS = 3 * 86_400_000;
 const KINDS = new Set(['pr', 'branch', 'deploy']);
+const ORDER_URL = 'https://api.github.com/repos/phoibe/factory/contents/turn-order.json?ref=factory-runners';
+const ORDER_TOKEN_MS = 30_000;
+const ORDER_PLAIN_MS = 120_000;
+const ORDER_MAX = 500;
+export const ORDER_BASE = -1e15;
 
 // ---------- pure parts ----------
 
@@ -65,6 +75,22 @@ export function nextInLine(tickets) {
   const stay = same.filter((t) => t.stays);
   if (stay.length) return stay.reduce((a, b) => (b.at < a.at ? b : a)).id;
   return same.reduce((a, b) => (b.at > a.at ? b : a)).id;
+}
+
+// A pass (one attempt of one run) is known by a hash of its repository, run and attempt: the panel computes the same.
+export function passKey(env) {
+  if (!env?.GITHUB_REPOSITORY || !env.GITHUB_RUN_ID) return null;
+  return createHash('sha256').update(`${String(env.GITHUB_REPOSITORY).toLowerCase()}|${env.GITHUB_RUN_ID}|${env.GITHUB_RUN_ATTEMPT || 1}`).digest('hex').slice(0, 24);
+}
+
+// The tickets with the owner's order applied: a listed pass takes the place of its index, before any arrival; the
+// others keep theirs (behind every listed pass). A newer run of a moved suite is a new pass: it comes after them.
+export function withOrder(tickets, order) {
+  const list = [...(tickets || [])];
+  if (!Array.isArray(order) || !order.length) return list;
+  const index = new Map();
+  order.forEach((k, i) => { if (typeof k === 'string' && !index.has(k)) index.set(k, i); });
+  return list.map((t) => (t.pass && index.has(t.pass) ? { ...t, rank: ORDER_BASE + index.get(t.pass) } : t));
 }
 
 // A suite's key: repository, workflow file and branch (all in GITHUB_WORKFLOW_REF), and job.
@@ -96,6 +122,69 @@ export function newerRun(own, run) {
     && Boolean(own.GITHUB_REF_NAME) && run.head_branch === own.GITHUB_REF_NAME
     && Number.isInteger(run.run_number) && run.run_number > Number(own.GITHUB_RUN_NUMBER)
     && run.status !== 'completed';
+}
+
+// ---------- the owner's order (#834) ----------
+
+const orderList = (v) => (Array.isArray(v) ? v.filter((k) => typeof k === 'string' && /^[0-9a-f]{24}$/.test(k)).slice(0, ORDER_MAX) : []);
+
+// The freshest order kept in the state folder (one file per account: another account's file cannot be replaced).
+function cachedOrder(state) {
+  let best = null;
+  let names = [];
+  try { names = readdirSync(state); } catch { return null; }
+  for (const name of names) {
+    if (!/^order-\d+\.json$/.test(name)) continue;
+    try {
+      const data = JSON.parse(readFileSync(join(state, name), 'utf8'));
+      // A time to come is no reading: it would stop every job from reading GitHub again.
+      if (Number.isFinite(data?.checkedAt) && data.checkedAt <= Date.now() && (!best || data.checkedAt > best.checkedAt)) best = { order: orderList(data.order), etag: data.etag || null, checkedAt: data.checkedAt };
+    } catch { /* unreadable: skipped */ }
+  }
+  return best;
+}
+
+function keepOrder(state, data) {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
+  const tmp = join(state, `.order-${uid}-${process.pid}.json`);
+  try {
+    const fd = openSync(tmp, 'w', 0o644);
+    readable(fd);
+    writeSync(fd, JSON.stringify(data));
+    closeSync(fd);
+    renameSync(tmp, join(state, `order-${uid}.json`));
+  } catch { try { unlinkSync(tmp); } catch { /* none */ } }
+}
+
+let orderMemo = null; // this process's last reading, when the state folder cannot keep it
+
+// The owner's order: the cached one while fresh, else read again from GitHub (the token only goes to api.github.com).
+// Never throws: a failure keeps the last order read.
+export async function readOrder(state, { token = null, url = ORDER_URL, every = token ? ORDER_TOKEN_MS : ORDER_PLAIN_MS, now = Date.now(), fetch: get = fetch } = {}) {
+  const files = cachedOrder(state);
+  const cached = [files, orderMemo].filter(Boolean).sort((a, b) => b.checkedAt - a.checkedAt)[0] || null;
+  if (cached && now - cached.checkedAt < every) return cached.order;
+  let order = cached?.order || [];
+  let etag = cached?.etag || null;
+  try {
+    const plain = { accept: 'application/vnd.github.raw', 'x-github-api-version': '2022-11-28', ...(etag ? { 'if-none-match': etag } : {}) };
+    const toGitHub = String(url).startsWith('https://api.github.com/');
+    const call = (headers) => get(url, { headers, signal: AbortSignal.timeout(5_000) });
+    let res = await call(token && toGitHub ? { ...plain, authorization: `Bearer ${token}` } : plain);
+    // A project's token may be refused on the factory's repository: read again without it.
+    if (token && toGitHub && (res.status === 401 || res.status === 403)) res = await call(plain);
+    if (res.status === 200) {
+      const body = JSON.parse(await res.text());
+      order = orderList(body?.order);
+      etag = res.headers.get('etag') || null;
+    } else if (res.status === 404) {
+      order = [];
+      etag = null;
+    }
+  } catch { /* the last order read stays */ }
+  orderMemo = { order, etag, checkedAt: now };
+  keepOrder(state, orderMemo);
+  return order;
 }
 
 // ---------- the machine ----------
@@ -325,6 +414,7 @@ async function reserve(opts) {
   const poll = Number(process.env.FACTORY_MACHINE_POLL_MS) > 0 ? Number(process.env.FACTORY_MACHINE_POLL_MS) : 3000;
   const grace = Number(process.env.FACTORY_MACHINE_CANCEL_GRACE_MS) > 0 ? Number(process.env.FACTORY_MACHINE_CANCEL_GRACE_MS) : DEFAULT_CANCEL_GRACE_MS;
   const key = kind === 'pr' ? null : suiteKey(process.env);
+  const orderEvery = Number(process.env.FACTORY_MACHINE_ORDER_MS) > 0 ? Number(process.env.FACTORY_MACHINE_ORDER_MS) : 0;
   const p = paths(process.env.FACTORY_MACHINE_LOCK || DEFAULT_LOCK);
 
   let lockFd;
@@ -333,7 +423,7 @@ async function reserve(opts) {
   const id = `${at}-${process.pid}`;
   try {
     lockFd = prepare(p);
-    const data = { id, kind, label: String(opts.label ?? ''), at, since: new Date(at).toISOString() };
+    const data = { id, kind, label: String(opts.label ?? ''), at, since: new Date(at).toISOString(), pass: passKey(process.env) };
     if (key) Object.assign(data, { key, run: String(process.env.GITHUB_RUN_ID || ''), rank: inheritedRank(tickets(p), key, at) });
     ticket = { ...lockedFile(p.queue, id, data), data };
   } catch {
@@ -424,7 +514,9 @@ async function reserve(opts) {
     if (ticket.data.superseded || missing) {
       try { mark(false); line = tickets(p); missing = !line.some((t) => t.id === id); } catch { /* next poll */ }
     }
-    if (!missing && nextInLine(line) === id && !ticket.data.superseded && tryLock(lockFd)) {
+    // The order only matters when two passes or more wait.
+    const order = line.length < 2 ? null : await readOrder(p.state, { token: process.env.GITHUB_TOKEN || null, url: process.env.FACTORY_MACHINE_ORDER_URL || ORDER_URL, ...(orderEvery ? { every: orderEvery } : {}) });
+    if (!missing && nextInLine(withOrder(line, order)) === id && !ticket.data.superseded && tryLock(lockFd)) {
       // Marked first, checked after: a job of this run that is cancelling it sees the mark and does not cancel, or
       // this job sees its mark and lets the machine go (it will be stopped with its run, or tests once it is not).
       const made = markStarted(p, process.env);
@@ -521,7 +613,7 @@ function status() {
   const p = paths(process.env.FACTORY_MACHINE_LOCK || DEFAULT_LOCK);
   const h = holderOf(p);
   // In the order they are served: of the runs of one suite at the same place, the newest first.
-  const rest = tickets(p).sort(byArrival);
+  const rest = withOrder(tickets(p), cachedOrder(p.state)?.order).sort(byArrival);
   const served = [];
   while (rest.length) {
     const next = nextInLine(rest);
