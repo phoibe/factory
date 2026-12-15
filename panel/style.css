@@ -24,6 +24,9 @@ a { color: var(--accent); }
 .brand svg { width: 22px; height: 22px; color: var(--text); }
 [hidden] { display: none !important; } /* a hidden button, link or select never shows, whatever its own display */
 nav { display: flex; gap: 8px; align-items: center; min-width: 0; }
+/* Issue #834: six buttons on a computer (« Contrôles » added): a little tighter, so the logo, the gauges and the
+   buttons keep one row from 1200 px with the project list. */
+@media (min-width: 601px) { nav { gap: 4px; } nav > button, nav > .button { padding-inline: 8px; } }
 main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px; }
 h1 { font-size: 1.75rem; margin: 0 0 4px; }
 h2 { font-size: 1.125rem; margin: 0 0 8px; }
