@@ -198,7 +198,7 @@ test("a private project's outsider is left aside too (issue #816)", () => {
   assert.ok(res.out.includes(LEFT_ASIDE));
 });
 
-test('a project whose visibility is unknown is sorted as public', () => {
+test('a project whose visibility is unknown sorts its outsiders too', () => {
   const { gh } = fakeGh({ ...plain, 'repos/o/r': {}, [C(1)]: [msg(1, 'mallory', 'NONE', SECRET)], [C(2)]: [] });
   const res = main(['5', '--repo', 'o/r'], { gh });
   assert.ok(!leaks(res.out));

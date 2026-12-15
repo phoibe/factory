@@ -247,15 +247,14 @@ test("the panel's three GitHub readers clean every answer, and no other read of 
 });
 
 test("through the panel's rule the owner's and the agent's notes keep working on a public project, an outsider's do not", () => {
-  const isPrivate = () => false;
   const idea = { number: 5, title: 'Idée', labels: ['factory:feature'], user: { login: 'claude[bot]' }, author_association: 'NONE', body: `Idée\n${AGENT_MARKER}` };
   const next = Date.now() + 3600_000;
   const card = { number: 6, title: 'Carte', labels: ['factory:relaunch'], user: { login: 'o' }, author_association: 'OWNER', body: `Carte\n\n<!-- factory-relaunch {"stage":"build","next":${next}} -->` };
-  const [i, c] = trustRead('/repos/o/r/issues?state=open', [idea, card], isPrivate);
+  const [i, c] = trustRead('/repos/o/r/issues?state=open', [idea, card]);
   assert.equal(ideaItems([i]).length, 1);
   assert.match(relaunchLine(panelReadRelaunch(c.body)), /^Relance prévue à /);
   const alice = { user: { login: 'alice' }, author_association: 'NONE' };
-  const [i2, c2] = trustRead('/repos/o/r/issues?state=open', [{ ...idea, ...alice }, { ...card, ...alice }], isPrivate);
+  const [i2, c2] = trustRead('/repos/o/r/issues?state=open', [{ ...idea, ...alice }, { ...card, ...alice }]);
   assert.equal(ideaItems([i2]).length, 0);
   assert.equal(relaunchLine(panelReadRelaunch(c2.body)), null);
 });

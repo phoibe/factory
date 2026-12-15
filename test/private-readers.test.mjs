@@ -63,6 +63,7 @@ for (const [name, project] of PROJECTS) {
       if (path === '/repos/acme/app') return ok(project);
       const perm = /\/collaborators\/([^/]+)\/permission$/.exec(path);
       if (perm) return RIGHTS[perm[1]] ? ok(RIGHTS[perm[1]]) : { ok: false, status: 404, json: async () => ({}), text: async () => '', headers: new Map() };
+      if (init.method && init.method !== 'GET') return ok({});
       if (path === '/repos/acme/app/issues/5') return ok(issueBy('reader', 'MEMBER'));
       throw new Error(`unexpected ${path}`);
     };
@@ -70,6 +71,8 @@ for (const [name, project] of PROJECTS) {
     const read = await gh.getIssue(5);
     assert.equal(read.untrusted, true);
     assert.ok(!read.body.includes('factory-agent'));
+    await gh.updateIssue(5, { body: 'x\n\n<!-- factory-relaunch {} -->' });
+    assert.deepEqual(calls.filter((c) => c.method !== 'GET'), []);
   });
 
   test(`${name} project: the webhook does not take an outsider's agent note for the agent's`, () => {
