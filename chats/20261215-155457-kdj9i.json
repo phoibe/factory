@@ -1,0 +1,32 @@
+{
+ "id": "20261215-155457-kdj9i",
+ "title": "J'ai actuellement deux cartes de la Factory qui sont à l'étape…",
+ "state": "open",
+ "created": "2026-12-15T15:55:26Z",
+ "updated": "2026-12-15T15:55:26Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "J'ai actuellement deux cartes de la Factory qui sont à l'étape contrôle. Pourtant, le nouveau panneau contrôle dit qu'il n'y en a zéro.",
+   "images": [
+    "attachments/chat/1797350091602-pd500v.jpg",
+    "attachments/chat/1797350093787-21j5ti.jpg"
+   ],
+   "at": "2026-12-15T15:55:26Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, ce que vous voyez est anormal. Le panneau devrait montrer ces deux contrôles, et il ne le fait pas. Je n'ai pas pu en trouver la cause exacte, car je ne peux pas voir l'état réel de vos contrôles, seulement le code.\n\nVoici ce que je lis dans le code :\n- Le panneau ne compte un contrôle que s'il est passé par l'étape où il demande la machine du serveur de dev. Un contrôle qui tourne sans être passé par cette étape est invisible pour lui.\n- Votre écran affiche « Aucun contrôle en cours » et non « le serveur de dev ne fait pas de contrôles ». Le panneau pense donc que le projet utilise bien le serveur, mais il ne trouve aucun contrôle à y rattacher.\n- Les deux cartes (#844 et #840) sont bien à l'étape 5/6 « Contrôles automatiques en cours ». Pour le panneau, elles n'existent pas.\n\nTrois explications possibles :\n- Ces deux contrôles tournent sur les machines de GitHub et non sur le serveur de dev. Le panneau ne les compte alors pas, mais l'écran devrait dire autre chose.\n- Le panneau n'arrive pas à relire correctement l'état du serveur de dev.\n- Les contrôles sont d'un autre type que ceux que le panneau sait reconnaître.\n\nCe diagnostic vient de ma lecture du code. Aucun test ne couvre ce cas précis, d'après ce que j'ai vu.\n\n➡️ Relisez la carte ci-dessous et cliquez si vous êtes d'accord.",
+   "at": "2026-12-15T15:55:26Z",
+   "proposals": [
+    {
+     "id": "f6625499-0",
+     "kind": "bug",
+     "title": "Pile des contrôles : affiche « aucun contrôle » alors que des cartes sont à l'étape Contrôles",
+     "body": "Le propriétaire a deux cartes de la Factory à l'étape « Contrôles automatiques en cours » (étape 5/6) : la modification #844 (demande #842) et la modification #840 (demande #817). La page « Pile des contrôles » affiche pourtant « Aucun contrôle en cours » et « À suivre 0 ».\n\nCe qui a été trouvé : la page ne liste que les contrôles qui ont franchi l'étape où ils demandent la machine du serveur de dev. Un contrôle qui tourne sans passer par cette étape est invisible. L'écran dit « Aucun contrôle en cours », pas « le serveur de dev ne fait pas de contrôles ». La page considère donc le projet comme servi par le serveur de dev, mais ne trouve aucun contrôle à y rattacher.\n\nComportement attendu : tout contrôle visible à l'étape Contrôles sur le tableau doit apparaître dans la pile, soit comme « En cours », soit dans « À suivre ». Sinon, la page doit dire clairement pourquoi il n'est pas listé.\nLa cause exacte reste à confirmer : contrôles lancés sur les machines GitHub, état du serveur illisible, ou type de contrôle non reconnu.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
