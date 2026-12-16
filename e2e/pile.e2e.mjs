@@ -152,7 +152,8 @@ test('une demande à l\'étape Contrôles hors de la pile est montrée avec la r
     await page.getByRole('heading', { name: /Hors de la pile/ }).waitFor({ timeout: 30_000 });
     const off = await page.locator('.pile-off-row').allTextContents();
     assert.equal(off.length, 3);
-    assert.match(off[0], /Pas encore arrivée.*Atlas Nord.*#631.*pas encore dans la file/);
+    // Issue #852: Atlas Nord's #629 holds the machine, so its #631 waits for the project's one runner: said so.
+    assert.match(off[0], /Pas encore arrivée.*Atlas Nord.*#631.*attend la fin des contrôles de #629/);
     assert.match(off[1], /En correction.*Atlas Nord.*#632.*l'agent la corrige/);
     assert.match(off[2], /Version publique.*pub.*#844.*machines GitHub/);
     // The pile itself is unchanged.

@@ -66,13 +66,20 @@ export function moveKey(keys, from, to) {
 }
 
 // Issue #845: the PRs in the board's « Contrôles » column that the pile does not hold, and why: the agent fixes them,
-// their project's checks run on GitHub's machines (public, or set so: they never wait), or they are not in line yet.
-// `cards`: { full, project, number, title, labels, onQueue }; `entries`: the passes read from the runs.
+// their project's checks run on GitHub's machines, they wait behind `by`, a pass of their own project (issue #852: its
+// one code runner is taken, so they reach the line only after it), or they are not in line yet.
 export function offPile(cards, entries) {
-  const inPile = new Set((Array.isArray(entries) ? entries : []).filter((e) => e.kind === 'pr').map((e) => `${e.full}#${e.pr}`));
+  const list = Array.isArray(entries) ? entries : [];
+  const inPile = new Set(list.filter((e) => e.kind === 'pr').map((e) => `${e.full}#${e.pr}`));
   return (Array.isArray(cards) ? cards : []).filter((c) => columnFor(c.labels) === 'checks' && !inPile.has(`${c.full}#${c.number}`))
-    .map((c) => ({ ...c, why: c.labels.includes('factory:fixing') ? 'fixing' : c.onQueue ? 'starting' : 'github' }))
-    .sort((a, b) => a.project.localeCompare(b.project) || a.number - b.number);
+    .map((c) => {
+      const by = c.onQueue && (list.find((e) => e.full === c.full && e.state === 'holding') || list.find((e) => e.full === c.full));
+      return { ...c, by, why: c.labels.includes('factory:fixing') ? 'fixing' : by ? 'behind' : c.onQueue ? 'starting' : 'github' };
+    }).sort((a, b) => a.project.localeCompare(b.project) || a.number - b.number);
 }
+// Issue #852: a pass that holds the machine for an hour is no ordinary pass: the page says so.
+export const holderLate = (holder, now) => Boolean(holder) && now - holder.since >= 60 * MIN;
 const REASONS = { github: 'sur les machines GitHub, sans attendre', starting: 'se prépare, pas encore dans la file', fixing: "l'agent la corrige, ses contrôles repartiront ensuite" };
-export const offPileReason = (why) => REASONS[why] || REASONS.starting;
+export const offPileReason = (why, by) => (why === 'behind' && by
+  ? `attend la fin ${by.kind === 'pr' ? `des contrôles de #${by.pr}` : `de la suite de ${by.branch || 'branche'}`} : une seule machine pour ce projet`
+  : REASONS[why] || REASONS.starting);
