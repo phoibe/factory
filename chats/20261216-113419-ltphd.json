@@ -23,7 +23,8 @@
      "kind": "bug",
      "title": "Pile des contrôles : demandes bloquées « se prépare, pas encore dans la file » sans issue",
      "body": "Le propriétaire écrit : « La pile de contrôle ne semble pas fonctionner. Les demandes en attente sont toujours marquées comme non prêtes, rien ne peut donc être géré. »\n\nCe que montre sa capture : un contrôle tient la machine depuis 23 min (pulsarwheel #389, mise à jour des verrous). La section « À suivre » est vide. Deux demandes (pulsarwheel #477 et #694) sont à l'étape Contrôles mais listées « Hors de la pile » avec « se prépare, pas encore dans la file ». Elles ne peuvent donc pas être réordonnées.\n\nCe que j'ai lu dans le code : le message « se prépare » s'affiche quand le projet a des contrôles en file côté serveur mais que la demande n'a pas de passage visible dans les exécutions. Rien ne distingue une attente normale de quelques minutes d'un blocage (par exemple un contrôle trop long qui tient la machine). Cause exacte non confirmée.\n\nÀ faire : trouver pourquoi #477 et #694 n'entrent pas dans la file pendant que #389 tient la machine. Faire aussi en sorte que l'écran signale un contrôle en cours depuis trop longtemps, ou une demande qui reste « se prépare » trop longtemps, au lieu de laisser le propriétaire sans action possible.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/852"
     }
    ]
   }
