@@ -24,3 +24,5 @@
 {"t":"2026-12-16T11:56:31.256Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test … e2e/phone-widths.e2e.mjs 2>&1 | grep -E … ; grep -n … e2e/pile.e2e.mjs | head","ok":true,"id":"toolu_01CAuLxXNkM3GaZ34R4hKaPr"}
 {"t":"2026-12-16T12:00:09.551Z","kind":"test","cmd":"timeout 580 npm test 2>&1 | grep -E … | head","ok":true,"id":"toolu_01KSNp82W1bDEJCeX1fwCfZQ"}
 {"t":"2026-12-16T12:01:15.011Z","kind":"test","cmd":"sed -i … panel/pile.mjs && grep -n … panel/pile.mjs && cat >> e2e/pile.e2e.mjs <<'EOF'\n\n// Issue #852: a pass that holds the machine for an hour is flagged, with the run on GitHub, and fits a phone's ","ok":true,"id":"toolu_01UjtGdLr91kxWDwc7CP89bM"}
+{"t":"2026-12-16T12:04:56.457Z","kind":"test","cmd":"git add panel/pile.mjs e2e/pile.e2e.mjs .factory/journal && git commit -q -m … && git fetch -q … main && git merge -q --no-edit … 2>&1 | tail -2; git log -1 --format=… git diff origin/main...HEAD --st","ok":true,"id":"toolu_01Xsg7PYXD9PTMh8SzndZWYR"}
+{"t":"2026-12-16T12:05:30.622Z","kind":"shots","step":"publish","id":"toolu_01TNdqtZbrffH68LEAvz6RPe"}
