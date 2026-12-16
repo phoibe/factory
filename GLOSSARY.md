@@ -510,6 +510,10 @@ _À éviter_ : layout, gabarit, template
 Le document de design qu'un projet copie sur un autre projet du propriétaire, le projet de référence : thème et mises en page à l'identique, au cadrage ou sur sa demande. Le projet suit ensuite les mises en page de la référence sans jamais les modifier avec les siennes. La copie ne reste pas liée à l'original : elle n'est recopiée que sur sa demande.
 _À éviter_ : design hérité, design partagé
 
+**Maquette** :
+Une image jetable de l'écran tel qu'il serait après une demande, montrée au propriétaire dans la demande avant toute construction, en thème clair et sombre, sur ordinateur et téléphone. Chaque nouvel écran, refonte ou nouveau bloc important a la sienne ; une petite retouche n'en a pas. Quand il y a un vrai choix de présentation, deux ou trois variantes sont proposées, avec celle que l'agent recommande. La réponse du propriétaire (« 1 », « ok ») vaut accord et lance la construction ; tant qu'il n'a pas répondu, rien n'est construit.
+_À éviter_ : prototype, mockup, wireframe, aperçu
+
 ## Discussion avec l'agent
 
 **Jeton de lecture** :
