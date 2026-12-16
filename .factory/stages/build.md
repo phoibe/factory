@@ -32,7 +32,7 @@ La spec est validée (dernier commentaire `<!-- factory-spec -->`) ou partie seu
    **Spec rangée** : `node .factory/scripts/specs.mjs save <n>` (relis le fichier, retire seulement les phrases de conversation,
    puis `node .factory/scripts/specs.mjs index`) ; pour chaque spec rangée qu'elle modifie : `specs.mjs modified <ancienne> <n>`.
    **Journal des changements** : « Entrée du CHANGELOG » de AGENT.md. Un nouvel écran principal sans connexion va dans
-   `e2e/smoke-routes.txt` (un chemin par ligne), que la factory ouvre sur la preview puis en ligne.
+   `e2e/smoke-routes.txt` (un chemin par ligne), que la factory ouvre sur la preview puis en ligne. L'écran suit la maquette choisie.
 7. **Vérifie** localement `npm run typecheck`, `lint`, `test`, `build`, et `test:e2e` s'il existe (skill `verification-before-completion`) : jamais de rouge.
 8. **PR** (API REST) : résumé en français pour le propriétaire (ce qui change pour lui, la phrase du glossaire ou des décisions),
    `Closes #<n>`, partie technique en anglais avec la section `Code review` décrite dans `code-review.md`. Rien ne change à l'écran
