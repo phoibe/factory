@@ -1,0 +1,8 @@
+{"t":"2026-12-16T08:49:14.135Z","kind":"run","stage":"build","issue":848,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-16T08:49:50.873Z","kind":"skill","name":"test-driven-development","id":"toolu_01Ty3eYPR9pBp3VKpus68i5b"}
+{"t":"2026-12-16T08:49:56.851Z","kind":"test","cmd":"git stash && cat > test/mockup-before-build.test.mjs <<'EOF'\n// Issue #848: a real screen change (new screen, redesign, new important block) always shows its mockup during the\n// questions, and the bu","ok":false,"id":"toolu_01Pq45LwCzmFLew5oEFTmgzA"}
+{"t":"2026-12-16T08:52:59.597Z","kind":"test","cmd":"git stash pop && node --test … 2>&1 | grep -E … && npm test 2>&1 | grep -E … | head","ok":false,"id":"toolu_01BkRF5bV2oNFCyyk8d8TqLA"}
+{"t":"2026-12-16T08:56:01.321Z","kind":"test","cmd":"git stash -q … npm test 2>&1 | grep -E …; git stash pop -q; node scripts/engine-size.mjs --base … awk 'length>160{print FILENAME\": \"length}' agent/stages/grilling.md agent/stages/build.md","ok":false,"id":"toolu_01RQMyzwXWnugSQQxgtJ6TrH"}
+{"t":"2026-12-16T08:56:33.098Z","kind":"test","cmd":"sed -i …\"'\"'écran suit la maquette choisie./' agent/stages/build.md && sed -i … test/mockup-before-build.test.mjs && python3 -c … ; wc -l … agent/stages/*.md | tail -1; node scripts/engine-size.mjs --","ok":false,"id":"toolu_015BWG2ch29YoGUmmt3Kc1Gy"}
+{"t":"2026-12-16T09:06:35.964Z","kind":"test","cmd":"sed -i … test/mockup-before-build.test.mjs && npm test 2>&1 | grep -E …","ok":true,"id":"toolu_01DMBrKiQhCGJNs1QyMCKjUT"}
+{"t":"2026-12-16T09:06:42.506Z","kind":"skill","name":"requesting-code-review","id":"toolu_01A3CtGHjPW4xyTFzCSe2S8v"}
