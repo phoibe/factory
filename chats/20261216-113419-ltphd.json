@@ -1,0 +1,31 @@
+{
+ "id": "20261216-113419-ltphd",
+ "title": "La pile de contrôle ne semble pas fonctionner. Les demandes en…",
+ "state": "open",
+ "created": "2026-12-16T11:34:59Z",
+ "updated": "2026-12-16T11:34:59Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "La pile de contrôle ne semble pas fonctionner. Les demandes en attente sont toujours marquées comme non prêtes, rien ne peut donc être géré",
+   "images": [
+    "attachments/chat/1797420856454-kaxj96.jpg"
+   ],
+   "at": "2026-12-16T11:34:59Z"
+  },
+  {
+   "who": "agent",
+   "text": "Je n'ai pas pu confirmer la cause exacte. Voici ce que montre votre capture.\n\n- **Un contrôle tourne depuis 23 minutes.** C'est la mise à jour des verrous de pulsarwheel (#389). Il tient seul la machine, car un seul contrôle passe à la fois.\n- **La file d'attente est vide.** Les deux demandes #477 et #694 sont bien à l'étape « Contrôles ». Mais l'écran ne les voit pas encore dans la file, donc il les range « hors de la pile » avec le message « se prépare, pas encore dans la file ». Tant qu'elles n'y sont pas, vous ne pouvez pas changer leur ordre.\n- **Ce message ne dit pas que quelque chose est cassé.** Il apparaît dès qu'une demande attend un contrôle qui n'a pas encore démarré. C'est normal quelques minutes. Au bout d'une heure, ça ne l'est plus.\n\nMon hypothèse est que le contrôle de #389 bloque tout. Si c'est le cas, les deux autres ne démarrent pas, donc ne rejoignent jamais la file. 23 minutes, c'est long pour un simple contrôle de verrous. Cette hypothèse vient seulement du code et de votre capture. Je n'ai aucun moyen de voir l'état réel de la machine d'ici.\n\n⚠️ Si #389 reste « En cours » bien plus longtemps, il est probablement coincé. Il faudrait alors le relancer ou l'arrêter pour débloquer les deux autres.\n\nCe que je ne sais pas, c'est si l'écran est trompeur ou si le contrôle est vraiment bloqué. Dans les deux cas, l'écran devrait vous dire pourquoi rien ne bouge. Je vous propose donc une fiche.\n\n\n\n➡️ Relisez la carte et cliquez sur « Créer cette demande » si elle vous convient. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-12-16T11:34:59Z",
+   "proposals": [
+    {
+     "id": "1a44352d-0",
+     "kind": "bug",
+     "title": "Pile des contrôles : demandes bloquées « se prépare, pas encore dans la file » sans issue",
+     "body": "Le propriétaire écrit : « La pile de contrôle ne semble pas fonctionner. Les demandes en attente sont toujours marquées comme non prêtes, rien ne peut donc être géré. »\n\nCe que montre sa capture : un contrôle tient la machine depuis 23 min (pulsarwheel #389, mise à jour des verrous). La section « À suivre » est vide. Deux demandes (pulsarwheel #477 et #694) sont à l'étape Contrôles mais listées « Hors de la pile » avec « se prépare, pas encore dans la file ». Elles ne peuvent donc pas être réordonnées.\n\nCe que j'ai lu dans le code : le message « se prépare » s'affiche quand le projet a des contrôles en file côté serveur mais que la demande n'a pas de passage visible dans les exécutions. Rien ne distingue une attente normale de quelques minutes d'un blocage (par exemple un contrôle trop long qui tient la machine). Cause exacte non confirmée.\n\nÀ faire : trouver pourquoi #477 et #694 n'entrent pas dans la file pendant que #389 tient la machine. Faire aussi en sorte que l'écran signale un contrôle en cours depuis trop longtemps, ou une demande qui reste « se prépare » trop longtemps, au lieu de laisser le propriétaire sans action possible.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
