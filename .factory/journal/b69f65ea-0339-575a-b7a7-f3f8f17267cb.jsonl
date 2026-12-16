@@ -6,3 +6,7 @@
 {"t":"2026-12-16T08:56:33.098Z","kind":"test","cmd":"sed -i …\"'\"'écran suit la maquette choisie./' agent/stages/build.md && sed -i … test/mockup-before-build.test.mjs && python3 -c … ; wc -l … agent/stages/*.md | tail -1; node scripts/engine-size.mjs --","ok":false,"id":"toolu_015BWG2ch29YoGUmmt3Kc1Gy"}
 {"t":"2026-12-16T09:06:35.964Z","kind":"test","cmd":"sed -i … test/mockup-before-build.test.mjs && npm test 2>&1 | grep -E …","ok":true,"id":"toolu_01DMBrKiQhCGJNs1QyMCKjUT"}
 {"t":"2026-12-16T09:06:42.506Z","kind":"skill","name":"requesting-code-review","id":"toolu_01A3CtGHjPW4xyTFzCSe2S8v"}
+{"t":"2026-12-16T09:06:53.063Z","kind":"agent","model":"opus","effort":null,"role":"think","task":"final-review","label":"Relecture finale","id":"toolu_01DNMy2k3yKsCTkVX3WwBPn5"}
+{"t":"2026-12-16T09:07:08.479Z","kind":"test","cmd":"cat test/question-modes.test.mjs | sed -n … node --test … test/agent-level-instructions.test.mjs test/instructions-size.test.mjs test/agent-decided.test.mjs test/shots-local.test.mjs test/mockup-befor","ok":true,"id":"toolu_01Dy62RUJJip4wJBUwxkBwQW"}
+{"t":"2026-12-16T09:08:18.054Z","kind":"test","cmd":"node --test … test/agent-level-instructions.test.mjs test/instructions-size.test.mjs test/question-modes.test.mjs test/sync.test.mjs 2>&1 | grep -E …","ok":true,"id":"toolu_01VAyWMkBeXDY748v31R2KsS"}
+{"t":"2026-12-16T09:08:20.812Z","kind":"test","cmd":"git fetch -q … main && git merge -q … 2>&1; timeout 1500 npm test > ….txt 2>&1; grep -E … ….txt","ok":true,"id":"toolu_01RvUzdoUgANxFjNwc3e8DTs"}

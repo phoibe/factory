@@ -13,7 +13,7 @@ test('a real screen change always has its mockup, even when the request is other
   assert.match(step, /Avec critique design/);
   assert.match(step, /toujours/);
   assert.match(step, /jamais une retouche ni un bug/);
-  assert.match(grilling, /aucune question \(sauf la maquette/);
+  assert.match(grilling, /sauf un vrai changement d'écran : sa maquette seule \(3 bis\) est une série, qui attend sa réponse/);
   assert.doesNotMatch(grilling, /Écran nouveau ou très visuel/);
 });
 

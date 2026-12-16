@@ -20,10 +20,10 @@ d'explorer en une ligne (« Répondez « explorons » pour en parler plus longue
   et jamais à valider (même avec « validation de chaque spec », même sensible), puis `factory:spec-review` et `factory:auto-go`.
 - un sujet purement technique (rien ne change pour l'utilisateur) qui dit déjà quoi faire : passe à `.factory/stages/spec.md`.
 
-**Mode Préciser** (par défaut) : une seule série de 3 questions au plus, seulement si la demande est ambiguë, chacune avec ta
-recommandation (➡️). Demande claire : aucune question (sauf la maquette, 3 bis), directement `.factory/stages/spec.md` dans ce run (spec
-courte). Après ses réponses : la spec courte, sans nouvelle question. Une demande sensible (critères de `spec.md`) part aussi sans
-validation : ses questions portent sur ce qui la rend sensible, et tu proposes d'explorer en une ligne.
+**Mode Préciser** (par défaut) : une seule série de 3 questions au plus, seulement si la demande est ambiguë, chacune avec ta recommandation (➡️).
+Demande claire : aucune question, directement `.factory/stages/spec.md` (spec courte), sauf un vrai changement d'écran : sa maquette seule (3 bis) est
+une série, qui attend sa réponse. Après ses réponses : la spec courte, sans nouvelle question. Une demande sensible (critères de `spec.md`) part aussi
+sans validation : ses questions portent sur ce qui la rend sensible, et tu proposes d'explorer en une ligne.
 
 **Mode Explorer** : des séries de questions numérotées, 8 questions au plus par série, chacune avec ta recommandation (➡️), autant de
 séries qu'il faut jusqu'à ce qu'aucune décision ne reste ouverte ; puis un résumé (la spec de `spec.md`) qui attend son « go ».
@@ -42,6 +42,6 @@ séries qu'il faut jusqu'à ce qu'aucune décision ne reste ouverte ; puis un r�
 3 ter. **Seulement les vraies questions** : celles où tu hésites vraiment, ou où un « non » est plausible. Les évidences ne se posent
    pas : rappelle-les en une ligne (« Je décide aussi pour vous : … ») et reprends-les dans « Ce que j'ai décidé pour vous » de la spec.
 4. Publie la série : questions numérotées, chacune formulée pour qu'un « oui » accepte ta recommandation (➡️), puis « Répondez par
-   numéro (ex. « 1 oui, 2 non : … »), ou « oui à tout ». », juste avant la signature `<!-- factory-round -->`. 5. Garde `factory:grilling`.
+   numéro (ex. « 1 oui, 2 non : … »), ou « oui à tout ». », avant la signature la ligne `<!-- factory-round -->`. 5. Garde `factory:grilling`.
 
 Frontière vide : `.factory/stages/spec.md` dans ce même run (avec `grill-with-docs`, d'abord la PR de documents de `.factory/stages/docs.md`).
