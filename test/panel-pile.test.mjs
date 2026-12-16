@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { passKeyOf, pileTurn, buildPile, moveKey, kindLabel, sinceText, waitingText, pileTitle, offPile, offPileReason } from '../panel/pile.mjs';
+import { passKeyOf, pileTurn, buildPile, moveKey, kindLabel, sinceText, waitingText, pileTitle, offPile, offPileReason, holderLate } from '../panel/pile.mjs';
 import { passKey } from '../agent/scripts/machine-turn.mjs';
 
 const T0 = Date.parse('2026-12-15T10:00:00Z');
@@ -74,12 +74,39 @@ test('a PR at the checks step that is not in the pile is listed with the reason'
     { full: 'o/served', project: 'served', number: 6, title: 'Bloquée : pas dans la colonne', labels: [...C, 'factory:blocked'], onQueue: true },
     { full: 'o/public', project: 'public', number: 9, title: 'Sur GitHub', labels: C, onQueue: false },
     { full: 'o/public', project: 'public', number: 2, title: 'Aussi sur GitHub', labels: C, onQueue: false },
+    { full: 'o/quiet', project: 'quiet', number: 8, title: 'Pas encore arrivée, projet sans contrôle en cours', labels: C, onQueue: true },
   ];
   assert.deepEqual(offPile(cards, entries).map((c) => [c.full, c.number, c.why]), [
-    ['o/public', 2, 'github'], ['o/public', 9, 'github'], ['o/served', 4, 'starting'], ['o/served', 5, 'fixing'],
+    ['o/public', 2, 'github'], ['o/public', 9, 'github'], ['o/quiet', 8, 'starting'], ['o/served', 4, 'behind'], ['o/served', 5, 'fixing'],
   ]);
   assert.match(offPileReason('github'), /machines GitHub/);
   assert.match(offPileReason('starting'), /pas encore/);
   assert.match(offPileReason('fixing'), /corrige/);
   assert.deepEqual(offPile(null, entries), []);
+});
+
+// Issue #852: a project has one code runner on the dev server. While its pass holds the machine, the project's other
+// PRs at the checks step wait at GitHub for that runner: they never reach the line, and the pile said « se prépare »
+// with nothing to do. They are now said to wait for the project's pass, and a pass that lasts an hour is flagged.
+test('a PR waiting behind a pass of its own project says which one, not « se prépare »', () => {
+  const C = ['factory:checks'];
+  const entries = [{ full: 'o/one', kind: 'pr', pr: 389, state: 'holding', since: T0 }];
+  const cards = [
+    { full: 'o/one', project: 'one', number: 477, labels: C, onQueue: true },
+    { full: 'o/one', project: 'one', number: 694, labels: C, onQueue: true },
+    { full: 'o/two', project: 'two', number: 5, labels: C, onQueue: true },
+  ];
+  const off = offPile(cards, entries);
+  assert.deepEqual(off.map((c) => [c.number, c.why]), [[477, 'behind'], [694, 'behind'], [5, 'starting']]);
+  assert.equal(off[0].by.pr, 389);
+  assert.match(offPileReason('behind', off[0].by), /#389/);
+  assert.match(offPileReason('behind', { kind: 'branch', branch: 'main' }), /suite de main/);
+  const branch = offPile([cards[0]], [{ full: 'o/one', kind: 'branch', branch: 'main', state: 'waiting', since: T0 }]);
+  assert.equal(branch[0].why, 'behind');
+});
+
+test('a pass holding the machine an hour is flagged', () => {
+  assert.equal(holderLate({ since: T0 }, T0 + 59 * MIN), false);
+  assert.equal(holderLate({ since: T0 }, T0 + 60 * MIN), true);
+  assert.equal(holderLate(null, T0), false);
 });

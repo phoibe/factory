@@ -152,7 +152,8 @@ test('une demande à l\'étape Contrôles hors de la pile est montrée avec la r
     await page.getByRole('heading', { name: /Hors de la pile/ }).waitFor({ timeout: 30_000 });
     const off = await page.locator('.pile-off-row').allTextContents();
     assert.equal(off.length, 3);
-    assert.match(off[0], /Pas encore arrivée.*Atlas Nord.*#631.*pas encore dans la file/);
+    // Issue #852: Atlas Nord's #629 holds the machine, so its #631 waits for the project's one runner: said so.
+    assert.match(off[0], /Pas encore arrivée.*Atlas Nord.*#631.*attend la fin des contrôles de #629/);
     assert.match(off[1], /En correction.*Atlas Nord.*#632.*l'agent la corrige/);
     assert.match(off[2], /Version publique.*pub.*#844.*machines GitHub/);
     // The pile itself is unchanged.
@@ -166,5 +167,19 @@ test('une demande illisible ne cache pas la pile : la page le dit en une ligne',
     await openPile(page, url);
     await page.getByText(/n'ont pas pu être lues/).waitFor({ timeout: 30_000 });
     assert.deepEqual(await rows(page), [P12, MAIN, P630]);
+  });
+});
+
+// Issue #852: a pass that holds the machine for an hour is flagged, with the run on GitHub, and fits a phone's width.
+test('un contrôle qui tient la machine depuis une heure est signalé, avec son lien, même sur un petit téléphone', async () => {
+  const actions = { 'o/r': { runs: [], jobs: {} }, 'o/nord': { runs: [{ id: 9, run_attempt: 1, status: 'in_progress', head_branch: 'claude/x' }], jobs: { 9: [job(holding('Machine turn (PR #629)', 75))] } } };
+  await withPanel({ repos, names, actions, factoryFiles: { 'status.json': STATUS }, viewport: { width: 320, height: 700 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Suivi', exact: true }).waitFor();
+    await page.evaluate(() => document.getElementById('pile-open').click()); // on a phone it sits in the « Plus » menu
+    await page.locator('.pile-now.late').waitFor({ timeout: 30_000 });
+    assert.match(await page.locator('.pile-now').textContent(), /Anormalement long.*Voir sur GitHub.*depuis 1 h 15/);
+    assert.equal(await page.locator('.pile-late a').getAttribute('href'), 'https://github.com/o/nord/actions/runs/9');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   });
 });

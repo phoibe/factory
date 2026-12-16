@@ -8,7 +8,7 @@ import { errorText } from './errors.mjs';
 import { readRunnersFile, ensureRunnersBranch, repoKey } from './machine.mjs';
 import { FACTORY_REPO, $, app, el, toast, onReset, onView, setGeneralOpen, provide, call } from './common.mjs';
 import { api, cachedGet, mapLimit } from './github.mjs';
-import { passKeyOf, pileTurn, buildPile, moveKey, kindLabel, sinceText, waitingText, pileTitle, offPile, offPileReason } from './pile.mjs';
+import { passKeyOf, pileTurn, buildPile, moveKey, kindLabel, sinceText, waitingText, pileTitle, offPile, offPileReason, holderLate } from './pile.mjs';
 import { trustedCard } from './trust.mjs';
 
 provide('closePile', closePile);
@@ -225,11 +225,13 @@ const GRIP = () => el('span', { class: 'pile-grip', 'aria-hidden': 'true' }, '�
 
 function holderBlock(holder, now) {
   if (!holder) return el('div', { class: 'pile-now idle' }, el('p', { class: 'pile-now-title' }, 'Aucun contrôle en cours.'));
-  return el('div', { class: 'pile-now' },
+  const late = holderLate(holder, now); // issue #852: the run on GitHub shows where it is, and may be stopped there
+  return el('div', { class: `pile-now${late ? ' late' : ''}` },
     el('span', { class: 'dot on', 'aria-hidden': 'true' }),
     el('div', { class: 'pile-now-main' },
       el('p', { class: 'pile-meta' }, el('strong', {}, 'En cours'), el('span', { 'data-may-cut': '' }, holder.project), holder.number && holder.title ? el('span', {}, `#${holder.number}`) : null),
-      el('p', { class: 'pile-now-title', 'data-may-cut': '' }, pileTitle(holder))),
+      el('p', { class: 'pile-now-title', 'data-may-cut': '' }, pileTitle(holder)),
+      late ? el('p', { class: 'pile-late' }, 'Anormalement long\u00a0: les autres contrôles attendent. ', el('a', { href: `https://github.com/${holder.full}/actions/runs/${holder.runId}`, target: '_blank', rel: 'noopener' }, 'Voir sur GitHub')) : null),
     el('p', { class: 'pile-since' }, sinceText(holder.since, now)));
 }
 
@@ -269,7 +271,7 @@ function elsewhereBlock({ elsewhere: list, unread }) {
         el('p', { class: 'pile-meta' },
           el('span', { 'data-may-cut': '' }, c.project),
           el('span', {}, `#${c.number}`),
-          el('span', {}, offPileReason(c.why))))))),
+          el('span', {}, offPileReason(c.why, c.by))))))),
     ...failed,
   ];
 }

@@ -848,6 +848,8 @@ details.advanced fieldset > legend { font-weight: 600; }
 .pile-now-title { margin: 2px 0 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pile-now.idle .pile-now-title { margin: 0; font-weight: 500; color: var(--muted); white-space: normal; }
 .pile-since { margin: 0; flex: none; color: var(--muted); font-size: .8125rem; }
+.pile-now.late { border-color: var(--warn-line); background: var(--warn-soft); }
+.pile-late { margin: 4px 0 0; font-size: .8125rem; }
 .pile-next { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 1.125rem; }
 .pile-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .pile-row { display: flex; align-items: center; gap: 4px 8px; padding: 8px 12px 8px 4px; border-top: 1px solid var(--line); background: var(--surface); }
