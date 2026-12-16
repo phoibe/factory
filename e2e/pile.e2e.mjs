@@ -169,3 +169,17 @@ test('une demande illisible ne cache pas la pile : la page le dit en une ligne',
     assert.deepEqual(await rows(page), [P12, MAIN, P630]);
   });
 });
+
+// Issue #852: a pass that holds the machine for an hour is flagged, with the run on GitHub, and fits a phone's width.
+test('un contrôle qui tient la machine depuis une heure est signalé, avec son lien, même sur un petit téléphone', async () => {
+  const actions = { 'o/r': { runs: [], jobs: {} }, 'o/nord': { runs: [{ id: 9, run_attempt: 1, status: 'in_progress', head_branch: 'claude/x' }], jobs: { 9: [job(holding('Machine turn (PR #629)', 75))] } } };
+  await withPanel({ repos, names, actions, factoryFiles: { 'status.json': STATUS }, viewport: { width: 320, height: 700 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Suivi', exact: true }).waitFor();
+    await page.evaluate(() => document.getElementById('pile-open').click()); // on a phone it sits in the « Plus » menu
+    await page.locator('.pile-now.late').waitFor({ timeout: 30_000 });
+    assert.match(await page.locator('.pile-now').textContent(), /Anormalement long.*Voir sur GitHub.*depuis 1 h 15/);
+    assert.equal(await page.locator('.pile-late a').getAttribute('href'), 'https://github.com/o/nord/actions/runs/9');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  });
+});

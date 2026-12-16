@@ -81,5 +81,5 @@ export function offPile(cards, entries) {
 export const holderLate = (holder, now) => Boolean(holder) && now - holder.since >= 60 * MIN;
 const REASONS = { github: 'sur les machines GitHub, sans attendre', starting: 'se prépare, pas encore dans la file', fixing: "l'agent la corrige, ses contrôles repartiront ensuite" };
 export const offPileReason = (why, by) => (why === 'behind' && by
-  ? `attend la fin ${by.kind === 'pr' ? `des contrôles de #${by.pr}` : `de la suite de ${by.branch || 'branche'}`} : une seule machine pour ce projet`
+  ? `attend la fin ${by.kind === 'pr' ? `des contrôles de #${by.pr}` : (by.branch ? `de la suite de ${by.branch}` : 'de la suite en cours')} : une seule machine pour ce projet`
   : REASONS[why] || REASONS.starting);
