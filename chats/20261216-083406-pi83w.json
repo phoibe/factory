@@ -21,7 +21,8 @@
      "kind": "feature",
      "title": "Maquette à valider avant le développement des demandes qui changent un écran",
      "body": "Demande du propriétaire : quand une demande a un impact visible sur un écran, la factory doit produire une maquette qui simule le rendu, et le propriétaire doit la valider avant que le développement commence. Si c'est pertinent, la factory peut proposer plusieurs solutions et en conseiller une.\n\nContexte : la demande 834 (pile des contrôles) a déjà suivi ce déroulé de façon informelle, avec une « maquette 1 » validée avant le développement. Il n'existe pas de règle systématique qui déclenche cette étape, ni qui impose de présenter plusieurs options avec une recommandation. La factory dispose déjà d'outils de prototypage d'écrans et d'exploration de pistes.\n\nÀ cadrer : comment décider qu'une demande touche visiblement un écran, comment la maquette est présentée au propriétaire et validée, et que le développement ne démarre pas sans son accord.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/848"
     }
    ]
   }
