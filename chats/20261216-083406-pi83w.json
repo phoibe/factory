@@ -1,0 +1,29 @@
+{
+ "id": "20261216-083406-pi83w",
+ "title": "Quand une demande impacte de façon visible un écran, je voudrais…",
+ "state": "open",
+ "created": "2026-12-16T08:34:40Z",
+ "updated": "2026-12-16T08:34:40Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Quand une demande impacte de façon visible un écran, je voudrais que la factory fasse une maquette pour simuler le rendu qui doive être validée avant de commencer le dev. Le cas échéant, elle peut même si c'est pertinent proposer plusieurs solutions et en conseiller une.",
+   "images": [],
+   "at": "2026-12-16T08:34:40Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, en partie : cela existe déjà dans certains cas, mais ce n'est pas une règle systématique.\n\n- **Ce qui existe.** Pour la pile des contrôles (demande 834), vous avez déjà validé une « maquette 1» avant le développement, et la fiche s'appuie dessus. La factory sait donc produire des maquettes et attendre votre accord. J'ai aussi vu qu'elle dispose d'outils pour prototyper des écrans et pour explorer plusieurs pistes de conception.\n- **Ce qui manque.** Rien n'oblige aujourd'hui la factory à le faire dès qu'une demande change visiblement un écran. Quand elle le fait, c'est au cas par cas. Je n'ai pas trouvé de règle qui impose de proposer plusieurs options ni d'en recommander une.\n\nCertitude : lu dans le code et les fiches du projet, pas vérifié par un test.\n\nVoici une fiche à relire. Si elle vous convient, cliquez dessus pour la créer. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-12-16T08:34:40Z",
+   "proposals": [
+    {
+     "id": "edfdd33f-0",
+     "kind": "feature",
+     "title": "Maquette à valider avant le développement des demandes qui changent un écran",
+     "body": "Demande du propriétaire : quand une demande a un impact visible sur un écran, la factory doit produire une maquette qui simule le rendu, et le propriétaire doit la valider avant que le développement commence. Si c'est pertinent, la factory peut proposer plusieurs solutions et en conseiller une.\n\nContexte : la demande 834 (pile des contrôles) a déjà suivi ce déroulé de façon informelle, avec une « maquette 1 » validée avant le développement. Il n'existe pas de règle systématique qui déclenche cette étape, ni qui impose de présenter plusieurs options avec une recommandation. La factory dispose déjà d'outils de prototypage d'écrans et d'exploration de pistes.\n\nÀ cadrer : comment décider qu'une demande touche visiblement un écran, comment la maquette est présentée au propriétaire et validée, et que le développement ne démarre pas sans son accord.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
