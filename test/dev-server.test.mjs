@@ -247,7 +247,7 @@ function jobRunning(fake, dir, pid = 4242) {
 // The runner of folder dir runs the shared copy of version v.
 const onShared = (fake, dir, v = '2.329.0') => statSync(join(dir, 'bin', 'Runner.Listener')).ino === statSync(join(fake, 'shared', v, 'bin', 'Runner.Listener')).ino;
 // Every unit file of the fake server, with its content.
-const units = (fake) => Object.fromEntries(readdirSync(join(fake, 'systemd')).sort().map((f) => [f, readFileSync(join(fake, 'systemd', f), 'utf8')]));
+const units = (fake) => Object.fromEntries(readdirSync(join(fake, 'systemd'), { recursive: true }).sort().filter((f) => statSync(join(fake, 'systemd', f)).isFile()).map((f) => [f, readFileSync(join(fake, 'systemd', f), 'utf8')]));
 // The switch state files left in the state folder.
 const switchStates = (fake) => (existsSync(join(fake, 'state')) ? readdirSync(join(fake, 'state')).filter((f) => f.startsWith('switch-')) : []);
 const logLines = (log) => log.split('\n');
@@ -717,6 +717,31 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.match(r.out, /garde son démarrage automatique/);
     assert.match(r.runners, /^91 main-dev-prive self-hosted,main-dev,factory-dev online$/m);
     assert.equal(codeConfigs(r.log), 0, 'it is the project\'s code runner');
+  });
+
+  // Issue #854: a runner whose job is killed for lack of memory keeps listening, and comes back alone after a crash.
+  test('every runner of the owner, written here or by hand, keeps running after an out-of-memory kill and restarts alone, without being restarted now', async () => {
+    const dropIn = (fake) => join(fake, 'systemd', 'actions.runner.phoibe-.service.d', 'factory-restart.conf');
+    const settings = (text) => text.split('\n').filter((l) => /^\w+=/.test(l)).sort();
+    const want = ['OOMPolicy=continue', 'Restart=on-failure', 'RestartSec=15s'];
+    for (const [what, start] of [['new', () => ({})], ['hand', () => isolatedRunner('main-dev-prive', 'phoibe/prive')]]) {
+      const { fake, env } = start();
+      const r = await run(['phoibe/prive'], { fake, env, ...(what === 'hand' ? { runners: '91 main-dev-prive self-hosted,main-dev online\n' } : {}) });
+      assert.equal(r.code, 0, `${what}\n${r.out}`);
+      assert.ok(existsSync(dropIn(r.fake)), `${what}\n${r.log}`);
+      const text = readFileSync(dropIn(r.fake), 'utf8');
+      assert.match(text, /^\[Service\]$/m, what);
+      assert.deepEqual(settings(text), want, what);
+      const lines = logLines(r.log);
+      const written = lines.findLastIndex((l) => /^sudo tee .*factory-restart\.conf$/.test(l));
+      assert.ok(written >= 0 && lines.indexOf('systemctl daemon-reload', written) > written, `${what}\n${r.log}`);
+      assert.doesNotMatch(r.log, /^systemctl (restart|try-restart|reload-or-restart|stop) actions\.runner\./m, what);
+      // Nothing changed: the next run leaves it as it is.
+      const again = await run(['phoibe/prive'], { fake: r.fake, env, runners: r.runners });
+      assert.equal(again.code, 0, `${what}\n${again.out}`);
+      assert.deepEqual(settings(readFileSync(dropIn(r.fake), 'utf8')), want, what);
+      assert.doesNotMatch(again.log, /^sudo tee .*factory-restart\.conf$/m, `${what}\n${again.log}`);
+    }
   });
 
   test('new runners join the isolated account already used on the server, not a second account', async () => {

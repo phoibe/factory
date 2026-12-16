@@ -649,6 +649,16 @@ remove_unit() {
   root systemctl daemon-reload >/dev/null 2>&1 || true
 }
 
+# Service $1 of a runner keeps listening when the kernel kills a job for lack of memory, and comes back 15 s after any
+# other abnormal stop: one drop-in for all the owner's runners (« actions.runner.<owner>-.service.d », a systemd prefix),
+# or the service's own when it is named otherwise. Written only when it changes, then read by systemd: nothing restarts.
+restart_on_failure() {
+  local d="$SYSTEMD_DIR/actions.runner.${REPO%%/*}-.service.d" t=$'[Service]\nOOMPolicy=continue\nRestart=on-failure\nRestartSec=15s'
+  [[ "$1" == "actions.runner.${REPO%%/*}-"* ]] || d="$SYSTEMD_DIR/$1.d"
+  [ "$(root cat "$d/factory-restart.conf" 2>/dev/null)" != "$t" ] || return 0
+  root mkdir -p "$d" && printf '%s\n' "$t" | root tee "$d/factory-restart.conf" >/dev/null && root systemctl daemon-reload
+}
+
 # The runner in folder $1 starts with the server (a systemd service), and is started now in case it was not.
 # Nothing inside the runner's folder (which its jobs can rewrite) is ever run by the administrator: the service is
 # found, or written, and driven by systemctl only.
@@ -669,11 +679,13 @@ start_on_boot() {
     fi
     [ -n "$owner" ] || owner=$RUNNER_USER
     unit=$(write_unit "$dir" "$owner")
+    restart_on_failure "$unit"
     root systemctl enable --now "$unit" >/dev/null
     ok "Runner $(runner_name "$dir") : démarrage automatique avec le serveur activé"
     CHANGED=1
     return 0
   fi
+  restart_on_failure "$unit"
   root systemctl enable --now "$unit" >/dev/null 2>&1 || true
   ok "Runner $(runner_name "$dir") : il garde son démarrage automatique ($unit)"
 }
