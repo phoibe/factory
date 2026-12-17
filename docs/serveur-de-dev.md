@@ -104,7 +104,8 @@ jusqu'à la prochaine fois ; un projet qui ne passe pas est nommé à la fin, le
    - Les nouveaux runners se servent tous d'une seule copie du logiciel des runners, partagée par tout le serveur
      (voir « Une seule copie du logiciel des runners » plus bas) : chaque nouveau runner ne prend presque pas de
      place en plus.
-4. Elle fait démarrer les runners tout seuls à chaque redémarrage du serveur.
+4. Elle fait démarrer les runners tout seuls à chaque redémarrage du serveur. Un contrôle arrêté faute de mémoire
+   échoue seul, le runner continue d'écouter, et un runner arrêté anormalement redémarre seul 15 secondes plus tard.
 5. Elle vérifie elle-même que le compte du code ne peut pas entrer chez le compte des clés, et l'écrit :
    « Séparation vérifiée ». Si ce n'est pas le cas, elle s'arrête et dit pourquoi.
 6. Elle affiche « C'est prêt » avec le lien pour vérifier.
