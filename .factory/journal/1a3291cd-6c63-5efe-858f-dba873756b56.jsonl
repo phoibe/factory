@@ -27,3 +27,5 @@
 {"t":"2026-12-17T17:10:11.215Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -A6 … | head -10","ok":true,"id":"toolu_015oHP4aPBANMatCRDEVRbcZ"}
 {"t":"2026-12-17T17:10:17.017Z","kind":"test","cmd":"npm ci --silent … | tail -2; CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_01E9nm5GWEWFV1n9bw4DYRa2"}
 {"t":"2026-12-17T17:10:23.445Z","kind":"test","cmd":"npm test > ….txt 2>&1; grep -E … ….txt; grep -E … package.json","ok":true,"id":"toolu_01CzuqSQ4EQwqE4MxyVLnFWb"}
+{"t":"2026-12-17T17:18:17.106Z","kind":"gate","event":"PreToolUse","id":"toolu_01CASnJRJDZPSD8PM5AMifCc"}
+{"t":"2026-12-17T17:18:20.256Z","kind":"skill","name":"writing-plans","id":"toolu_01HwxZV2CCGFzpNDeK1XKGLP"}
