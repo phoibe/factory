@@ -21,7 +21,8 @@
      "kind": "bug",
      "title": "Une conversation en cours disparaît quand on quitte l'écran du chat",
      "body": "Le propriétaire a lancé une conversation, a quitté l'écran, et à son retour elle n'était plus là, alors qu'elle tourne encore en fond.\n\nCe que j'ai trouvé : quand le tableau se redessine pour un projet, le chat est remis à zéro. Il oublie le message en cours d'envoi et la réponse en cours. Une première conversation n'apparaît dans la liste qu'une fois enregistrée côté serveur. Tant que ce n'est pas fait, elle reste invisible après le retour sur l'écran, même si l'agent travaille toujours.\n\nAttendu : en revenant sur le chat, la conversation en cours est toujours visible dans la liste, avec la mention « L'agent réfléchit », et la réponse s'y affiche quand elle arrive.\n\nÀ préciser à la reproduction : quelle action exacte fait « quitter l'écran » (changer d'onglet, changer de projet, recharger la page).",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/858"
     }
    ]
   }
