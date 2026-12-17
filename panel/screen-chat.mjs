@@ -765,6 +765,9 @@ async function finishWhenDone() {
 
 // The instant-mode conversations whose answer is on its way (« owner/repo:id »), whatever project is on screen.
 const streaming = new Set();
+// Issue #858: a first message whose answer is on its way, by project ({ run, title }): the list shows it, answering,
+// once the owner left that project and came back (its run is then no longer the screen's), until the answer is saved.
+const flights = new Map();
 
 // The open conversation as the screen has it, or null while its agent is on it.
 function openThread(id) {
@@ -845,18 +848,24 @@ function drawChatList() {
   if (!chat.list && chat.error) return items.replaceChildren(el('li', {}, el('div', { class: 'chat-error', role: 'alert' }, el('strong', {}, 'Impossible de charger les discussions'), el('span', { class: 'muted' }, 'Vérifiez votre connexion.'), el('button', { type: 'button', class: 'secondary', onclick: () => { chat.error = false; drawChatList(); refreshChat(); } }, 'Réessayer'))));
   if (!chat.list) return items.replaceChildren(el('li', { class: 'sk-chat' }, el('span', { class: 'visually-hidden' }, 'Chargement…'), el('span', { class: 'sk-bar', style: 'width:70%' }), el('span', { class: 'sk-bar', style: 'width:50%' })));
   // A conversation on its way that the list does not hold yet (its first message): shown at the top, answering.
+  const flight = flights.get(chat.repo);
   const coming = (chat.pending || chat.live) && !chat.list.some((c) => c.key === chat.open)
     ? el('li', {}, el('button', { type: 'button', class: 'conv current', 'aria-current': 'true', onclick: () => { $('chat').classList.add('viewing'); drawChat(); } },
       el('span', { class: 'conv-title' }, chat.pending?.title || chat.live?.title || titleFrom(chat.pending?.text || 'Image envoyée')),
       el('span', { class: 'conv-meta' }, el('span', { class: 'typing-dot', 'aria-hidden': 'true' }), 'L\'agent réfléchit')))
-    : null;
+    // Sent before the owner left this project and came back (issue #858): its answer shows here once it is saved.
+    : flight && flight.run !== chat.run
+      ? el('li', {}, el('div', { class: 'conv' },
+        el('span', { class: 'conv-title' }, flight.title),
+        el('span', { class: 'conv-meta' }, el('span', { class: 'typing-dot', 'aria-hidden': 'true' }), 'L\'agent réfléchit')))
+      : null;
   if (!chat.list.length) return items.replaceChildren(coming || el('li', { class: 'muted chat-empty' }, 'Aucune conversation pour l\'instant.'));
   const open = chat.list.filter((c) => c.state === 'open');
   const done = chat.list.filter((c) => c.state !== 'open');
   const row = (c) => {
     const key = c.key;
     // A slow conversation whose message just fell back is answering too, before its agent starts (issue #642).
-    const thinking = !slowKey(key) ? Boolean(chat.live || chat.pending?.fellBack) && chat.open === key
+    const thinking = !slowKey(key) ? (Boolean(chat.live || chat.pending?.fellBack) && chat.open === key) || streaming.has(`${chat.repo}:${key}`)
       : c.state === 'open' && (c.labels.some((l) => l.name === 'factory:running') || (chat.open === key && chat.issue?.number === key && liveChat() && chatStatus(chat.issue, chatMessages(chat.issue, chat.comments)) === 'thinking'));
     const fresh = isUnread(c, chat.seen) && !(chat.open === key && threadShown());
     const unsent = chat.unsent.shown(key).length > 0;
@@ -1257,6 +1266,8 @@ async function sendToServer(text, files, withImages, again = null) {
   // Its answer is on its way even if the owner goes to another project and back: no end meanwhile (#535).
   const streamed = isNew ? null : `${repo}:${chat.open}`;
   if (streamed) streaming.add(streamed);
+  const flight = isNew ? { run, title: text ? titleFrom(text) : titleFrom('Image envoyée') } : null;
+  if (flight) flights.set(repo, flight);
   // Kept here: a click on the open conversation clears chat.pending while the answer is on its way.
   const previews = files.map((f) => f.url);
   chat.pending = { text, previews };
@@ -1369,6 +1380,10 @@ async function sendToServer(text, files, withImages, again = null) {
     });
   } finally {
     if (streamed) streaming.delete(streamed);
+    if (flight && flights.get(repo) === flight) {
+      flights.delete(repo);
+      if (gone() && chat.repo === repo && chat.list) drawChatList(); // back on its project: no longer answering there
+    }
     if (!gone()) {
       chat.pending = null;
       chat.live = null;
@@ -1540,6 +1555,7 @@ onReset(() => {
   // Review #813: a send still running at the sign-out is « gone » (it writes no mark of a private project any more), and
   // the message being typed, its images and the unsent ones go with the session.
   chat.run = {};
+  flights.clear(); // a private project's message title goes with the session
   $('chat-input').value = '';
   // The images of a private project shown or attached stay in memory no longer (review #813).
   for (const p of chat.images.values()) Promise.resolve(p).then((u) => { if (typeof u === 'string' && u.startsWith('blob:')) URL.revokeObjectURL(u); }, () => {});

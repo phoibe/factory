@@ -1,0 +1,8 @@
+{"t":"2026-12-17T16:38:38.465Z","kind":"run","stage":"bugfix","issue":858,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-17T16:38:44.429Z","kind":"skill","name":"systematic-debugging","id":"toolu_013Zr7fdT7hYny5TKTh5QG5V"}
+{"t":"2026-12-17T16:39:39.958Z","kind":"test","cmd":"cat > e2e/chat-back.e2e.mjs <<'EOF'\n// Issue #858: a first message still being answered while the owner went to another project and came back stays in the\n// conversation list, « L'agent réfléchit », ","ok":false,"id":"toolu_01Aekcf1ZT99xHdeegtB1nuN"}
+{"t":"2026-12-17T16:41:42.680Z","kind":"test","cmd":"npm ci >/dev/null 2>&1; CHROMIUM_PATH=… timeout 300 npm run test:e2e -- e2e/chat-back.e2e.mjs 2>&1 | grep -E … | head","ok":true,"id":"toolu_01QepymSohRRwzFB4grb56KS"}
+{"t":"2026-12-17T16:41:51.505Z","kind":"test","cmd":"pkill -f … ; pkill -f … ; cd /home/user/factory && CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -E … | head","ok":false,"id":"toolu_01C8VDdge72BkQEVgL3SPUZh"}
+{"t":"2026-12-17T16:42:08.966Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ndef rep(a,b):\n    global s\n    assert s.count(a)==1,a\n    s=…\nrep(\"\"\"// The instant-mode conversations whose answer is on its way (« owner/repo:id »), whatever project is on ","ok":true,"id":"toolu_01HLNzh1unaYtSNAo85suN8k"}
+{"t":"2026-12-17T16:44:14.227Z","kind":"test","cmd":"npm test 2>&1 | grep -E … | head; CHROMIUM_PATH=… timeout 300 node --test … e2e/agent-*.e2e.mjs e2e/fast-switch.e2e.mjs e2e/logout-pending.e2e.mjs 2>&1 | grep -E … | head","ok":true,"id":"toolu_01Fa7anZUbVhQxsoc1KpUPix"}
+{"t":"2026-12-17T16:44:17.363Z","kind":"skill","name":"requesting-code-review","id":"toolu_01Mbf9z9Wsgt5v5qoMdaiiBc"}
