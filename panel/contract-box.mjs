@@ -1,7 +1,7 @@
 // Issue #794: « Mettre ce projet au contrat » in « Paramètres › Ce projet ». The relay opens the request once in every
 // project it follows (scripts/relay/contract.mjs); the button only asks for it sooner. Once it exists, open or closed,
 // its link replaces the button: it is never opened twice. The relay keeps its number in a factory state
-// (refs/factory/state-contract, whose commit message is { card, started }): read here, never written.
+// (refs/factory/state-contract-2, whose commit message is { card, started }): read here, never written.
 import { contractCard, CONTRACT_PAYLOAD } from './contract.mjs';
 import { errorText } from './errors.mjs';
 import { $, app, el, toast, onReset, onView, shown, provide, call, FACTORY_REPO } from './common.mjs';
@@ -60,7 +60,7 @@ export async function refreshContract(project) {
   seen.set(full, { at: Date.now(), card: before?.card ?? null });
   let card = null;
   try {
-    const ref = await api(`/repos/${full}/git/ref/factory/state-contract`, { cache: 'no-store' }).catch((e) => { if (e?.status === 404) return null; throw e; });
+    const ref = await api(`/repos/${full}/git/ref/factory/state-contract-2`, { cache: 'no-store' }).catch((e) => { if (e?.status === 404) return null; throw e; });
     if (mine !== round) return; // signed out meanwhile
     if (ref?.object?.sha) {
       const commit = await api(`/repos/${full}/git/commits/${ref.object.sha}`);

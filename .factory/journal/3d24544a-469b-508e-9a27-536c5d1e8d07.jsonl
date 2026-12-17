@@ -1,0 +1,4 @@
+{"t":"2026-12-17T17:20:44.161Z","kind":"run","stage":"update-branch","issue":859,"pr":861,"repo":"phoibe/factory"}
+{"t":"2026-12-17T17:24:49.716Z","kind":"test","cmd":"timeout 900 npm test 2>&1 | tail -15","ok":false,"id":"toolu_01GnKb6xqkHZ1obMsL9doqoP"}
+{"t":"2026-12-17T17:28:54.255Z","kind":"test","cmd":"timeout 900 npm test 2>&1 | grep -B5 -A30 … | head -60","ok":true,"id":"toolu_01XK9CzqGrXVMkuMWdaXmd5H"}
+{"t":"2026-12-17T17:32:43.486Z","kind":"test","cmd":"ls .factory/journal/ | tail -3; timeout 900 npm test 2>&1 | grep -E … | head","ok":true,"id":"toolu_01XG2NAPqEpgyXKaHpFiUZm5"}

@@ -2589,9 +2589,34 @@ test('a project with a « Déployer » command: the version goes to its deploy j
   const { gh } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
   const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
   await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
-  assert.deepEqual(JSON.parse(r.outputs.deploy), { version: '1.0.0', sha: 'm2', release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' } });
+  assert.deepEqual(JSON.parse(r.outputs.deploy), { version: '1.0.0', sha: 'm2', tested: 'm2', release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' } });
   assert.ok(!gh.calls.some((c) => c[0] === 'updateRef'));
   assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v1.0.0', 'm2']);
+});
+
+// Issue #859: the deploy command is told when the full suite is already green on the very commit it deploys, and the
+// card says whether its tests are replayed, and why.
+test('a release whose full suite is green on the deployed commit tells the deploy command and the card: tests not replayed', async () => {
+  const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const { gh } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+  const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+  await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+  assert.equal(JSON.parse(r.outputs.deploy).tested, 'm2');
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 50 && /non rejoués/.test(c[2])));
+});
+
+test('a release without a green full suite on the deployed commit lets the deploy command replay its tests, and says why', async () => {
+  for (const [suite, reason] of [[null, /aucune suite verte/], [{ state: 'fail', sha: 'm2' }, /rouge/], [{ state: 'pass', sha: 'm1' }, /autre version/]]) {
+    const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+    const { gh } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+    gh.suite = suite;
+    const r = createRelay({ gh, repo: 'r', config: { ...config, stages: { ...config.stages, checks: false }, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+    await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+    assert.equal(JSON.parse(r.outputs.deploy).tested, undefined, JSON.stringify(suite));
+    const said = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n');
+    assert.doesNotMatch(said, /non rejoués/);
+    assert.match(said, reason);
+  }
 });
 
 test('a red deploy ends the release as failed and opens one urgent request; a green one ends it live', async () => {

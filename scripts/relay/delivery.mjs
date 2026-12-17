@@ -1,5 +1,6 @@
 // Part of the relay engine (scripts/relay.mjs): merging, production (release, live check, rollback, redo), the site version tag and the stack sheet.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
+import { shortcut } from '../deploy-version.mjs';
 import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, REVERT_MARKER, PROD_BUG_MARKER, releaseNote } from '../lib/labels.mjs';
 import { effectiveProduction } from '../lib/config-core.mjs';
 import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
@@ -343,8 +344,14 @@ export function deliveryPart(ctx) {
     for (const p of pending) await gh.removeLabel(p.number, L.awaitingProd);
     const release = { from, prs: pending.map((p) => p.number), issue: issueNumber || null, ...(version ? { version } : {}) };
     if (deploy) {
-      ctx.outputs.deploy = JSON.stringify({ version, sha: head, release });
-      if (issueNumber) await gh.comment(issueNumber, say(`La suite complète est verte : je lance votre commande de déploiement pour la version ${version}. Je vous dis ici quand elle a fini.${tagged ? `\n\n${tagged}` : ''}`));
+      // Issue #859: the deploy command skips its own tests only when the full suite is green on this exact commit
+      // (`tested`); otherwise it replays them, and `untested` says why. The deploy job checks the rest (clean checkout).
+      const suite = await gh.getState('suite').catch(() => null);
+      const green = suite?.state === 'pass' && suite.sha === head;
+      const untested = green ? null : suite?.state === 'fail' ? 'red' : suite?.state === 'pass' ? 'other-version' : 'none';
+      ctx.outputs.deploy = JSON.stringify({ version, sha: head, ...(green ? { tested: head } : { untested }), release });
+      const tests = shortcut({ tested: green ? head : null, untested, sha: head, head, dirty: false }).line;
+      if (issueNumber) await gh.comment(issueNumber, say(`Je lance votre commande de déploiement pour la version ${version}. ${tests} Je vous dis ici quand elle a fini.${tagged ? `\n\n${tagged}` : ''}`));
       return;
     }
     const firstTime = created ? `\n\nLa branche « production » vient d'être créée : réglez votre hébergeur pour qu'il publie cette branche (et non plus « ${plainField(ref)} »), sinon chaque fusion part en ligne sans votre accord.` : '';

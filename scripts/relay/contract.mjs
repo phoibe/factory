@@ -3,13 +3,13 @@
 // this factory version, or by the panel's « Mettre ce projet au contrat » (`{"contractCard":true}`); it starts alone
 // (`<!-- factory-decided -->`). A card already there, open or closed, is never doubled, whoever asks.
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
-import { CONTRACT_TITLE, CONTRACT_MARKER, DECIDED_MARKER, contractCard } from '../lib/contract.mjs';
+import { CONTRACT_TITLE, CONTRACT_MARKER, EARLIER_MARKER, DECIDED_MARKER, contractCard } from '../lib/contract.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
 import { framingUnderWay } from './delivery.mjs';
 import { FACTORY_REPO } from './launches.mjs';
 import { errorCode, names, linkedIssue, branchIssue, ownFingerprint, projectFingerprint } from './shared.mjs';
 
-const STATE = 'contract';
+const STATE = 'contract-2'; // one per revision of the contract (CONTRACT_MARKER)
 const ownerOf = (repo) => String(repo || '').split('/')[0];
 
 // The card's description: the same for every project, it names none (nothing the project controls goes into it); the
@@ -19,7 +19,7 @@ const OWNER_PART = [
   'Ce qui change dans ce projet :',
   '- ses trois commandes sont déclarées : « Contrôles rapides » (moins de 5 minutes visées), « Suite complète », et « Déployer la version X » s\'il se met en ligne lui-même ;',
   '- tout ce qui refait le travail de la factory part : ses propres tests après chaque fusion, la vérification des fusions et ses alertes, un second verrou de machine, ses propres aperçus, les verdicts de préproduction, les tests planifiés (les essais d\'intégration rejoignent la suite complète). Les alertes de l\'application elle-même restent ;',
-  '- la mise en ligne continue de marcher de bout en bout, avec son arrêt d\'urgence ;',
+  '- la mise en ligne continue de marcher de bout en bout, avec son arrêt d\'urgence ; elle ne rejoue plus des tests déjà verts sur la version exacte qu\'elle met en ligne, et dit pourquoi quand elle les rejoue ;',
   '- ses consignes tiennent en 300 lignes au plus : les leçons sont rangées dans son journal, pas supprimées ;',
   '- si le projet semble sensible (argent, ordres, données personnelles, secrets), la PR vous le dit : c\'est vous qui cochez l\'interrupteur « Projet sensible ».', '',
   'Ce qu\'une modification ne peut pas retirer (une tâche installée sur une machine) vous sera donné en commandes à lancer, une par ligne.', '',
@@ -31,7 +31,7 @@ const AGENT_PART = [
   'Bring this project to the factory\'s contract. Measure before and after; change nothing of what the application itself does.',
   '- **Commands.** Declare them in `factory.config.json` under `commands`: `"quick"` (the checks every PR runs; aim under 5 minutes, measured on this project), `"full"` (the complete suite: integration, end-to-end, anything slow), and `"deploy"` only if the project deploys itself (run by bash with the version as `$1` and in `FACTORY_VERSION`). A command the project does not need stays out (or empty).',
   '- **Remove every CI, merge or deploy mechanism that duplicates the factory**: the project\'s own test workflow (above all one on push to main), merge verification and its alerts, a second machine lock, its own preview system, preprod verdicts, scheduled test jobs (mutation, nightly integration: the integration tests go into the `full` command). Keep the application\'s own alerts (monitoring of the live app, its users\' notifications).',
-  '- **Deployment.** If the project deploys itself, its script is started by the `deploy` command (or by the current signal: the release request closed and its tag), keeps its emergency stop, and no longer reads a preprod verdict nor a workflow removed here. Deploying a version must keep working end to end: show how you checked it.',
+  '- **Deployment.** If the project deploys itself, its script is started by the `deploy` command (or by the current signal: the release request closed and its tag), keeps its emergency stop, and no longer reads a preprod verdict nor a workflow removed here. Deploying a version must keep working end to end: show how you checked it. It skips the project\'s own tests only when `FACTORY_TESTED_SHA` is set, equals `git rev-parse HEAD` and `git status --porcelain` is empty (the factory sets it only after a complete green full suite on that exact commit); otherwise, by hand included, it runs them as before. It prints which, and why it replays them.',
   '- **Sensitive project** (money, orders, personal data, secrets): the `full` command also runs secret scanning and image vulnerability scanning. Say in the PR whether the project looks sensitive to you; the owner flips the switch, never you.',
   '- **CLAUDE.md of 300 lines at most**: working rules and an index. Lessons and pitfalls move to `docs/journal/` (moved, not deleted). A test of the project that imposed another cap is adjusted.',
   '- **What lives on the dev or production machine** (cron lines, services) cannot be removed by a PR: give the owner the exact commands to run, one per line, each with what it removes.',
@@ -94,12 +94,12 @@ export function contractPart(ctx) {
 
   // Every contract card of the project, open or closed, by a trusted author (the client already downgraded the members
   // who cannot write, #738). All pages: the reading stops on an empty page only.
-  async function contractCards() {
+  async function contractCards(marker = CONTRACT_MARKER, state = 'all') {
     const cards = [];
     for (let page = 1; ; page++) {
-      const list = (await gh.listIssues({ labels: L.feature, state: 'all', page: String(page) })) || [];
+      const list = (await gh.listIssues({ labels: L.feature, state, page: String(page) })) || [];
       if (!list.length) break;
-      const found = contractCard(list, ownerOf(repo));
+      const found = contractCard(list, ownerOf(repo), marker);
       if (found) cards.push(found);
     }
     return cards;
@@ -114,6 +114,8 @@ export function contractPart(ctx) {
     if (Number.isInteger(state?.card)) return state.started || !(await synced(ctx)) ? undefined : startIfBare(state.card);
     if (await framingUnderWay(gh, repo)) return;
     if (!(await synced(ctx))) return;
+    // The earlier revision's card still under way: the new one waits for it (both would change the same files).
+    if ((await contractCards(EARLIER_MARKER, 'open')).length) return log('contract: the earlier card is still open');
     // A card already there (the state was lost, a pass stopped while opening it, or an earlier one closed): remembered.
     const known = (await contractCards())[0];
     if (known) {

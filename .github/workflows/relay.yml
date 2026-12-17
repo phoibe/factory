@@ -716,11 +716,20 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/contents/factory.config.json" --jq .content | base64 -d > "$RUNNER_TEMP/factory.config.json"
           node .factory-src/scripts/deploy-version.mjs --command "$RUNNER_TEMP/factory.config.json" > "$RUNNER_TEMP/deploy.sh"
+      # Issue #859: FACTORY_TESTED_SHA only when the full suite is green on this exact, unmodified checkout; the log
+      # says whether the tests are replayed, and why.
+      - id: shortcut
+        name: Tests already green on this version?
+        working-directory: project
+        env:
+          DEPLOY: ${{ needs.decide.outputs.deploy || needs.suite-report.outputs.deploy }}
+        run: node ../.factory-src/scripts/deploy-version.mjs --shortcut
       - name: Deploy
         working-directory: project
         timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
         env:
           FACTORY_VERSION: ${{ steps.what.outputs.version }}
+          FACTORY_TESTED_SHA: ${{ steps.shortcut.outputs.tested }}
         run: bash "$RUNNER_TEMP/deploy.sh" "$FACTORY_VERSION"
 
   deploy-report:
