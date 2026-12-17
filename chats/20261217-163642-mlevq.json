@@ -1,0 +1,29 @@
+{
+ "id": "20261217-163642-mlevq",
+ "title": "Je viens de lancer une conversation. J'ai quitté l'écran et, quand…",
+ "state": "open",
+ "created": "2026-12-17T16:37:05Z",
+ "updated": "2026-12-17T16:37:05Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Je viens de lancer une conversation. J'ai quitté l'écran et, quand je reviens, elle n'est plus là. Pourtant, je suis sûr qu'elle tourne en fond.",
+   "images": [],
+   "at": "2026-12-17T16:37:05Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, c'est un défaut probable. Votre conversation tourne sans doute encore en fond, mais l'écran ne la montre plus.\n\nD'après le code, quand le tableau se redessine pour un projet (changement de projet, ou retour sur le projet), le chat repart de zéro. Il oublie alors la conversation en cours de réponse. Elle n'apparaît dans la liste qu'une fois enregistrée côté serveur. Entre-temps elle reste invisible, et si vous revenez sur « Nouvelle conversation », vous ne la retrouvez pas.\n\nJe n'ai pas pu reproduire le cas, et aucun test ne couvre ce scénario. C'est donc lu dans le code, pas vérifié. Je ne sais pas non plus quelle action exacte vous avez faite en quittant l'écran.\n\n➡️ Relisez la carte ci-dessous et cliquez dessus si elle correspond. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-12-17T16:37:05Z",
+   "proposals": [
+    {
+     "id": "0b3f90bf-0",
+     "kind": "bug",
+     "title": "Une conversation en cours disparaît quand on quitte l'écran du chat",
+     "body": "Le propriétaire a lancé une conversation, a quitté l'écran, et à son retour elle n'était plus là, alors qu'elle tourne encore en fond.\n\nCe que j'ai trouvé : quand le tableau se redessine pour un projet, le chat est remis à zéro. Il oublie le message en cours d'envoi et la réponse en cours. Une première conversation n'apparaît dans la liste qu'une fois enregistrée côté serveur. Tant que ce n'est pas fait, elle reste invisible après le retour sur l'écran, même si l'agent travaille toujours.\n\nAttendu : en revenant sur le chat, la conversation en cours est toujours visible dans la liste, avec la mention « L'agent réfléchit », et la réponse s'y affiche quand elle arrive.\n\nÀ préciser à la reproduction : quelle action exacte fait « quitter l'écran » (changer d'onglet, changer de projet, recharger la page).",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
