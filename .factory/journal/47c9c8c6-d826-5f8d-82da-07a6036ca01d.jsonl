@@ -16,3 +16,4 @@
 {"t":"2026-12-17T16:49:18.427Z","kind":"test","cmd":"grep -rln … test | head -2; node scripts/engine-size.mjs --base … 2>&1 | tail -15; cd … && node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_01UUbwYSc7wNq7CrViggDzUW"}
 {"t":"2026-12-17T16:49:20.906Z","kind":"test","cmd":"node --test … 2>&1 | grep -B2 -A25 … | head -40; cd … && node --test … 2>&1 | grep -E …; grep -n … /home/user/factory/scripts/engine-size.mjs | head -20","ok":false,"id":"toolu_01WekeNw7tn7AxJ42FPh5mpU"}
 {"t":"2026-12-17T16:50:30.331Z","kind":"test","cmd":"node scripts/engine-size.mjs --write … git diff --stat; npm test 2>&1 | grep -E …; CHROMIUM_PATH=… timeout 300 node --test … e2e/chat-switch.e2e.mjs e2e/logout-pending.e2e.mjs 2>&1 | grep -E …; ls …*","ok":true,"id":"toolu_018U2yxdzvzBGebZDU5dESLR"}
+{"t":"2026-12-17T16:56:15.613Z","kind":"shots","step":"publish","id":"toolu_011Rtfj1QGgY3pHYpbaBRhAd"}
