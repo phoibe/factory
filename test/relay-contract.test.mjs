@@ -19,7 +19,7 @@ const started = (w, n) => w.sent.some((s) => JSON.parse(JSON.parse(s.init.body).
 const card = (number, extra = {}) => ({ number, title: CONTRACT_TITLE, body: `${AGENT_MARKER}\n${contractBody()}`, labels: [L.feature, L.kept], user: { login: 'github-actions[bot]' }, author_association: 'NONE', ...extra });
 
 function world({ repo = REPO, issues = [], state = null, synced = true, loseCreate = false, isPrivate = true } = {}) {
-  const w = { issues: [...issues], states: { contract: state }, calls: [], logs: [], sent: [], comments: {}, fail: null, count: 0, synced };
+  const w = { issues: [...issues], states: { 'contract-2': state }, calls: [], logs: [], sent: [], comments: {}, fail: null, count: 0, synced };
   const counted = (name, fn) => async (...args) => {
     w.count += 1;
     w.calls.push([name, ...args]);
@@ -83,7 +83,7 @@ test('un projet suivi reçoit la demande de mise au contrat, une seule fois, et 
   for (const marker of [AGENT_MARKER, CONTRACT_MARKER, DECIDED_MARKER]) assert.ok(body.includes(marker), marker);
   assert.ok(!body.includes('secret-app') && !body.includes('acme'), 'no project name');
   assert.ok(started(w, 100), 'card started');
-  assert.deepEqual(w.states.contract, { card: 100, started: true });
+  assert.deepEqual(w.states['contract-2'], { card: 100, started: true });
 });
 
 test('un projet public la reçoit aussi', async () => {
@@ -97,8 +97,31 @@ test("jamais deux fois : une demande fermée suffit, même si l'état est perdu"
   await w.tick();
   await w.ask();
   assert.equal(w.created().length, 0);
-  assert.equal(w.states.contract?.card, 7);
+  assert.equal(w.states['contract-2']?.card, 7);
   assert.ok(!started(w, 7), 'a closed card is not started');
+});
+
+// Issue #859: a project brought to the first contract (its card closed, its state remembered under the old name) gets
+// exactly one card for the revised contract.
+test('un projet déjà mis au contrat précédent reçoit une seule nouvelle demande', async () => {
+  const old = card(7, { open: false, body: `${AGENT_MARKER}\n<!-- factory-contract -->\nancien contrat` });
+  const w = world({ issues: [old] });
+  w.states.contract = { card: 7, started: true };
+  await w.tick();
+  await w.tick();
+  await w.ask();
+  assert.equal(w.created().length, 1);
+});
+
+test('une demande du contrat précédent encore en cours fait attendre la nouvelle', async () => {
+  const old = card(7, { body: `${AGENT_MARKER}\n<!-- factory-contract -->\nancien contrat` });
+  const w = world({ issues: [old] });
+  await w.tick();
+  await w.ask();
+  assert.equal(w.created().length, 0);
+  w.issues[0].open = false;
+  await w.tick();
+  assert.equal(w.created().length, 1);
 });
 
 test('jamais deux fois : le bouton pressé de nouveau n\'ouvre rien', async () => {
@@ -107,7 +130,7 @@ test('jamais deux fois : le bouton pressé de nouveau n\'ouvre rien', async () =
   assert.equal(w.created().length, 1);
   await w.ask();
   w.issues[0].open = false;
-  w.states.contract = null;
+  w.states['contract-2'] = null;
   await w.ask();
   await w.tick();
   assert.equal(w.created().length, 1);
@@ -125,14 +148,14 @@ test('le message d\'un inconnu sur une demande jamais démarrée ne la fait pas 
     w.comments[100] = [{ body: 'hello', ...author }];
     await w.tick();
     assert.ok(started(w, 100), `${author.user.login}: the card is started`);
-    assert.deepEqual(w.states.contract, { card: 100, started: true });
+    assert.deepEqual(w.states['contract-2'], { card: 100, started: true });
   }
   // A message of the factory (or the owner) means it moved: only remembered as started.
   const moved = world({ state: { card: 100 }, issues: [card(100)] });
   moved.comments[100] = [{ body: 'Session', user: { login: 'acme' }, author_association: 'OWNER' }];
   await moved.tick();
   assert.ok(!started(moved, 100));
-  assert.deepEqual(moved.states.contract, { card: 100, started: true });
+  assert.deepEqual(moved.states['contract-2'], { card: 100, started: true });
 });
 
 test('elle attend que le projet ait reçu cette version de la factory', async () => {
@@ -162,12 +185,12 @@ test("une réponse perdue à l'ouverture n'en ouvre jamais une deuxième, et la 
   const w = world({ loseCreate: true });
   await w.tick().catch(() => {});
   assert.equal(w.created().length, 1);
-  assert.equal(w.states.contract?.card, 100);
+  assert.equal(w.states['contract-2']?.card, 100);
   await w.tick();
   await w.tick();
   assert.equal(w.created().length, 1);
   assert.ok(started(w, 100));
-  assert.equal(w.states.contract?.started, true);
+  assert.equal(w.states['contract-2']?.started, true);
 });
 
 test('si GitHub échoue une fois, la factory réessaie sans jamais en ouvrir deux', async () => {
@@ -180,7 +203,7 @@ test('si GitHub échoue une fois, la factory réessaie sans jamais en ouvrir deu
     await w.tick().catch(() => {});
     await w.tick();
     assert.equal(w.issues.filter((i) => i.title === CONTRACT_TITLE).length, 1, `call #${k}`);
-    assert.equal(w.states.contract?.started, true, `call #${k}`);
+    assert.equal(w.states['contract-2']?.started, true, `call #${k}`);
   }
 });
 
