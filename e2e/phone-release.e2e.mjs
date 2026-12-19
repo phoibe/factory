@@ -76,7 +76,10 @@ test('sur un téléphone peu haut, le menu « Plus » tient dans l\'écran', asy
     await page.goto(url);
     await page.locator('#more > summary').click();
     await page.locator('#more-menu #logout').waitFor();
+    // The menu is fitted on its « toggle » event, which comes a moment after the click: wait for it instead of measuring once.
+    const fits = () => document.getElementById('more-menu').getBoundingClientRect().bottom <= innerHeight;
+    const fitted = await page.waitForFunction(fits, null, { timeout: 5000 }).then(() => true, () => false);
     const { bottom, height } = await page.evaluate(() => ({ bottom: document.getElementById('more-menu').getBoundingClientRect().bottom, height: innerHeight }));
-    assert.ok(bottom <= height, `le menu finit à ${bottom} px sur ${height}`);
+    assert.ok(fitted, `le menu finit à ${bottom} px sur ${height}`);
   });
 });
