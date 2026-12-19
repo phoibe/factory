@@ -36,8 +36,7 @@ const closedIssues = (body) => [...String(body || '').matchAll(/\b(?:close[sd]?|
 export const deliveredIssue = (pr) => closedIssues(pr?.body)[0] || null;
 
 // A change's title without its leading tags (« [WIP] ») and technical prefix (« feat: », « fix(menu) : ») nor a trailing
-// « (#12) »; `fallback` when nothing is left. Copy of plainTitle in scripts/relay/shared.mjs: the panel is served as is
-// and cannot import scripts/ (issue #671).
+// « (#12) »; `fallback` when nothing is left (issue #671; the relay uses this one too).
 export const plainTitle = (title, fallback = 'Modification') => String(title || '').replace(/^\s*(?:\[[^\]]*\]\s*)*/, '').replace(/^(?:(?:feat|fix)\s*(?:\([^)]*\))?\s*!?\s*:|(?:feat|fix|chore|docs|refactor|test|perf|style|build|ci|revert)(?:\([^)]*\))?!?:)\s*/i, '').replace(/\s*\(#\d+\)\s*$/, '').trim() || fallback;
 
 // Issue #671: the title the owner reads for a change (a PR): the request it delivers when known (`requestTitle`, his own

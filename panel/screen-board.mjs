@@ -25,12 +25,12 @@ provide('openIssues', () => (app.current && live.repo === app.current.repo.full_
 // answer is a 304 that GitHub does not count against the hourly limit.
 // Issue #740: the machine turns of this project's checks passes (by PR), of its branch suites, and who holds the machine.
 function noTurns() { return { byPr: new Map(), branches: [], holder: null }; }
-const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), stuck: {}, waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 
 // Each project's board, kept while this tab stays open (issue #327; never in localStorage: a reload starts over).
 const boards = new Map();
-const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'phases', 'handed', 'plans', 'sizes', 'closed', 'releases', 'stuck', 'waits', 'answered', 'read', 'unreadable', 'answering', 'turns', 'turnsAt', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
 const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), stuck: {}, waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
+const BOARD_KEYS = Object.keys(blankBoard());
+const live = { repo: null, ...blankBoard(), pauseMs: 0, sigs: null, doneSig: null, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 // The open requests the project list already read in the background for its dot (all pages, or nothing).
 function knownIssues(repo) {
   const issues = [];

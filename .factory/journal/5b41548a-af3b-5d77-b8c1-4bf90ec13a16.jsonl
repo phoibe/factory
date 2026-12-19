@@ -1,0 +1,19 @@
+{"t":"2026-12-19T11:24:42.214Z","kind":"run","stage":"audit","issue":865,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-19T11:25:22.929Z","kind":"skill","name":"requesting-code-review","id":"toolu_01AU3Mv8jQLSexMx8LNsrGvd"}
+{"t":"2026-12-19T11:25:42.681Z","kind":"skill","name":"impeccable","id":"toolu_01CmtwUSjtFJbW7FK4vVGXCg"}
+{"t":"2026-12-19T11:26:04.431Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"audit","label":"Historique : tranche 1","id":"toolu_01BWtai5v9tTXx8S2ZzWaKX5"}
+{"t":"2026-12-19T11:26:10.097Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"audit","label":"Historique : tranche 2","id":"toolu_01RZbUToUiZwDLN4GY7EFLGf"}
+{"t":"2026-12-19T11:26:15.450Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"audit","label":"Historique : tranche 3","id":"toolu_011FheCZi9shbkH4sFLdsVKy"}
+{"t":"2026-12-19T11:26:20.651Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"audit","label":"Relecture : panneau","id":"toolu_01XVsguVaNzvKWNnLXPQMt3U"}
+{"t":"2026-12-19T11:26:25.399Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"audit","label":"Relecture : moteur (scripts)","id":"toolu_01PLpAFN9rzJhNrdENxWvQs1"}
+{"t":"2026-12-19T11:26:30.305Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"audit","label":"Relecture : agent, workflows, serveur","id":"toolu_01TPCMg7hKJGxt2dPEZgNdBP"}
+{"t":"2026-12-19T11:26:35.036Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"security","label":"Passe de sécurité : panneau","id":"toolu_01Tve5Twgv8drbBtsZtYYxsr"}
+{"t":"2026-12-19T11:26:39.597Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"security","label":"Passe de sécurité : moteur et workflows","id":"toolu_01GSYNkiKPg2hm9qZLcAjpQv"}
+{"t":"2026-12-19T11:26:44.203Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"security","label":"Passe de sécurité : agent et serveur de dev","id":"toolu_01PH7FgoUSG4TaybtQvGRQD3"}
+{"t":"2026-12-19T11:26:48.800Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"audit","label":"Architecture","id":"toolu_017dVa5tDUtc6qSEgeWoigPR"}
+{"t":"2026-12-19T11:27:01.380Z","kind":"agent","model":"opus","effort":"medium","role":"execute","task":"design-critique","label":"Évaluation A : revue design","id":"toolu_019tr3R99SQN869s2qGxMa6R"}
+{"t":"2026-12-19T11:27:07.886Z","kind":"agent","model":"opus","effort":"medium","role":"execute","task":"design-critique","label":"Évaluation B : détecteur","id":"toolu_01GmhNQtmcwjZjXqQPmi6LyT"}
+{"t":"2026-12-19T11:27:24.721Z","kind":"test","cmd":"npm test > ….log 2>&1; tail -12 ….log","ok":true,"id":"toolu_01JUrXtk5kvGGpwvL5Me6JRd"}
+{"t":"2026-12-19T11:31:09.437Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"audit","label":"Familles","id":"toolu_01JPBqDKonSn8UoK7C9co4Aa"}
+{"t":"2026-12-19T11:31:34.020Z","kind":"test","cmd":"timeout 300 node --test … test/agent-trusted-lists.test.mjs test/thread-lock-tools.test.mjs test/agent-item-fields.test.mjs test/workflow-pins.test.mjs test/job-families.test.mjs 2>&1 | tail -15","ok":true,"id":"toolu_01RMMfkMH5dJJDv8LnjKPxyG"}
+{"t":"2026-12-19T11:33:35.980Z","kind":"test","cmd":"python3 - <<'EOF'\nimport re\np=…; s=…\ns=… => trustedActor(login, String(repo || '').split('/')[0], gh.isWriter)\",\"(login) => trustedActor(login, ownerOf(repo), gh.isWriter)\")\ns=… { plainTitle } from '.","ok":true,"id":"toolu_01NkyNbY6W2hjvr2mGSRhhx4"}

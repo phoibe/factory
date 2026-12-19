@@ -7,10 +7,9 @@ import { CONTRACT_TITLE, CONTRACT_MARKER, EARLIER_MARKER, DECIDED_MARKER, contra
 import { trustedAuthor } from '../lib/trust.mjs';
 import { framingUnderWay } from './delivery.mjs';
 import { FACTORY_REPO } from './launches.mjs';
-import { errorCode, names, linkedIssue, branchIssue, ownFingerprint, projectFingerprint } from './shared.mjs';
+import { errorCode, names, ownerOf, linkedIssue, branchIssue, ownFingerprint, projectFingerprint } from './shared.mjs';
 
 const STATE = 'contract-2'; // one per revision of the contract (CONTRACT_MARKER)
-const ownerOf = (repo) => String(repo || '').split('/')[0];
 
 // The card's description: the same for every project, it names none (nothing the project controls goes into it); the
 // owner's part in French, then the agent's.
