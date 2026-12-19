@@ -46,7 +46,7 @@ function threadGh(project, issue, comments) {
 for (const [name, project] of PROJECTS) {
   test(`${name} organisation project: the agent's thread leaves aside a member who can only read`, () => {
     const { gh } = threadGh(project, issueBy('reader', 'MEMBER'), [commentBy('reader', 'MEMBER', 1), commentBy('writer', 'MEMBER', 2)]);
-    const { code, out } = main(['5', '--repo', 'acme/app'], { gh });
+    const { code, out } = main(['5', '--repo', 'acme/app'], { gh, remote: () => 'https://github.com/acme/app.git' });
     assert.equal(code, 0);
     assert.ok(out.includes("[message d'une personne extérieure au projet laissé de côté]"), out);
     assert.ok(!out.includes(`reader: ${SECRET}`), out);
@@ -95,7 +95,7 @@ test("the panel cleans an outsider's notes in every project's answer, private on
 test('a personal private project: an invited collaborator stays trusted and nobody is asked about', () => {
   const project = { owner: { login: 'alice', type: 'User' }, full_name: 'acme/app', private: true };
   const { gh, asked } = threadGh(project, issueBy('alice', 'OWNER'), [commentBy('bob', 'COLLABORATOR', 1)]);
-  const { code, out } = main(['5', '--repo', 'acme/app'], { gh });
+  const { code, out } = main(['5', '--repo', 'acme/app'], { gh, remote: () => 'https://github.com/acme/app.git' });
   assert.equal(code, 0);
   assert.ok(out.includes(`bob: ${SECRET}`), out);
   assert.deepEqual(asked, []);
