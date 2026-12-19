@@ -29,3 +29,6 @@
 {"t":"2026-12-19T13:29:19.015Z","kind":"skill","name":"receiving-code-review","id":"toolu_01FvDk7cSA1a7Ug3A2e76BwA"}
 {"t":"2026-12-19T13:30:10.333Z","kind":"test","cmd":"sed -i … test/panel-common.test.mjs && sed -n … test/panel-common.test.mjs && cat >> e2e/logout-tabs.e2e.mjs <<'EOF'\n\ntest('les données du site effacées dans un autre onglet : cet onglet revient à la ","ok":false,"id":"toolu_01LvmFzYELvrkTYmpoehbXLn"}
 {"t":"2026-12-19T13:31:15.887Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test … \"e2e/logout-pending.e2e.mjs\" \"….e2e.mjs\" \"e2e/chat-key.e2e.mjs\" 2>&1 | grep -E …; node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_01Vms2Si6CrJRKUebWcX8V7D"}
+{"t":"2026-12-19T13:38:36.859Z","kind":"test","cmd":"npm test 2>&1 | grep -E … | head; for c in typecheck lint build; do npm run -s … >/dev/null 2>&1 && echo \"$c ok\" || echo \"$c FAIL\"; done","ok":true,"id":"toolu_01AKYn6cmZsU2cxkazxZZLff"}
+{"t":"2026-12-19T13:38:52.777Z","kind":"gate","event":"PreToolUse","id":"toolu_015WxZDpim9XcxSRyL1DuRHJ"}
+{"t":"2026-12-19T13:38:56.102Z","kind":"skill","name":"writing-plans","id":"toolu_011G7hxmg9ax8cHKRo6iksD9"}
