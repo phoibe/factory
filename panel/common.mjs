@@ -9,12 +9,16 @@ export const PROJECT_KEY = 'factory.project';
 // The project list of the last visit, with what is known of each repository's settings file (issue #399).
 export const PROJECTS_KEY = 'factory.projects';
 export const $ = (id) => document.getElementById(id);
+// Issue #893: a signed-in tab whose token is gone from the browser (its site data cleared; the tab that clears hears no
+// `storage` event) writes nothing back there, so a read still under way never stores the session again.
 export const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
-  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+  set: (k, v) => { try { if (k === TOKEN_KEY || !app.token || localStorage.getItem(TOKEN_KEY)) localStorage.setItem(k, v); } catch {} },
   del: (k) => { try { localStorage.removeItem(k); } catch {} },
   keys: () => { try { return Object.keys(localStorage); } catch { return []; } },
 };
+// `readToken`: the only token the chat server ever receives: it can read the projects, never change them (issue #395).
+export const app = { token: store.get(TOKEN_KEY), readToken: store.get(READ_TOKEN_KEY), catalog: undefined, defaults: undefined, projects: [], current: null };
 
 // The address (issue #736, ADR 0055): a link never carries a token, and a token found in one is never read.
 // The phone mark (#telephone) is remembered under PHONE_KEY: the login then offers the phone's own 90-day token.
@@ -30,8 +34,6 @@ export function readLink() {
   return kind;
 }
 export const oldLink = readLink() === 'old';
-// `readToken`: the only token the chat server ever receives: it can read the projects, never change them (issue #395).
-export const app = { token: store.get(TOKEN_KEY), readToken: store.get(READ_TOKEN_KEY), catalog: undefined, defaults: undefined, projects: [], current: null };
 // Ask the browser not to clear the token when it tidies its storage (mobile browsers do).
 if (app.token) navigator.storage?.persist?.().catch(() => {});
 
