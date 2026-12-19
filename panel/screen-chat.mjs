@@ -337,9 +337,7 @@ async function refreshChat() {
     pickDefaultConversation();
     if (!slowKey(chat.open)) await loadLiveConversation();
     else {
-      const n = chat.open;
-      // Issue #895: a mark written while this read was on its way (the owner's own choice on a card) is fresher than it.
-      const mark = chat.seen[n];
+      const n = chat.open, mark = chat.seen[n]; // #895: a mark written during these reads (the owner's choice on a card) is fresher
       const issue = await chatGet(`/repos/${repo}/issues/${n}`);
       const comments = await allComments(repo, n);
       if (chat.repo !== repo || chat.open !== n) return;

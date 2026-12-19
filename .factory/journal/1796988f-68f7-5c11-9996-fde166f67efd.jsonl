@@ -1,0 +1,5 @@
+{"t":"2026-12-19T20:18:44.456Z","kind":"run","stage":"fix-checks","issue":895,"pr":896,"repo":"phoibe/factory"}
+{"t":"2026-12-19T20:21:07.977Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"      const n = chat.open;\n      // Issue #895: a mark written while this read was on its way (the owner's own choice on a card) is fresher than it.\n      const mark = ","ok":true,"id":"toolu_01XKZAsuYMBsP1E6ESqnqHcy"}
+{"t":"2026-12-19T20:21:11.621Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test … > ….log 2>&1; echo exit $?; grep -E … ….log","ok":false,"id":"toolu_011brTovZmDp32KyWNroTcVL"}
+{"t":"2026-12-19T20:21:55.929Z","kind":"test","cmd":"npm ci >/dev/null 2>&1; echo ci $?; CHROMIUM_PATH=… timeout 300 node --test … > ….log 2>&1; echo exit $?; grep -E … ….log","ok":true,"id":"toolu_01NK9LmrwjDcjqUQhDitg3B2"}
+{"t":"2026-12-19T20:23:16.902Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 npm run test:a11y > ….log 2>&1; echo exit $?; grep -E … ….log; git status --short","ok":true,"id":"toolu_013pQ8euCz8KEtk85BUUxqhZ"}
