@@ -258,14 +258,11 @@ export function deliveryPart(ctx) {
     }
     return out;
   }
-  // Cuts « Non publié » into « [version] - date » on the default branch,
-  // gathering the changelog entry files into it and removing them, in one commit. The CHANGELOG and the files are read
-  // at the branch's commit, which is the cut commit's parent: a change merged meanwhile makes the (unforced) ref update
-  // fail rather than being half-taken. Returns why it cannot (a sentence for the owner), or null once the cut is
-  // committed (or was already, or the project keeps no versioned CHANGELOG: the tag alone carries the number).
+  // Cuts « Non publié » into « [version] - date » on the default branch, gathering the changelog entry files into it and removing
+  // them, in one commit on top of the commit they are read at (a change merged meanwhile fails the unforced ref update). Returns
+  // why it cannot (for the owner), or null once cut (or already, or no versioned CHANGELOG: the tag alone carries the number).
   async function cutChangelog(version, ref) {
-    const branch = ref;
-    const parent = (await gh.getBranch(branch))?.object?.sha;
+    const parent = (await gh.getBranch(ref))?.object?.sha;
     if (await gh.getTagRef(`v${version}`).catch(() => null)) return `le tag v${version} existe déjà.`;
     const cl = await findChangelog(parent);
     if (!cl) return null;
@@ -277,13 +274,16 @@ export function deliveryPart(ctx) {
     const date = new Date(now()).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
     const text = cutVersion(cl.text, version, date, files);
     if (text === cl.text) return null;
-    const tree = await gh.createTree((await gh.getCommit(parent))?.tree?.sha, [
-      { path: cl.path, mode: '100644', type: 'blob', content: text },
-      ...files.map((f) => ({ path: f.path, mode: '100644', type: 'blob', sha: null })),
-    ]);
+    const blob = (path, more) => ({ path, mode: '100644', type: 'blob', ...more });
+    const tree = await gh.createTree((await gh.getCommit(parent))?.tree?.sha, [blob(cl.path, { content: text }), ...files.map((f) => blob(f.path, { sha: null }))]);
     const commit = await gh.createGitCommit(`chore(release): v${version}`, tree.sha, [parent]);
-    await gh.updateRef(branch, commit.sha);
+    await gh.updateRef(ref, commit.sha);
     return null;
+  }
+  // Issue #875: `head` only adds to `base` the cut above (CHANGELOG modified, its entry files removed): base's green suite holds. Else no.
+  async function onlyChangelogCut(base, head) {
+    const cut = (f, p, name = f.filename.slice(entriesDir(p).length + 1)) => (f.filename === p ? f.status === 'modified' : f.status === 'removed' && f.filename === entriesDir(p) + '/' + name && !name.includes('/') && isEntryFile(name));
+    const c = await Promise.resolve().then(() => gh.compare(base, head)).catch(() => null); return c?.status === 'ahead' && c.files?.length > 0 && c.files.length < 300 && c.files.every((f) => CHANGELOG_PATHS.some((p) => cut(f, p)));
   }
   // Tags the commit that went live and publishes its notes (the CHANGELOG section). A warning for the owner when the
   // tag could not be set, else null: the version number is already in the message's first line (issue #440).
@@ -375,10 +375,10 @@ export function deliveryPart(ctx) {
     for (const p of pending) await gh.removeLabel(p.number, L.awaitingProd);
     const release = { from, prs: pending.map((p) => p.number), issue: issueNumber || null, ...(version ? { version } : {}) };
     if (deploy) {
-      // Issue #859: the deploy command skips its own tests only when the full suite is green on this exact commit
-      // (`tested`); otherwise it replays them, and `untested` says why. The deploy job checks the rest (clean checkout).
+      // Issue #859: the deploy command skips its own tests only when the full suite is green on this commit (or just before its
+      // changelog cut, #875: `tested`); else it replays them, `untested` says why. The deploy job checks its clean checkout.
       const suite = await gh.getState('suite').catch(() => null);
-      const green = suite?.state === 'pass' && suite.sha === head;
+      const green = suite?.state === 'pass' && (suite.sha === head || await onlyChangelogCut(suite.sha, head));
       const untested = green ? null : suite?.state === 'fail' ? 'red' : suite?.state === 'pass' ? 'other-version' : 'none';
       ctx.outputs.deploy = JSON.stringify({ version, sha: head, ...(green ? { tested: head } : { untested }), release });
       const tests = shortcut({ tested: green ? head : null, untested, sha: head, head, dirty: false }).line;
@@ -859,5 +859,5 @@ export function deliveryPart(ctx) {
     await handle({ kind: 'issue', event: 'issues', action: 'opened', number: card.number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
   }
 
-  return { mergeDocsPr, mergePr, readDelivery, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
+  return { mergeDocsPr, mergePr, readDelivery, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, onlyChangelogCut, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
 }
