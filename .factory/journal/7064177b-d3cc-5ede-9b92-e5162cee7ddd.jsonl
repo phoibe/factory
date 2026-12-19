@@ -30,3 +30,5 @@
 {"t":"2026-12-19T13:14:56.181Z","kind":"test","cmd":"node --test … \"test/runners.test.mjs\" \"test/runners-check.test.mjs\" \"test/deploy-waiting.test.mjs\" \"test/key-runners-docs.test.mjs\" \"test/relay-workflow.test.mjs\" \"test/no-project-names.test.mjs\" \"tes","ok":true,"id":"toolu_017Rit9EaeHd73dJjD5uQhxv"}
 {"t":"2026-12-19T13:15:00.022Z","kind":"test","cmd":"node --test … > ….log 2>&1; tail -12 ….log","ok":true,"id":"toolu_01LhGboPbrV9mGmwMWZponQT"}
 {"t":"2026-12-19T13:16:15.899Z","kind":"test","cmd":"node scripts/engine-size.mjs --write … | tail -3; git diff --stat; node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_017uQHcS3rd7FzaJiiDmgAV4"}
+{"t":"2026-12-19T13:23:26.638Z","kind":"test","cmd":"timeout 590 npm test > ….out 2>&1; grep -E … ….out","ok":true,"id":"toolu_01A7j8oLvvdKn1C719NVujHF"}
+{"t":"2026-12-19T13:23:28.985Z","kind":"merge-guard","id":"toolu_01P2Gmu5cGoJwJVBjGMeifTK","checks":["lines"],"files":["engine-ceiling.json"],"lost":"cbe0ea96c05a"}
