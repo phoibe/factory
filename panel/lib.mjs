@@ -215,7 +215,7 @@ export const phoneLink = (pageUrl) => {
 // What the address fragment says: 'phone' for the phone mark, 'old' for a link of the time links carried a token
 // (whatever its shape, case or encoding: it is wiped and refused all the same), null otherwise. No token comes out of it.
 export const OLD_LINK = 'Ce lien n\'est plus accepté : connectez-vous avec un jeton.';
-const TOKENISH = /jeton|lecture|token|github_pat/i;
+const TOKENISH = /jeton|lecture|token|github_pat|gh[pousr]_[A-Za-z0-9]{20}/i;
 const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const tokenish = (s) => TOKENISH.test(s) || TOKENISH.test(decoded(s));
 export function linkKind(hash) {
@@ -227,14 +227,14 @@ export function linkKind(hash) {
 // The address cleaned (issue #736): every fragment goes (the panel uses none but the phone mark, read once), and so does
 // any token in the query (jeton, lecture, token, a github_pat_ value), other settings (?largeur) stay. `wipe`: the
 // address bar must be rewritten. A token in the query makes it an old link too.
-const QUERY_TOKEN = /^(jeton|lecture|token)$/i;
+const QUERY_TOKEN = /^(jeton|lecture|token|access_token)$/i;
 export function cleanLink(hash, search) {
   const h = String(hash ?? '');
   const q = String(search ?? '');
   const params = new URLSearchParams(q);
   let old = false;
   for (const [k, v] of [...params]) {
-    if (!QUERY_TOKEN.test(k) && !/github_pat/i.test(k + v)) continue;
+    if (!QUERY_TOKEN.test(k) && !/github_pat|gh[pousr]_[A-Za-z0-9]{20}/i.test(k + v)) continue;
     params.delete(k);
     old = true;
   }
