@@ -21,12 +21,12 @@ export const STUCK_REASONS = {
   release: "la mise en production n'a pas abouti",
 };
 
-// The board line of a red card: since when it has not moved, why, and what the owner can do.
+// The board line of a red card: since when, why, and what to do (non-breaking spaces keep « : » and « » on a phone).
 export function stuckLine(entry, now) {
   if (!entry?.red) return null;
   const since = Number(entry.since) || now;
   const reason = STUCK_REASONS[entry.reason] || STUCK_REASONS.agent;
-  return `Bloquée depuis ${humanMinutes(Math.max(0, now - since) / 60_000)} : ${reason}. Écrivez « réessaie » sur la carte.`;
+  return `Bloquée depuis ${humanMinutes(Math.max(0, now - since) / 60_000)}\u00a0: ${reason}. Écrivez «\u00a0réessaie\u00a0» sur la carte.`;
 }
 
 // The red entries of a project, by card number (the issue, and its PR too); {} when none, null when unreadable.

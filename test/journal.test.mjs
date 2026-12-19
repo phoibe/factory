@@ -150,6 +150,8 @@ test('every form of secret given to a test command is masked in the journal', as
     ['npm test -- 0123456789abcdef0123456789abcdef', '0123456789abcdef'],
     ['npx vitest --password=-Xy9Zz', 'Xy9Zz'],
     ["npx cross-env 'API_KEY=hunter2' vitest", 'hunter2'],
+    ['npm test -- -pHunter2pass', 'Hunter2pass'], // a password glued to its option (mysql -p…), review #865
+    ['npm test -- --secret:value9', 'value9'],
   ]) assert.ok(!shownCommand(cmd).includes(secret), `${cmd} → ${shownCommand(cmd)}`);
   assert.match(shownCommand('npm test'), /^npm test$/, 'a command without secret stays readable');
   const start = Date.now();

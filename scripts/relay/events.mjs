@@ -257,13 +257,6 @@ export function eventsPart(ctx) {
     return 'posted';
   }
 
-  // True when the factory's checks job already passed on this commit (they ran while the owner looked at the captures).
-  async function checksGreen(sha) {
-    const runs = (await gh.checkRuns?.(sha).catch(() => null)) || [];
-    const last = runs.filter((r) => /(^|\/ )checks$/.test(r.name)).sort((a, b) => Date.parse(b.started_at || 0) - Date.parse(a.started_at || 0))[0];
-    return last?.status === 'completed' && last.conclusion === 'success';
-  }
-
   // The owner said « ok » to the captures after the last ones were posted: that « ok » is also the recette.
   const visualApproved = (comments) => {
     const shots = comments.map(postedCaptures).lastIndexOf(true);
@@ -587,7 +580,9 @@ export function eventsPart(ctx) {
         // A replay: this « ok » was already noted (its checks may then have been asked for, never started).
         const again = visualApproved((await gh.listComments(n)) || []);
         const running = labels.includes(L.checks) || labels.includes(L.fixing);
-        const green = !running && config.stages.checks && Boolean(pr?.head?.sha) && (await checksGreen(pr.head.sha));
+        // The factory's own green checks on this head (its note, issue #790), never a project job that is also called « checks »
+        // (review #865).
+        const green = !running && config.stages.checks && Boolean(pr?.head?.sha) && (await stillGreen(gh, pr, log, (e) => isRateLimited(e) || isGitHubDown(e)));
         if (!again) {
           await gh.comment(n, `${VISUAL_OK_MARKER}\n${say(green || !config.stages.checks
             ? 'Captures validées ✅.'
@@ -972,5 +967,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, checksGreen, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, dispatchLater, refilling, refill, outageBlockedPr };
+  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, dispatchLater, refilling, refill, outageBlockedPr };
 }

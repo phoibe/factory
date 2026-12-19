@@ -99,7 +99,7 @@ export const REOPEN_MARKER = '<!-- factory-reopen';
 // Issue #817: whether the last one who added `label` on card `n` may move it (the owner, the factory's bots, or someone who
 // can write); GitHub down throws, so the step stops and is replayed.
 export async function labelTrusted(gh, repo, n, label) {
-  return labelSetByTrusted(await gh.listEvents(n), label, (login) => trustedActor(login, String(repo || '').split('/')[0], gh.isWriter));
+  return labelSetByTrusted(await gh.listEvents(n), label, (login) => trustedActor(login, ownerOf(repo), gh.isWriter));
 }
 
 export const REOPEN_LABELS = [L.grilling, L.specReview, L.queued, L.building, L.resumeQueued, L.autoGo];
@@ -146,7 +146,9 @@ export function vercelPreview(comments) {
 // Files a documentation PR may carry: the glossary and the decision records, nothing else (defined in lib/mix.mjs).
 export { isDocFile } from '../lib/mix.mjs';
 // A change's title without its leading tags (« [WIP] ») and technical prefix (« feat: », « fix(menu) : ») nor a trailing « (#12) » (issue #440).
-export const plainTitle = (title) => String(title || 'Modification').replace(/^\s*(?:\[[^\]]*\]\s*)*/, '').replace(/^(?:(?:feat|fix)\s*(?:\([^)]*\))?\s*!?\s*:|(?:feat|fix|chore|docs|refactor|test|perf|style|build|ci|revert)(?:\([^)]*\))?!?:)\s*/i, '').replace(/\s*\(#\d+\)\s*$/, '').trim() || 'Modification';
+export { plainTitle } from '../../panel/lib.mjs';
+// The owner of « owner/name ».
+export const ownerOf = (repo) => String(repo || '').split('/')[0];
 // The first line of a release message: what left, with its version number when it has one (issue #440).
 export const sentLine = (n, version) => `${version ? `Version ${version} envoyée` : 'Envoyé'} : ${n === 1 ? 'cette modification part' : `ces ${n} modifications partent`} en ligne.`;
 export const CHECK_IT_YOURSELF = 'Pour vous en assurer, ouvrez-le dans quelques minutes : vous devriez y voir ces changements.';

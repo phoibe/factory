@@ -221,7 +221,7 @@ async function projectStateOf(repo) {
       const count = issues.find((i) => i.number === n).comments || 0;
       if (!count) continue;
       // The last page and the one before, as the board reads them.
-      const page = Math.max(1, Math.ceil(count / 100));
+      const page = Math.max(1, Math.ceil(count / 100)); // last pages: only the newest messages, never the whole thread
       const { data } = await cachedGet(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${page}`);
       const before = page > 1 ? (await cachedGet(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${page - 1}`)).data : [];
       waits.set(n, waitedFor(trustNotes([...before, ...data], repo.split('/')[0])));

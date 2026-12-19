@@ -2625,6 +2625,7 @@ test('a red deploy ends the release as failed and opens one urgent request; a gr
   const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
   await r.deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', result: 'failure' });
   assert.ok(gh.calls.find((c) => c[0] === 'createIssue')[3].includes(L.urgent));
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 60 && c[2] === L.noPick), 'the urgent request is started (review #865)');
   assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
   const ok = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
   await createRelay({ gh: ok.gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} })
@@ -4219,4 +4220,18 @@ test('an outsider\'s issue labelled as framing does not hold back the stack, del
   const held = stackWorld({ issues: [mine] }).gh;
   await guardTick(held, []);
   assert.ok(!held.calls.some((c) => c[0] === 'create'), 'owner framing');
+});
+
+// Review #865: at the captures' « ok », green checks are the factory's own (its factory-checked note on this head),
+// never any check run that happens to be called « checks » (a project's own CI job).
+test('a project check run named checks is not the factory green checks at the captures « ok »', async () => {
+  const gh = fakeGh({
+    issues: [{ number: 50, labels: [L.visualReview], pull_request: {} }],
+    prs: [{ number: 50, state: 'open', mergeable_state: 'clean', body: 'Closes #49', head: { sha: 'h1', ref: 'claude/issue-49-x' }, labels: [L.visualReview] }],
+  });
+  gh.checkRuns = async () => [{ name: 'checks', status: 'completed', conclusion: 'success', started_at: minutesAgo(2), completed_at: minutesAgo(1) }];
+  const relay = createRelay({ gh, repo: 'o/r', config: { ...config, stages: { ...config.stages, checks: true } }, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet });
+  await relay.handle({ kind: 'pr', event: 'issue_comment', action: 'created', number: 50, labels: [L.visualReview], text: 'ok', fromOwner: true });
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'), 'merged without the factory checks');
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && String(c[2]).includes(L.checks)), JSON.stringify(gh.calls));
 });

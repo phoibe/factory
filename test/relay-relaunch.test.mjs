@@ -477,3 +477,36 @@ test('a saved launch retried while GitHub rate-limits us is re-thrown: nothing i
   assert.ok(!readRelaunch((await gh.getIssue(2)).body)?.blocked);
 });
 
+
+// Review #865: once a saved launch has started the agent, a GitHub write that fails once in what follows (clearing the
+// saved launch) is retried in place: the same build never starts a second time.
+test('a relaunch whose clearing fails once after the agent started never starts the same build again', async () => {
+  const { markGitHubDown } = await import('../scripts/lib/ratelimit.mjs');
+  const state = { issues: [{ number: 3, body: 'Ma demande', labels: [L.feature, L.specReview] }], prs: [] };
+  const find = (n) => state.issues.find((i) => i.number === n);
+  let failUpdate = false;
+  const gh = {
+    getIssue: async (n) => { const i = find(n); return i && { state: 'open', ...i, labels: i.labels.map((name) => ({ name })) }; },
+    updateIssue: async (n, patch) => { if (failUpdate) { failUpdate = false; throw markGitHubDown(new Error('PATCH -> 502')); } Object.assign(find(n), patch); },
+    getRepo: async () => ({ default_branch: 'main' }), dispatch: async () => {}, react: async () => {},
+    getPr: async () => null, listPulls: async () => [], listClosedPulls: async () => [],
+    listIssues: async ({ labels }) => state.issues.filter((i) => i.labels.includes(labels)).map((i) => ({ ...i, labels: i.labels.map((name) => ({ name })) })),
+    listComments: async () => [], listEvents: async (n) => withLabelEvents(find(n)?.labels),
+    comment: async () => {}, addLabels: async (n, ls) => { const i = find(n); i.labels = [...new Set([...i.labels, ...ls])]; },
+    removeLabel: async (n, l) => { const i = find(n); i.labels = i.labels.filter((x) => x !== l); },
+  };
+  let fires = 0;
+  const statuses = [529];
+  const fetchImpl = async () => { fires++; const s = statuses.length ? statuses.shift() : 200; return { ok: s === 200, status: s, text: async () => 'busy', json: async () => ({}) }; };
+  const clock = { t: 0 };
+  const relay = () => createRelay({ gh, repo: 'o/app', config, env, fetchImpl, log: quiet, now: () => clock.t, sleep: async () => {} });
+  await relay().handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 3, labels: [L.feature, L.specReview], text: 'go', fromOwner: true });
+  clock.t = 3 * MIN;
+  failUpdate = true;
+  await relay().retryLaunches().catch(() => {});
+  assert.equal(fires, 2);
+  find(3).labels = find(3).labels.filter((l) => l !== L.running); // the agent ends
+  clock.t = 60 * MIN;
+  await relay().retryLaunches().catch(() => {});
+  assert.equal(fires, 2, 'the same build was started a second time');
+});

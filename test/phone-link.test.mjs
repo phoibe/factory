@@ -58,7 +58,7 @@ test('the address is cleaned of every fragment and of any token in its query, ot
   assert.deepEqual(cleanLink('#autre', '?largeur'), { kind: null, search: '?largeur', wipe: true }, 'every fragment is wiped: the panel uses none');
   assert.deepEqual(cleanLink('#telephone', ''), { kind: 'phone', search: '', wipe: true });
   assert.deepEqual(cleanLink('#jeton=abc', '?largeur'), { kind: 'old', search: '?largeur', wipe: true });
-  for (const search of ['?jeton=SECRET', '?Jeton=SECRET', '?lecture=SECRET', '?TOKEN=SECRET', '?%6Aeton=SECRET', '?x=github_pat_SECRET']) {
+  for (const search of ['?jeton=SECRET', '?Jeton=SECRET', '?lecture=SECRET', '?TOKEN=SECRET', '?%6Aeton=SECRET', '?x=github_pat_SECRET', '?access_token=SECRET', '?t=gho_SECRETa1b2c3d4e5f6g7h8i9']) { // classic tokens too (review #865)
     const clean = cleanLink('', `?largeur&${search.slice(1)}&y=2`);
     assert.equal(clean.kind, 'old', search);
     assert.equal(clean.wipe, true, search);
@@ -126,7 +126,7 @@ test('the early script takes every token out of the address before any module lo
   assert.ok(head.indexOf('Content-Security-Policy') < first, 'wipe-link.js comes after the security policy, which covers only what follows it');
   for (const [hash, search] of [['#jeton=SECRET', ''], ['#Jeton=SECRET&lecture=SECRET', '?largeur'], ['#%6Aeton=SECRET', ''],
     ['#jeton%3DSECRET', ''], ['#?jeton=SECRET', ''], ['#telephone?jeton=SECRET', ''], ['#github_pat_SECRET', ''],
-    ['', '?jeton=SECRET'], ['', '?largeur&TOKEN=SECRET'], ['#telephone', '?x=github_pat_SECRET'], ['#autre', '?%6Aeton=SECRET']]) {
+    ['', '?jeton=SECRET'], ['', '?largeur&TOKEN=SECRET'], ['#telephone', '?x=github_pat_SECRET'], ['#autre', '?%6Aeton=SECRET'], ['#ghp_SECRETa1b2c3d4e5f6g7h8i9', ''], ['', '?access_token=SECRET']]) {
     const after = wipeEarly(hash, search);
     assert.ok(!JSON.stringify(after.replaced).includes('SECRET'), `${hash} ${search} → ${after.replaced}`);
     assert.equal(after.replaced.length, 1, `${hash} ${search}`);

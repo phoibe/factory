@@ -306,7 +306,6 @@ html { touch-action: manipulation; }
 .chat-head h2 { flex: 1 1 200px; margin: 0; font-size: 1rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 #chat-back { display: none; min-width: 44px; padding: 4px 10px; font-size: 1.125rem; line-height: 1; }
 .chat-tools { display: flex; gap: 6px; flex-wrap: wrap; }
-.chat-tools[hidden] { display: none; }
 .small-btn { padding: 5px 10px; font-size: .8125rem; min-height: 44px; }
 .messages { position: relative; list-style: none; margin: 0; padding: 20px 16px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; overscroll-behavior: contain; }
 .msg { display: flex; flex-direction: column; gap: 4px; max-width: min(640px, 88%); }
@@ -475,8 +474,9 @@ body.chat-fullscreen :is(#chat-key-card, #chat-key-saved) { display: none; }
 .shot.broken::after { content: "Image introuvable"; display: grid; place-items: center; height: 100%; font-size: .8125rem; color: var(--muted); }
 .shot.broken img { display: none; }
 .msg.me .bubble p { margin: 0; }
+.chat-public { margin: 0; padding: 8px 16px 0; border-top: 1px solid var(--line); font-size: .8125rem; color: var(--muted); overflow-wrap: anywhere; }
+.chat-public:not([hidden]) + .pending-images, .chat-public:not([hidden]) ~ .composer { border-top: none; }
 .pending-images { display: flex; gap: 8px; padding: 10px 16px 0; border-top: 1px solid var(--line); overflow-x: auto; }
-.pending-images[hidden] { display: none; }
 .pending-images + .composer { border-top: none; }
 .pending-image { position: relative; flex: none; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
 .pending-image img { width: 100%; height: 100%; object-fit: cover; }
@@ -512,7 +512,6 @@ body.chat-fullscreen :is(#chat-key-card, #chat-key-saved) { display: none; }
 .proposal-done a { color: var(--text); text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; margin-left: 8px; }
 .proposal-actions button.ghost { color: var(--text); }
 .issue-chip:hover { border-color: var(--you); }
-.badge[hidden] { display: none; }
 
 /* ---- Atelier monochrome (DESIGN.md): one blue voice, mono numbers, phone first ---- */
 .mono, .num, .count, .badge { font-family: var(--mono); letter-spacing: .01em; } /* Mono Numbers Rule: the figures only (numbers.mjs wraps them), never whole sentences */
@@ -866,6 +865,7 @@ details.advanced fieldset > legend { font-weight: 600; }
 .pile-title { margin: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 2px 0 0; color: var(--muted); font-size: .8125rem; }
 .pile-meta > span { min-width: 0; overflow-wrap: anywhere; }
+.pile-meta > :not(:first-child):not(.pile-kind):not(.pile-kind + *)::before { content: "·"; margin-right: 8px; } /* review #865: the « · » the board puts between its facts */
 .pile-kind { padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-family: var(--mono); font-size: .8125rem; }
 .pile-top { flex: none; }
 /* « Passer en tête » shows on the row pointed at or in focus on a computer; always on a touch screen. */
@@ -933,14 +933,14 @@ body.chat-fullscreen .chat-full .icon-collapse { display: block; }
   body.chat-fullscreen #chat:not([hidden]):not(.needs-token) { height: max(240px, calc(100dvh - var(--chat-top, 300px))); border: 0; border-radius: 0; box-shadow: none; }
 }
 @media (max-width: 700px) { .chat-full { display: none; } }
-.messages, .composer, .pending-images { padding-inline: max(16px, calc((100% - 860px) / 2)); }
+.messages, .composer, .pending-images, .chat-public { padding-inline: max(16px, calc((100% - 860px) / 2)); }
 .shot { cursor: zoom-in; }
 dialog.lightbox { max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 0; border: 0; background: transparent; overflow: visible; }
 dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .lightbox img { display: block; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); object-fit: contain; border-radius: 10px; cursor: zoom-out; }
 .lightbox { cursor: zoom-out; }
 .lightbox-close { position: fixed; top: 12px; right: 12px; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 0; background: rgb(0 0 0 / .45); color: #fff; font-size: 1.125rem; line-height: 1; }
-@media (max-width: 700px) { .messages, .composer, .pending-images { padding-inline: 12px; } }
+@media (max-width: 700px) { .messages, .composer, .pending-images, .chat-public { padding-inline: 12px; } }
 
 /* Issue #504: a private project the dev server does not see. The orange of the « ⚠️ » callouts (DESIGN.md). */
 .runner-alert { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--warn-soft); color: var(--text); }
@@ -1055,7 +1055,6 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 
 /* ---- Top plan gauges (issue #651, DESIGN.md « Jauges du haut »): right of the logo, the nav stays right ---- */
 .gauges { container-type: inline-size; display: flex; align-items: center; gap: 12px; flex: 1 1 0; min-width: 0; }
-.gauges[hidden] { display: none; }
 .top:has(.gauges:not([hidden])) nav { margin-left: auto; }
 /* No room for even the tightest form beside the logo and the buttons (fitGauges in screen-gauges.mjs): the gauges take
    a row of their own under the logo; the logo and the buttons keep their row and their places. */
@@ -1076,7 +1075,6 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .gauge:not(.aged) .gauge-reset { grid-column: 2 / -1; }
 .gauge-age { grid-area: age; justify-self: end; margin-left: 4px; color: var(--muted); }
 .gauge-sep, .gauge-when-tight { display: none; }
-.gauge-reset[hidden], .gauge-age[hidden] { display: none; }
 /* Nothing read yet: the name, then « relevé en cours… » under it, without the empty bar. */
 .gauge[data-level="empty"] .gauge-num { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
 .gauge[data-level="empty"] .gauge-bar { display: none; }

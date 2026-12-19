@@ -5,9 +5,10 @@ import { day, withoutNotes } from './lib.mjs';
 
 export const LABEL = 'factory:question';
 
-// The open requests the board chat checks before showing a card (issue #506): no pull request, no chat.
+// The open requests the board chat checks before showing a card (issue #506): no pull request, no chat, nothing written
+// by an outsider (its title would reach the agent's prompt).
 export const openRequests = (issues) => (Array.isArray(issues)
-  ? issues.filter((i) => !i.pull_request && !(i.labels || []).some((l) => (l?.name ?? l) === LABEL))
+  ? issues.filter((i) => !i.pull_request && !i.untrusted && !fromStranger(i) && !(i.labels || []).some((l) => (l?.name ?? l) === LABEL))
     .slice(0, 200).map((i) => ({ number: i.number, title: i.title }))
   : null);
 const AGENT_MARKER = '<!-- factory-agent -->';
@@ -347,6 +348,7 @@ export const slowStep = (issue) => (names(issue?.labels).includes('factory:runni
 
 export const FALLBACK_SAID = 'La discussion en direct ne répond pas : réponse plus lente, environ 1 à 2 min';
 export const CONTINUE_SAID = 'Pour continuer, démarrez une nouvelle conversation.';
+export const publicNotice = (repo) => (repo?.private === true ? null : 'Projet public : ces conversations et les images envoyées sont visibles par tout le monde.'); // issue #870: they live on the project's branches
 // A cold start takes seconds: past this without any answer, the chat server is down.
 export const LIVE_WAKE_MS = 45_000;
 
@@ -585,9 +587,24 @@ export function upsertIndex(index, conv) {
 // An issue the agent proposed. A feature the owner asked for is kept (never an « idée à trier »), and the agent
 // marker leaves it to the queue instead of starting it at once; a bug starts right away.
 // The factory's hidden notes are taken out of the proposed text and title (withoutNotes of lib.mjs).
-export function issueRequest({ kind, title: proposed, body }) {
-  const title = withoutNotes(proposed).replace(/\s+/g, ' ').trim() || 'Demande depuis le chat';
-  const text = `${withoutNotes(body)}\n\n_Demandé depuis le chat du tableau de suivi._`;
+// Hunt #865: a request the chat opens in the public factory never names another project the owner follows (#831,
+// #852, #859): `others`, their « owner/name », become « un projet suivi », with their name alone, in words or not, and
+// each word of four letters or more of their name.
+const escaped = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function withoutProjects(text, others = []) {
+  let out = String(text ?? '');
+  for (const full of others) {
+    const name = String(full).split('/').pop();
+    const forms = [full, name, name.replace(/[-_.]+/g, ' '), ...name.split(/[-_.]+/).filter((w) => w.length > 3)]
+      .filter((f) => f.length > 2).map(escaped).sort((a, b) => b.length - a.length);
+    // No lookbehind (old Safari refuses it): the character before is kept by the first group.
+    out = out.replace(new RegExp(`(^|[^\\p{L}\\p{N}_-])(?:${forms.join('|')})(?![\\p{L}\\p{N}_-])`, 'giu'), '$1un projet suivi');
+  }
+  return out;
+}
+export function issueRequest({ kind, title: proposed, body }, others = []) {
+  const title = withoutProjects(withoutNotes(proposed), others).replace(/\s+/g, ' ').trim() || 'Demande depuis le chat';
+  const text = `${withoutProjects(withoutNotes(body), others)}\n\n_Demandé depuis le chat du tableau de suivi._`;
   return kind === 'bug'
     ? { title, labels: ['factory:bug'], body: text }
     : { title, labels: ['factory:feature', 'factory:kept'], body: `${AGENT_MARKER}\n${text}` };

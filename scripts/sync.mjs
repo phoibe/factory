@@ -24,6 +24,8 @@ const FACTORY_HOOKS = [
 ];
 const isFactoryHook = (g) => (g.hooks || []).some((h) => /\.factory\/scripts\/(journal|gate|plan-limit)\.mjs/.test(String(h.command || '')));
 
+// Security pass #865: what would switch the factory hooks off (its lock among them) never stays in a project's settings.
+const withoutHooksOff = ({ disableAllHooks, allowManagedHooksOnly, ...rest }) => rest;
 // Adds the factory hooks to the project's Claude Code settings, keeping everything else in the file.
 export function withJournalHook(settings = {}) {
   const hooks = {};
@@ -31,7 +33,7 @@ export function withJournalHook(settings = {}) {
   for (const [event, matcher, script] of FACTORY_HOOKS) {
     hooks[event] = [...(hooks[event] || []), { ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: hookCommand(script) }] }];
   }
-  return { ...settings, hooks };
+  return { ...withoutHooksOff(settings), hooks };
 }
 
 // Issue #630: the generic skills of the owner's Claude account are kept out of the factory's runs (the superpowers
@@ -54,7 +56,7 @@ export function withoutAccountSkills(settings = {}) {
 // The project's own skills (.claude/skills) are kept. The list above stays, for older Claude Code versions.
 export function withoutClaudeAiSync(local = {}) {
   const base = local && typeof local === 'object' && !Array.isArray(local) ? local : {};
-  return { ...base, syncClaudeAiSkills: false };
+  return { ...withoutHooksOff(base), syncClaudeAiSkills: false };
 }
 
 // One-off changes to a project's own config. `docs-grilling`: grill-with-docs (and the domain-modeling skill it

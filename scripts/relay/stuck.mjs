@@ -14,7 +14,7 @@ import { aliveAt } from '../../agent/scripts/alive.mjs';
 import { readRelaunch } from '../lib/relaunch.mjs';
 import { cardPhase, stepSig, stuckStep, jobCause, stuckAlertText, STUCK_STATE, STUCK_REASONS, STUCK_MARKER, ALIVE_START_MS, STUCK_MS, RED_AFTER_MS } from '../lib/stuck.mjs';
 import { humanMinutes } from '../../panel/eta.mjs';
-import { PROJECT_WORKFLOW, ALIVE_MINUTES, prIssue, names, say, updateMark, inPlace, labelTrusted } from './shared.mjs';
+import { PROJECT_WORKFLOW, ALIVE_MINUTES, prIssue, names, ownerOf, say, updateMark, inPlace, labelTrusted } from './shared.mjs';
 
 // The kinds of request a card is made of: an issue without one is no factory card.
 const KINDS = [L.feature, L.bug, L.project, L.audit, L.stack, L.hunt, L.uiPolish];
@@ -31,7 +31,6 @@ const mayBeFor = (j, pr) => {
 };
 
 // The project's owner, from « owner/name ».
-const ownerOf = (repo) => String(repo || '').split('/')[0];
 // The agent's last sign of life on the card (its « Dernier lancement » note, by a trusted author only), or null.
 const aliveOf = (comments, owner) => aliveAt(comments.find((c) => (c.body || '').includes(SESSION_MARKER) && trustedAuthor(c, owner))?.body);
 

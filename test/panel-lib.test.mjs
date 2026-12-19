@@ -481,15 +481,6 @@ test('releaseList never shows a commit-style title read from an older request bo
   assert.deepEqual(releaseList('- fix(menu): close it (#12)\n- Mode sombre (#13)'), [{ number: 12, title: 'Modification n° 12' }, { number: 13, title: 'Mode sombre' }]);
 });
 
-// The panel cannot import scripts/: its copy of plainTitle must keep reading titles as the relay does.
-test('the panel cleans a change title with the same rule as the relay', async () => {
-  const { plainTitle } = await import('../panel/lib.mjs');
-  const relay = await import('../scripts/relay/shared.mjs');
-  for (const t of ['feat : réserve', '[WIP] fix(menu) : menu', 'Style : nouvelles couleurs', 'docs(readme): x', 'fix(a)!: b (#3)', 'Réparer (#12)', 'fix(a):', '', null, 'Test: la page', 'refactor: x']) {
-    assert.equal(plainTitle(t), relay.plainTitle(t), `${t}`);
-  }
-});
-
 // Issue #674: the agent's last sign of life, from the factory's « Dernier lancement » comment: its factory-alive note or,
 // when later, the comment's own last edit (the factory rewrites it at each launch).
 test('aliveFrom reads the last sign of life of the agent from the factory comment', () => {
