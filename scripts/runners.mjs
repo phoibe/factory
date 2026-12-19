@@ -13,7 +13,7 @@ import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
 import { isTickRun } from './lib/tick.mjs';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, readCleanup, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, serverRunners, publicAlert, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, readCleanup, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -93,6 +93,7 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
   const prev = await store.read('status.json');
   const next = { checkedAt: new Date(now()).toISOString(), key: 'missing', general: settings.machine, labels: settings.labels, projects: {} };
   const names = {};
+  const publicRemoved = [];
   const budget = { polls: 3 * STOP_POLLS };
   // Decided before the projects, and also without the key: the owner hears about a full server either way.
   next.disk = diskStep(prev?.disk, readDisk(disk, now()));
@@ -126,21 +127,22 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
       const project = parseRawConfig(file.content ? Buffer.from(file.content, 'base64').toString('utf8') : null).raw.machine || 'default';
       let online = 0;
       let runners = [];
-      if (repo.private) {
-        try {
-          runners = (await api('GET', `/repos/${r}/actions/runners?per_page=100`))?.runners || []; // one page: a project has a few self-hosted runners
-          online = onlineRunners(runners, settings.labels);
+      let unreadable = false;
+      // Read for a public project too (issue #866): one made public keeps the runners it had on the server.
+      try {
+        runners = (await api('GET', `/repos/${r}/actions/runners?per_page=100`))?.runners || []; // one page: a project has a few self-hosted runners
+        if (repo.private) online = onlineRunners(runners, settings.labels);
+      }
+      catch (e) {
+        // GitHub having a hiccup says nothing about the server: switching would cancel the work running on it.
+        const code = status(e);
+        if (code === 'network' || code === 'rate-limit' || Number(code) >= 500) {
+          log(`${k}: runners unreadable (${code}), left as they were`);
+          if (prev?.projects?.[k]) next.projects[k] = { ...was, unread: true };
+          continue;
         }
-        catch (e) {
-          // GitHub having a hiccup says nothing about the server: switching would cancel the work running on it.
-          const code = status(e);
-          if (code === 'network' || code === 'rate-limit' || Number(code) >= 500) {
-            log(`${k}: runners unreadable (${code}), left as they were`);
-            if (prev?.projects?.[k]) next.projects[k] = { ...was, unread: true };
-            continue;
-          }
-          log(`${k}: runners unreadable (${code}), counted offline`);
-        }
+        unreadable = true;
+        log(`${k}: runners unreadable (${code}), counted offline`);
       }
       const { machine, reason } = decideMachine({ isPrivate: Boolean(repo.private), project, general: settings.machine, key: 'ok', online, full: next.disk.full });
       const { onServer, toSecure } = decideKeys({
@@ -164,6 +166,36 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
         const known = new Set(rerun.map((x) => x.id));
         rerun = [...rerun, ...cancelled.filter((c) => !known.has(c.id)).map((c) => ({ ...c, since: now() }))];
       };
+      // Private again (or never installed): nothing registers by itself, the panel shows the install command.
+      if (repo.private && !unreadable && decideMachine({ isPrivate: true, project, general: settings.machine, key: 'ok', online: 1 }).machine === 'dev-server'
+        && registeredRunners(runners, settings.labels) === 0 && registeredRunners(runners, [KEY_LABEL]) === 0) entry.install = true;
+      // A project that is no longer private (issue #866): its runners leave the dev server, whatever its settings, and
+      // what waits for (or runs on) them is cancelled, then re-run on GitHub's machines once the variables are gone.
+      let movedPublic = false;
+      if (!repo.private) {
+        // The key cannot see its runners: after a past on the server, they may still be there.
+        if (unreadable && (was.machine === 'dev-server' || was.keys || was.exposed || was.online > 0)) entry.exposed = true;
+        const ours = serverRunners(runners, settings.labels);
+        if (ours.length) {
+          const remove = async (list) => {
+            const failed = [];
+            for (const x of list) {
+              try { await api('DELETE', `/repos/${r}/actions/runners/${x.id}`); }
+              catch (e) { log(`${k}: runner removal refused (${status(e)})`); failed.push(x); }
+            }
+            return failed;
+          };
+          let left = await remove(ours);
+          try {
+            await moveStuck(settings.labels, (jobs) => [...stuckJobs(jobs, settings.labels), ...labelStuckJobs(jobs, KEY_LABEL)]);
+            movedPublic = true;
+          } catch (e) { log(`${k}: runs of the public project unreadable (${status(e)}), tried again at the next check`); entry.exposed = true; }
+          if (left.length) left = await remove(left); // a busy runner, freed by the cancel
+          log(`${k}: public, ${ours.length - left.length} runner(s) removed from the dev server`);
+          if (left.length) entry.exposed = true;
+          else if (!entry.exposed) publicRemoved.push(repo.name);
+        }
+      }
       try {
         const current = (await api('GET', `/repos/${r}/actions/variables/${RUNS_ON_VAR}`))?.value ?? null;
         if (machine === 'dev-server') {
@@ -208,7 +240,7 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
         // A public project the key does not cover (the guide selects the private ones only): the factory never set a
         // variable there, so there is nothing to switch and nothing to warn the owner about.
         if (!repo.private && ['403', '404'].includes(status(e)) && was.machine !== 'dev-server') {
-          rerun = [];
+          if (!movedPublic) rerun = [];
         } else {
           log(`${k}: could not switch (${status(e)}), tried again at the next check`);
           entry.error = true;
@@ -224,7 +256,7 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
     for (const [k, p] of Object.entries(prev?.projects || {})) if (p.machine === 'dev-server' || p.stale) next.projects[k] = { ...p, stale: true };
   }
   const named = { ...next, projects: Object.fromEntries(Object.entries(next.projects).map(([k, p]) => [k, { ...p, name: names[k] || 'un projet' }])) };
-  const alerts = [...alertsFor(prev, named, now()), ...diskAlerts(prev?.disk, next.disk)];
+  const alerts = [...alertsFor(prev, named, now()), ...diskAlerts(prev?.disk, next.disk), ...publicRemoved.map(publicAlert)];
   const expiryAlert = alerts.some((a) => a.startsWith(EXPIRY_ALERT));
   if (next.keyExpires && (expiryAlert || (prev?.expiryAlerted && prev.keyExpires === next.keyExpires))) next.expiryAlerted = true;
   for (const message of alerts) {

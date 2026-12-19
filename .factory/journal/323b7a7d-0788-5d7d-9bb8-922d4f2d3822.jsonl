@@ -1,0 +1,11 @@
+{"t":"2026-12-19T12:39:04.339Z","kind":"run","stage":"build","issue":866,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-19T12:40:30.524Z","kind":"design","scope":"retouche","id":"toolu_01BZuvvoMJc9eoqFDmArciJn"}
+{"t":"2026-12-19T12:40:40.900Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"plan","label":"Plan","id":"toolu_01K8Km41yVc88RAFvfZAxHsA"}
+{"t":"2026-12-19T12:40:42.080Z","kind":"skill","name":"test-driven-development","id":"toolu_01CwKbxQYaqojHxo5qLBTR12"}
+{"t":"2026-12-19T12:42:07.418Z","kind":"test","cmd":"cat >> test/panel-machine.test.mjs <<'EOF'\n\ntest('a public project whose runners are still on the dev server gets a warning with the steps (issue #866)', () => {\n  const l = machineLine({ ...base, isP","ok":true,"id":"toolu_01Mf6Q7Tg5RrXERVhjYrxa7r"}
+{"t":"2026-12-19T12:46:24.420Z","kind":"test","cmd":"node --test … test/runners.test.mjs 2>&1 | grep -E … | head -30","ok":false,"id":"toolu_017pBm4avGRKxAmkb8FHprBa"}
+{"t":"2026-12-19T12:46:26.179Z","kind":"test","cmd":"grep -n -A22 … test/runners-check.test.mjs; node --test … 2>&1 | grep -B5 -A25 … | head -50","ok":false,"id":"toolu_015PzW6Amdm2L5RrVSBe3RK4"}
+{"t":"2026-12-19T12:46:30.790Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"    repos: [{ ...priv('site'), private: false }, priv('tool', { machine: 'github' })],\n    runners: { 'pierre/site': online, 'pierre/tool': online },\n  });\n  const res ","ok":true,"id":"toolu_01Y8ziQJ6ERhtKpshVAPAY8D"}
+{"t":"2026-12-19T12:46:38.403Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"  if (!isPrivate) return { text: 'Projet public : ses tâches tournent toujours sur les machines GitHub, gratuites pour lui.', tone: 'muted' };\"\"\"\nnew=…\"  if (!isPrivate","ok":true,"id":"toolu_01HaSJq8wMZg18KZrc454Bib"}
+{"t":"2026-12-19T12:46:54.687Z","kind":"test","cmd":"timeout 900 npm test > ….log 2>&1; grep -E … ….log","ok":true,"id":"toolu_01X8zH2Vq7mAyRjKM5G6o1CW"}
+{"t":"2026-12-19T12:46:54.754Z","kind":"skill","name":"requesting-code-review","id":"toolu_01Avx4ANPWiRb3DgCTnN65gL"}

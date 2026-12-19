@@ -351,6 +351,13 @@ elle met le logiciel à jour et y fait passer ses runners, un à la fois.
 tournent sur les machines GitHub, gratuites pour lui, et votre serveur n'exécute ainsi jamais le travail proposé par
 un inconnu.
 
+**Un projet devenu public ?** Au contrôle suivant (un quart d'heure au plus), la factory retire ses runners du
+serveur, arrête ce qui y tournait encore pour lui et le relance sur les machines GitHub, puis vous envoie une alerte.
+Si elle n'y arrive pas (la clé « factory runners » ne couvre plus ce projet), le panneau affiche « Projet public avec
+des runners encore inscrits sur le serveur de dev : retirez-les » : supprimez-les sur GitHub (« Settings »,
+« Actions », « Runners ») ou cochez le projet dans la clé. S'il redevient privé, rien ne revient seul : le panneau
+propose la commande d'installation.
+
 **Tailscale est coupé ?** Les runners continuent de travailler tant que le serveur a accès à Internet.
 
 **Un message d'erreur en rouge ?** Il dit en français ce qui manque. Corrigez ce qu'il demande, puis relancez la
