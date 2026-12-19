@@ -2,7 +2,7 @@ import { toBase64, fromBase64 } from './lib.mjs';
 import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenOf, markSeenIn, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, publicNotice, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, readTokenUrl, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
-import { $, store, app, isPhone, el, toast, copyButton, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide, showRefusal } from './common.mjs';
+import { $, store, app, isPhone, el, toast, copyButton, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide, showRefusal, FACTORY_REPO } from './common.mjs';
 import { API, guardRead, api, branchJson } from './github.mjs';
 
 // Opening « Agent » on a computer puts the cursor where there is something to type (issue #489): the read token
@@ -164,6 +164,16 @@ const slowKey = (key) => typeof key === 'number';
 // A slow conversation cannot be continued while the live chat exists: it is read-only (issue #642), from the moment a
 // message falls back to it (its issue not created yet).
 const readOnly = () => liveChat() && (slowKey(chat.open) || Boolean(chat.pending?.fellBack));
+
+// A slow conversation's messages, every page until an empty one (never from the count GitHub announced, review #865).
+async function allComments(repo, n) {
+  const comments = [];
+  for (let p = 1; ; p++) {
+    const page = await chatGet(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${p}`);
+    if (!page?.length) return comments;
+    comments.push(...trustNotes(page, repo.split('/')[0]));
+  }
+}
 
 async function chatGet(path) {
   const cache = chat.etags; // this project's: the owner may open another one before the answer (#581)
@@ -329,9 +339,7 @@ async function refreshChat() {
     else {
       const n = chat.open;
       const issue = await chatGet(`/repos/${repo}/issues/${n}`);
-      const pages = Math.max(1, Math.ceil((issue.comments || 0) / 100));
-      const comments = [];
-      for (let p = 1; p <= pages; p++) comments.push(...trustNotes(await chatGet(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${p}`), repo.split('/')[0]));
+      const comments = await allComments(repo, n);
       if (chat.repo !== repo || chat.open !== n) return;
       chat.issue = issue;
       chat.comments = comments;
@@ -647,6 +655,8 @@ async function decide(p, state) {
   // Made from another tab of this browser and not recorded yet.
   if (chat.created.entries().some(([k]) => k === key)) return;
   const repo = chat.repo, open = chat.open, server = !slowKey(open); // a live conversation's cards live on its branch
+  // Hunt #865: the other followed projects, never named in a request opened in the factory (read before any wait).
+  const others = repo === FACTORY_REPO ? app.projects.map((x) => x.repo.full_name).filter((f) => f !== FACTORY_REPO) : [];
   // Only leaving the project ends what this click may show (resetChat makes new maps); sending a message does not.
   // The marks too: a request made here is remembered for this project, whatever is on screen when it is made.
   const decided = chat.decided, deciding = chat.deciding, refused = chat.refused, later = chat.later, marks = chat.created;
@@ -674,7 +684,7 @@ async function decide(p, state) {
         return;
       }
     }
-    if (state === 'created') url = (await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify(issueRequest(p)) })).html_url;
+    if (state === 'created') url = (await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify(issueRequest(p, others)) })).html_url;
     decided.set(key, { state, ...(url ? { url } : {}) });
     // Until the choice is in the conversation, this device remembers the request and its link (review #556).
     if (url && !unsaved) marks.set(key, url);
@@ -792,9 +802,7 @@ async function otherThread(id) {
     }
     const issue = await chatGet(`/repos/${repo}/issues/${id}`);
     if (issue.state === 'closed') return gone;
-    const comments = [];
-    const pages = Math.max(1, Math.ceil((issue.comments || 0) / 100));
-    for (let p = 1; p <= pages; p++) comments.push(...trustNotes(await chatGet(`/repos/${repo}/issues/${id}/comments?per_page=100&page=${p}`), repo.split('/')[0]));
+    const comments = await allComments(repo, id);
     const messages = chatMessages(issue, comments);
     if (chat.repo !== repo || chatStatus(issue, messages) !== 'idle') return null;
     return { closed: false, cards: threadCards(id, messages, chat.decided) };

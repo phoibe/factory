@@ -865,6 +865,7 @@ details.advanced fieldset > legend { font-weight: 600; }
 .pile-title { margin: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 2px 0 0; color: var(--muted); font-size: .8125rem; }
 .pile-meta > span { min-width: 0; overflow-wrap: anywhere; }
+.pile-meta > :not(:first-child):not(.pile-kind):not(.pile-kind + *)::before { content: "·"; margin-right: 8px; } /* review #865: the « · » the board puts between its facts */
 .pile-kind { padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-family: var(--mono); font-size: .8125rem; }
 .pile-top { flex: none; }
 /* « Passer en tête » shows on the row pointed at or in focus on a computer; always on a touch screen. */

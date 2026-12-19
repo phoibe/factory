@@ -178,7 +178,7 @@ export function launchesPart(ctx) {
     try {
       const card = await gh.getIssue(issue || pr);
       const kept = readRelaunch(card?.body);
-      if (!kept?.owner || sameLaunch(kept, { stage, pr })) await clearRelaunch(issue || pr, card, { followUp: true });
+      if (!kept?.owner || sameLaunch(kept, { stage, pr })) await inPlace(ctx, 'relaunch not cleared', () => clearRelaunch(issue || pr, card, { followUp: true }));
     } catch (e) { log(`relaunch not cleared: ${e.message}`); } // the agent is started: never a replay (review #813)
     await afterLaunch(then);
     return true;
@@ -324,10 +324,11 @@ export function launchesPart(ctx) {
       await waitRelaunch(afresh ? { ...launchOf(saved), unblock: true } : launchOf(saved), afresh ? null : saved);
       return 'failed';
     }
-    // Cleared first: a GitHub hiccup in what follows must never start the same launch a second time.
-    await clearRelaunch(n, item, { followUp: true });
+    // The agent is started: what follows is retried in place, never replayed, so that a GitHub hiccup never starts the
+    // same launch a second time (review #865).
+    await inPlace(ctx, `relaunch of #${n} not cleared`, () => clearRelaunch(n, item, { followUp: true }));
     log(`relaunch of #${n} (${stage}) started`);
-    if (saved.blocked || saved.unblock || (saved.planLimit && labels.includes(L.blocked))) await gh.removeLabel(n, L.blocked);
+    if (saved.blocked || saved.unblock || (saved.planLimit && labels.includes(L.blocked))) await inPlace(ctx, `#${n} not unblocked after the launch`, () => gh.removeLabel(n, L.blocked));
     await afterLaunch(then);
     return 'started';
   }
