@@ -308,6 +308,17 @@ test('un projet illisible n\'empêche pas les autres et la page dit lequel manqu
   });
 });
 
+test('un mois de plus de 1 Mo est relu en entier, et s il reste illisible son projet est signalé au lieu de compter pour zéro', async () => {
+  const month = recent.at.slice(0, 7);
+  const big = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { big: v }]));
+  await withPanel({ repos: ['o/r', 'o/s'], usage: { 'o/r': big(USAGE['o/r']), 'o/s': { [month]: { big: 500 } } } }, async ({ page, url }) => {
+    await openUsage(page, url);
+    await page.getByText('Les chiffres de s n\'ont pas pu être lus.', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Les chiffres de r n\'ont pas pu être lus.').count(), 0);
+    assert.deepEqual((await cells(page, 'Exécuter')).slice(2, 3), ['6']);
+  });
+});
+
 test('une page sans mesure dit Aucune mesure pour l\'instant', async () => {
   await withPanel({}, async ({ page, url, reads }) => {
     await openUsage(page, url);
