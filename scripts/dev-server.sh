@@ -158,7 +158,7 @@ pick_user() {
     owner=$(root stat -c %U "$d" 2>/dev/null || true)
     # The key account is isolated too, but it is never the code account: its runners hold the keys.
     case "$owner" in ''|root|"$me"|"$DEDICATED_USER"|"$KEY_USER"|"$DEPLOY_PREFIX"*) continue ;; esac
-    if isolated "$owner" && confirmed_runner "$d"; then RUNNER_USER=$owner; break; fi
+    if isolated "$owner" && confirmed_runner "$d" "$owner"; then RUNNER_USER=$owner; break; fi
   done <<EOF
 $(root find $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null | not_shared || true)
 EOF
@@ -166,9 +166,11 @@ EOF
   if [ "$RUNNER_USER" != "$DEDICATED_USER" ]; then ok "Les runners tournent sous le compte isolé déjà en place sur ce serveur : $RUNNER_USER"; fi
 }
 
-# GitHub lists the runner of folder $1 (same number, same name) for a factory project of the owner. Any doubt: no.
+# GitHub lists the runner of folder $1 (same number, same name) for a factory project of the owner, and a service only
+# root writes runs it as account $2 (anyone can copy a runner's number and name). Any doubt: no.
 confirmed_runner() {
   local id name repo
+  [ -n "$(root grep -lsxF -- "WorkingDirectory=$1" "$SYSTEMD_DIR"/actions.runner.*.service 2>/dev/null | root xargs -r grep -lsxF -- "User=$2" 2>/dev/null || true)" ] || return 1
   id=$(root sed -n 's/.*"agentId": *\([0-9][0-9]*\).*/\1/p' "$1/.runner" 2>/dev/null | head -1 || true)
   name=$(runner_name "$1") repo=$(runner_field "$1" gitHubUrl)
   [[ "$id" && "$name" && "$repo" =~ ^https://github\.com/("$OWNER_LOGIN"|"${REPO%%/*}")/[A-Za-z0-9._-]+$ ]] || return 1

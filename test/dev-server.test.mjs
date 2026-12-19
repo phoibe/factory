@@ -783,6 +783,21 @@ describe('dev-server.sh', { concurrency: true }, () => {
     }
   });
 
+  test('another account copying a real runner\'s number and name in its own folder is never taken for the code', async () => {
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
+    const real = readFileSync(join(fake, 'elsewhere', 'gh-runner', 'appli', '.runner'));
+    for (const d of ['a1', 'a2', 'zz']) {
+      mkdirSync(join(fake, 'elsewhere', d, 'x'), { recursive: true });
+      writeFileSync(join(fake, 'elsewhere', d, 'x', '.runner'), real);
+      writeFileSync(join(fake, 'elsewhere', d, 'x', '.owner'), 'intrus\n');
+    }
+    writeFileSync(join(fake, 'users', 'intrus'), 'intrus\n');
+    const r = await run(['phoibe/prive'], { fake, env });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, /intrus/);
+    assert.equal(readFileSync(join(r.fake, 'runners', 'phoibe-prive-1', '.owner'), 'utf8').trim(), 'gh-runner');
+  });
+
   test('the planned code account, when it exists, is taken before any other isolated account', async () => {
     const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
     writeFileSync(join(fake, 'user-created'), '');
