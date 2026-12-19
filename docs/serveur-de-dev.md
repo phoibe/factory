@@ -13,18 +13,24 @@ Deux choses à faire :
    première fois, 1 minute pour chaque projet suivant).
 
 Un « runner », c'est un petit programme qui attend sur votre serveur et exécute les tâches du projet. Ces tâches
-sont de deux familles :
+sont de trois familles :
 
 - celles qui font tourner le **code du projet** (ses contrôles, ses tests) ;
-- celles qui utilisent **vos clés** (prendre en compte votre réponse, publier le rapport, mettre en ligne) et ne
-  font jamais tourner le code du projet.
+- celles qui utilisent **vos clés** (prendre en compte votre réponse, publier le rapport) et ne font jamais tourner
+  le code du projet ;
+- pour un projet qui a une commande « Déployer », sa **mise en ligne**, qui se sert des clés de mise en ligne de ce
+  seul projet.
 
-Les deux familles ne se mélangent jamais : chacune a ses runners, sous son propre compte du serveur. Le **compte du
+Les familles ne se mélangent jamais : chacune a ses runners, sous son propre compte du serveur. Le **compte du
 code** fait tourner le code des projets ; le **compte des clés** fait les tâches qui utilisent vos clés, et le compte
 du code ne peut pas entrer chez lui. Ainsi, un code de projet qui se comporterait mal ne peut jamais lire vos clés.
+Le **compte de mise en ligne** d'un projet ne sert qu'à la commande « Déployer » de ce projet, et c'est là que vous
+rangez ses clés de mise en ligne : ni le compte du code, ni le compte des clés, ni la mise en ligne d'un autre projet
+ne peuvent y entrer.
 
-Chaque projet privé a donc **2 runners** sur le serveur : 1 pour le code et 1 pour les clés. Un seul passage de
-contrôles tourne à la fois sur la machine, dans l'ordre d'arrivée : un deuxième runner du code n'y gagnerait rien.
+Chaque projet privé a donc **2 runners** sur le serveur : 1 pour le code et 1 pour les clés, plus 1 runner de mise en
+ligne pour un projet qui a une commande « Déployer ». Un seul passage de contrôles tourne à la fois sur la machine,
+dans l'ordre d'arrivée : un deuxième runner du code n'y gagnerait rien.
 
 ## 1. Créer la clé d'accès des runners (une seule fois)
 
@@ -86,8 +92,9 @@ jusqu'à la prochaine fois ; un projet qui ne passe pas est nommé à la fin, le
    Appuyez sur Entrée, ouvrez https://github.com/login/device sur votre Mac ou votre téléphone, tapez le code,
    validez. Ensuite elle installe les logiciels
    dont les tâches ont besoin, y compris ceux des contrôles qui ouvrent un navigateur. Cela prend quelques minutes.
-2. Elle prépare les deux comptes du serveur : le compte du code et le compte des clés. Aucun des deux n'a accès à
-   votre connexion GitHub.
+2. Elle prépare les comptes du serveur : le compte du code et le compte des clés, plus, pour un projet qui a une
+   commande « Déployer », son compte de mise en ligne (`factory-ml-` suivi du numéro du projet chez GitHub). Aucun
+   n'a accès à votre connexion GitHub.
 3. Elle regarde les runners que le projet a déjà, et **ajoute seulement ce qui manque** pour arriver à 4 : 2 pour
    le code, sous le compte du code, et 2 pour les clés, sous le compte des clés.
    - Si une installation précédente s'est arrêtée au milieu, elle vous dit quel runner elle retire, le retire
@@ -106,9 +113,12 @@ jusqu'à la prochaine fois ; un projet qui ne passe pas est nommé à la fin, le
      place en plus.
 4. Elle fait démarrer les runners tout seuls à chaque redémarrage du serveur. Un contrôle arrêté faute de mémoire
    échoue seul, le runner continue d'écouter, et un runner arrêté anormalement redémarre seul 15 secondes plus tard.
-5. Elle vérifie elle-même que le compte du code ne peut pas entrer chez le compte des clés, et l'écrit :
-   « Séparation vérifiée ». Si ce n'est pas le cas, elle s'arrête et dit pourquoi.
-6. Elle affiche « C'est prêt » avec le lien pour vérifier.
+5. Elle vérifie elle-même que le compte du code ne peut pas entrer chez le compte des clés, ni aucun autre compte
+   chez le compte de mise en ligne, et l'écrit : « Séparation vérifiée ». Si ce n'est pas le cas, elle s'arrête et
+   dit pourquoi.
+6. Elle affiche « C'est prêt » avec le lien pour vérifier. Pour un projet qui a une commande « Déployer », elle donne
+   ensuite le dossier exact où ranger ses clés de mise en ligne, et vous rappelle d'effacer celles laissées sous le
+   compte du code (la factory ne peut ni les trouver ni les déplacer pour vous).
 
 ### Vérifier que ça marche
 
@@ -131,6 +141,10 @@ Au plus tard 15 minutes après, le panneau (onglet « Paramètres », « Avancé
 - Chaque famille suit ses propres runners : les tâches du code vont sur les runners du code, celles qui utilisent
   vos clés sur les runners des clés. Si les runners des clés sont éteints, leurs tâches passent sur les machines
   GitHub, jamais sur les runners du code.
+- La mise en ligne d'un projet sur le serveur ne tourne que sur son runner de mise en ligne, jamais ailleurs. S'il
+  est éteint ou pas encore installé, elle attend, et la carte de la mise en production dit :
+  « Mise en ligne en attente : installez (ou rallumez) le runner de mise en ligne de ce projet sur le serveur ».
+  Elle repart toute seule dès qu'il est connecté.
 - Serveur allumé mais occupé : les tâches attendent leur tour sur le serveur.
 - L'agent de secours (un projet réglé pour travailler dans GitHub) tourne toujours sur les machines GitHub, jamais
   sur votre serveur.
@@ -425,6 +439,12 @@ même commande.
   avec la seule étiquette `factory-cles` : aucun travail qui demande `self-hosted` ou `factory-dev` ne peut y tomber,
   et la vérification du quart d'heure ne les compte jamais parmi les runners du code. Elle pose
   `FACTORY_RUNS_ON_KEYS` tant qu'un runner des clés est en ligne, et la retire sinon.
+- Le runner de mise en ligne d'un projet qui a une commande « Déployer » tourne sous le compte `factory-ml-<numéro
+  du projet>` (le numéro, jamais le nom), dont le dossier est fermé à tous les autres comptes, et n'a que l'étiquette
+  `factory-mise-en-ligne`. Seule la tâche `deploy` de `relay.yml` lit `FACTORY_RUNS_ON_DEPLOY`
+  (`["factory-mise-en-ligne"]`) : la vérification du quart d'heure la pose d'après le seul réglage du projet (privé,
+  sur le serveur), jamais d'après l'état du runner, et n'annule jamais une tâche qui l'attend. Sans cette variable
+  (projet public ou réglé sur GitHub), la mise en ligne tourne sur les machines GitHub.
 - Un projet qui a des runners du code mais aucun runner des clés porte `toSecure: true` dans `status.json` : c'est
   ce qui fait afficher l'avertissement « À sécuriser » dans le panneau.
 - La règle (une tâche à clés ne tourne jamais sur un runner du code, une tâche du code ne porte jamais de clé) est

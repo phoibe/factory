@@ -676,15 +676,16 @@ jobs:
         run: exit 1
 
   # The project's « Déployer » command (issue #790), with the version of a release on approval, on the tagged commit.
-  # A code job: no secret, read rights only; the project's own credentials live on its runner. Its command comes from
-  # the default branch's rules.
+  # A code job: no secret, read rights only. The project's own credentials live in its deploy account of the dev server
+  # (issue #868): the job runs on that account's runner only, never on a code or key runner, and waits for it when it is
+  # off. Its command comes from the default branch's rules.
   deploy:
     needs: [decide, suite-report]
     if: always() && (needs.decide.outputs.deploy != '' || needs.suite-report.outputs.deploy != '')
     concurrency:
       group: factory-deploy-${{ github.repository }}
       cancel-in-progress: false
-    runs-on: ${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FACTORY_RUNS_ON_DEPLOY && fromJSON(vars.FACTORY_RUNS_ON_DEPLOY) || 'ubuntu-24.04' }}
     timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksJobMinutes || '70') }}
     permissions:
       contents: read

@@ -1,7 +1,8 @@
 // Part of the relay engine (scripts/relay.mjs): merging, production (release, live check, rollback, redo), the site version tag and the stack sheet.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { shortcut } from '../deploy-version.mjs';
-import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, REVERT_MARKER, PROD_BUG_MARKER, releaseNote } from '../lib/labels.mjs';
+import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, REVERT_MARKER, PROD_BUG_MARKER, DEPLOY_WAIT_MARKER, releaseNote } from '../lib/labels.mjs';
+import { DEPLOY_LABEL } from '../lib/runners.mjs';
 import { effectiveProduction } from '../lib/config-core.mjs';
 import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
@@ -20,6 +21,36 @@ export const PREPROD = 'preprod';
 
 export async function framingUnderWay(gh, repo) {
   return ((await gh.listIssues({ labels: L.project })) || []).some((i) => !i.pull_request && trustedCard(i, String(repo || '').split('/')[0]));
+}
+
+// Issue #868: on the dev server, the project's « Déployer » command waits for its own deploy runner (never runs
+// elsewhere). While a deploy job has waited for it more than DEPLOY_WAIT_MS, each open release request says so, once
+// (its marker counts from a trusted author only). Called by the guard on every heartbeat.
+export const DEPLOY_WAIT_TEXT = "Mise en ligne en attente : installez (ou rallumez) le runner de mise en ligne de ce projet sur le serveur. Elle repart toute seule dès qu'il est connecté.";
+const DEPLOY_WAIT_MS = 2 * 60_000;
+export async function deployWaiting({ gh, repo, now, log }) {
+  if (!gh.openRuns || !gh.runJobs) return;
+  const owner = String(repo || '').split('/')[0];
+  // The open release requests not told yet first: usually none, and then no run is read.
+  const untold = [];
+  for (const issue of (await gh.listIssues({ labels: L.production })) || []) {
+    if (issue.pull_request || !trustedCard(issue, owner)) continue;
+    const comments = (await gh.listComments(issue.number)) || [];
+    if (!comments.some((c) => (c.body || '').includes(DEPLOY_WAIT_MARKER) && trustedAuthor(c, owner))) untold.push(issue.number);
+  }
+  if (!untold.length) return;
+  let waiting = false;
+  for (const run of (await gh.openRuns(PROJECT_WORKFLOW)) || []) {
+    const jobs = (await gh.runJobs(run.id)) || [];
+    waiting = jobs.some((j) => /(^|\/ )deploy$/.test(j.name || '') && j.status === 'queued' && (j.labels || []).includes(DEPLOY_LABEL)
+      && now() - Date.parse(j.created_at || '') > DEPLOY_WAIT_MS);
+    if (waiting) break;
+  }
+  if (!waiting) return;
+  for (const n of untold) {
+    await gh.comment(n, say(`${DEPLOY_WAIT_MARKER}\n${DEPLOY_WAIT_TEXT}`));
+    log(`guard: release #${n} told its deploy waits for the deploy runner`);
+  }
 }
 
 export function deliveryPart(ctx) {
@@ -395,6 +426,13 @@ export function deliveryPart(ctx) {
     const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
     const prs = [];
     for (const n of release.prs || []) prs.push({ number: n, title: (await gh.getPr(n).catch(() => null))?.title || 'Modification' });
+    // Issue #868: stopped before its end without failing (a deploy dropped by GitHub after waiting for its runner, or a
+    // command past its time limit): no broken command to repair, the owner checks the runner and the site.
+    if (result === 'cancelled') {
+      await done('ended', () => endRelease(release.issue, `La mise en ligne de la version ${version} n'a pas abouti${link} : elle s'est arrêtée avant la fin (runner de mise en ligne de ce projet resté éteint, ou commande de déploiement trop longue). Vérifiez que ce runner est allumé sur le serveur et regardez le site en ligne, puis recliquez sur « Mise en production ».`,
+        { state: 'failed', reason: "La mise en ligne s'est arrêtée avant la fin.", todo: 'Allumez le runner de mise en ligne du projet, puis recliquez sur « Mise en production ».' }));
+      return;
+    }
     if (result !== 'success') {
       const body = [AGENT_MARKER, `La commande de déploiement du projet a échoué pour la version ${version}${link} (demande #${release.issue}).`, '',
         "Trouve pourquoi, corrige-le dans le projet, et vérifie que la commande de déploiement passe avant de rendre ta PR."].join('\n');
