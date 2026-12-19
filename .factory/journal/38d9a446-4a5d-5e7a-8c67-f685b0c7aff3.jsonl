@@ -21,3 +21,4 @@
 {"t":"2026-12-19T10:48:05.896Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 400 npm run test:e2e -- --test-name-pattern=… 2>&1 | grep -E …","ok":false,"id":"toolu_01889nc9s3H2J4emTYrAYFaY"}
 {"t":"2026-12-19T10:49:43.378Z","kind":"test","cmd":"grep -E … ….log; CHROMIUM_PATH=… timeout 500 node --test … e2e/phone-widths.e2e.mjs e2e/runner-alert.e2e.mjs 2>&1 | grep -E …","ok":false,"id":"toolu_01CLUyXRQBndixnzE6sjP2py"}
 {"t":"2026-12-19T10:50:05.024Z","kind":"test","cmd":"node --test … test/panel-wake.test.mjs test/engine-ceiling.test.mjs test/phone-widths.test.mjs 2>&1 | grep -E …; CHROMIUM_PATH=… timeout 500 npm run test:a11y 2>&1 | grep -E …; node scripts/engine-siz","ok":true,"id":"toolu_01B8nommfmrP2Ve17KydskSH"}
+{"t":"2026-12-19T10:51:47.529Z","kind":"shots","step":"publish","id":"toolu_01FCTM1DyW1jhBESKW1LpaX1"}
