@@ -71,6 +71,12 @@ export const THREAD_REFUSAL = "Verrou de la factory : les messages d'une demande
 const SEGMENT = String.raw`(?:\$\([^)]*\)|\$(?!\()|[^/\s'"?$])+`;
 const THREAD_ADDRESS = new RegExp(String.raw`\/(issues|pulls)\/(?:comments|${SEGMENT}\/(?:comments|timeline|reviews(?:\/${SEGMENT}\/comments)?))(?:\/(?!["']?[\w%.$<{(-])|(?![\w/%.-]))`, 'i');
 const WRITES = new RegExp(`(${SENDS_FIELDS.source}|(-X\\s*|--method[\\s=]+|--request[\\s=]+)(POST|PATCH|PUT|DELETE)\\b)`, 'i');
+// The address as GitHub reads it (review #865): no quotes nor backslashes, %XX decoded, no `//`, `/./` nor `x/../`.
+function plainAddress(c) {
+  let u = c.replace(/["'\\]/g, '').replace(/%([0-9a-f]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)));
+  for (let prev = null; prev !== u;) { prev = u; u = u.replace(/(?<!:)\/{2,}/g, '/').replace(/\/\.(?=\/)/g, '').replace(/\/(?!\.\.\/)[^/\s]+\/\.\.(?=\/)/g, ''); }
+  return u;
+}
 // A call that reads: no field sent, or a method said GET (quotes are the shell's: `-X 'GET'` is a GET, review #865).
 const reads = (c) => { const u = c.replace(/["']/g, ''); return !WRITES.test(u) || EXPLICIT_GET.test(u); };
 // curl -f is --fail, not a field.
@@ -138,7 +144,7 @@ export function readsThread(tool, input = {}) {
   if (calls.some((c) => /^gh\s+api\s+graphql\b/.test(c) && GRAPHQL_THREAD.test(c) && !/\bmutation\b/.test(c))) return true;
   if (otherWays(String(input?.command || ''), cmd, calls)) return true;
   // Quotes inside the address (`repos/"$REPO"/issues/'5'/comments`) are the shell's: the address is read without them.
-  return calls.some((c) => /^(gh\s+api|curl)\b/.test(c) && !curlElsewhere(c) && THREAD_ADDRESS.test(c.replace(/["']/g, '')) && reads(c));
+  return calls.some((c) => /^(gh\s+api|curl)\b/.test(c) && !curlElsewhere(c) && THREAD_ADDRESS.test(plainAddress(c)) && reads(c));
 }
 
 // Does this tool call open a PR, or hand it to the next step?

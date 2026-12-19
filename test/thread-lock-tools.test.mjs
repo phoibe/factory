@@ -91,6 +91,9 @@ test('the other ways around the lock found by review #865 are spotted', () => {
     `node --input-type=module -e "console.log(await (await fetch('https://api.github.com/repos/o/r/issues/5/comments')).text())"`,
   ]) assert.ok(bash(c), c);
   assert.ok(readsThread('mcp__claude-code-remote__subscribe_pr_activity', { owner: 'o', repo: 'r', pullNumber: 5 }));
+  // Odd spellings of the same address that GitHub or curl read as the thread.
+  for (const c of ['gh api repos/o/r/issues/5/./comments', 'gh api repos/o/r/issues//5/comments', 'gh api repos/o/r/issues/5/%63omments',
+    'gh api repos/o/r/%69ssues/5/comments', 'gh api repos/o/r/issues/x/../5/comments', 'gh api repos/o/r/issues/5/comm\\ents']) assert.ok(bash(c), c);
   for (const c of [
     "gh api -X GET 'repos/o/r/pulls?head=o:b' --jq '.[0].number'",
     `gh api graphql -f query='query($n:Int!){ repository(owner:"o", name:"r"){ issue(number:$n){ state } } }' -F n=5`,
