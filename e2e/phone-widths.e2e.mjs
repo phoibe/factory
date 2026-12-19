@@ -167,6 +167,21 @@ function cuts(width) {
     if (getComputedStyle(e).textOverflow !== 'ellipsis' || !shown(e) || e.closest('[data-may-cut]')) continue;
     if (e.scrollWidth > e.clientWidth) out.push({ what: label(e), text: e.textContent.trim(), need: e.scrollWidth, has: e.clientWidth });
   }
+  // Hunt #865 (#829, #864, #791): a group of words that must stay on one line broken by the wrap: a number and its unit
+  // (« 30 / min », « 1 h / 17 »), or a line that starts with « : », « ; », « ? », « ! », « » » or « ↗ ». Fix: a
+  // non-breaking space (\u00a0) in the text, never a style on the whole line.
+  const rectOf = (node, i) => { const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1); return r.getClientRects()[0]; };
+  const GROUPS = /(\d)[ \t]+(?=(?:min|h|j|jours?|s|%)(?![\p{L}\d]))|(\bh)[ \t]+(?=\d)|(\S)[ \t\u00a0]*?[ \t]+(?=[:;?!»↗])/gu;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement;
+    if (!el || !shown(el) || el.closest('[data-may-cut], .visually-hidden, script, style, select, textarea')) continue;
+    for (const m of node.data.matchAll(GROUPS)) {
+      const before = rectOf(node, m.index);
+      const after = rectOf(node, m.index + m[0].length);
+      if (before && after && after.top >= before.bottom - 1) out.push({ what: label(el), text: node.data.trim(), broken: node.data.slice(m.index, m.index + m[0].length + 3).trim() });
+    }
+  }
   return out;
 }
 
@@ -189,7 +204,8 @@ async function sweep({ login = false, screens }) {
         await screen.open(page, url);
         await page.evaluate(() => document.fonts.ready);
         for (const c of await page.evaluate(cuts, width)) {
-          failures.push(`${screen.name} at ${width} px: ${c.what} « ${c.text.slice(0, 60)} » is cut (needs ${c.need} px, has ${c.has} px).`);
+          failures.push(c.broken ? `${screen.name} at ${width} px: ${c.what} « ${c.text.slice(0, 60)} » breaks « ${c.broken} » across two lines: join it with a non-breaking space.`
+            : `${screen.name} at ${width} px: ${c.what} « ${c.text.slice(0, 60)} » is cut (needs ${c.need} px, has ${c.has} px).`);
         }
       }
     }

@@ -35,3 +35,7 @@
 {"t":"2026-12-19T11:39:21.443Z","kind":"test","cmd":"git stash push -q … && node --test --test-name-pattern=… test/relay-relaunch.test.mjs 2>&1 | grep -E …; git stash pop -q; python3 - <<'EOF'\np=…; s=…\nold=…\nassert old in s\ns=… (une commande que relay.y","ok":false,"id":"toolu_01V8tbgC1qaYBM137trHwnSZ"}
 {"t":"2026-12-19T11:40:24.131Z","kind":"test","cmd":"node --test … 2>&1 | grep -E … | head","ok":true,"id":"toolu_01HCfnCqbCctcUMeqCjaFphL"}
 {"t":"2026-12-19T11:41:07.293Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\nold=…\"    const forms = [full, name, name.replace(/[-_.]+/g, ' ')].filter((f) => f.length > 2).map(escaped).sort((a, b) => b.length - a.length);\"\"\"\nnew=…\"    const forms = [","ok":true,"id":"toolu_01YX3mmWMZAGt2dFYHrPNLgt"}
+{"t":"2026-12-19T11:41:59.840Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 400 node --test … 2>&1 | grep -E … | head -30","ok":false,"id":"toolu_01RH1u5ojWA5ZTr6WsMPjzqt"}
+{"t":"2026-12-19T11:42:07.442Z","kind":"test","cmd":"grep -n … .github/workflows/stable.yml","ok":true,"id":"toolu_01X48Li3cfY7GjKMFdJbj7Hr"}
+{"t":"2026-12-19T11:42:36.329Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 400 node --test … 2>&1 | grep -E … | head -20","ok":true,"id":"toolu_01KWT6yMHNziHjGgCPcEf2g4"}
+{"t":"2026-12-19T11:43:08.805Z","kind":"test","cmd":"S=… git worktree add -q … 5d65cd5^ 2>&1 | tail -1; cp e2e/phone-widths.e2e.mjs $S/wt-864/e2e/; cd $S/wt-864 && npm ci --silent --prefer-offline … | tail -1; CHROMIUM_PATH=… timeout 400 node --test … 2","ok":true,"id":"toolu_01WJTT8TRfqrCp2rK4fHhvTx"}
