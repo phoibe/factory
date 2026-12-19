@@ -5,9 +5,10 @@ import { day, withoutNotes } from './lib.mjs';
 
 export const LABEL = 'factory:question';
 
-// The open requests the board chat checks before showing a card (issue #506): no pull request, no chat.
+// The open requests the board chat checks before showing a card (issue #506): no pull request, no chat, nothing written
+// by an outsider (its title would reach the agent's prompt).
 export const openRequests = (issues) => (Array.isArray(issues)
-  ? issues.filter((i) => !i.pull_request && !(i.labels || []).some((l) => (l?.name ?? l) === LABEL))
+  ? issues.filter((i) => !i.pull_request && !i.untrusted && !fromStranger(i) && !(i.labels || []).some((l) => (l?.name ?? l) === LABEL))
     .slice(0, 200).map((i) => ({ number: i.number, title: i.title }))
   : null);
 const AGENT_MARKER = '<!-- factory-agent -->';
