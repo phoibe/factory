@@ -5,7 +5,8 @@
 // `runs-on` reads (relay.yml, sync.yml): set = the dev server, absent = GitHub's machines. After a switch to GitHub,
 // the runs stuck on the dead server are cancelled and re-run. The jobs holding a key read FACTORY_RUNS_ON_KEYS instead,
 // set only while the project's key runners (second account of the server, label factory-cles) are online: each family
-// moves on its own. A project on the server without key runners is « à sécuriser » (one phone alert for all of them).
+// moves on its own. The deploy job reads FACTORY_RUNS_ON_DEPLOY (issue #868), set from the project's setting alone: it
+// waits for the project's deploy runner and is never moved. A project on the server without key runners is « à sécuriser » (one phone alert for all of them).
 // The owner gets a phone alert on each switch, and the panel reads the result (status.json on the factory-runners
 // branch). See docs/adr/0001, docs/adr/0048 and docs/serveur-de-dev.md.
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,7 @@ import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
 import { isTickRun } from './lib/tick.mjs';
-import { readSettings, onlineRunners, registeredRunners, serverRunners, publicAlert, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, readCleanup, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, serverRunners, publicAlert, decideMachine, decideKeys, decideDeploy, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, readCleanup, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, DEPLOY_LABEL, DEPLOY_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -111,6 +112,9 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
     const api = keyApi.request;
     let keysInstallable;
     const canInstallKeys = () => (keysInstallable ??= Promise.resolve().then(stableScript).then((t) => typeof t === 'string' && t.includes(KEY_LABEL), () => false));
+    // Issue #868: deploys wait for a deploy runner only once the owner's install command can add one.
+    let deployInstallable;
+    const canInstallDeploy = () => (deployInstallable ??= Promise.resolve().then(stableScript).then((t) => typeof t === 'string' && t.includes(DEPLOY_LABEL), () => false));
     for (const repo of listed.ok ? listed.repos : []) {
       const r = repo.full_name;
       const k = await repoKey(String(repo.id));
@@ -244,6 +248,15 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
           log(`${k}: key jobs now on GitHub's machines`);
           await moveStuck([KEY_LABEL], (jobs) => labelStuckJobs(jobs, KEY_LABEL));
         }
+        // The deploy runner (issue #868): from the setting alone, so a deploy waits for it; nothing waiting on it moves.
+        const deployVar = (await api('GET', `/repos/${r}/actions/variables/${DEPLOY_VAR}`))?.value ?? null;
+        if (decideDeploy({ isPrivate: repo.private, project, general: settings.machine })) {
+          const value = runsOnValue([DEPLOY_LABEL]);
+          if (deployVar !== value && (await canInstallDeploy())) {
+            if (deployVar === null) await api('POST', `/repos/${r}/actions/variables`, { name: DEPLOY_VAR, value });
+            else await api('PATCH', `/repos/${r}/actions/variables/${DEPLOY_VAR}`, { name: DEPLOY_VAR, value });
+          }
+        } else if (deployVar !== null) await api('DELETE', `/repos/${r}/actions/variables/${DEPLOY_VAR}`);
         if (rerun.length) rerun = await rerunStopped(api, r, rerun, { sleep, now, log, budget, tag: k });
       } catch (e) {
         // A public project the key does not cover (the guide selects the private ones only): the factory never set a

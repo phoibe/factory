@@ -46,6 +46,8 @@ test('the preview job waits for the preview outside the queue lock, then opens i
 const families = (image) => ({
   keys: `runs-on: \${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || '${image}' }}`,
   code: `runs-on: \${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || '${image}' }}`,
+  // Issue #868: the « Déployer » command, on the project's own deploy account.
+  deploy: `runs-on: \${{ vars.FACTORY_RUNS_ON_DEPLOY && fromJSON(vars.FACTORY_RUNS_ON_DEPLOY) || '${image}' }}`,
   hosted: `runs-on: ${image}`,
 });
 

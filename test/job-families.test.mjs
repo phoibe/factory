@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { familyProblems, isCodeJob, isKeyJob, workflowJobs, CODE_VAR, KEYS_VAR } from '../scripts/lib/job-families.mjs';
+import { familyProblems, isCodeJob, isKeyJob, workflowJobs, CODE_VAR, KEYS_VAR, DEPLOY_VAR, DEPLOY_RUNS_ON } from '../scripts/lib/job-families.mjs';
 
 const dir = new URL('../.github/workflows/', import.meta.url);
 const files = readdirSync(dir).filter((f) => f.endsWith('.yml'));
@@ -130,6 +130,7 @@ test('the jobs that run project code are the code jobs', () => {
   const code = jobs.filter((j) => isCodeJob(j.body));
   assert.deepEqual(code.map((j) => j.name).sort(), ['checks', 'deploy', 'preview-open', 'production-smoke', 'suite']);
   for (const j of code) {
+    if (j.name === 'deploy') continue; // on its own deploy runner (issue #868)
     assert.match(j.runsOn, /\bvars\.FACTORY_RUNS_ON\b(?!_)/, j.name);
     assert.doesNotMatch(j.runsOn, /FACTORY_RUNS_ON_/, j.name);
   }
@@ -178,4 +179,28 @@ test('a runs-on key written another way is still counted, so the job is never pa
     const text = `name: x\non: push\njobs:\n  j:\n    ${key} self-hosted\n${readOnly}`;
     assert.deepEqual(rules(text), ['*:unread-jobs'], key);
   }
+});
+
+// Issue #868: the project's « Déployer » command holds its deploy credentials, on its own deploy account of the server.
+const deployBody = '    permissions:\n      contents: read\n    steps:\n      - run: node .factory-src/scripts/deploy-version.mjs\n';
+
+test('the deploy command runs only on its deploy runner, never on a code or key runner nor plain GitHub', () => {
+  assert.equal(DEPLOY_VAR, 'FACTORY_RUNS_ON_DEPLOY');
+  assert.deepEqual(rules(oneJob(DEPLOY_RUNS_ON, deployBody)), []);
+  const codeRunner = "${{ vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}";
+  const keysRunner = "${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}";
+  const mixed = "${{ vars.FACTORY_RUNS_ON_DEPLOY && fromJSON(vars.FACTORY_RUNS_ON_DEPLOY) || vars.FACTORY_RUNS_ON && fromJSON(vars.FACTORY_RUNS_ON) || 'ubuntu-24.04' }}";
+  for (const runsOn of [codeRunner, keysRunner, 'ubuntu-24.04', 'self-hosted', mixed]) {
+    assert.ok(rules(oneJob(runsOn, deployBody)).includes('j:deploy-runner'), runsOn);
+  }
+});
+
+test('no other job may ask for the deploy runner', () => {
+  assert.deepEqual(rules(oneJob(DEPLOY_RUNS_ON, runsChecks)), ['j:deploy-runner']);
+  assert.deepEqual(rules(oneJob(DEPLOY_RUNS_ON, readOnly)), ['j:deploy-runner']);
+});
+
+test('relay.yml sends its deploy job to the deploy runner', () => {
+  const deploy = workflowJobs(read('relay.yml')).find((j) => j.name === 'deploy');
+  assert.equal(deploy.runsOn, DEPLOY_RUNS_ON);
 });
