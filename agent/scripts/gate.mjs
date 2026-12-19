@@ -27,7 +27,7 @@ const commandOf = (input) => String(input?.command || '').replace(HEREDOC, '').r
 // A gh api / curl call that sends fields (gh api then POSTs unless told otherwise), and one that says GET.
 // `-Fbody=@c.md` (no space) too; curl's `-fsSL` is not a field.
 const SENDS_FIELDS = /\s-[fF](?:\s|[\w[\]]+=)|\s-d[\s@]|\s--(field|raw-field|input|data[\w-]*)\b/;
-const EXPLICIT_GET = /(-X\s*|--method[\s=]+|--request[\s=]+)GET\b|^curl\b.*(?:\s-[a-zA-Z]*G[a-zA-Z]*(?=\s|$)|\s--get\b)/i;
+const EXPLICIT_GET = /(-X\s*|--method[\s=]+|--request[\s=]+)[Gg][Ee][Tt]\b|^curl\b.*(?:\s-[a-zA-Z]*G[a-zA-Z]*(?=\s|$)|\s--get\b)/;
 // Each gh api / curl call on its own, so a read chained to a write (or the other way round) does not hide it.
 const apiCalls = (cmd) => cmd.split('\n').flatMap((l) => l.split(/(?=\b(?:gh\s+api|curl)\b)/));
 // A call's own arguments: up to the first shell operator outside quotes (| ; & ) or a backtick, a `$(…)` of the
@@ -98,12 +98,12 @@ function fetchesThread(url) {
 // Security pass #813: the other ways around the lock. A GraphQL query that is not a mutation but hides its text (in a
 // here-document or a file); another program that fetches a thread's address or an issue's web page; a gh api call whose
 // address is a variable. A link written in a here-document (a PR's text) is not a fetch: those bodies are left out.
-const NODE_EVAL = String.raw`node\s+(?:--?[\w-]+(?:=\S+)?\s+)*?(?:-e|--eval|-p|--print)|deno\s+eval|bun\s+(?:-e|--eval)`;
+const NODE_EVAL = String.raw`node\s+(?:-[\w-]*(?:=\S+)?\s+)*?(?:-e|--eval|-p|--print)|deno\s+eval|bun\s+(?:-e|--eval)`;
 const FETCHERS = new RegExp(String.raw`(?:^|[\s;&|(])(?:wget|curl|python3?|perl|ruby|lynx|w3m|aria2c|${NODE_EVAL})\b|(?:^|[\s;&|(])https?(?=\s)`);
-// A GraphQL read of the messages: any field whose name holds comments, reviews or timeline (latestReviews too), or a
+// A GraphQL read of the messages: any field whose name ends in comments, reviews or timelineItems (latestReviews too), or a
 // query whose text is not written in the command (a file, --input, a variable or a $(…)), review #865.
-const GRAPHQL_THREAD = /comments|reviews|timeline/i;
-const GRAPHQL_HIDDEN = /--input\b|=@|query=["']?\$/;
+const GRAPHQL_THREAD = /(?:comments|reviews|reviewthreads|timelineitems)\s*[({]/i;
+const GRAPHQL_HIDDEN = /--input\b|query=@|query=["']?\$/;
 // The first argument of a gh api call that is not an option nor an option's value: its address.
 const GH_VALUED = /^(?:-[HXfFqtp]|--(?:header|method|field|raw-field|jq|template|hostname|cache|preview|input))$/;
 function ghAddress(call) {
@@ -115,7 +115,7 @@ function ghAddress(call) {
   return '';
 }
 // An interpreter or a shell fed by a here-document runs its text: that text is judged as a command of its own.
-const FED_INTERPRETER = /(?:^|[\s;&|(])(?:python3?|perl|ruby|node|deno|bun|bash|sh|zsh)\b[^\n<|;&]*<<-?\s*(['"]?)\w+\1/;
+const FED_INTERPRETER = /(?:^|[\s;&|(])(?:python3?|perl|ruby|node|deno|bun|bash|sh|zsh)\b[^\n<|;&"'$()]*<<-?\s*(['"]?)\w+\1/;
 const bodiesOf = (raw) => [...raw.matchAll(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n\s*\2\s*(?=\n|$)/g)].map((m) => m[3]);
 const WEB_THREAD_ANYWHERE = /\bgithub\.com\/[^/\s'"]+\/[^/\s'"]+\/(?:issues|pull)\/\d+(?![\d])/i;
 function otherWays(raw, cmd, calls) {

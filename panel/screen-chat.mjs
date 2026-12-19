@@ -654,6 +654,8 @@ async function decide(p, state) {
   // Made from another tab of this browser and not recorded yet.
   if (chat.created.entries().some(([k]) => k === key)) return;
   const repo = chat.repo, open = chat.open, server = !slowKey(open); // a live conversation's cards live on its branch
+  // Hunt #865: the other followed projects, never named in a request opened in the factory (read before any wait).
+  const others = repo === FACTORY_REPO ? app.projects.map((x) => x.repo.full_name).filter((f) => f !== FACTORY_REPO) : [];
   // Only leaving the project ends what this click may show (resetChat makes new maps); sending a message does not.
   // The marks too: a request made here is remembered for this project, whatever is on screen when it is made.
   const decided = chat.decided, deciding = chat.deciding, refused = chat.refused, later = chat.later, marks = chat.created;
@@ -681,7 +683,7 @@ async function decide(p, state) {
         return;
       }
     }
-    if (state === 'created') url = (await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify(issueRequest(p, repo === FACTORY_REPO ? app.projects.map((x) => x.repo.full_name).filter((f) => f !== FACTORY_REPO) : [])) })).html_url;
+    if (state === 'created') url = (await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify(issueRequest(p, others)) })).html_url;
     decided.set(key, { state, ...(url ? { url } : {}) });
     // Until the choice is in the conversation, this device remembers the request and its link (review #556).
     if (url && !unsaved) marks.set(key, url);

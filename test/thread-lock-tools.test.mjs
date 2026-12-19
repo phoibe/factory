@@ -99,5 +99,15 @@ test('the other ways around the lock found by review #865 are spotted', () => {
     `gh api graphql -f query='query($n:Int!){ repository(owner:"o", name:"r"){ issue(number:$n){ state } } }' -F n=5`,
     "gh api -H 'Accept: application/vnd.github.diff' repos/o/r/commits/abc",
     "python3 - <<'EOF'\nprint(1 + 1)\nEOF",
+    // Review #865's final review: an interpreter's name in a quoted title is not an interpreter fed by the here-document.
+    `git commit -m "Gate: bash heredocs" -m "$(cat <<'EOF'\nsee gh api repos/o/r/issues/5/comments -X 'GET'\nEOF\n)"`,
+    `gh api graphql -f query='{ repository(owner:"o", name:"timeline-app") { name } }' --jq .data`,
+    "gh api graphql -f query='{ viewer { login } }' > v.json && gh api repos/o/r/issues/5/comments -F body=@note.md",
   ]) assert.ok(!bash(c), c);
+});
+
+test('the lock judges a command with many options in a moment', () => {
+  const start = Date.now();
+  bash(`node ${Array.from({ length: 40 }, (_, i) => `--opt${i}`).join(' ')} script.mjs; curl -s https://api.github.com/repos/o/r/issues/5/comments`);
+  assert.ok(Date.now() - start < 500, `${Date.now() - start} ms`);
 });
