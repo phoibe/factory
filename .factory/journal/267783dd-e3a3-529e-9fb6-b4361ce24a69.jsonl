@@ -1,0 +1,9 @@
+{"t":"2026-12-19T15:20:01.022Z","kind":"run","stage":"build","issue":877,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-19T15:20:21.397Z","kind":"skill","name":"test-driven-development","id":"toolu_01Wnm3m1bSY16PFU3GgXWvxb"}
+{"t":"2026-12-19T15:20:34.927Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ns=… of any project, the factory included. A month not given is a 404.\n\"\"\",\"\"\"// of any project, the factory included. A month not given is a 404. Issue #877: `{ big: … }` is","ok":false,"id":"toolu_013eYethottfn4veEcMZcEXd"}
+{"t":"2026-12-19T15:21:08.771Z","kind":"test","cmd":"npm ci 2>&1 | tail -2; export CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=… e2e/usage.e2e.mjs 2>&1 | grep -E … | head","ok":false,"id":"toolu_01NnzeTGx7hRWNDF9wiJ3och"}
+{"t":"2026-12-19T15:21:45.007Z","kind":"test","cmd":"sed -i … panel/screen-usage.mjs && sed -n … panel/screen-usage.mjs; export CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_01QNEmPyh2qSYkhzokMeFoP2"}
+{"t":"2026-12-19T15:25:37.993Z","kind":"test","cmd":"(set -o … npm test > /tmp/claude-0/t.log 2>&1; echo \"exit $?\" >> /tmp/claude-0/t.log) ; tail -12 /tmp/claude-0/t.log; ls changelog.d 2>/dev/null | head; head -15 CHANGELOG.md docs/CHANGELOG.md 2>/dev/","ok":false,"id":"toolu_01NTG5JwndsbEuPbzFeKns3h"}
+{"t":"2026-12-19T15:25:41.621Z","kind":"test","cmd":"node scripts/engine-size.mjs --base … git stash -q; node --test … 2>&1 | grep -E …; git stash pop -q; git status --short","ok":true,"id":"toolu_01Vp74eYVjwagznaL9ysg36d"}
+{"t":"2026-12-19T15:26:09.549Z","kind":"test","cmd":"grep -c … panel/screen-chat.mjs; export CHROMIUM_PATH=… (set -o … npm test > /tmp/claude-0/t.log 2>&1; echo \"unit exit $?\"; timeout 590 npm run test:e2e > /tmp/claude-0/e.log 2>&1; echo \"e2e exit $?\")","ok":true,"id":"toolu_01HrcBxmjD44RvkMtCsT2umw"}
+{"t":"2026-12-19T15:26:17.183Z","kind":"skill","name":"requesting-code-review","id":"toolu_01MV7JX9AWo36UN4HJ445Yq2"}

@@ -5,7 +5,7 @@ import { trustRead, writersOnly, canWrite } from './trust.mjs';
 import { rateLimitDelay, MAX_PAUSE_MS } from './ratelimit.mjs';
 import { httpError, emptyOn404 } from './errors.mjs';
 import { CHAT_BRANCH } from './chat.mjs';
-import { apiUrl, writerMemo, trustMarks } from './lib.mjs';
+import { apiUrl, writerMemo, trustMarks, fromBase64 } from './lib.mjs';
 
 export const API = 'https://api.github.com';
 
@@ -44,6 +44,17 @@ export async function api(path, init = {}) {
   if (res.status === 401) sessionExpired();
   if (!res.ok) throw httpError(res.status, (await res.json().catch(() => ({}))).message, init.method);
   return res.status === 204 ? null : await guardRead(path, await res.json());
+}
+
+// A JSON file through the contents API, with its sha ({ data: null } when missing), never from the browser's cache.
+// Over 1 MB GitHub sends no content: read again raw (the chat, issue #877 for « Consommation »); a failure throws.
+export async function contentsJson(path) {
+  const meta = await api(path, { cache: 'no-store' });
+  if (!meta?.size || meta.content) return { data: meta?.content ? JSON.parse(fromBase64(meta.content)) : null, sha: meta?.sha ?? null };
+  const res = await fetch(apiUrl(path), { cache: 'no-store', headers: { authorization: `Bearer ${app.token}`, accept: 'application/vnd.github.raw' } });
+  if (res.status === 401) sessionExpired(); // issue #592
+  if (!res.ok) throw httpError(res.status);
+  return { data: await res.json(), sha: meta.sha };
 }
 
 export async function mapLimit(items, limit, fn) {

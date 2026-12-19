@@ -3,7 +3,7 @@ import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
 import { $, store, app, isPhone, el, toast, copyButton, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide, showRefusal, FACTORY_REPO } from './common.mjs';
-import { API, guardRead, api, branchJson } from './github.mjs';
+import { API, guardRead, api, branchJson, contentsJson } from './github.mjs';
 
 // Opening « Agent » on a computer puts the cursor where there is something to type (issue #489): the read token
 // while it is missing, the message box otherwise. Never on a phone: the keyboard would hide half the screen.
@@ -1416,17 +1416,9 @@ async function finishExchange(repo, cid, mine, answer) {
   }
 }
 
-// A JSON file of `factory-chat` with its sha (null when missing). Over 1 MB the contents API sends no content.
-async function chatFile(repo, path) {
-  // Never from the browser's cache (GitHub allows 60 s): an old sha would make every write of the retry fail.
-  const meta = await api(`/repos/${repo}/contents/${path}?ref=${CHAT_BRANCH}`, { cache: 'no-store' });
-  if (!meta) return { data: null, sha: null };
-  if (meta.content) return { data: JSON.parse(fromBase64(meta.content)), sha: meta.sha };
-  const res = await fetch(`${API}/repos/${repo}/contents/${path}?ref=${CHAT_BRANCH}`, { cache: 'no-store', headers: { authorization: `Bearer ${app.token}`, accept: 'application/vnd.github.raw' } });
-  if (res.status === 401) sessionExpired(); // issue #592
-  if (!res.ok) throw new Error(`${res.status}`);
-  return { data: await res.json(), sha: meta.sha };
-}
+// A JSON file of `factory-chat` with its sha (null when missing); never from the browser's cache (GitHub allows 60 s): an
+// old sha would make every write of the retry fail.
+const chatFile = (repo, path) => contentsJson(`/repos/${repo}/contents/${path}?ref=${CHAT_BRANCH}`);
 
 // Writes `make(latest)` with the sha just read: GitHub refuses it if another save landed in between (another device,
 // « Terminer »), and it starts again from the latest version.
