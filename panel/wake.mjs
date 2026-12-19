@@ -22,5 +22,5 @@ export async function readWake(api) {
 
 export function wakeLine({ at, now = Date.now() }) {
   if (at != null && now - at < WAKE_STALE_MS) return null;
-  return frenchSpaces("Réveil régulier absent : la clé de réveil n'est pas créée, ou ne marche plus. Vos projets n'avancent plus qu'à leurs événements GitHub, et une carte coincée n'est plus signalée."); // « : » never starts a line on a phone
+  return frenchSpaces("Réveil régulier absent : la clé de réveil n'est pas créée, ou ne marche plus."); // « : » never starts a line on a phone
 }
