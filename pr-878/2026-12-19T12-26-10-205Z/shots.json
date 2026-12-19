@@ -1,0 +1,31 @@
+{
+  "files": [
+    "menu-plus--mobile--sombre.png",
+    "menu-plus--mobile.png",
+    "parametres--mobile--sombre.png",
+    "parametres--mobile.png",
+    "pile-des-controles--desktop--sombre.png",
+    "pile-des-controles--desktop.png",
+    "pile-des-controles--mobile--sombre.png",
+    "pile-des-controles--mobile.png"
+  ],
+  "unchanged": [
+    "parametres--desktop--sombre.png",
+    "parametres--desktop.png",
+    "reglages-generaux--desktop--sombre.png",
+    "reglages-generaux--desktop.png",
+    "reglages-generaux--mobile--sombre.png",
+    "reglages-generaux--mobile.png"
+  ],
+  "framed": [
+    "menu-plus--mobile--sombre.png",
+    "menu-plus--mobile.png",
+    "parametres--mobile--sombre.png",
+    "parametres--mobile.png",
+    "pile-des-controles--desktop--sombre.png",
+    "pile-des-controles--desktop.png",
+    "pile-des-controles--mobile--sombre.png",
+    "pile-des-controles--mobile.png"
+  ],
+  "also": "Réglages généraux flèche ↗ de « Créer la clé de réveil », seulement quand la clé manque"
+}
