@@ -205,6 +205,14 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
             raise RuntimeError(err.decode(errors="replace")[-500:])
         return out.decode()
 
+    async def links_kept(path):
+        """True when the copy writes the project's links as small files naming their target (issue #873): the agent
+        reads the copy, and a real link could lead it to another project or to a file of the server."""
+        try:
+            return (await run(git_bin, "config", "--local", "--get", "core.symlinks", cwd=path)).strip() == "false"
+        except RuntimeError:
+            return False
+
     async def project_copy(repo, token):
         """An up-to-date read-only copy of the project's default branch, kept between messages.
         The caller reads it until it calls done_reading(repo): meanwhile no other message resets or cleans it."""
@@ -218,14 +226,16 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
             auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
             git = [git_bin, "-c", f"http.extraHeader=Authorization: Basic {auth}"]
             url = git_url.format(repo=repo)
+            if os.path.isdir(os.path.join(path, ".git")) and not await links_kept(path):
+                shutil.rmtree(path)  # a copy made before issue #873 holds real links: made again, without them
             if os.path.isdir(os.path.join(path, ".git")):
                 await run(*git, "fetch", "--depth", "1", "origin", "HEAD", cwd=path)
-                await run(git_bin, "reset", "--hard", "-q", "FETCH_HEAD", cwd=path)
+                await run(git_bin, "-c", "core.symlinks=false", "reset", "--hard", "-q", "FETCH_HEAD", cwd=path)
                 await run(git_bin, "clean", "-fdq", cwd=path)
             else:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 try:
-                    await run(*git, "clone", "--depth", "1", "-q", url, path, limit=clone_timeout)
+                    await run(*git, "clone", "-c", "core.symlinks=false", "--depth", "1", "-q", url, path, limit=clone_timeout)
                 except Exception:
                     shutil.rmtree(path, ignore_errors=True)  # a half-made copy would be fetched into, broken, ever after
                     raise
