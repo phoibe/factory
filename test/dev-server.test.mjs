@@ -2485,3 +2485,89 @@ describe('cleanup (#749)', { concurrency: true }, () => {
     assert.match(r.log, /^runuser -u factory-runner .*server-cleanup\.mjs dry-run/m);
   });
 });
+
+// Issue #868: a private project with a « Déployer » command gets a third runner, under a deploy account of its own
+// (« factory-ml-<repository id> ») that no other account of the server can enter.
+describe('dev-server.sh: the deploy account', { concurrency: true }, () => {
+  const deployRun = (env = {}, fake = mkdtempSync(join(tmpdir(), 'dev-server-')), options = {}) =>
+    runScript(['phoibe/prive'], { fake, ...options, env: { FAKE_DEPLOY: '1', DEV_SERVER_DEPLOY_ROOT: join(fake, 'deploy'), ...env } });
+  const deployLines = (runners) => runners.trim().split('\n').filter((l) => l && l.split(' ')[2].split(',').includes('factory-mise-en-ligne'));
+
+  test('a project with a « Déployer » command gets a third runner under its own deploy account', async () => {
+    const r = await deployRun();
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.log, /^useradd .*factory-ml-4242$/m);
+    assert.equal((r.log.match(/^config\.sh .*--no-default-labels --labels factory-mise-en-ligne /gm) || []).length, 1, r.log);
+    const lines = deployLines(r.runners);
+    assert.equal(lines.length, 1, r.runners);
+    assert.deepEqual(lines[0].split(' ')[2].split(','), ['factory-mise-en-ligne']);
+    assert.equal(factoryDev(r.runners).length, 1, r.runners);
+    assert.equal(keyRunners(r.runners).length, 1, r.runners);
+    const name = lines[0].split(' ')[1];
+    const unit = readFileSync(join(r.fake, 'systemd', `actions.runner.phoibe-prive.${name}.service`), 'utf8');
+    assert.match(unit, /^User=factory-ml-4242$/m);
+    const dirs = readdirSync(join(r.fake, 'deploy', 'factory-ml-4242', 'actions-runners'));
+    assert.equal(dirs.length, 1, dirs.join(' '));
+    assert.equal(readFileSync(join(r.fake, 'deploy', 'factory-ml-4242', 'actions-runners', dirs[0], '.owner'), 'utf8').trim(), 'factory-ml-4242');
+    assert.deepEqual(r.log.match(/^config-as .*$/gm), ['config-as root', 'config-as root', 'config-as root']);
+    assert.doesNotMatch(r.log, /^token-held-by /m);
+    const again = await deployRun({}, r.fake);
+    assert.equal(again.code, 0, again.out);
+    assert.doesNotMatch(again.log, /config\.sh /);
+    assert.equal(deployLines(again.runners).length, 1, again.runners);
+  });
+
+  test('a project without a « Déployer » command gets no deploy account', async () => {
+    const r = await deployRun({ FAKE_DEPLOY: '' });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.log, /factory-ml-/);
+    assert.equal(deployLines(r.runners).length, 0);
+  });
+
+  test('the code, key and other deploy accounts cannot enter the deploy account: checked and said', async () => {
+    const r = await deployRun();
+    assert.equal(r.code, 0, r.out);
+    const verified = r.out.indexOf('compte de mise en ligne');
+    assert.ok(verified >= 0 && r.out.includes('Séparation vérifiée'), r.out);
+    for (const who of ['factory-runner', 'factory-cles', 'factory-ml-1']) {
+      const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+      mkdirSync(join(fake, 'users'));
+      writeFileSync(join(fake, 'users', 'factory-ml-1'), 'factory-ml-1\n');
+      const open = await deployRun({ FAKE_DEPLOY_OPEN: who }, fake);
+      assert.notEqual(open.code, 0, who);
+      assert.doesNotMatch(open.out, /C'est prêt/, who);
+    }
+  });
+
+  for (const groups of ['factory-ml-4242 docker', 'factory-ml-4242 factory-runner', 'factory-ml-4242 factory-cles']) {
+    test(`a deploy account in a shared or administrator group is never reused (${groups})`, async () => {
+      const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+      mkdirSync(join(fake, 'users'));
+      writeFileSync(join(fake, 'users', 'factory-ml-4242'), `${groups}\n`);
+      const r = await deployRun({}, fake);
+      assert.notEqual(r.code, 0);
+      assert.doesNotMatch(r.log, /--labels factory-mise-en-ligne/);
+      assert.doesNotMatch(r.out, /C'est prêt/);
+    });
+  }
+
+  test('a « .runner » naming the deploy runner in a code folder is never taken for it', async () => {
+    const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+    const dir = join(fake, 'runners', 'phoibe-prive-9');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '.runner'), '{\n  "agentName": "devbox-prive-mise-en-ligne",\n  "gitHubUrl": "https://github.com/phoibe/prive"\n}\n');
+    const r = await deployRun({}, fake, { runners: '900 devbox-prive-mise-en-ligne factory-mise-en-ligne online false\n' });
+    assert.doesNotMatch(r.log, /^systemctl enable --now actions\.runner\.phoibe-prive\.devbox-prive-mise-en-ligne\.service$/m);
+    assert.doesNotMatch(readdirSync(join(fake, 'systemd')).join(' '), /mise-en-ligne/);
+    assert.doesNotMatch(r.log, /runners\/900\/labels/);
+  });
+
+  test('the end says where to put the project keys, and to delete those left with the code account', async () => {
+    const r = await deployRun();
+    assert.equal(r.code, 0, r.out);
+    const end = r.out.slice(r.out.indexOf("C'est prêt"));
+    assert.ok(end.includes(join(r.fake, 'deploy', 'factory-ml-4242')), end);
+    assert.match(end, /factory-runner/);
+    assert.match(end, /supprimez|effacez/i);
+  });
+});

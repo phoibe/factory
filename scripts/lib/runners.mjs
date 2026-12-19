@@ -9,6 +9,12 @@ export const RUNS_ON_VAR = 'FACTORY_RUNS_ON';
 // 15-minute check only while a key runner is online: absent = GitHub's machines, never a code runner.
 export const KEY_LABEL = 'factory-cles';
 export const KEYS_VAR = 'FACTORY_RUNS_ON_KEYS';
+// The deploy runners (issue #868): one account of the dev server per private project that has a « Déployer » command,
+// registered with the label DEPLOY_LABEL only, that holds the project's deploy credentials and runs only its deploy job.
+// That job reads DEPLOY_VAR, set from the project's setting alone (never from whether the runner is online): a deploy
+// waits for its runner, never runs elsewhere, and is never cancelled by the check.
+export const DEPLOY_LABEL = 'factory-mise-en-ligne';
+export const DEPLOY_VAR = 'FACTORY_RUNS_ON_DEPLOY';
 // Where the factory keeps the general setting and the last check (a branch of the factory, never main).
 export const STATUS_BRANCH = 'factory-runners';
 export const EXPIRY_WARN_MS = 7 * 24 * 3600_000;
@@ -120,6 +126,12 @@ export function decideKeys({ isPrivate, project, general, key, codeRegistered, k
   return { onServer: keysOnline > 0, toSecure: keysRegistered === 0 && codeRegistered > 0 };
 }
 
+// The project's deploy job waits for its deploy runner: a private project that wants the dev server.
+export function decideDeploy({ isPrivate, project, general }) {
+  const wanted = MACHINES.includes(project) ? project : general;
+  return Boolean(isPrivate) && wanted === 'dev-server';
+}
+
 export const runsOnValue = (labels) => JSON.stringify(labels);
 
 // Jobs of a run still waiting for (or held by) a self-hosted runner: cancelled and re-run on GitHub after a switch.
@@ -132,7 +144,7 @@ export function stuckJobs(jobs, labels = DEFAULT_LABELS) {
   return (jobs || []).filter((j) => {
     if (!UNFINISHED.includes(j.status)) return false;
     const has = (j.labels || []).map(lower);
-    if (has.includes(KEY_LABEL)) return false;
+    if (has.includes(KEY_LABEL) || has.includes(DEPLOY_LABEL)) return false;
     return has.includes('self-hosted') || want.every((w) => has.includes(w));
   });
 }
