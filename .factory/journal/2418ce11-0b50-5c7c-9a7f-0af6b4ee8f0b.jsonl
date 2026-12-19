@@ -13,3 +13,5 @@
 {"t":"2026-12-19T13:35:54.247Z","kind":"test","cmd":"mkdir -p … && cat > ….e2e.mjs <<'EOF'\nimport test from 'node:test';\nimport { withPanel } from '….mjs';\nconst D = '…';\nfor (const [w, h] of [[320, 640], [1280, 800]]) test(`shot ${w}`, async () => {\n  ","ok":true,"id":"toolu_01NH5Gfb1gHhFLhbgEiiZvX6"}
 {"t":"2026-12-19T13:38:04.998Z","kind":"test","cmd":"python3 - <<'EOF'\nimport glob\np=…\ns=… noté la décision « sur un projet public, on avertit sans déplacer les discussions » dans le registre des décisions ; rien d'ajouté au glossaire.\",\"\")\nopen(p,'w').","ok":true,"id":"toolu_01CM5VqpQkMYeEarAKygkRTL"}
 {"t":"2026-12-19T13:38:05.952Z","kind":"skill","name":"requesting-code-review","id":"toolu_017vdpqcf1kQD6s3Ct5kFKa9"}
+{"t":"2026-12-19T13:43:05.252Z","kind":"test","cmd":"ls e2e | grep -i … (npm test > ….txt 2>&1 &) ; CHROMIUM_PATH=… timeout 500 node --test … e2e/agent-badge.e2e.mjs 2>&1 | grep -E …","ok":true,"id":"toolu_01PZ4VNJkwdzqiCVUr1QWDAt"}
+{"t":"2026-12-19T13:44:45.875Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 500 node --test … ….e2e.mjs 2>&1 | grep -E …; sleep 5; grep -E … ….txt","ok":true,"id":"toolu_01H9MPg6kYfyehgtPpAjqYCd"}

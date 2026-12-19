@@ -109,10 +109,7 @@ export function resetChat() {
   // A request made here whose choice is not recorded yet shows « Créée » with its link (review #556).
   chat.decided = new Map(chat.created.entries());
   $('chat-send').disabled = false;
-  // Issue #870: a public project's line above the composer, none on a private one.
-  const notice = publicNotice(app.current.repo);
-  $('chat-public').textContent = notice || '';
-  $('chat-public').hidden = !notice;
+  $('chat-public').hidden = !($('chat-public').textContent = publicNotice(app.current.repo) || ''); // issue #870: none on a private project
   // A draft belongs to the project it was written for.
   $('chat-input').value = '';
   drawPendingImages();
