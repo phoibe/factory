@@ -72,7 +72,7 @@ export async function repoKey(fullName) {
 // GitHub cannot link to one token: the list of the owner's tokens, where they click « factory runners ».
 export const RUNNER_KEYS_URL = 'https://github.com/settings/personal-access-tokens';
 export const RUNNER_KEYS_HELP = 'Cliquez sur factory runners, cochez le projet, puis enregistrez.';
-const NOT_SEEN = "n'est pas vu par le serveur de dev : ses tâches consomment vos minutes GitHub.";
+const NOT_SEEN = "n'est pas vu par le serveur de dev\u00a0: ses tâches consomment vos minutes GitHub.";
 // The status file is rewritten at least hourly: an older one means the check itself stopped, whose own alerts speak.
 const FRESH_MS = 2 * 60 * 60_000;
 
@@ -147,5 +147,5 @@ export function forgottenProjects({ status, general, projects, now = Date.now() 
 export function runnerAlertText(names) {
   if (names.length === 1) return `${names[0]} ${NOT_SEEN}`;
   const list = `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`;
-  return `${list} ne sont pas vus par le serveur de dev : leurs tâches consomment vos minutes GitHub.`;
+  return `${list} ne sont pas vus par le serveur de dev\u00a0: leurs tâches consomment vos minutes GitHub.`;
 }

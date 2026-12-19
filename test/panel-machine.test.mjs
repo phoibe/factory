@@ -82,8 +82,8 @@ test('no recent check, no check at all, or a key problem: the usual alerts speak
 });
 
 test('the banner names every forgotten project', () => {
-  assert.equal(runnerAlertText(['atlas']), "atlas n'est pas vu par le serveur de dev : ses tâches consomment vos minutes GitHub.");
-  assert.equal(runnerAlertText(['a', 'b', 'c']), "a, b et c ne sont pas vus par le serveur de dev : leurs tâches consomment vos minutes GitHub.");
+  assert.equal(runnerAlertText(['atlas']), "atlas n'est pas vu par le serveur de dev\u00a0: ses tâches consomment vos minutes GitHub.");
+  assert.equal(runnerAlertText(['a', 'b', 'c']), "a, b et c ne sont pas vus par le serveur de dev\u00a0: leurs tâches consomment vos minutes GitHub.");
   assert.equal(RUNNER_KEYS_URL, 'https://github.com/settings/personal-access-tokens');
 });
 
@@ -91,7 +91,7 @@ test('the settings line warns instead of « pris en compte au prochain contrôle
   const line = machineLine({ ...base, status: checked({}), created: '2026-11-01T00:00:00Z', now: NOW });
   assert.equal(line.tone, 'warn');
   assert.equal(line.keys, true);
-  assert.equal(line.text, "Ce projet n'est pas vu par le serveur de dev : ses tâches consomment vos minutes GitHub.");
+  assert.equal(line.text, "Ce projet n'est pas vu par le serveur de dev\u00a0: ses tâches consomment vos minutes GitHub.");
   const fresh = machineLine({ ...base, status: checked({}), created: '2026-11-19T11:55:00Z', now: NOW });
   assert.match(fresh.text, /pris en compte au prochain contrôle/);
 });
