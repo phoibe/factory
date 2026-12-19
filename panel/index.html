@@ -52,17 +52,17 @@
       <div id="disk-alert" role="status" hidden></div>
       <div class="project-head">
         <div>
-          <h1 class="project-title"><span id="project-name"></span><button id="project-switch" type="button" class="project-switch" aria-haspopup="dialog"><span id="project-switch-name"></span><span class="switch-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span id="switch-dot" class="pdot" hidden></span></span></button></h1>
-          <p class="project-sub-line muted"><span id="project-sub"></span><span id="prod-gap-sep" class="sep" aria-hidden="true" hidden>·</span><button id="prod-gap" type="button" class="prod-gap" aria-haspopup="dialog" hidden></button></p>
-          <p id="suite-line" class="suite-line" data-tone="none"><span id="suite-state" role="status">Suite complète : jamais lancée</span><a id="suite-why" class="suite-run" target="_blank" rel="noopener" aria-label="Voir pourquoi la suite complète est rouge (nouvel onglet)" hidden>Voir</a><button id="suite-run" type="button" class="suite-run" aria-label="Lancer la suite complète">Lancer</button></p>
-          <p id="traversal-line" class="suite-line" data-tone="none" hidden></p>
-          <p class="site-line" data-menu><a id="site" rel="noopener"></a><span class="sep" aria-hidden="true">·</span><a id="issues-link" class="quiet-link" target="_blank" rel="noopener">Voir les demandes sur GitHub</a><span id="runs-sep" class="sep" aria-hidden="true" hidden>·</span><a id="runs" class="quiet-link" href="https://claude.ai/code/routines" target="_blank" rel="noopener" hidden></a></p>
+          <h1 class="project-title"><span id="project-name" data-session></span><button id="project-switch" type="button" class="project-switch" aria-haspopup="dialog"><span id="project-switch-name" data-session></span><span class="switch-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span id="switch-dot" class="pdot" hidden></span></span></button></h1>
+          <p class="project-sub-line muted"><span id="project-sub" data-session></span><span id="prod-gap-sep" class="sep" aria-hidden="true" hidden>·</span><button id="prod-gap" type="button" class="prod-gap" aria-haspopup="dialog" hidden></button></p>
+          <p id="suite-line" class="suite-line" data-tone="none"><span id="suite-state" role="status">Suite complète : jamais lancée</span><a id="suite-why" data-session="href" class="suite-run" target="_blank" rel="noopener" aria-label="Voir pourquoi la suite complète est rouge (nouvel onglet)" hidden>Voir</a><button id="suite-run" type="button" class="suite-run" aria-label="Lancer la suite complète">Lancer</button></p>
+          <p id="traversal-line" data-session class="suite-line" data-tone="none" hidden></p>
+          <p class="site-line" data-menu><a id="site" data-session rel="noopener"></a><span class="sep" aria-hidden="true">·</span><a id="issues-link" data-session="href" class="quiet-link" target="_blank" rel="noopener">Voir les demandes sur GitHub</a><span id="runs-sep" class="sep" aria-hidden="true" hidden>·</span><a id="runs" class="quiet-link" href="https://claude.ai/code/routines" target="_blank" rel="noopener" hidden></a></p>
         </div>
         <div class="actions">
-          <a id="new-feature" class="button" target="_blank" rel="noopener">Nouvelle fonctionnalité</a>
+          <a id="new-feature" data-session="href" class="button" target="_blank" rel="noopener">Nouvelle fonctionnalité</a>
           <button id="release" type="button" class="button secondary" aria-disabled="true" hidden>Mise en production</button>
           <details id="more" class="more"><summary class="button secondary">Plus</summary><div id="more-menu" class="more-menu"></div></details>
-          <a id="new-bug" data-menu class="button secondary" target="_blank" rel="noopener">Signaler un bug</a>
+          <a id="new-bug" data-session="href" data-menu class="button secondary" target="_blank" rel="noopener">Signaler un bug</a>
           <button id="general-review" data-menu type="button" class="button secondary">Review générale</button>
           <button id="ui-polish" data-menu type="button" class="button secondary">Amélioration UI</button>
           <button id="stack-open" data-menu type="button" class="button secondary">Stack technique</button>
@@ -75,7 +75,7 @@
       </div>
       <span id="chat-badge-label" hidden></span>
       <p id="chat-badge-announce" class="visually-hidden" role="status"></p>
-      <div id="board" role="tabpanel" aria-labelledby="tab-board"></div>
+      <div id="board" data-session role="tabpanel" aria-labelledby="tab-board"></div>
       <section id="chat-key-card" class="card chat-key-card" aria-labelledby="chat-key-title" hidden>
         <h2 id="chat-key-title">Refaites votre jeton pour retrouver la discussion rapide</h2>
         <p>Votre jeton actuel ne permet pas de lire l'adresse du serveur de discussion, devenue secrète ; en attendant, vos messages partent par le chemin lent (une minute ou plus).</p>
@@ -104,12 +104,12 @@
         </section>
         <aside class="chat-list" aria-label="Conversations">
           <button id="chat-new" type="button">Nouvelle conversation</button>
-          <ul id="chat-items"></ul>
+          <ul id="chat-items" data-session></ul>
         </aside>
         <section class="chat-thread" aria-labelledby="chat-title">
           <header class="chat-head">
             <button id="chat-back" type="button" class="ghost" aria-label="Retour aux conversations">←</button>
-            <h2 id="chat-title">Nouvelle conversation</h2>
+            <h2 id="chat-title" data-session>Nouvelle conversation</h2>
             <div class="chat-tools" id="chat-tools">
               <button id="chat-feature" type="button" class="secondary small-btn">En faire une fonctionnalité</button>
               <button id="chat-bug" type="button" class="secondary small-btn">C'est un bug</button>
@@ -117,7 +117,7 @@
             </div>
             <button id="chat-full" type="button" class="ghost chat-full" aria-label="Plein écran" title="Plein écran"><svg class="icon-expand" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg><svg class="icon-collapse" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 11h-6V5M13 11l7-7M5 13h6v6M11 13l-7 7"/></svg></button>
           </header>
-          <ol id="chat-messages" class="messages" tabindex="-1"></ol>
+          <ol id="chat-messages" data-session class="messages" tabindex="-1"></ol>
           <p id="chat-announce" class="visually-hidden" role="status"></p>
           <div id="chat-pending" class="pending-images" hidden></div>
           <form id="chat-form" class="composer">
@@ -133,41 +133,41 @@
           </div>
         </section>
       </div>
-      <div id="rules-panel" role="tabpanel" aria-labelledby="tab-rules" hidden><form id="rules"></form></div>
+      <div id="rules-panel" role="tabpanel" aria-labelledby="tab-rules" hidden><form id="rules" data-session></form></div>
       <section id="general-view" aria-labelledby="general-title" hidden>
         <button id="general-back" type="button" class="link-button">← Retour au projet</button>
         <h1 id="general-title" class="general-title" tabindex="-1">Réglages généraux</h1>
-        <form id="general"></form>
+        <form id="general" data-session></form>
       </section>
       <section id="usage-view" aria-labelledby="usage-title" hidden>
         <button id="usage-back" type="button" class="link-button">← Retour aux réglages généraux</button>
         <h1 id="usage-title" class="general-title" tabindex="-1">Consommation</h1>
         <p id="usage-gauges-status" class="gauges-status" hidden></p>
-        <div id="usage"></div>
+        <div id="usage" data-session></div>
       </section>
       <section id="pile-view" aria-labelledby="pile-title" hidden>
         <button id="pile-back" type="button" class="link-button">← Retour au projet</button>
         <h1 id="pile-title" class="general-title" tabindex="-1">Pile des contrôles</h1>
         <p class="muted pile-lead">Tous les projets partagent le serveur de dev&nbsp;: un seul contrôle passe à la fois.</p>
-        <div id="pile"></div>
+        <div id="pile" data-session></div>
         <p id="pile-said" class="visually-hidden" role="status"></p>
       </section>
     </section>
   </main>
   <aside id="projects" class="projects" aria-labelledby="projects-title" hidden>
     <h2 id="projects-title">Projets</h2>
-    <ul id="projects-list" class="project-list"></ul>
+    <ul id="projects-list" data-session class="project-list"></ul>
   </aside>
   <dialog id="projects-dialog" aria-labelledby="projects-dialog-title">
     <div class="projects-dialog-head">
       <h2 id="projects-dialog-title">Projets</h2>
       <button id="projects-close" type="button" class="secondary">Fermer</button>
     </div>
-    <ul id="projects-dialog-list" class="project-list"></ul>
+    <ul id="projects-dialog-list" data-session class="project-list"></ul>
   </dialog>
   <dialog id="phone" aria-labelledby="phone-title">
     <h2 id="phone-title">Ouvrir le panneau sur votre téléphone</h2>
-    <div id="phone-qr"></div>
+    <div id="phone-qr" data-session></div>
     <p class="muted small">Ce code ne contient aucun jeton. Sur votre téléphone, vous créerez un jeton réservé au téléphone.</p>
     <div class="dialog-actions">
       <button id="phone-copy" class="secondary" type="button">Copier le lien</button>
@@ -177,20 +177,20 @@
   <dialog id="stack" aria-labelledby="stack-title">
     <div class="stack-head">
       <h2 id="stack-title">Stack technique</h2>
-      <p id="stack-date" class="muted small"></p>
+      <p id="stack-date" data-session class="muted small"></p>
     </div>
-    <div id="stack-body" class="stack-body" tabindex="0" role="region" aria-labelledby="stack-title"></div>
+    <div id="stack-body" data-session class="stack-body" tabindex="0" role="region" aria-labelledby="stack-title"></div>
     <div class="dialog-actions">
       <button id="stack-close" type="button">Fermer</button>
     </div>
   </dialog>
   <dialog id="release-dialog" aria-labelledby="release-title">
     <h2 id="release-title">Mettre en production&nbsp;?</h2>
-    <ul id="release-list" class="release-list"></ul>
+    <ul id="release-list" data-session class="release-list"></ul>
     <div id="release-version">
       <label for="release-version-input">Numéro de version</label>
       <input id="release-version-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="release-version-hint">
-      <p id="release-version-hint" class="muted small"></p>
+      <p id="release-version-hint" data-session class="muted small"></p>
     </div>
     <p id="release-error" class="release-error small" role="alert" hidden></p>
     <div class="dialog-actions">
@@ -200,8 +200,8 @@
   </dialog>
   <dialog id="gap-dialog" aria-labelledby="gap-title">
     <h2 id="gap-title">Pas encore en ligne</h2>
-    <p id="gap-why" class="muted"></p>
-    <ul id="gap-list" class="release-list gap-list"></ul>
+    <p id="gap-why" data-session class="muted"></p>
+    <ul id="gap-list" data-session class="release-list gap-list"></ul>
     <div class="dialog-actions">
       <button id="gap-close" type="button">Fermer</button>
     </div>
