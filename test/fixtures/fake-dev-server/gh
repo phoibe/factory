@@ -23,6 +23,10 @@ case "$*" in
     if [ -n "${FAKE_DEPLOY_UNREADABLE:-}" ]; then echo "HTTP 502" >&2; exit 1; fi
     if [ -n "${FAKE_DEPLOY:-}" ]; then echo ./deploy.sh; fi ;;
   *"repos/phoibe/prive/contents/factory.config.json"*|*"repos/phoibe/prive-web/contents/factory.config.json"*) echo "{}" ;;
+  # A project of the factory known to GitHub's runners of $FAKE/registered.txt (« owner/name id runner-name » lines).
+  *"/contents/factory.config.json --jq .sha")
+    repo=${2#repos/}; repo=${repo%/contents/*}
+    if [ -f "$FAKE/registered.txt" ] && awk -v r="$repo" '$1==r { f=1 } END { exit !f }' "$FAKE/registered.txt"; then echo sha; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"/contents/factory.config.json"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   "api repos/actions/runner/releases/latest"*) echo "v${FAKE_RUNNER_VERSION:-2.329.0}" ;;
   *"actions/runners/registration-token"*) echo REGTOKEN ;;
@@ -45,6 +49,11 @@ case "$*" in
   "api -X DELETE "*"actions/runners/"*)
     id=${!#}; id=${id##*/}
     awk -v id="$id" '$1!=id' "$FAKE/runners.txt" > "$FAKE/r.tmp" && mv "$FAKE/r.tmp" "$FAKE/runners.txt" ;;
+  # One runner of a project, by its GitHub number: known only when listed in $FAKE/registered.txt.
+  "api repos/"*"/actions/runners/"*" --jq .name")
+    repo=${2#repos/}; repo=${repo%/actions/*}; id=${2##*/}
+    name=$(awk -v r="$repo" -v i="$id" '$1==r && $2==i { print $3; exit }' "$FAKE/registered.txt" 2>/dev/null || true)
+    if [ -n "$name" ]; then echo "$name"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   # The list. $FAKE/busy/<name> holds how many more reads show that runner busy (-1: always); $FAKE/busy-from/<name>
   # holds « k n »: reads k to k+n-1 after its labels were removed show it busy (a job taken just before the drain).
   *"actions/runners"*)
