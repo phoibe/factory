@@ -176,24 +176,33 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
         // The key cannot see its runners: after a past on the server, they may still be there.
         if (unreadable && (was.machine === 'dev-server' || was.keys || was.exposed || was.online > 0)) entry.exposed = true;
         const ours = serverRunners(runners, settings.labels);
-        if (ours.length) {
-          const remove = async (list) => {
-            const failed = [];
-            for (const x of list) {
-              try { await api('DELETE', `/repos/${r}/actions/runners/${x.id}`); }
-              catch (e) { log(`${k}: runner removal refused (${status(e)})`); failed.push(x); }
+        const remove = async (list) => {
+          const failed = [];
+          for (const x of list) {
+            try { await api('DELETE', `/repos/${r}/actions/runners/${x.id}`); }
+            catch (e) {
+              if (status(e) === '404') continue; // already gone
+              log(`${k}: runner removal refused (${status(e)})`);
+              failed.push(x);
             }
-            return failed;
-          };
-          let left = await remove(ours);
+          }
+          return failed;
+        };
+        let left = ours.length ? await remove(ours) : [];
+        // Also when the last check could not list the runs: the runners are gone, what waited on them is still stuck.
+        if (ours.length || was.moving) {
           try {
             await moveStuck(settings.labels, (jobs) => [...stuckJobs(jobs, settings.labels), ...labelStuckJobs(jobs, KEY_LABEL)]);
             movedPublic = true;
-          } catch (e) { log(`${k}: runs of the public project unreadable (${status(e)}), tried again at the next check`); entry.exposed = true; }
-          if (left.length) left = await remove(left); // a busy runner, freed by the cancel
-          log(`${k}: public, ${ours.length - left.length} runner(s) removed from the dev server`);
-          if (left.length) entry.exposed = true;
-          else if (!entry.exposed) publicRemoved.push(repo.name);
+          } catch (e) { log(`${k}: runs of the public project unreadable (${status(e)}), tried again at the next check`); entry.moving = true; }
+        }
+        if (left.length) left = await remove(left); // a busy runner, freed by the cancel
+        if (ours.length) log(`${k}: public, ${ours.length - left.length} runner(s) removed from the dev server`);
+        if (left.length) entry.exposed = true;
+        // One alert once none is left; kept for the next check while some remain or the send fails.
+        if (ours.length > left.length || was.announce) {
+          if (left.length || unreadable) entry.announce = true;
+          else publicRemoved.push({ k, name: repo.name });
         }
       }
       try {
@@ -256,12 +265,18 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
     for (const [k, p] of Object.entries(prev?.projects || {})) if (p.machine === 'dev-server' || p.stale) next.projects[k] = { ...p, stale: true };
   }
   const named = { ...next, projects: Object.fromEntries(Object.entries(next.projects).map(([k, p]) => [k, { ...p, name: names[k] || 'un projet' }])) };
-  const alerts = [...alertsFor(prev, named, now()), ...diskAlerts(prev?.disk, next.disk), ...publicRemoved.map(publicAlert)];
+  const alerts = [...alertsFor(prev, named, now()), ...diskAlerts(prev?.disk, next.disk)];
   const expiryAlert = alerts.some((a) => a.startsWith(EXPIRY_ALERT));
   if (next.keyExpires && (expiryAlert || (prev?.expiryAlerted && prev.keyExpires === next.keyExpires))) next.expiryAlerted = true;
   for (const message of alerts) {
     const sent = await sendAlert({ topic, message, title: 'Factory · serveur de dev', fetchImpl });
     log(`alert ${sent ? 'sent' : 'not sent'}`);
+  }
+  // Projects gone public whose runners have all been removed (issue #866): a failed send is tried again next check.
+  for (const { k, name } of publicRemoved) {
+    const sent = await sendAlert({ topic, message: publicAlert(name), title: 'Factory · serveur de dev', fetchImpl });
+    log(`${k}: public, alert ${sent ? 'sent' : 'not sent'}`);
+    if (!sent) next.projects[k].announce = true;
   }
   // The projects « à sécuriser »: one alert for all of them, once; a failed send is tried again at the next check.
   const secure = secureAlert(prev, next);
