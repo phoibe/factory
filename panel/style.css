@@ -475,6 +475,9 @@ body.chat-fullscreen :is(#chat-key-card, #chat-key-saved) { display: none; }
 .shot.broken::after { content: "Image introuvable"; display: grid; place-items: center; height: 100%; font-size: .8125rem; color: var(--muted); }
 .shot.broken img { display: none; }
 .msg.me .bubble p { margin: 0; }
+.chat-public { margin: 0; padding: 8px 16px 0; border-top: 1px solid var(--line); font-size: .8125rem; color: var(--muted); overflow-wrap: anywhere; }
+.chat-public[hidden] { display: none; }
+.chat-public:not([hidden]) + .pending-images, .chat-public:not([hidden]) ~ .composer { border-top: none; }
 .pending-images { display: flex; gap: 8px; padding: 10px 16px 0; border-top: 1px solid var(--line); overflow-x: auto; }
 .pending-images[hidden] { display: none; }
 .pending-images + .composer { border-top: none; }
@@ -933,14 +936,14 @@ body.chat-fullscreen .chat-full .icon-collapse { display: block; }
   body.chat-fullscreen #chat:not([hidden]):not(.needs-token) { height: max(240px, calc(100dvh - var(--chat-top, 300px))); border: 0; border-radius: 0; box-shadow: none; }
 }
 @media (max-width: 700px) { .chat-full { display: none; } }
-.messages, .composer, .pending-images { padding-inline: max(16px, calc((100% - 860px) / 2)); }
+.messages, .composer, .pending-images, .chat-public { padding-inline: max(16px, calc((100% - 860px) / 2)); }
 .shot { cursor: zoom-in; }
 dialog.lightbox { max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 0; border: 0; background: transparent; overflow: visible; }
 dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .lightbox img { display: block; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); object-fit: contain; border-radius: 10px; cursor: zoom-out; }
 .lightbox { cursor: zoom-out; }
 .lightbox-close { position: fixed; top: 12px; right: 12px; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 0; background: rgb(0 0 0 / .45); color: #fff; font-size: 1.125rem; line-height: 1; }
-@media (max-width: 700px) { .messages, .composer, .pending-images { padding-inline: 12px; } }
+@media (max-width: 700px) { .messages, .composer, .pending-images, .chat-public { padding-inline: 12px; } }
 
 /* Issue #504: a private project the dev server does not see. The orange of the « ⚠️ » callouts (DESIGN.md). */
 .runner-alert { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--warn-soft); color: var(--text); }

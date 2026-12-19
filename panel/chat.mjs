@@ -347,6 +347,9 @@ export const slowStep = (issue) => (names(issue?.labels).includes('factory:runni
 
 export const FALLBACK_SAID = 'La discussion en direct ne répond pas : réponse plus lente, environ 1 à 2 min';
 export const CONTINUE_SAID = 'Pour continuer, démarrez une nouvelle conversation.';
+// Issue #870: a public project keeps its conversations and the images sent on its own branches, readable by anyone.
+// Only a project GitHub says is private goes without the line.
+export const publicNotice = (repo) => (repo?.private === true ? null : 'Projet public : ces conversations et les images envoyées sont visibles par tout le monde.');
 // A cold start takes seconds: past this without any answer, the chat server is down.
 export const LIVE_WAKE_MS = 45_000;
 
