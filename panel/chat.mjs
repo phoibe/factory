@@ -596,7 +596,8 @@ export function withoutProjects(text, others = []) {
     const name = String(full).split('/').pop();
     const forms = [full, name, name.replace(/[-_.]+/g, ' '), ...name.split(/[-_.]+/).filter((w) => w.length > 3)]
       .filter((f) => f.length > 2).map(escaped).sort((a, b) => b.length - a.length);
-    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${forms.join('|')})(?![\\p{L}\\p{N}_-])`, 'giu'), 'un projet suivi');
+    // No lookbehind (old Safari refuses it): the character before is kept by the first group.
+    out = out.replace(new RegExp(`(^|[^\\p{L}\\p{N}_-])(?:${forms.join('|')})(?![\\p{L}\\p{N}_-])`, 'giu'), '$1un projet suivi');
   }
   return out;
 }
