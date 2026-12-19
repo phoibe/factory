@@ -487,3 +487,10 @@ test('seenOf reads a project\'s marks, and gives a fresh map for anything that i
   assert.deepEqual(at('3'), {});
   assert.deepEqual(at('pas du json'), {});
 });
+
+test('issue #870: the Agent tab of a public project says its conversations and images are public, never a private one', async () => {
+  const { publicNotice } = await import('../panel/chat.mjs');
+  assert.match(publicNotice({ private: false }), /public/i);
+  assert.match(publicNotice({}), /public/i, 'a visibility unknown is told as public');
+  assert.equal(publicNotice({ private: true }), null);
+});
