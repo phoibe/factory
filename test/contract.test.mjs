@@ -24,7 +24,7 @@ test("la partie de l'agent couvre tout le contrat", () => {
   const agent = contractBody().split('### For the agent')[1];
   for (const word of ['factory.config.json', '"quick"', '"full"', '"deploy"', '5 minutes', 'FACTORY_VERSION', 'emergency stop',
     'preprod', 'merge', 'preview', 'schedule', 'mutation', 'own alerts', 'sensitive', 'secret', 'vulnerab', '300 lines',
-    'docs/journal/', 'cron', 'one per line', 'lines added', 'measured']) {
+    'docs/journal/', 'cron', 'one per line', 'lines added', 'measured', 'FACTORY_TESTED_SHA', 'git status --porcelain']) {
     assert.ok(agent.includes(word), word);
   }
 });
@@ -38,6 +38,14 @@ test('la demande déjà ouverte se retrouve, ouverte ou fermée, seulement si so
   assert.equal(contractCard([card(7, { untrusted: true })], 'acme'), null);
   assert.equal(contractCard(null, 'acme'), null);
   assert.equal(CONTRACT_PAYLOAD, '{"contractCard":true}');
+});
+
+// Issue #859: a project already brought to the first contract gets one new card for the rule that came after it.
+test("la demande d'une version précédente du contrat ne compte plus : une nouvelle s'ouvre", () => {
+  const old = { number: 2, state: 'closed', body: 'x\n<!-- factory-contract -->\ny', user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
+  assert.notEqual(CONTRACT_MARKER, '<!-- factory-contract -->');
+  assert.equal(contractCard([old], 'acme'), null);
+  assert.match(contractBody().split('### For the agent')[0], /déjà verts/);
 });
 
 test('le panneau reçoit le module partagé', () => {

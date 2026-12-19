@@ -620,7 +620,8 @@ button.go:focus-visible { outline-color: var(--text); }
 button.go { min-width: 9.5em; font-variant-numeric: tabular-nums; }
 .chat-error { border-color: var(--line); }
 @media (max-width: 600px) {
-  .more-menu #logout { margin-top: 8px; border-top: 1px solid var(--line); }
+  .more-menu #logout, .more-menu .site-line { position: relative; margin-top: 9px; } .more-menu .site-line { margin: 0 0 4px; }
+  .more-menu #logout::before, .more-menu .site-line::after { content: ''; position: absolute; left: -12px; right: -12px; top: -9px; border-top: 1px solid var(--line); } .more-menu .site-line::after { top: auto; bottom: -6px; } /* #863: rules that show */
 }
 .ticket:has(.main:focus-visible) { outline-color: var(--text); }
 details summary { color: var(--text); }
@@ -755,7 +756,7 @@ body:has(#tab-chat[aria-selected="true"]) .suite-line { display: none; }
 .suite-line[data-tone="ok"] #suite-state { color: var(--ok); }
 .suite-line[data-tone="bad"] #suite-state { color: var(--danger); font-weight: 650; }
 #traversal-line[data-tone="ok"] { color: var(--ok); }
-#traversal-line { overflow-wrap: break-word; } /* review #813: « 30 min » stays whole (main breaks anywhere) */
+#traversal-line { display: block; overflow-wrap: break-word; } /* one text run, not flex items: no wide gaps around the figures, « 30 min » stays whole */
 .suite-run { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: none; background: none; color: inherit; font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .command-field + .command-field { margin-top: 12px; }
 .command-field label { display: block; margin-bottom: 4px; }
@@ -841,13 +842,12 @@ details.advanced fieldset > legend { font-weight: 600; }
 .pile-lead { margin: 0 0 20px; max-width: 65ch; text-wrap: pretty; }
 #pile-help { text-wrap: pretty; }
 .pile-now { display: flex; align-items: center; gap: 12px; padding: 16px 20px; margin: 0 0 24px; border: 1px solid var(--ok-line); border-radius: var(--radius); background: var(--ok-soft); }
-.pile-now.idle { border-color: var(--line); background: var(--surface); }
-.pile-now .dot.on, .pile-now .dot.on::after { background: var(--ok); }
+.pile-now.idle { border-color: var(--line); background: var(--surface); } .pile-now .dot.on, .pile-now .dot.on::after { background: var(--ok); }
 .pile-now-main { flex: 1 1 auto; min-width: 0; }
 .pile-now-title { margin: 2px 0 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pile-now.idle .pile-now-title { margin: 0; font-weight: 500; color: var(--muted); white-space: normal; }
 .pile-since { margin: 0; flex: none; color: var(--muted); font-size: .8125rem; }
-.pile-now.late { border-color: var(--warn-line); background: var(--warn-soft); }
+.pile-now.late { border-color: var(--warn-line); background: var(--warn-soft); } .pile-now.late .dot.on, .pile-now.late .dot.on::after { background: var(--warn); } /* #863: no green dot on a late banner */
 .pile-late { margin: 4px 0 0; font-size: .8125rem; }
 .pile-next { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 1.125rem; }
 .pile-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
@@ -876,7 +876,7 @@ details.advanced fieldset > legend { font-weight: 600; }
 .pile-off-title { margin-top: 24px; }
 @media (max-width: 600px) {
   .pile-now { flex-wrap: wrap; padding: 14px 16px; }
-  .pile-since { flex-basis: 100%; padding-left: 20px; }
+  .pile-since { flex-basis: 100%; padding-left: 20px; } .pile-now-main { flex: 1 1 0; } /* #863: the text stays beside the dot */
   .pile-row { flex-wrap: wrap; }
   .pile-title, .pile-now-title { white-space: normal; overflow-wrap: anywhere; }
   .pile-main { flex-basis: calc(100% - 44px - 1.5ch - 16px); }

@@ -4,17 +4,20 @@
 import { trustedCard } from './trust.mjs';
 
 export const CONTRACT_TITLE = 'Se conformer au contrat de la factory';
-export const CONTRACT_MARKER = '<!-- factory-contract -->';
+// Its revision (issue #859): a project brought to an earlier one gets one new card for the rules that came after.
+export const CONTRACT_MARKER = '<!-- factory-contract-2 -->';
+// The card of the earlier revision: one still open is finished before the new one opens (issue #859).
+export const EARLIER_MARKER = '<!-- factory-contract -->';
 export const CONTRACT_PAYLOAD = '{"contractCard":true}';
 // A card the factory opened already decided: it starts alone, without questions (agent/stages/grilling.md).
 export const DECIDED_MARKER = '<!-- factory-decided -->';
 
 // The project's contract card, open or closed (a card done or refused is never opened again), by a trusted author only:
 // anyone can open an issue with the note in a public project.
-export function contractCard(issues, owner) {
+export function contractCard(issues, owner, marker = CONTRACT_MARKER) {
   for (const issue of Array.isArray(issues) ? issues : []) {
     if (!issue || issue.pull_request) continue;
-    if (!String(issue.body ?? '').includes(CONTRACT_MARKER)) continue;
+    if (!String(issue.body ?? '').includes(marker)) continue;
     if (trustedCard(issue, owner)) return issue;
   }
   return null;

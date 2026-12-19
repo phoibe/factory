@@ -6,7 +6,7 @@ import { frenchSpaces } from '../panel/stack.mjs';
 import { WAKE_STALE_MS, WAKE_GUIDE_URL, readWake, wakeLine } from '../panel/wake.mjs';
 
 // Issue #792: the regular wake-up is the only one; without it a project only moves on its own GitHub events.
-const SENTENCE = frenchSpaces("Réveil régulier absent : la clé de réveil n'est pas créée, ou ne marche plus. Vos projets n'avancent plus qu'à leurs événements GitHub, et une carte coincée n'est plus signalée.");
+const SENTENCE = frenchSpaces("Réveil régulier absent : la clé de réveil n'est pas créée, ou ne marche plus.");
 
 test('the colon of the sentence never starts a line', () => {
   assert.match(wakeLine({ at: null, now }), /absent\u00a0:/);
