@@ -364,6 +364,17 @@ test('quoteParts glues across bold, links and code: the word may sit in the next
 
 // The chat server is not trusted with writes: a request it proposes never carries the factory's hidden notes, which
 // the owner's token would make count (block a card, skip a step).
+// Hunt #865 (#831, #852, #859): a request the chat opens in the public factory never names another followed project.
+test('a request opened in the factory names no other followed project, in any form', async () => {
+  const { issueRequest } = await import('../panel/chat.mjs');
+  const { title, body } = issueRequest({ kind: 'feature', title: 'Trier les idées de Mon-Appli',
+    body: 'Sur mon appli, voir phoibe/mon-appli#389 et https://github.com/phoibe/mon-appli/pull/3 ; monappli et mon-applis restent.' }, ['phoibe/mon-appli']);
+  assert.equal(title, 'Trier les idées de un projet suivi');
+  assert.doesNotMatch(body, /mon[- ]appli\b/i);
+  assert.match(body, /monappli et mon-applis restent/);
+  assert.equal(issueRequest({ kind: 'bug', title: 'Mon appli', body: 'mon appli' }).title, 'Mon appli');
+});
+
 test('issueRequest takes the factory notes out of a proposed request', async () => {
   const { issueRequest } = await import('../panel/chat.mjs');
   for (const kind of ['bug', 'feature']) {
