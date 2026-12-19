@@ -20,6 +20,19 @@ keys_closed_to() {
       done
     done
   fi
+  # A deploy account's folder (« $DEV_SERVER_DEPLOY_ROOT/<account>/… », issue #868) is closed to every other account, unless
+  # FAKE_DEPLOY_OPEN names the account it is open to.
+  if [ -n "$user" ] && [ "$user" != root ] && [ -n "${DEV_SERVER_DEPLOY_ROOT:-}" ]; then
+    for ((i = 0; i + 2 < ${#a[@]}; i++)); do
+      [ "${a[i]}" = test ] || continue
+      case "${a[i+1]}" in -r|-w|-x) ;; *) continue ;; esac
+      case "${a[i+2]}" in
+        "$DEV_SERVER_DEPLOY_ROOT"/*)
+          p=${a[i+2]#"$DEV_SERVER_DEPLOY_ROOT"/}
+          [ "${p%%/*}" = "$user" ] || [ "${FAKE_DEPLOY_OPEN:-}" = "$user" ] || return 0 ;;
+      esac
+    done
+  fi
   [ -n "$user" ] && [ "$user" != factory-cles ] && [ -z "${FAKE_KEYS_OPEN:-}" ] && [ -n "${DEV_SERVER_KEY_ROOT:-}" ] || return 1
   for ((i = 0; i + 2 < ${#a[@]}; i++)); do
     [ "${a[i]}" = test ] || continue
