@@ -515,6 +515,41 @@ class ServiceTest(unittest.TestCase):
         during = lines[lines.index("claude start"):lines.index("claude end")]
         self.assertFalse([l for l in during if " reset " in f" {l} " or " clean " in f" {l} "], lines)
 
+    def linked_project(self):
+        """A project whose files hold a link to a file of the server, outside the copy."""
+        outside = os.path.join(self.tmp, "outside.txt")
+        with open(outside, "w") as f:
+            f.write("SECRET DU SERVEUR")
+        src = os.path.join(self.tmp, "src")
+        os.symlink(outside, os.path.join(src, "lien"))
+        subprocess.run(["git", "-C", src, "add", "."], check=True)
+        subprocess.run(["git", "-C", src, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "link"], check=True)
+        return outside
+
+    def assert_no_link(self, copy, outside):
+        for root, dirs, files in os.walk(copy):
+            for name in dirs + files:
+                self.assertFalse(os.path.islink(os.path.join(root, name)), os.path.join(root, name))
+        with open(os.path.join(copy, "lien")) as f:
+            self.assertEqual(f.read(), outside)  # the link stays as a small file naming its target
+
+    def test_a_link_in_the_project_is_copied_as_a_plain_file_never_followed(self):
+        # Issue #873: the agent reads the copy; a link must not lead it to another project or a file of the server.
+        outside = self.linked_project()
+        r, events = self.post("github_pat_good", {"repo": "phoibe/habitudes", "message": "Salut"})
+        self.assertEqual(events[-1]["type"], "done", events[-2:])
+        self.assert_no_link(os.path.join(self.tmp, "repos", "phoibe", "habitudes"), outside)
+
+    def test_a_copy_made_with_links_before_the_fix_loses_them_at_the_next_update(self):
+        outside = self.linked_project()
+        copy = os.path.join(self.tmp, "repos", "phoibe", "habitudes")
+        os.makedirs(os.path.dirname(copy))
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + os.path.join(self.tmp, "src"), copy], check=True)
+        self.assertTrue(os.path.islink(os.path.join(copy, "lien")))  # an old copy, links and all
+        r, events = self.post("github_pat_good", {"repo": "phoibe/habitudes", "message": "Salut"})
+        self.assertEqual(events[-1]["type"], "done", events[-2:])
+        self.assert_no_link(copy, outside)
+
     def test_the_owner_is_compared_ignoring_case(self):
         r, events = self.post("github_pat_good", {"repo": "Phoibe/habitudes", "message": "Salut"})
         self.assertEqual(r.status_code, 200, r.text)
