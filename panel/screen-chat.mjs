@@ -337,7 +337,7 @@ async function refreshChat() {
     pickDefaultConversation();
     if (!slowKey(chat.open)) await loadLiveConversation();
     else {
-      const n = chat.open;
+      const n = chat.open, mark = chat.seen[n]; // #895: a mark written during these reads (the owner's choice on a card) is fresher
       const issue = await chatGet(`/repos/${repo}/issues/${n}`);
       const comments = await allComments(repo, n);
       if (chat.repo !== repo || chat.open !== n) return;
@@ -347,7 +347,7 @@ async function refreshChat() {
       if (chat.pending && chatMessages(issue, comments).some((m) => m.who === 'me' && m.text === chat.pending.text && (m.images?.length || 0) === chat.pending.previews.length)) chat.pending = null;
       // Seen only when the answer is on screen: fetched in the background, it stays new. The owner's own
       // message, listed after they left, is never news.
-      if (threadShown() || chatMessages(issue, comments).at(-1)?.who === 'me') markSeen(issue);
+      if ((threadShown() || chatMessages(issue, comments).at(-1)?.who === 'me') && chat.seen[n] === mark) markSeen(issue);
     }
     drawChat();
   } catch (err) {

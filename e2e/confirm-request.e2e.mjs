@@ -126,23 +126,30 @@ test('si j\'écris un message pendant la création, la demande n\'est créée qu
   });
 });
 
-test('mon propre choix sur une carte ne compte pas comme une nouvelle réponse de l\'agent', async () => {
-  const conv = issue(7, 'Le bouton plante', ['factory:question'], { body: 'Le bouton Enregistrer plante', comments: 1 });
-  const comments = { 7: [
-    { id: 71, body: `${AGENT}\nVoici.\n\n<creer-issue type="bug" titre="Enregistrer plante">\nLe bouton plante.\n</creer-issue>`, user: { login: 'o' }, author_association: 'OWNER', created_at: new Date(Date.now() - 60000).toISOString(), html_url: 'u71' },
-  ] };
-  await withPanel({ issues: [conv], comments }, async ({ page, url }) => {
-    await page.goto(url);
-    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
-    await page.locator('.conv', { hasText: 'Le bouton plante' }).click();
-    const card = page.locator('.proposal', { hasText: 'Enregistrer plante' });
-    await card.getByRole('button', { name: 'Ignorer' }).click();
-    await card.getByText('Ignorée').waitFor();
-    // The decision is one more comment on the conversation: it is already seen.
-    const seen = await page.evaluate(() => JSON.parse(localStorage.getItem('factory.chat.seen.o/r') || '{}')['7']);
-    assert.equal(seen, 2);
+// Issue #895: the choice is posted while the conversation may still be read again (a slow GitHub): that read, older
+// than the choice, never takes the mark back, which would show the owner's own choice as a new answer.
+for (const lag of [0, 800]) {
+  test(`mon propre choix sur une carte ne compte pas comme une nouvelle réponse de l'agent${lag ? ', même quand GitHub est lent à relire la conversation' : ''}`, async () => {
+    const conv = issue(7, 'Le bouton plante', ['factory:question'], { body: 'Le bouton Enregistrer plante', comments: 1 });
+    const comments = { 7: [
+      { id: 71, body: `${AGENT}\nVoici.\n\n<creer-issue type="bug" titre="Enregistrer plante">\nLe bouton plante.\n</creer-issue>`, user: { login: 'o' }, author_association: 'OWNER', created_at: new Date(Date.now() - 60000).toISOString(), html_url: 'u71' },
+    ] };
+    await withPanel({ issues: [conv], comments, slowReads: lag ? [[/\/issues\/7\/comments/, lag]] : [] }, async ({ page, url }) => {
+      await page.goto(url);
+      await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+      await page.locator('.conv', { hasText: 'Le bouton plante' }).click();
+      const card = page.locator('.proposal', { hasText: 'Enregistrer plante' });
+      await card.getByRole('button', { name: 'Ignorer' }).click();
+      await card.getByText('Ignorée').waitFor();
+      // The decision is one more comment on the conversation: it is already seen, once it is posted…
+      const seen = () => JSON.parse(localStorage.getItem('factory.chat.seen.o/r') || '{}')['7'];
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('factory.chat.seen.o/r') || '{}')['7'] === 2, null, { timeout: 10_000 });
+      // …and stays seen after the reads already on their way when it was made.
+      await page.waitForTimeout(2 * lag + 500);
+      assert.equal(await page.evaluate(seen), 2);
+    });
   });
-});
+}
 
 // Review #556, finding 10: the request is made, then its choice cannot be written in the conversation. After a
 // reload the card must still say « Créée » with its link (never a second « Créer cette demande »), and the choice is
