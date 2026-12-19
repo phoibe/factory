@@ -1,0 +1,2 @@
+{"t":"2026-12-19T15:42:57.961Z","kind":"run","stage":"update-branch","issue":876,"pr":891,"repo":"phoibe/factory"}
+{"t":"2026-12-19T15:46:17.204Z","kind":"test","cmd":"set -o … npm test > ….log 2>&1; echo exit=… grep -E … ….log","ok":true,"id":"toolu_01EP6qvzuGK76o1dzZzU4ePC"}
