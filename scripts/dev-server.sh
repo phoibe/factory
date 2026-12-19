@@ -247,11 +247,11 @@ EOF
   gh api "repos/$REPO/contents/factory.config.json" >/dev/null 2>&1 || die "$REPO n'est pas dans la factory : faites-le d'abord entrer avec l'outil Mac « Adopter un projet »."
   [ "$admin" = true ] || die "Le compte GitHub connecté sur ce serveur n'est pas administrateur de $REPO : il ne peut pas y ajouter de runner. Connectez-vous avec le compte propriétaire du projet (gh auth login), puis relancez."
   # Issue #868: the deploy account is named by the project's number, never its name. A failed read of the rules stops
-  # the command: whether the project deploys is never guessed.
+  # the command: whether the project deploys is never guessed. Rules the engine cannot read count as no command, as there.
   case "$REPO_ID" in ''|*[!0-9]*) die "Je n'arrive pas à lire le numéro du projet $REPO chez GitHub : rien n'a été installé. Relancez la commande." ;; esac
   DEPLOY_USER=$DEPLOY_PREFIX$REPO_ID
   DEPLOY_HOME=$DEPLOY_ROOT/$DEPLOY_USER/actions-runners
-  cmd=$(gh api "repos/$REPO/contents/factory.config.json" --jq '.content | gsub("\n"; "") | @base64d | fromjson | .commands.deploy // empty | strings' 2>/dev/null) \
+  cmd=$(gh api "repos/$REPO/contents/factory.config.json" --jq '.content | try (gsub("\n"; "") | @base64d | fromjson | .commands.deploy | strings | select(test("\\S"))) catch empty' 2>/dev/null) \
     || die "Je n'arrive pas à lire les règles de $REPO chez GitHub : rien n'a été installé. Relancez la commande."
   if [ -n "$cmd" ]; then DEPLOY_WANTED=1; else DEPLOY_WANTED=0; fi
 }
