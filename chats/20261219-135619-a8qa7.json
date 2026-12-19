@@ -1,0 +1,20 @@
+{
+ "id": "20261219-135619-a8qa7",
+ "title": "La factory étant un projet public, ce que j'écris dans cet agent et…",
+ "state": "open",
+ "created": "2026-12-19T13:57:02Z",
+ "updated": "2026-12-19T13:57:02Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "La factory étant un projet public, ce que j'écris dans cet agent et les issues l'est aussi. Explore le passé et assure toi que rien de sensible n'est exposé publiquement.",
+   "images": [],
+   "at": "2026-12-19T13:57:02Z"
+  },
+  {
+   "who": "agent",
+   "text": "Non, je n'ai trouvé aucun secret exposé (mot de passe, clé d'accès, jeton, fichier de configuration privé). J'ai seulement pu lire les fichiers actuels du projet, y compris les journaux de travail des agents. Je n'ai pas pu fouiller l'historique complet des modifications, donc un secret supprimé depuis longtemps pourrait m'échapper.\n\nCe que j'ai vérifié :\n- **Clés et jetons :** les seules valeurs qui y ressemblent sont des exemples factices dans les tests, comme « job-token » ou « wake-secret ». Il n'y a pas de vraie clé.\n- **Fichiers sensibles :** il n'y a aucun fichier de clés, de certificats, de variables d'environnement ou de base de données.\n- **Adresses e-mail :** je n'ai trouvé que des exemples (« a@b.com ») et les adresses automatiques de GitHub, qui sont sans risque.\n- **Journaux des agents :** ils ne contiennent ni mot de passe, ni jeton, ni adresse avec identifiants intégrés.\n\n⚠️ Deux points mineurs, pas des secrets :\n- Les journaux et les messages d'enregistrement contiennent environ 25 liens vers des sessions de travail privées de l'assistant. Ces liens ne sont pas ouverts à tous, mais ils révèlent des identifiants de sessions. Ils ne sont pas dangereux en soi.\n- Les journaux contiennent aussi des chemins de machine (comme un dossier utilisateur) et des adresses réseau. Ce sont des détails techniques sans valeur d'accès.\n\n➡️ Pour être sûr à 100 %, il faudrait lancer un outil d'analyse de l'historique complet (gitleaks, par exemple) depuis votre poste. Je ne peux pas le faire d'ici. Pour l'avenir, soyez attentif à ce que vous collez dans ce chat et dans les demandes : c'est ce qui est le plus à risque, bien plus que le code.\n\nJe ne propose pas de fiche : rien de grave n'est à corriger.",
+   "at": "2026-12-19T13:57:02Z"
+  }
+ ]
+}
