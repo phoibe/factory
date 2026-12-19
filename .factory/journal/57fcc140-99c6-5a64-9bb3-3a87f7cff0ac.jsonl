@@ -1,0 +1,5 @@
+{"t":"2026-12-19T14:01:03.877Z","kind":"run","stage":"update-branch","issue":871,"pr":886,"repo":"phoibe/factory"}
+{"t":"2026-12-19T14:05:12.348Z","kind":"test","cmd":"npm test 2>&1 | tail -15","ok":false,"id":"toolu_013P5ErYNj68gd3gH6nhH4qr"}
+{"t":"2026-12-19T14:09:10.092Z","kind":"test","cmd":"npm test 2>&1 | grep -B3 -A30 … | head -60","ok":false,"id":"toolu_01GBc1M36TQ2yKs7J9fWxn7i"}
+{"t":"2026-12-19T14:12:56.367Z","kind":"test","cmd":"node --test … 2>&1 | grep -E … | head; git stash list | head -1; git worktree add -q … origin/main 2>&1|tail -1; cd ../m && node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_01KkkVJnn4KpKTnjfrwMNHhr"}
+{"t":"2026-12-19T14:14:58.695Z","kind":"test","cmd":"git worktree remove --force … node --test … 2>&1 | grep -E …; node scripts/engine-size.mjs --base … 2>&1 | tail -5; git status --short … head; git push -u … … 2>&1 | tail -2","ok":true,"id":"toolu_01FrJ3ihR3PziBkWCN92GBuu"}

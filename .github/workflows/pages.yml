@@ -26,16 +26,19 @@ jobs:
       # Every file of the panel is addressed with ?v=<sha>, so a reloaded page never mixes two versions.
       # The open panels compare version.json with their own build and reload themselves when a new one is live.
       - run: node scripts/stamp-panel.mjs _site "$GITHUB_SHA"
-      # The chat server (server/chat) on Modal, when its secrets are set. Its address is secret (issue #737): Modal
-      # serves it under the label « chat-<key> », the key living in the secret FACTORY_CHAT_KEY of this environment.
-      # chat-server.json only holds the template with « {key} »; the panel fills it with the key it reads from GitHub.
-      # Neither the address nor the key is ever printed. Without chat-server.json, the chat falls back to the slower
-      # path through the agent's routine.
+      # The chat server (server/chat) on Modal, when its secrets are set. Its address is secret (issue #737): Modal serves it
+      # under « chat-<key> », the key in the secret FACTORY_CHAT_KEY; chat-server.json only holds the template with « {key} »,
+      # filled by the panel. Neither is ever printed. Without chat-server.json, the chat takes the agent's slower routine.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
+      # Issue #871: Modal and all it brings, pinned and hash-checked, installed before any secret; a failure skips the chat.
+      - id: chat-tools
+        continue-on-error: true
+        run: pip install -q --require-hashes --no-deps -r server/chat/requirements-deploy.txt
       - name: Chat server
         # A Modal outage must not block the panel itself: the chat then falls back to the agent's routine.
+        if: steps.chat-tools.outcome == 'success'
         continue-on-error: true
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
@@ -55,11 +58,9 @@ jobs:
             unset FACTORY_CHAT_KEY
           fi
           json="$GITHUB_WORKSPACE/_site/chat-server.json"
-          pip install -q modal==1.6.3
           modal secret create factory-chat "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN" "OWNER=$OWNER" --force > /dev/null
           cd server/chat
-          # Issue #754: the regular wake-up is its own Modal app (wake.py). It goes first, so that a chat server without
-          # key or whose deploy fails never skips it; its output stays hidden like the chat server's.
+          # Issue #754: the wake-up is its own Modal app (wake.py), first so a chat server failure never skips it; output hidden.
           if [ -n "${FACTORY_WAKE_TOKEN:-}" ]; then
             { modal secret create factory-wake "FACTORY_WAKE_TOKEN=$FACTORY_WAKE_TOKEN" "FACTORY_REPO=$GITHUB_REPOSITORY" --force \
               && modal deploy wake.py; } > /dev/null 2>&1 \
@@ -68,9 +69,8 @@ jobs:
             modal app stop --yes factory-wake > /dev/null 2>&1 || true
             echo "::notice::Regular wake-up not deployed: FACTORY_WAKE_TOKEN is missing."
           fi
-          # Modal and Python may print the address (or the label « chat-<key> ») on stdout or stderr, cut or changed so
-          # that GitHub would not mask it: their output never reaches the log, a fixed sentence says what failed.
-          # A failed deploy stops the server, so an old address never stays up.
+          # Modal and Python may print the address (or « chat-<key> »), cut or changed so GitHub would not mask it: their
+          # output never reaches the log, a fixed sentence says what failed. A failed deploy stops the server.
           # Without a terminal, Modal asks before stopping, aborts and stops nothing: --yes is needed (see the wake-up).
           failed() {
             modal app stop --yes factory-chat > /dev/null 2>&1 || true
