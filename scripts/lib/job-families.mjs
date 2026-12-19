@@ -4,10 +4,16 @@
 //   of the dev server that never runs a project's code), else on GitHub's machines: nowhere else.
 // - Code jobs run a project's code (the checks, the opening of a site in a browser). They run on the code runners
 //   (CODE_VAR), never on the key runners, and never hold a key.
+// - The deploy job (issue #868) runs the project's « Déployer » command, whose credentials live in the project's own
+//   deploy account of the dev server: it runs on that account's runner only (DEPLOY_VAR, else GitHub's machines for a
+//   project that is not on the server), and no other job ever asks for that runner.
 // The guard reads the workflow text itself, as test/relay-workflow.test.mjs does: no YAML library.
 
 export const CODE_VAR = 'FACTORY_RUNS_ON';
 export const KEYS_VAR = 'FACTORY_RUNS_ON_KEYS';
+export const DEPLOY_VAR = 'FACTORY_RUNS_ON_DEPLOY';
+// The only runs-on form allowed for the deploy job.
+export const DEPLOY_RUNS_ON = `\${{ vars.${DEPLOY_VAR} && fromJSON(vars.${DEPLOY_VAR}) || 'ubuntu-24.04' }}`;
 
 const HOSTED = ['ubuntu-24.04', 'ubuntu-latest'];
 // The only runs-on forms allowed for a key job: a GitHub image, or the key runners with a GitHub image as fallback.
@@ -77,10 +83,15 @@ export function isCodeJob(body) {
   return /\.factory-src\/scripts\/(?:checks|smoke|deploy-version)\.mjs\b/.test(body);
 }
 
+/** True when the job runs the project's « Déployer » command. */
+export function isDeployJob(body) {
+  return /\.factory-src\/scripts\/deploy-version\.mjs\b/.test(body);
+}
+
 /**
  * The places where a workflow mixes the two families.
  * @param {string} ymlText
- * @returns {{ job: string, rule: 'key-on-code-runner' | 'code-on-key-runner' | 'code-with-keys' | 'unread-jobs' }[]}
+ * @returns {{ job: string, rule: 'key-on-code-runner' | 'code-on-key-runner' | 'code-with-keys' | 'deploy-runner' | 'unread-jobs' }[]}
  */
 export function familyProblems(ymlText) {
   const problems = [];
@@ -96,6 +107,7 @@ export function familyProblems(ymlText) {
     if (key && !KEY_RUNS_ON.has(runsOn)) problems.push({ job: name, rule: 'key-on-code-runner' });
     if (code && runsOn.includes(KEYS_VAR)) problems.push({ job: name, rule: 'code-on-key-runner' });
     if (code && key) problems.push({ job: name, rule: 'code-with-keys' });
+    if (isDeployJob(body) ? runsOn !== DEPLOY_RUNS_ON : runsOn.includes(DEPLOY_VAR)) problems.push({ job: name, rule: 'deploy-runner' });
   }
   return problems;
 }

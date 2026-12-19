@@ -723,3 +723,50 @@ test('almost full, then the key runners go off: what waited on them is cancelled
   assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
   assert.equal('keysFull' in res.status.projects[key], false);
 });
+
+// Issue #868: the deploy variable, set from the project's setting only, once the stable install command can add deploy
+// runners; a run waiting for the deploy runner is never cancelled.
+const STABLE_DEPLOY = async () => 'register factory-cles runners, then factory-mise-en-ligne runners';
+const DEPLOY_VALUE = '["factory-mise-en-ligne"]';
+
+test('a private project on the server gets its deploy variable even with every runner offline', async () => {
+  const a = account({ repos: [priv('app')] });
+  await run({ keyApi: a.keyApi, store: store(), stableScript: STABLE_DEPLOY });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_DEPLOY'], DEPLOY_VALUE);
+  assert.equal(a.state.vars['pierre/app'], undefined);
+});
+
+test('the deploy variable waits until the stable install command can add deploy runners', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  await run({ keyApi: a.keyApi, store: store() });
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_DEPLOY'], undefined);
+  const b = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  await run({ keyApi: b.keyApi, store: store(), stableScript: async () => { throw new Error('unreadable'); } });
+  assert.equal(b.state.vars['pierre/app:FACTORY_RUNS_ON_DEPLOY'], undefined);
+});
+
+test('a project set to GitHub, or public, loses its deploy variable', async () => {
+  const a = account({
+    repos: [{ ...priv('site'), private: false }, priv('tool', { machine: 'github' }), priv('notes')],
+    vars: { 'pierre/site:FACTORY_RUNS_ON_DEPLOY': DEPLOY_VALUE, 'pierre/tool:FACTORY_RUNS_ON_DEPLOY': DEPLOY_VALUE },
+  });
+  await run({ keyApi: a.keyApi, store: store(), stableScript: STABLE_DEPLOY });
+  assert.equal(a.state.vars['pierre/site:FACTORY_RUNS_ON_DEPLOY'], undefined);
+  assert.equal(a.state.vars['pierre/tool:FACTORY_RUNS_ON_DEPLOY'], undefined);
+  assert.equal(a.state.vars['pierre/notes:FACTORY_RUNS_ON_DEPLOY'], DEPLOY_VALUE);
+});
+
+test('a run waiting for the deploy runner is never cancelled when the code or key runners go', async () => {
+  const key = await repoKey('101');
+  const a = account({
+    repos: [priv('app')],
+    vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_KEYS': '["factory-cles"]', 'pierre/app:FACTORY_RUNS_ON_DEPLOY': DEPLOY_VALUE },
+    runs: { 'pierre/app': [{ id: 7, status: 'queued', event: 'workflow_dispatch' }] },
+    jobs: { 7: [{ name: 'factory / deploy', status: 'queued', labels: ['factory-mise-en-ligne'] }] },
+  });
+  const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1, keys: true } } } });
+  await run({ keyApi: a.keyApi, store: s, stableScript: STABLE_DEPLOY });
+  assert.ok(!a.calls.some(([, p]) => p.includes('/runs/7/')), 'the waiting deploy is left alone');
+  assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_DEPLOY'], DEPLOY_VALUE);
+  assert.equal(a.state.vars['pierre/app'], undefined);
+});

@@ -102,6 +102,8 @@ export const ENGINE_GROWS_MARKER = '<!-- factory-engine-grows -->';
 export const REVERT_MARKER = '<!-- factory-revert -->';
 // In an issue body: written by the factory after a broken delivery. Not an idea to sort: it starts at once.
 export const PROD_BUG_MARKER = '<!-- factory-prod-check -->';
+// Issue #868: in a release request, the factory already said its deploy waits for the project's deploy runner.
+export const DEPLOY_WAIT_MARKER = '<!-- factory-deploy-waiting -->';
 // Issue #661: the panel's requests (« Mise en production » of a project, « Déclarer stable » of the factory), known by
 // this marker at the very start of their body. An issue opened with its label already on sends `opened` then `labeled`,
 // and the second one is a « skipped » Factory run; the label is set afterwards with the workflow's own token, which
