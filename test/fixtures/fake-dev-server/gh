@@ -18,6 +18,10 @@ case "$*" in
   "api user --jq .login") echo phoibe ;;
   "auth setup-git"*) exit 0 ;;
   "repo list"*) printf 'phoibe/prive\nphoibe/autre\n' ;;
+  # The project's « Déployer » command (raw rules read with --jq): FAKE_DEPLOY=1 gives one (issue #868).
+  *"repos/phoibe/prive/contents/factory.config.json"*"--jq"*|*"repos/phoibe/prive-web/contents/factory.config.json"*"--jq"*)
+    if [ -n "${FAKE_DEPLOY_UNREADABLE:-}" ]; then echo "HTTP 502" >&2; exit 1; fi
+    if [ -n "${FAKE_DEPLOY:-}" ]; then echo ./deploy.sh; fi ;;
   *"repos/phoibe/prive/contents/factory.config.json"*|*"repos/phoibe/prive-web/contents/factory.config.json"*) echo "{}" ;;
   *"/contents/factory.config.json"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   "api repos/actions/runner/releases/latest"*) echo "v${FAKE_RUNNER_VERSION:-2.329.0}" ;;
@@ -68,6 +72,6 @@ case "$*" in
   "api repos/"*"--jq "*".private"*)
     # GitHub ignores case and answers with the real spelling (all lower case here).
     full=$(printf '%s' "$2" | sed 's#^repos/##' | tr 'A-Z' 'a-z')
-    if [ -n "${FAKE_PUBLIC:-}" ]; then echo "false true $full"; elif [ -n "${FAKE_NOT_ADMIN:-}" ]; then echo "true false $full"; else echo "true true $full"; fi ;;
+    if [ -n "${FAKE_PUBLIC:-}" ]; then echo "false true $full 4242"; elif [ -n "${FAKE_NOT_ADMIN:-}" ]; then echo "true false $full 4242"; else echo "true true $full 4242"; fi ;;
   *) exit 0 ;;
 esac

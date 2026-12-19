@@ -69,3 +69,23 @@ test('the stack sheet says 4 runners per private project', () => {
   assert.match(stack, /4 runners par projet/);
   assert.doesNotMatch(stack, /2 runners par projet/);
 });
+
+// Issue #868: the « Déployer » command of a private project runs under its own deploy account.
+test('the guide describes the deploy account and no longer puts the deploy among the key tasks', () => {
+  const guide = read('docs/serveur-de-dev.md');
+  assert.match(guide, /compte de mise en ligne/i);
+  assert.ok(guide.includes(runners.DEPLOY_VAR));
+  assert.ok(guide.includes(runners.DEPLOY_LABEL));
+  assert.ok(guide.includes('Mise en ligne en attente'));
+  const keyTasks = guide.split('\n').find((l) => l.startsWith('- celles qui utilisent **vos clés**'));
+  assert.ok(keyTasks);
+  assert.doesNotMatch(keyTasks, /mettre en ligne/);
+  assert.equal(families.DEPLOY_VAR, runners.DEPLOY_VAR);
+  const script = read('scripts/dev-server.sh');
+  assert.match(script, new RegExp(`^DEPLOY_LABEL=${runners.DEPLOY_LABEL}$`, 'm'));
+  for (const call of script.split('\n').filter((l) => /^\s*add_runner\s+"\$DEPLOY_USER"/.test(l))) assert.match(call, /--no-default-labels --labels "\$DEPLOY_LABEL"/);
+  // The deploy runner as the command registers it is never counted as a code runner nor a key runner.
+  const deployRunner = { status: 'online', labels: [{ name: runners.DEPLOY_LABEL }] };
+  assert.equal(runners.onlineRunners([deployRunner], runners.DEFAULT_LABELS), 0);
+  assert.equal(runners.onlineRunners([deployRunner], [runners.KEY_LABEL]), 0);
+});
