@@ -48,7 +48,7 @@ function knownWaits(repo, issues) {
   const waits = new Map();
   for (const n of blockedNumbers(issues || [])) {
     const count = issues.find((i) => i.number === n).comments || 0;
-    const page = Math.max(1, Math.ceil(count / 100));
+    const page = Math.max(1, Math.ceil(count / 100)); // last pages: only the newest messages, never the whole thread
     const last = count && etags.get(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${page}`);
     if (!last) continue;
     const before = page > 1 ? etags.get(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${page - 1}`)?.data || [] : [];
@@ -166,7 +166,7 @@ async function refresh() {
     const stale = boardItems(live.issues).filter((c) => commentsStale(c, live.read.get(c.number), { preview: live.previews.get(c.number) }));
     const comments = mapLimit(stale, 8, async (c) => {
       if (!same()) return; // left meanwhile: no more requests for this project
-      const page = Math.max(1, Math.ceil((c.comments || 0) / 100));
+      const page = Math.max(1, Math.ceil((c.comments || 0) / 100)); // last pages: only the newest messages, never the whole thread
       const res = c.comments ? await cachedGet(`/repos/${repo}/issues/${c.number}/comments?per_page=100&page=${page}`).catch(quiet) : { data: [] };
       // The agent's estimate may sit on the page before the last one on a long thread.
       const before = res && page > 1 ? await cachedGet(`/repos/${repo}/issues/${c.number}/comments?per_page=100&page=${page - 1}`).catch(quiet) : { data: [] };

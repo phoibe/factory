@@ -164,6 +164,16 @@ const slowKey = (key) => typeof key === 'number';
 // message falls back to it (its issue not created yet).
 const readOnly = () => liveChat() && (slowKey(chat.open) || Boolean(chat.pending?.fellBack));
 
+// A slow conversation's messages, every page until an empty one (never from the count GitHub announced, review #865).
+async function allComments(repo, n) {
+  const comments = [];
+  for (let p = 1; ; p++) {
+    const page = await chatGet(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${p}`);
+    if (!page?.length) return comments;
+    comments.push(...trustNotes(page, repo.split('/')[0]));
+  }
+}
+
 async function chatGet(path) {
   const cache = chat.etags; // this project's: the owner may open another one before the answer (#581)
   const hit = cache.get(path);
@@ -328,9 +338,7 @@ async function refreshChat() {
     else {
       const n = chat.open;
       const issue = await chatGet(`/repos/${repo}/issues/${n}`);
-      const pages = Math.max(1, Math.ceil((issue.comments || 0) / 100));
-      const comments = [];
-      for (let p = 1; p <= pages; p++) comments.push(...trustNotes(await chatGet(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${p}`), repo.split('/')[0]));
+      const comments = await allComments(repo, n);
       if (chat.repo !== repo || chat.open !== n) return;
       chat.issue = issue;
       chat.comments = comments;
@@ -791,9 +799,7 @@ async function otherThread(id) {
     }
     const issue = await chatGet(`/repos/${repo}/issues/${id}`);
     if (issue.state === 'closed') return gone;
-    const comments = [];
-    const pages = Math.max(1, Math.ceil((issue.comments || 0) / 100));
-    for (let p = 1; p <= pages; p++) comments.push(...trustNotes(await chatGet(`/repos/${repo}/issues/${id}/comments?per_page=100&page=${p}`), repo.split('/')[0]));
+    const comments = await allComments(repo, id);
     const messages = chatMessages(issue, comments);
     if (chat.repo !== repo || chatStatus(issue, messages) !== 'idle') return null;
     return { closed: false, cards: threadCards(id, messages, chat.decided) };

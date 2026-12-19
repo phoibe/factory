@@ -74,12 +74,15 @@ test('every list the code reads is read on all its pages, or says why one page i
 // shorter than asked is not the last one (GitHub drops hidden or spam items after cutting its pages), and a count
 // GitHub announces may be stale. The reading stops on an empty page only.
 export const shortPageStop = (line) => /\.length\s*<\s*(?:30|50|100|PER_PAGE|perPage)\b/.test(line) && /\b(?:break|return)\b/.test(line)
-  || /\bpage\s*<=?\s*Math\.ceil\(/.test(line);
+  || /\bpage\s*<=?\s*Math\.ceil\(/.test(line)
+  // A page count computed from a count GitHub announced (review #865: `pages = Math.ceil(issue.comments / 100)`).
+  || (/Math\.ceil\([^;]*\/\s*(?:30|50|100|PER_PAGE|perPage)\s*\)/.test(line) && !/\/\/ last pages: \S/.test(line));
 
 test('the short-page check sees a stop on a short page or on a count, not on an empty page', () => {
   assert.ok(shortPageStop('    if (batch.length < 100) break;'));
   assert.ok(shortPageStop('      if (items.length < 100) return all;'));
   assert.ok(shortPageStop('  for (let page = 1; page <= Math.ceil(d.comments / 100); page++) {'));
+  assert.ok(shortPageStop('      const pages = Math.max(1, Math.ceil((issue.comments || 0) / 100));'));
   assert.ok(!shortPageStop('    if (!batch.length) break;'));
   assert.ok(!shortPageStop('  if (list.length < 3) return null;'));
 });
