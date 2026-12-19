@@ -4235,3 +4235,44 @@ test('a project check run named checks is not the factory green checks at the ca
   assert.ok(!gh.calls.some((c) => c[0] === 'merge'), 'merged without the factory checks');
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && String(c[2]).includes(L.checks)), JSON.stringify(gh.calls));
 });
+
+// Issue #875: the release cuts the changelog in one commit just before deploying. That commit alone, on top of the
+// commit where the full suite is green, does not make the deploy command replay its tests; any other change does.
+test('a release whose only change since the green suite is the factory changelog cut does not replay the tests', async () => {
+  const cut = [{ filename: 'CHANGELOG.md', status: 'modified' }, { filename: 'changelog.d/12.md', status: 'removed' }];
+  const cases = [
+    [cut, 'ahead', 'm2'],
+    [[{ filename: 'docs/CHANGELOG.md', status: 'modified' }, { filename: 'docs/changelog.d/12.md', status: 'removed' }], 'ahead', 'm2'],
+    [[...cut, { filename: 'src/app.js', status: 'modified' }], 'ahead', undefined],
+    [[{ filename: 'CHANGELOG.md', status: 'modified' }, { filename: 'changelog.d/12.md', status: 'added' }], 'ahead', undefined],
+    [[{ filename: 'changelog.d/run.mjs', status: 'removed' }], 'ahead', undefined],
+    [[{ filename: 'changelog.d/x/12.md', status: 'removed' }], 'ahead', undefined],
+    [cut, 'diverged', undefined],
+    [[], 'ahead', undefined],
+    [[{ filename: 'changelog.d/12.md', status: 'renamed' }], 'ahead', undefined],
+    [Array.from({ length: 300 }, (_, i) => ({ filename: `changelog.d/${i}.md`, status: 'removed' })), 'ahead', undefined],
+  ];
+  for (const [files, status, tested] of cases) {
+    const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+    const { gh } = prodGh({ awaiting, branches: { main: 'm2', production: 'm0' }, issues: [{ number: 50, labels: [L.production] }] });
+    gh.suite = { state: 'pass', sha: 'm1' };
+    gh.compare = async (base, head) => (base === 'm1' && head === 'm2' ? { status, files } : null);
+    const r = createRelay({ gh, repo: 'r', config: { ...config, stages: { ...config.stages, checks: false }, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+    await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+    const what = JSON.stringify({ files, status });
+    assert.equal(JSON.parse(r.outputs.deploy).tested, tested, what);
+    const said = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n');
+    if (tested) assert.match(said, /non rejoués/, what);
+    else assert.match(said, /autre version/, what);
+  }
+});
+
+test('a release whose changelog check fails at GitHub replays the tests', async () => {
+  const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const { gh } = prodGh({ awaiting, branches: { main: 'm2', production: 'm0' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.suite = { state: 'pass', sha: 'm1' };
+  gh.compare = async () => { throw new Error('GitHub 502'); };
+  const r = createRelay({ gh, repo: 'r', config: { ...config, stages: { ...config.stages, checks: false }, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+  await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+  assert.equal(JSON.parse(r.outputs.deploy).tested, undefined);
+});
