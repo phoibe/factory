@@ -144,26 +144,36 @@ check_machine() {
 }
 
 # Jobs run project code: never as root nor as the owner (whose home holds his GitHub login), always as a dedicated
-# user. A server that already runs runners under its own isolated account (outside the sudo, docker, adm groups and
-# the owner's group, often behind firewall rules written for that account) keeps it: new runners join that account
-# instead of opening a second one that those rules would not cover.
+# user: the planned one once it exists. Before, a server already running runners under its own isolated account (often
+# behind firewall rules written for it) keeps it, but only once GitHub confirms one of its runners (issue #874: any
+# account can write a « .runner » in its own folder).
 pick_user() {
   local f d owner me
   me=$(id -un)
   RUNNER_USER=$DEDICATED_USER
   # shellcheck disable=SC2086
-  while IFS= read -r f; do
+  id "$DEDICATED_USER" >/dev/null 2>&1 || while IFS= read -r f; do
     [ -n "$f" ] || continue
     d=${f%/.runner}
     owner=$(root stat -c %U "$d" 2>/dev/null || true)
     # The key account is isolated too, but it is never the code account: its runners hold the keys.
     case "$owner" in ''|root|"$me"|"$DEDICATED_USER"|"$KEY_USER"|"$DEPLOY_PREFIX"*) continue ;; esac
-    if isolated "$owner"; then RUNNER_USER=$owner; break; fi
+    if isolated "$owner" && confirmed_runner "$d"; then RUNNER_USER=$owner; break; fi
   done <<EOF
 $(root find $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null | not_shared || true)
 EOF
   RUNNER_HOME=${DEV_SERVER_ROOT:-/home/$RUNNER_USER/actions-runners}
   if [ "$RUNNER_USER" != "$DEDICATED_USER" ]; then ok "Les runners tournent sous le compte isolé déjà en place sur ce serveur : $RUNNER_USER"; fi
+}
+
+# GitHub lists the runner of folder $1 (same number, same name) for a factory project of the owner. Any doubt: no.
+confirmed_runner() {
+  local id name repo
+  id=$(root sed -n 's/.*"agentId": *\([0-9][0-9]*\).*/\1/p' "$1/.runner" 2>/dev/null | head -1 || true)
+  name=$(runner_name "$1") repo=$(runner_field "$1" gitHubUrl)
+  [[ "$id" && "$name" && "$repo" =~ ^https://github\.com/("$OWNER_LOGIN"|"${REPO%%/*}")/[A-Za-z0-9._-]+$ ]] || return 1
+  repo=${repo#https://github.com/}
+  gh api "repos/$repo/contents/factory.config.json" --jq .sha >/dev/null 2>&1 && [ "$(gh api "repos/$repo/actions/runners/$id" --jq .name 2>/dev/null)" = "$name" ]
 }
 
 # User $1 is in none of the groups that would open the owner's files, the administrator, the disks or Docker to the

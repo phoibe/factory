@@ -1,0 +1,8 @@
+{"t":"2026-12-19T14:32:19.046Z","kind":"run","stage":"build","issue":874,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-19T14:33:30.922Z","kind":"skill","name":"test-driven-development","id":"toolu_01KuWcGt5QpZ5PqEwtB3q1EG"}
+{"t":"2026-12-19T14:35:55.872Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"// by hand (no « .service » file from svc.sh in its folder), as on a server hardened by the owner.\nfunction isolatedRunner(name, repo, { groups = 'gh-runner' } = {}) {\n","ok":true,"id":"toolu_01XyLLPoMqAjfX4GhYfV5og2"}
+{"t":"2026-12-19T14:37:53.489Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"# Jobs run project code: never as root nor as the owner (whose home holds his GitHub login), always as a dedicated\n# user. A server that already runs runners under its ","ok":false,"id":"toolu_01KnTqKjZFJ1jQjRGNcXe1WW"}
+{"t":"2026-12-19T14:41:51.916Z","kind":"test","cmd":"git diff --stat … timeout 600 npm test -- --test-name-pattern=… > /tmp/claude-0/green.txt 2>&1; echo rc=… grep -E … /tmp/claude-0/green.txt; grep -E … /tmp/claude-0/green.txt","ok":false,"id":"toolu_01K3ZwZJ8VyesrKM56bC2Gze"}
+{"t":"2026-12-19T14:45:34.571Z","kind":"test","cmd":"sed -i … scripts/dev-server.sh && grep -n … scripts/dev-server.sh && timeout 600 npm test -- --test-name-pattern=… > /tmp/claude-0/green.txt 2>&1; echo rc=… grep -E … /tmp/claude-0/green.txt; grep -E ","ok":false,"id":"toolu_01QPaJZFVh1NB7p6SbvXztev"}
+{"t":"2026-12-19T14:46:23.729Z","kind":"test","cmd":"set -o … npm test > /tmp/claude-0/full.txt 2>&1; echo rc=… >> /tmp/claude-0/full.txt","ok":true,"id":"toolu_018hBR3pxvHXvLbkC14w8sKf"}
+{"t":"2026-12-19T14:46:23.787Z","kind":"skill","name":"requesting-code-review","id":"toolu_01TwCm5i9o8nUAvocG4jkLmq"}

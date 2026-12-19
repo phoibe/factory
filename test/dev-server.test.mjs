@@ -70,12 +70,14 @@ function handMadeRunner(name, repo) {
 }
 
 // A runner installed before the factory under its own isolated account (« gh-runner »), with a systemd service written
-// by hand (no « .service » file from svc.sh in its folder), as on a server hardened by the owner.
-function isolatedRunner(name, repo, { groups = 'gh-runner' } = {}) {
+// by hand (no « .service » file from svc.sh in its folder), as on a server hardened by the owner. GitHub knows its
+// runner (number `id`, its name) unless `registered` is false: a « .runner » forged by another account of the server.
+function isolatedRunner(name, repo, { groups = 'gh-runner', id = 91, registered = true } = {}) {
   const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
   const dir = join(fake, 'elsewhere', 'gh-runner', 'appli');
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, '.runner'), `{\n  "agentName": "${name}",\n  "gitHubUrl": "https://github.com/${repo}"\n}\n`);
+  writeFileSync(join(dir, '.runner'), `{\n  "agentId": ${id},\n  "agentName": "${name}",\n  "gitHubUrl": "https://github.com/${repo}"\n}\n`);
+  if (registered) writeFileSync(join(fake, 'registered.txt'), `${repo} ${id} ${name}\n`);
   writeFileSync(join(dir, '.owner'), 'gh-runner\n');
   writeFileSync(join(dir, 'svc.sh'), '#!/usr/bin/env bash\necho "svc.sh $* in $(basename "$PWD")" >> "$FAKE/log"\nexit 0\n', { mode: 0o755 });
   // Its own private copy of the runner software, as the runner's installer left it (files of the account).
@@ -753,6 +755,41 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.doesNotMatch(r.log, /factory-runner/);
     assert.match(readFileSync(join(r.fake, 'systemd', 'actions.runner.phoibe-prive.devbox-prive-1.service'), 'utf8'), /^User=gh-runner$/m);
     assert.match(r.out, /compte isolé déjà en place sur ce serveur : gh-runner/);
+  });
+
+  // Issue #874: another account of the server could forge a « .runner » in its own folder to receive the code.
+  test('an isolated account whose runner GitHub does not confirm for the owner is never taken for the code', async () => {
+    const cases = {
+      forged: () => isolatedRunner('main-dev-autre', 'phoibe/autre', { registered: false }),
+      'other name': () => {
+        const made = isolatedRunner('main-dev-autre', 'phoibe/autre', { registered: false });
+        writeFileSync(join(made.fake, 'registered.txt'), 'phoibe/autre 91 un-autre-nom\n');
+        return made;
+      },
+      'not the owner\'s project': () => isolatedRunner('main-dev-autre', 'quelquun/projet'),
+      'GitHub cut off': () => {
+        const made = isolatedRunner('main-dev-autre', 'phoibe/autre');
+        writeFileSync(join(made.fake, 'fail-once'), 'actions/runners/91\n');
+        return made;
+      },
+    };
+    for (const [what, make] of Object.entries(cases)) {
+      const { fake, env } = make();
+      const r = await run(['phoibe/prive'], { fake, env: { ...env, FAKE_RUNNER_USER: 'factory-runner' } });
+      assert.equal(r.code, 0, `${what}\n${r.out}`);
+      assert.match(r.log, /useradd .*factory-runner/, what);
+      assert.equal(readFileSync(join(r.fake, 'runners', 'phoibe-prive-1', '.owner'), 'utf8').trim(), 'factory-runner', what);
+      assert.doesNotMatch(r.out, /compte isolé déjà en place/, what);
+    }
+  });
+
+  test('the planned code account, when it exists, is taken before any other isolated account', async () => {
+    const { fake, env } = isolatedRunner('main-dev-autre', 'phoibe/autre');
+    writeFileSync(join(fake, 'user-created'), '');
+    const r = await run(['phoibe/prive'], { fake, env: { ...env, FAKE_RUNNER_USER: 'factory-runner' } });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(readFileSync(join(r.fake, 'runners', 'phoibe-prive-1', '.owner'), 'utf8').trim(), 'factory-runner');
+    assert.doesNotMatch(r.out, /compte isolé déjà en place/);
   });
 
   test('an existing account that can reach the administrator or Docker is not reused', async () => {
