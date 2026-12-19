@@ -169,3 +169,27 @@ test('the factory\'s own dispatches (a checks request, a replay) carry no sender
     assert.equal(strangerMessage(ev), false);
   }
 });
+
+// ---- Issue #872: closing and reopening a card, and step labels the stuck detector acts on ----
+
+test('a triager closing or reopening a card takes no relay pass; the owner, a writer or the factory do as today', async () => {
+  for (const action of ['closed', 'reopened']) {
+    const p = { ...issuePayload(action, undefined, TRIAGER), label: undefined };
+    const ev = await withSenderTrust(eventFromPayload('issues', p), (l) => trustedActor(l, OWNER, isWriter));
+    assert.equal(ev.senderTrusted, false, action);
+    assert.equal(strangerMessage(ev), true, action);
+    for (const sender of [OWNER, WRITER, 'github-actions[bot]']) {
+      const ok = await withSenderTrust(eventFromPayload('issues', { ...p, sender: { login: sender } }), (l) => trustedActor(l, OWNER, isWriter));
+      assert.equal(strangerMessage(ok), false, `${action} by ${sender}`);
+    }
+  }
+  const pr = { action: 'closed', sender: { login: TRIAGER }, repository: { owner: { login: OWNER } },
+    pull_request: { number: 7, labels: [], state: 'closed', merged: false, head: { ref: 'claude/issue-5-x' } } };
+  assert.equal(strangerMessage(await withSenderTrust(eventFromPayload('pull_request', pr), (l) => trustedActor(l, OWNER, isWriter))), true);
+});
+
+test('GitHub down while asking who closed a card: the event is replayed, never trusted by default', async () => {
+  const down = async () => { throw Object.assign(new Error('Service Unavailable'), { status: 503 }); };
+  const p = { ...issuePayload('closed', undefined, TRIAGER), label: undefined };
+  await assert.rejects(withSenderTrust(eventFromPayload('issues', p), (l) => trustedActor(l, OWNER, down)));
+});

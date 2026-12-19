@@ -1,0 +1,9 @@
+{"t":"2026-12-19T13:53:15.534Z","kind":"run","stage":"build","issue":872,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-19T13:56:26.872Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=…  const ACTORS = { bot: ['github-actions[bot]', 'CONTRIBUTOR'], stranger: ['stranger', 'NONE'] };\"\"\",\"\"\"  // A triager is a member of the organisation who can only triage ","ok":true,"id":"toolu_013MN2THnVQcxGDvQ6AawU72"}
+{"t":"2026-12-19T13:56:28.920Z","kind":"test","cmd":"cat package.json | grep '\"test'; node --test … test/label-gesture-trust.test.mjs 2>&1 | grep -E … | head -30","ok":false,"id":"toolu_017Fd1R25REJMbypUbmUiu88"}
+{"t":"2026-12-19T13:56:31.312Z","kind":"skill","name":"test-driven-development","id":"toolu_01We6iUNUac2DBgGsjRBZ5uv"}
+{"t":"2026-12-19T13:58:32.631Z","kind":"test","cmd":"npm test -- test/stuck-step-trust.test.mjs test/label-gesture-trust.test.mjs 2>&1 | grep -E … | head","ok":true,"id":"toolu_01J9cZSqxiahTEpMTZKbU7Ta"}
+{"t":"2026-12-19T14:02:51.826Z","kind":"test","cmd":"timeout 590 npm test 2>&1 | grep -E …","ok":false,"id":"toolu_0186GPUi5tKyYDnBJjyvfaQ4"}
+{"t":"2026-12-19T14:05:50.714Z","kind":"test","cmd":"node --test … 2>/dev/null | grep -B2 -A25 -E … | grep -vE … | head -120","ok":false,"id":"toolu_01Ji2jHi8HGCtVNrTc7XjZr5"}
+{"t":"2026-12-19T14:07:02.253Z","kind":"test","cmd":"python3 - <<'EOF'\nimport re\np=…\ns=…\ns=… relaunchStage, repairOf, reasonOf, cardsOf, alert };\",\"ownerSpokeLast, relaunchStage, repairOf, reasonOf, cardsOf, alert, stepTrusted };\")\ns=… STEP_LABELS = [\",","ok":true,"id":"toolu_01SXaTiu1vBHCdTxWNpJE2tS"}
+{"t":"2026-12-19T14:09:05.768Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"      try {\n        if (((await gh.commitJobs(card.pr.head.sha)) || []).some(open)) return true;\n      } catch (e) { if (isRateLimited(e) || isLostTurn(e)) throw e; ret","ok":true,"id":"toolu_0163Gi6jMzgcQEbVdB2uyjgw"}

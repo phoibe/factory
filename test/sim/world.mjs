@@ -82,7 +82,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     state: i.open ? 'open' : 'closed',
   });
   // Who each actor is on GitHub: the agent works with the owner's account, a stranger has no rights on the repository.
-  const ACTORS = { bot: ['github-actions[bot]', 'CONTRIBUTOR'], stranger: ['stranger', 'NONE'] };
+  // A triager is a member of the organisation who can only triage (issue #872): GitHub says he cannot write.
+  const ACTORS = { bot: ['github-actions[bot]', 'CONTRIBUTOR'], stranger: ['stranger', 'NONE'], triager: ['sorter', 'MEMBER'] };
   const loginOf = (actor) => (ACTORS[actor] || [OWNER])[0];
   const associationOf = (actor) => (ACTORS[actor] || [OWNER, 'OWNER'])[1];
   const sender = (actor) => ({ login: loginOf(actor) });
@@ -179,6 +180,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     listClosedPulls: async () => [...items.values()].filter((i) => i.pr && !i.open).map(asPr),
     listComments: async (n) => get(n)?.comments || [],
     listEvents: async (n) => get(n)?.events || [],
+    // Only the owner and the factory may write in the simulated project.
+    isWriter: async () => false,
     listReviews: async () => [],
     react: async () => {},
     dispatch: async (wf, ref, inputs) => {
@@ -503,6 +506,11 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       sayNoSettle: (n, text) => comment('owner', n, text),
       // « Garder » on the board: the panel adds the kept label with the owner's token.
       keep: async (n) => { addLabels('owner', n, [L.kept]); await settle(); },
+      label: async (n, l) => { addLabels('owner', n, [l]); await settle(); },
+    },
+    // A member of the organisation who can only triage: he adds labels like anyone who can write.
+    triager: {
+      label: async (n, l) => { addLabels('triager', n, [l]); await settle(); },
     },
     // Someone with no rights on a public project, opening an issue through a form (labelled by the form).
     stranger: {

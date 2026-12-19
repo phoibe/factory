@@ -113,9 +113,9 @@ export const strangerMessage = (ev) => (['issue_comment', 'pull_request_review']
   || (ev?.event === 'issues' && ev.outsiderOwn === true)
   || untrustedGesture(ev);
 
-// Issue #817: a label added or removed by someone who cannot write in the project (one who can only triage, on an
-// organisation's project) moves nothing, like a stranger's message: no relay pass at all.
-export const labelGesture = (ev) => ['issues', 'pull_request'].includes(ev?.event) && ['labeled', 'unlabeled'].includes(ev?.action);
+// Issue #817: a label added or removed (#872: a card closed or reopened) by someone who cannot write in the project (one
+// who can only triage, on an organisation's project) moves nothing, like a stranger's message: no relay pass at all.
+export const labelGesture = (ev) => ['issues', 'pull_request'].includes(ev?.event) && ['labeled', 'unlabeled', 'closed', 'reopened'].includes(ev?.action);
 export const untrustedGesture = (ev) => labelGesture(ev) && ev.senderTrusted === false;
 
 // Asks GitHub whether the sender of a label gesture can write (`isTrusted(login)`, which throws when GitHub is down:
