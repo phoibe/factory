@@ -11,7 +11,7 @@ export function chromiumPath(env = process.env, exists = existsSync) {
 }
 
 // Playwright is loaded only here: the unit tests import chromiumPath on runners where
-// dependencies are not installed (the « Déclarer stable » workflow runs node --test without npm ci).
+// dependencies are not installed.
 // `server` is closed when the browser cannot start: an open server keeps the test run alive forever.
 export async function launchBrowser(server) {
   const executablePath = chromiumPath();

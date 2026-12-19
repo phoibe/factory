@@ -10,6 +10,7 @@ function world({ head = 'a'.repeat(40), issues = [] } = {}) {
   const dispatched = [];
   const continued = [];
   const failed = [];
+  const started = [];
   const gh = {
     getRepo: async () => ({ default_branch: 'main' }),
     getBranch: async () => ({ object: { sha: world.head } }),
@@ -22,9 +23,9 @@ function world({ head = 'a'.repeat(40), issues = [] } = {}) {
   };
   world.head = head;
   const ctx = { gh, repo: 'o/app', config: { checksMinutes: 30 }, now: () => 1000, log: () => {}, sleep: async () => {}, outputs: {},
-    dequeue: async () => {}, releaseToProduction: async (n) => continued.push(n), releaseSuiteFailed: async (n) => failed.push(n) };
+    dequeue: async () => {}, startRedo: async (n) => started.push(n), releaseToProduction: async (n) => continued.push(n), releaseSuiteFailed: async (n) => failed.push(n) };
   Object.assign(ctx, suitePart(ctx));
-  return { ctx, states, created, dispatched, continued, failed };
+  return { ctx, states, created, dispatched, continued, failed, started };
 }
 
 test("the panel's button is an event that starts the suite on main's head", async () => {
@@ -55,6 +56,8 @@ test('red opens one urgent bug request; red again does not open a second', async
   await w.ctx.startSuite();
   await w.ctx.suiteReport({ sha: 'a'.repeat(40), result: 'failure' });
   assert.equal(w.created.length, 1);
+  // Review #865: opened by the factory's token, the request gets no event of its own: the factory starts it itself.
+  assert.deepEqual(w.started, [100]);
 });
 
 test("an outsider's issue carrying the marker is not that request", async () => {

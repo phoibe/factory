@@ -1,0 +1,7 @@
+{"t":"2026-12-19T13:59:44.211Z","kind":"run","stage":"fix-checks","issue":865,"pr":878,"repo":"phoibe/factory"}
+{"t":"2026-12-19T14:00:05.495Z","kind":"test","cmd":"grep -n … package.json | head; CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=… e2e/phone-release.e2e.mjs 2>&1 | grep -E … | head","ok":false,"id":"toolu_0115GegRapWjEfw1tqLK9ch8"}
+{"t":"2026-12-19T14:00:12.125Z","kind":"test","cmd":"sed -n … e2e/phone-release.e2e.mjs; sed -i … e2e/zz-debug.e2e.mjs; CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep '{\"top' ","ok":true,"id":"toolu_01A5teh1V9B64Q1Je25ocMBL"}
+{"t":"2026-12-19T14:00:13.701Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -v … | head -30","ok":false,"id":"toolu_016FGayc2tbd5HoqCjhntN47"}
+{"t":"2026-12-19T14:00:24.973Z","kind":"test","cmd":"ls *.tgz 2>/dev/null && rm -f … npm ci 2>&1 | tail -2; CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_014qvRM3aiAWnudEmxa7arWp"}
+{"t":"2026-12-19T14:00:58.960Z","kind":"test","cmd":"cp panel/screen-header.mjs ….bak && sed -i … panel/screen-header.mjs && sed -i … panel/screen-header.mjs && CHROMIUM_PATH=… timeout 300 node --test --test-name-pattern=… e2e/phone-release.e2e.mjs 2>&1","ok":false,"id":"toolu_01VoUHKcDbe8DLGALauXiwUp"}
+{"t":"2026-12-19T14:04:55.255Z","kind":"test","cmd":"timeout 600 npm test 2>&1 | grep -E …","ok":true,"id":"toolu_01BjHDrsyXthbWxrcptN3v2X"}

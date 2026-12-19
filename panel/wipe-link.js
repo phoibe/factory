@@ -3,14 +3,14 @@
 // « #ancien-lien », which panel/lib.mjs (cleanLink) reads as an old link, so the panel still says it is refused.
 // Same rules as cleanLink in panel/lib.mjs (test/phone-link.test.mjs checks both agree).
 (function () {
-  var TOKENISH = /jeton|lecture|token|github_pat/i;
+  var TOKENISH = /jeton|lecture|token|github_pat|gh[pousr]_[A-Za-z0-9]{20}/i;
   var decoded = function (s) { try { return decodeURIComponent(s); } catch (e) { return s; } };
   var tokenish = function (s) { return TOKENISH.test(s) || TOKENISH.test(decoded(s)); };
   var hash = location.hash;
   var params = new URLSearchParams(location.search);
   var old = hash !== '#telephone' && tokenish(hash);
   Array.from(params).forEach(function (pair) {
-    if (!/^(jeton|lecture|token)$/i.test(pair[0]) && !/github_pat/i.test(pair[0] + pair[1])) return;
+    if (!/^(jeton|lecture|token|access_token)$/i.test(pair[0]) && !/github_pat|gh[pousr]_[A-Za-z0-9]{20}/i.test(pair[0] + pair[1])) return;
     params.delete(pair[0]);
     old = true;
   });

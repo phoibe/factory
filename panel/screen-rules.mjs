@@ -213,7 +213,7 @@ export function renderRules() {
   // The switch first: it is the cause of the locked choice below it.
   const production = el('fieldset', {}, el('legend', {}, 'Mise en production'), sensitiveRow,
     ...[['auto', 'Automatique, dès qu\'une modification est validée'],
-      ['approval', 'Sur mon accord, avec le bouton « Mise en production »']]
+      ['approval', 'Sur mon accord, avec le bouton «\u00a0Mise en production\u00a0»']]
       .map(([v, t]) => el('div', { class: 'row' },
         el('input', { type: 'radio', name: 'production', id: `production-${v}`, checked: mode === v, disabled: sensitive, onchange: () => update(setPath(c, 'production', v)) }),
         el('label', { for: `production-${v}` }, t))),

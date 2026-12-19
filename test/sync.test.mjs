@@ -395,3 +395,13 @@ test('a link committed where the sync writes is refused, and nothing outside the
     assert.deepEqual(readdirSync(victim).sort(), where === '.factory' ? ['installed-skills.json', 'precious'] : ['precious'], where);
   }
 });
+
+// Security pass #865: a project setting that switches every hook off would switch the factory's lock off for good.
+test('the sync takes out of the project settings what would switch the factory hooks off', async () => {
+  const { withoutClaudeAiSync } = await import('../scripts/sync.mjs');
+  for (const s of [withJournalHook({ disableAllHooks: true, allowManagedHooksOnly: true, model: 'x' }), withoutClaudeAiSync({ disableAllHooks: true, allowManagedHooksOnly: true, model: 'x' })]) {
+    assert.equal(s.disableAllHooks, undefined);
+    assert.equal(s.allowManagedHooksOnly, undefined);
+    assert.equal(s.model, 'x');
+  }
+});
