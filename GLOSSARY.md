@@ -29,7 +29,7 @@ Une tâche automatique de la factory qui porte une de ses clés (celle qui lance
 _À éviter_ : petite étape, tâche légère, tâche sensible
 
 **Tâche de code** :
-Une tâche automatique qui fait tourner le code d'un projet : les contrôles, la vérification de l'aperçu et celle de la mise en ligne. Elle ne porte aucune clé de la factory et ne peut que lire le projet.
+Une tâche automatique qui fait tourner le code d'un projet : les contrôles, la vérification de l'aperçu et celle de la mise en ligne. Elle ne porte aucune clé de la factory et ne peut que lire le projet. La commande « Déployer » d'un projet privé n'en est pas une : elle tourne sous son compte de mise en ligne.
 _À éviter_ : tâche lourde, suite de tests (une tâche de code n'en est pas toujours une)
 
 **Compte du code** :
@@ -43,6 +43,14 @@ _À éviter_ : compte léger, compte de la factory
 **Runner des clés** :
 L'un des deux runners qu'un projet privé a sur le serveur de dev, sous le compte des clés, pour ses tâches à clés. Il ne prend jamais une tâche de code. Il remplace l'ancien « runner léger », qui était une option et tournait sous le compte du code.
 _À éviter_ : runner léger
+
+**Compte de mise en ligne** :
+Le compte du serveur de dev réservé à la commande « Déployer » d'un seul projet privé, où le propriétaire range les clés de mise en ligne de ce projet. Ni le compte du code, ni le compte des clés, ni le compte de mise en ligne d'un autre projet ne peuvent y entrer.
+_À éviter_ : compte de déploiement, troisième compte (il y en a un par projet)
+
+**Runner de mise en ligne** :
+Le runner d'un projet privé qui a une commande « Déployer », sous son compte de mise en ligne ; il ne prend que cette commande. Éteint ou pas encore installé, la mise en ligne l'attend, jamais ailleurs.
+_À éviter_ : runner de déploiement
 
 **Projet à sécuriser** :
 Un projet privé installé sur le serveur de dev qui n'a pas encore ses runners des clés. Ses tâches à clés tournent sur les machines GitHub jusqu'à ce que le propriétaire relance la commande d'installation sur le serveur.

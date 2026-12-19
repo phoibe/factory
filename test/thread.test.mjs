@@ -140,7 +140,10 @@ test('empty bodies and quotes', () => {
 });
 
 // --- Task 2: reading GitHub and the command ---
-import { main, readThread } from '../agent/scripts/thread.mjs';
+import { main as threadMain, readThread } from '../agent/scripts/thread.mjs';
+
+// The run's own project is the one read, unless a test names another (issue #867).
+const main = (args, o = {}) => threadMain(args, { remote: () => `https://github.com/${args.includes('--repo') ? args[args.indexOf('--repo') + 1] : 'o/r'}.git`, ...o });
 
 const fakeGh = (answers) => {
   const calls = [];
@@ -177,11 +180,12 @@ test('a long thread is read to its last page', () => {
   assert.equal(raw.comments.length, 102);
 });
 
-test("--repo reads another project, whose owner is that project's", () => {
-  const { gh, calls } = fakeGh({ 'repos/bob/app': { private: false }, 'repos/bob/app/issues/7': issue({ number: 7 }),
-    'repos/bob/app/issues/7/comments?per_page=100&page=1': [msg(1, 'bob', 'NONE', 'Message de bob')], 'repos/bob/app/issues/7/comments?per_page=100&page=2': [] });
+test("--repo reads another project's thread; only the run's project is asked about besides it (issue #867)", () => {
+  const { gh, calls } = fakeGh({ 'repos/o/r': { private: false, owner: { login: 'o', type: 'User' } },
+    'repos/bob/app': { private: false }, 'repos/bob/app/issues/7': issue({ number: 7 }),
+    'repos/bob/app/issues/7/comments?per_page=100&page=1': [msg(1, 'bob', 'OWNER', 'Message de bob')], 'repos/bob/app/issues/7/comments?per_page=100&page=2': [] });
   const res = main(['7', '--repo', 'bob/app'], { gh, remote: () => 'https://github.com/o/r.git' });
-  assert.ok(calls.every((p) => p.startsWith('repos/bob/app')));
+  assert.ok(calls.every((p) => p.startsWith('repos/bob/app') || p === 'repos/o/r'), calls.join('\n'));
   assert.match(res.out, /Message de bob/);
 });
 
@@ -503,4 +507,58 @@ test('a personal project asks no permission', () => {
   const res = main(['7', '--repo', 'acme/app'], { gh });
   assert.match(res.out, /bouton rouge/);
   assert.ok(!calls.some((p) => p.includes('/collaborators/')), calls.join('\n'));
+});
+
+// --- Issue #867: reading another project's thread trusts only the people of the run's own project ---
+import { FOREIGN_NOTE, FOREIGN_TITLE } from '../agent/scripts/thread.mjs';
+
+const bobThread = {
+  'repos/o/r': { full_name: 'o/r', private: false, owner: { login: 'o', type: 'User' } },
+  'repos/bob/app': { full_name: 'bob/app', private: false, owner: { login: 'bob', type: 'User' } },
+  'repos/bob/app/issues/7': issue({ number: 7, user: { login: 'bob', type: 'User' }, author_association: 'OWNER',
+    body: `Ma demande ${HIDDEN}` }),
+  'repos/bob/app/issues/7/comments?per_page=100&page=1': [msg(1, 'bob', 'OWNER', `Message de bob ${HIDDEN}`),
+    msg(2, 'mallory', 'NONE', SECRET)],
+  'repos/bob/app/issues/7/comments?per_page=100&page=2': [],
+};
+
+test("another owner's project: nobody there passes for the run's project, each message is information without hidden notes", () => {
+  const res = threadMain(['7', '--repo', 'bob/app'], { gh: fakeGh(bobThread).gh, remote: () => 'https://github.com/o/r.git' });
+  assert.equal(res.code, 0, res.err);
+  assert.match(res.out, /Message de bob/);
+  assert.match(res.out, /Ma demande/);
+  assert.ok(!res.out.includes('factory-agent') && !leaks(res.out), res.out);
+  assert.ok(res.out.includes(LEFT_ASIDE), res.out);
+  assert.ok(res.out.split('\n')[0].includes(FOREIGN_TITLE), res.out);
+  const heads = res.out.split('\n').filter((l) => l.startsWith('--- '));
+  assert.equal(heads.length, 2, res.out);
+  assert.ok(heads.every((h) => h.includes(FOREIGN_NOTE)), res.out);
+  const t = filterThread({ issue: bobThread['repos/bob/app/issues/7'], comments: [msg(1, 'bob', 'OWNER', 'x')] },
+    { owner: 'bob', foreign: true });
+  assert.ok(t.description.from !== 'trusted' && t.messages.every((m) => m.from !== 'trusted'), JSON.stringify(t));
+});
+
+test('without a known project of its own, a thread read with --repo trusts nobody', () => {
+  const res = threadMain(['7', '--repo', 'bob/app'], { gh: fakeGh(bobThread).gh, remote: () => { throw new Error('no git'); } });
+  assert.equal(res.code, 0, res.err);
+  assert.ok(!res.out.includes('factory-agent'), res.out);
+  assert.ok(res.out.split('\n').filter((l) => l.startsWith('--- ')).every((h) => h.includes(FOREIGN_NOTE)), res.out);
+});
+
+test("another project of the same owner is not the run's either: its writers and robots are information, its read-only members left aside", () => {
+  const answers = {
+    'repos/acme/web': { full_name: 'acme/web', private: false, owner: { login: 'acme', type: 'Organization' } },
+    'repos/acme/app': ORG_PROJECT,
+    'repos/acme/app/issues/7': issue({ number: 7, user: { login: 'boss', type: 'User' }, author_association: 'MEMBER' }),
+    'repos/acme/app/issues/7/comments?per_page=100&page=1': [msg(1, 'reader', 'COLLABORATOR', SECRET),
+      { ...msg(2, 'github-actions[bot]', 'NONE', `ci ${HIDDEN}`), user: { login: 'github-actions[bot]', type: 'Bot' } }],
+    'repos/acme/app/issues/7/comments?per_page=100&page=2': [],
+    'repos/acme/app/collaborators/reader/permission': { permission: 'read', role_name: 'read' },
+    'repos/acme/app/collaborators/boss/permission': { permission: 'write', role_name: 'write' },
+  };
+  const res = threadMain(['7', '--repo', 'acme/app'], { gh: fakeGh(answers).gh, remote: () => 'https://github.com/acme/web.git' });
+  assert.equal(res.code, 0, res.err);
+  assert.ok(!leaks(res.out) && res.out.includes(LEFT_ASIDE), res.out);
+  assert.ok(!res.out.includes('factory-agent'), res.out);
+  assert.ok(res.out.split('\n').filter((l) => l.startsWith('--- ')).every((h) => h.includes(FOREIGN_NOTE)), res.out);
 });
