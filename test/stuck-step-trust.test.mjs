@@ -27,3 +27,12 @@ test('the same label put by the owner is a real step: the card is relaunched whe
   await w.wait(180);
   assert.ok(w.fires.some((f) => f.issue === n), JSON.stringify(w.fires));
 });
+
+test('a triager adding a step label to a card really at work does not silence the stuck detector', async () => {
+  const w = createWorld({ config: base, ntfy: true });
+  const n = await w.agentIdea({ title: 'Idée', labels: [L.feature] });
+  await w.owner.label(n, L.building);
+  await w.triager.label(n, L.fixing);
+  await w.wait(180);
+  assert.ok(w.fires.some((f) => f.issue === n && f.stage !== 'fix-checks'), JSON.stringify(w.fires));
+});

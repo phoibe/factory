@@ -202,7 +202,7 @@ export function stuckPart(ctx) {
     const before = (await gh.getState(STUCK_STATE)) || {};
     const state = {};
     const pass = {};
-    for (const card of await cardsOf(closed)) {
+    for (let card of await cardsOf(closed)) {
       try {
         const base = { issueLabels: card.issueLabels, prLabels: card.prLabels, hasPr: Boolean(card.pr), merged: Boolean(card.merged) };
         const phase0 = cardPhase(base);
@@ -217,13 +217,11 @@ export function stuckPart(ctx) {
         // A card waiting for the owner moves when a message is written: GitHub's count of its messages (anyone's) only
         // says when to read them again; only a new message by a trusted author restarts its clock (an outsider's never).
         let comments = null;
-        if (quiet) {
-          if (entry.raw !== raw) {
-            comments = await threadOf(card);
-            const trusted = comments.filter((c) => trustedAuthor(c, ownerOf(repo))).length;
-            entry = entry.trusted === trusted ? { ...entry, raw } : { sig, since: now(), raw, trusted, ...(card.pr ? { pr: card.pr.number } : {}) };
-            if (entry.since === now()) { state[card.key] = entry; continue; }
-          }
+        if (quiet && entry.raw !== raw) {
+          comments = await threadOf(card);
+          const trusted = comments.filter((c) => trustedAuthor(c, ownerOf(repo))).length;
+          entry = entry.trusted === trusted ? { ...entry, raw } : { sig, since: now(), raw, trusted, ...(card.pr ? { pr: card.pr.number } : {}) };
+          if (entry.since === now()) { state[card.key] = entry; continue; }
         }
         if (now() - entry.since < STUCK_MS && !entry.red) { state[card.key] = entry; continue; }
         comments ||= await threadOf(card);
@@ -235,10 +233,13 @@ export function stuckPart(ctx) {
           entry = { ...entry, quietPhase: phase };
           if (['owner', 'idle'].includes(phase)) { state[card.key] = entry; continue; }
         }
-        // A step label (STEP_LABELS) is real only when its last adder may move the card (#872): a step a triager made up is
-        // left alone, no repair, no red. Checked once per step; GitHub down: the card is looked at again next heartbeat.
-        if (phase !== 'merge' && entry.steps === undefined) entry = { ...entry, steps: (await Promise.all([[card.issue, card.issueLabels], [card.pr, card.prLabels]].flatMap(([i, ls]) => ls.filter((l) => STEP_LABELS.includes(l)).map((l) => labelTrusted(gh, repo, i.number, l))))).every(Boolean) };
-        if (entry.steps === false) { state[card.key] = entry; continue; }
+        // Step labels (STEP_LABELS) last added by someone who cannot write are set aside, the card judged without them (#872).
+        if (phase !== 'merge' && entry.stepsOf !== card.labels.join()) entry = { ...entry, stepsOf: card.labels.join(), untrusted: await Promise.all([[card.issue, card.issueLabels], [card.pr, card.prLabels]].map(async ([i, ls]) => (await Promise.all(ls.filter((l) => STEP_LABELS.includes(l)).map(async (l) => ((await labelTrusted(gh, repo, i.number, l)) ? null : l)))).filter(Boolean))) };
+        if (phase !== 'merge' && entry.untrusted.flat().length) {
+          const [issueLabels, prLabels] = [card.issueLabels, card.prLabels].map((ls, k) => ls.filter((l) => !entry.untrusted[k].includes(l)));
+          card = { ...card, issueLabels, prLabels, labels: [...issueLabels, ...prLabels] }; phase = cardPhase({ ...base, issueLabels, prLabels });
+          if (['wait', 'owner', 'idle'].includes(phase)) { state[card.key] = entry; continue; }
+        }
         entry = { ...entry, phase };
         const repair = repairOf(card, phase);
         const step = stuckStep(entry, { sig, now: now(), lastMove: await lastMove(card, comments), busy: await busy(card, comments, pass), canRepair: Boolean(repair) });
