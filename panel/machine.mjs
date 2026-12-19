@@ -29,6 +29,9 @@ export async function ensureRunnersBranch(api) {
 // ---- A « projet à sécuriser » (issue #734) ------------------------------------------------------------------------------
 // A private project the dev server serves without its key runners: the owner reruns the install command on the server.
 export const SECURE_TEXT = "À sécuriser : relancez la commande d'installation sur le serveur";
+// ---- A project no longer private (issue #866) ---------------------------------------------------------------------------
+export const EXPOSED_TEXT = "Projet public avec des runners encore inscrits sur le serveur de dev : retirez-les. Sur GitHub, ouvrez le projet, puis « Settings », « Actions », « Runners », et supprimez chacun ; ou cochez ce projet dans la clé « factory runners » : la factory les retire au prochain contrôle.";
+export const INSTALL_TEXT = "Aucun runner sur le serveur de dev pour ce projet : lancez la commande d'installation sur le serveur";
 // Same command as dev_server_reminder in scripts/factory.sh.
 export const installCommand = (fullName) => `bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) ${fullName}`;
 
@@ -36,7 +39,11 @@ export const installCommand = (fullName) => `bash <(curl -fsSL https://raw.githu
 // `hash`: the project's key in that file (repoKey); `project`: its own setting, `default` follows `general`.
 // `created`: the repository's creation date; `now`: for tests (issue #504).
 export function machineLine({ status, hash, isPrivate, general, project, created = null, now = Date.now() }) {
-  if (!isPrivate) return { text: 'Projet public : ses tâches tournent toujours sur les machines GitHub, gratuites pour lui.', tone: 'muted' };
+  if (!isPrivate) {
+    // Issue #866: made public while its runners were on the server, and the check could not remove them.
+    if (status?.projects?.[hash]?.exposed === true) return { text: EXPOSED_TEXT, tone: 'warn' };
+    return { text: 'Projet public : ses tâches tournent toujours sur les machines GitHub, gratuites pour lui.', tone: 'muted' };
+  }
   const wanted = wantedMachine(project, general);
   if (wanted === 'github') return { text: 'Ses tâches tournent sur les machines GitHub, comme demandé.', tone: 'muted' };
   if (!status) return { text: 'Serveur de dev : pas encore vérifié, machines GitHub en attendant.', tone: 'muted' };
@@ -49,6 +56,8 @@ export function machineLine({ status, hash, isPrivate, general, project, created
   if (!entry && missedBy(status, created, now)) return { text: `Ce projet ${NOT_SEEN}`, tone: 'warn', keys: true };
   // Issue #734: on the server without its key runners, whether the server is on or off.
   if (entry?.toSecure === true) return { text: SECURE_TEXT, tone: 'warn', secure: true };
+  // Issue #866: no runner at all (private again, or never installed): the install command, nothing registers by itself.
+  if (entry?.install === true) return { text: INSTALL_TEXT, tone: 'warn', secure: true };
   if (entry?.error) return { text: "Serveur de dev : la bascule n'a pas pu se faire, nouvel essai au prochain contrôle (15 minutes au plus).", tone: 'warn' };
   const reason = entry?.reason;
   const { free, cleanup } = diskOf(status, now);
