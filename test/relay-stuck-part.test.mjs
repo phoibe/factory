@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { stuckPart } from '../scripts/relay/stuck.mjs';
 import { L } from '../scripts/lib/labels.mjs';
 import { STUCK_STATE } from '../scripts/lib/stuck.mjs';
+import { withLabelEvents } from './label-events.mjs';
 
 const T0 = Date.parse('2026-12-11T10:00:00Z');
 const MIN = 60_000;
@@ -17,7 +18,14 @@ function part({ gh, fetchImpl = async () => ({ ok: true }), extra = {}, env = {}
     listOpenIssues: async () => [], listPulls: async () => [], listComments: async () => [],
     openRuns: async () => [], runJobs: async () => [], commitJobs: async () => [], listEvents: async () => [],
   };
-  const ctx = { gh: { ...base, ...gh }, repo: 'own/app', env, now: () => clock.t, log: () => {}, fetchImpl, sleep: async () => {}, fromFork: () => false, lockStart: async () => null, ...extra };
+  const all = { ...base, ...gh };
+  // Issue #872: the cards' labels come as added by the factory (the detector asks who added a step label).
+  const listEvents = all.listEvents;
+  all.listEvents = async (n) => {
+    const item = [...(await all.listOpenIssues()), ...(await all.listPulls())].find((i) => i.number === n);
+    return withLabelEvents(item?.labels, await listEvents(n));
+  };
+  const ctx = { gh: all, repo: 'own/app', env, now: () => clock.t, log: () => {}, fetchImpl, sleep: async () => {}, fromFork: () => false, lockStart: async () => null, ...extra };
   return { p: stuckPart(ctx), clock, states };
 }
 

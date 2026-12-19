@@ -14,10 +14,11 @@ import { aliveAt } from '../../agent/scripts/alive.mjs';
 import { readRelaunch } from '../lib/relaunch.mjs';
 import { cardPhase, stepSig, stuckStep, jobCause, stuckAlertText, STUCK_STATE, STUCK_REASONS, STUCK_MARKER, ALIVE_START_MS, STUCK_MS, RED_AFTER_MS } from '../lib/stuck.mjs';
 import { humanMinutes } from '../../panel/eta.mjs';
-import { PROJECT_WORKFLOW, ALIVE_MINUTES, prIssue, names, ownerOf, say, updateMark, inPlace } from './shared.mjs';
+import { PROJECT_WORKFLOW, ALIVE_MINUTES, prIssue, names, ownerOf, say, updateMark, inPlace, labelTrusted } from './shared.mjs';
 
 // The kinds of request a card is made of: an issue without one is no factory card.
 const KINDS = [L.feature, L.bug, L.project, L.audit, L.stack, L.hunt, L.uiPolish];
+export const STEP_LABELS = [L.building, L.running, L.fixing, L.specReview, L.grilling, L.checks, L.production, L.autoGo, L.close, L.pending];
 // The jobs a card may be waiting on, by name: « checks », or « <caller> / checks » from a reusable workflow.
 const named = (name) => (j) => new RegExp(`(^|/ )${name}$`).test(j?.name || '');
 const open = (j) => j?.status !== 'completed';
@@ -66,9 +67,7 @@ export function stuckPart(ctx) {
       if (jobs.some((j) => open(j) && mayBeFor(j, card.pr?.number))) return true;
     }
     if (card.pr?.head?.sha && gh.commitJobs) {
-      try {
-        if (((await gh.commitJobs(card.pr.head.sha)) || []).some(open)) return true;
-      } catch (e) { if (isRateLimited(e) || isLostTurn(e)) throw e; return true; }
+      try { if (((await gh.commitJobs(card.pr.head.sha)) || []).some(open)) return true; } catch (e) { if (isRateLimited(e) || isLostTurn(e)) throw e; return true; }
     }
     if (card.labels.includes(L.running)) {
       const start = await lockStart(card.lockOn);
@@ -182,11 +181,7 @@ export function stuckPart(ctx) {
     }
     // A « relaunch » label with no saved launch (a lost body edit, a launch cleared by hand) holds nothing: not a wait.
     const held = (item) => names(item?.labels).filter((l) => l !== L.relaunch || readRelaunch(item.body));
-    return cards.map((c) => {
-      const issueLabels = held(c.issue);
-      const prLabels = held(c.pr);
-      return { ...c, issueLabels, prLabels, labels: [...issueLabels, ...prLabels], key: String(c.issue?.number || c.pr.number), lockOn: c.issue?.number || c.pr.number };
-    });
+    return cards.map((c) => ({ ...c, issueLabels: held(c.issue), prLabels: held(c.pr), labels: [...held(c.issue), ...held(c.pr)], key: String(c.issue?.number || c.pr.number), lockOn: c.issue?.number || c.pr.number }));
   }
 
   async function alert(card, entry) {
@@ -206,7 +201,7 @@ export function stuckPart(ctx) {
     const before = (await gh.getState(STUCK_STATE)) || {};
     const state = {};
     const pass = {};
-    for (const card of await cardsOf(closed)) {
+    for (let card of await cardsOf(closed)) {
       try {
         const base = { issueLabels: card.issueLabels, prLabels: card.prLabels, hasPr: Boolean(card.pr), merged: Boolean(card.merged) };
         const phase0 = cardPhase(base);
@@ -221,13 +216,11 @@ export function stuckPart(ctx) {
         // A card waiting for the owner moves when a message is written: GitHub's count of its messages (anyone's) only
         // says when to read them again; only a new message by a trusted author restarts its clock (an outsider's never).
         let comments = null;
-        if (quiet) {
-          if (entry.raw !== raw) {
-            comments = await threadOf(card);
-            const trusted = comments.filter((c) => trustedAuthor(c, ownerOf(repo))).length;
-            entry = entry.trusted === trusted ? { ...entry, raw } : { sig, since: now(), raw, trusted, ...(card.pr ? { pr: card.pr.number } : {}) };
-            if (entry.since === now()) { state[card.key] = entry; continue; }
-          }
+        if (quiet && entry.raw !== raw) {
+          comments = await threadOf(card);
+          const trusted = comments.filter((c) => trustedAuthor(c, ownerOf(repo))).length;
+          entry = entry.trusted === trusted ? { ...entry, raw } : { sig, since: now(), raw, trusted, ...(card.pr ? { pr: card.pr.number } : {}) };
+          if (entry.since === now()) { state[card.key] = entry; continue; }
         }
         if (now() - entry.since < STUCK_MS && !entry.red) { state[card.key] = entry; continue; }
         comments ||= await threadOf(card);
@@ -238,6 +231,13 @@ export function stuckPart(ctx) {
           phase = entry.quietPhase || cardPhase({ ...base, ownerSpokeLast: ownerSpokeLast(comments), started: phase0 === 'idle' && comments.some((c) => (c.body || '').includes(SESSION_MARKER) && trustedAuthor(c, ownerOf(repo))) });
           entry = { ...entry, quietPhase: phase };
           if (['owner', 'idle'].includes(phase)) { state[card.key] = entry; continue; }
+        }
+        // Step labels (STEP_LABELS) last added by someone who cannot write are set aside, the card judged without them (#872).
+        if (phase !== 'merge' && entry.stepsOf !== card.labels.join()) entry = { ...entry, stepsOf: card.labels.join(), untrusted: await Promise.all([[card.issue, card.issueLabels], [card.pr, card.prLabels]].map(async ([i, ls]) => (await Promise.all(ls.filter((l) => STEP_LABELS.includes(l)).map(async (l) => ((await labelTrusted(gh, repo, i.number, l)) ? null : l)))).filter(Boolean))) };
+        if (phase !== 'merge' && entry.untrusted.flat().length) {
+          const [issueLabels, prLabels] = [card.issueLabels, card.prLabels].map((ls, k) => ls.filter((l) => !entry.untrusted[k].includes(l)));
+          card = { ...card, issueLabels, prLabels, labels: [...issueLabels, ...prLabels] }; phase = cardPhase({ ...base, issueLabels, prLabels });
+          if (['wait', 'owner', 'idle'].includes(phase)) { state[card.key] = entry; continue; }
         }
         entry = { ...entry, phase };
         const repair = repairOf(card, phase);

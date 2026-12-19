@@ -11,6 +11,7 @@ import { isTickRun } from '../lib/tick.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
 import { ownFingerprint, projectFingerprint, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
 import { deployWaiting } from './delivery.mjs';
+import { trustedActor } from '../lib/trust.mjs';
 
 // A decision whose job stopped while getting ready (GitHub down: the factory's code or Node not downloaded) never
 // read its event: re-run like a rate limit (issue #490). A failure of the relay step itself is the code's: not re-run.
@@ -270,9 +271,8 @@ export function watchPart(ctx) {
       if (!issue || issue.state !== 'open' || issue.pull_request) continue;
       const labels = names(issue.labels);
       if (!labels.some((l) => l.startsWith('factory:'))) continue;
-      // Reopened by the owner after the merge: there is more to do on it.
-      const events = (await gh.listEvents(n)) || [];
-      if (events.some((e) => e.event === 'reopened' && Date.parse(e.created_at) > Date.parse(pr.merged_at))) continue;
+      // Reopened by the owner (or someone who can write, #872) after the merge: there is more to do on it.
+      if ((await Promise.all(((await gh.listEvents(n)) || []).filter((e) => e.event === 'reopened' && Date.parse(e.created_at) > Date.parse(pr.merged_at)).map((e) => trustedActor(e.actor?.login, repo.split('/')[0], gh.isWriter)))).some(Boolean)) continue;
       for (const l of [L.building, L.blocked, L.running, L.queued, L.pending]) if (labels.includes(l)) await gh.removeLabel(n, l);
       await gh.closeIssue(n);
       log(`guard: #${n} closed, its PR #${pr.number} was merged`);
