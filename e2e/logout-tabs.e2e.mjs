@@ -47,6 +47,18 @@ test('les données du site effacées dans un autre onglet : cet onglet revient �
   });
 });
 
+// Issue #893: the tab whose data was cleared does not hear it (no `storage` event in the tab that clears), keeps its token in
+// memory and may finish a read under way: it never writes the session back into the browser (here the list of projects).
+test('l\'onglet dont les données sont effacées ne réécrit rien de la session dans le navigateur', async () => {
+  await withPanel({ repos: [`o/${NAME}`] }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('#project-name').getByText(NAME).waitFor();
+    await page.evaluate(() => localStorage.clear());
+    await page.evaluate(async () => (await import('./screen-projects.mjs')).checkProjects());
+    assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), []);
+  });
+});
+
 test('un message éphémère qui nomme une carte ne reste pas dans la page après « Se déconnecter »', async () => {
   await withPanel({ repos: [`o/${NAME}`] }, async ({ page, url }) => {
     await page.goto(url);
