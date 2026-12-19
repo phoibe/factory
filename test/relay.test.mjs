@@ -2625,6 +2625,7 @@ test('a red deploy ends the release as failed and opens one urgent request; a gr
   const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
   await r.deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', result: 'failure' });
   assert.ok(gh.calls.find((c) => c[0] === 'createIssue')[3].includes(L.urgent));
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 60 && c[2] === L.noPick), 'the urgent request is started (review #865)');
   assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
   const ok = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
   await createRelay({ gh: ok.gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} })

@@ -399,6 +399,7 @@ export function deliveryPart(ctx) {
       const body = [AGENT_MARKER, `La commande de déploiement du projet a échoué pour la version ${version}${link} (demande #${release.issue}).`, '',
         "Trouve pourquoi, corrige-le dans le projet, et vérifie que la commande de déploiement passe avant de rendre ta PR."].join('\n');
       const bug = await gh.createIssue('Réparer le déploiement', body, [L.bug, L.urgent, L.kept]);
+      if (bug?.number) await done('repair started', () => startRedo(bug.number)); // no event of its own (review #865)
       await done('ended', () => endRelease(release.issue, `La commande de déploiement a échoué pour la version ${version}${link}. La demande #${bug?.number} s'en occupe ; recliquez sur « Mise en production » une fois réparée.`,
         { state: 'failed', reason: 'La commande de déploiement du projet a échoué.', todo: 'Recliquez sur « Mise en production » une fois le déploiement réparé.' }));
       return;
