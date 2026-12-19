@@ -8,3 +8,4 @@
 {"t":"2026-12-19T18:04:51.920Z","kind":"design","scope":"retouche","id":"toolu_018mPj4iakzANYGXUrsPi5UA"}
 {"t":"2026-12-19T18:10:42.133Z","kind":"test","cmd":"cd /home/user/factory; (set -o … npm test > ….log 2>&1; echo unit=… tail -12 ….log; CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | tail -15","ok":true,"id":"toolu_015AZUfeMrxo8JMq26He8bTs"}
 {"t":"2026-12-19T18:12:40.064Z","kind":"test","cmd":"cd /home/user/factory; CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -E …; rm -rf …","ok":true,"id":"toolu_01V2LcU84BaaPfqiCW1qTE1M"}
+{"t":"2026-12-19T18:21:48.516Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=… Issue #893: a signed-in tab whose token is gone from the browser (its site data cleared; the tab that clears hears no\n// `storage` event) writes nothing back there, so a ","ok":true,"id":"toolu_013DaEZmqu6kGH8g78KWFmDF"}

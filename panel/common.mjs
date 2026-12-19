@@ -9,11 +9,9 @@ export const PROJECT_KEY = 'factory.project';
 // The project list of the last visit, with what is known of each repository's settings file (issue #399).
 export const PROJECTS_KEY = 'factory.projects';
 export const $ = (id) => document.getElementById(id);
-// Issue #893: a signed-in tab whose token is gone from the browser (its site data cleared; the tab that clears hears no
-// `storage` event) writes nothing back there, so a read still under way never stores the session again.
 export const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
-  set: (k, v) => { try { if (k === TOKEN_KEY || !app.token || localStorage.getItem(TOKEN_KEY)) localStorage.setItem(k, v); } catch {} },
+  set: (k, v) => { try { if (k === TOKEN_KEY || !app.token || localStorage.getItem(TOKEN_KEY)) localStorage.setItem(k, v); } catch {} }, // #893: a tab whose site data was cleared (it hears no `storage` event) never writes its session back
   del: (k) => { try { localStorage.removeItem(k); } catch {} },
   keys: () => { try { return Object.keys(localStorage); } catch { return []; } },
 };
