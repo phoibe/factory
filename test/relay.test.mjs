@@ -4220,3 +4220,17 @@ test('an outsider\'s issue labelled as framing does not hold back the stack, del
   await guardTick(held, []);
   assert.ok(!held.calls.some((c) => c[0] === 'create'), 'owner framing');
 });
+
+// Review #865: at the captures' « ok », green checks are the factory's own (its factory-checked note on this head),
+// never any check run that happens to be called « checks » (a project's own CI job).
+test('a project check run named checks is not the factory green checks at the captures « ok »', async () => {
+  const gh = fakeGh({
+    issues: [{ number: 50, labels: [L.visualReview], pull_request: {} }],
+    prs: [{ number: 50, state: 'open', mergeable_state: 'clean', body: 'Closes #49', head: { sha: 'h1', ref: 'claude/issue-49-x' }, labels: [L.visualReview] }],
+  });
+  gh.checkRuns = async () => [{ name: 'checks', status: 'completed', conclusion: 'success', started_at: minutesAgo(2), completed_at: minutesAgo(1) }];
+  const relay = createRelay({ gh, repo: 'o/r', config: { ...config, stages: { ...config.stages, checks: true } }, env, fetchImpl: fetchOk([]), now: () => NOW, log: quiet });
+  await relay.handle({ kind: 'pr', event: 'issue_comment', action: 'created', number: 50, labels: [L.visualReview], text: 'ok', fromOwner: true });
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'), 'merged without the factory checks');
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 50 && String(c[2]).includes(L.checks)), JSON.stringify(gh.calls));
+});
