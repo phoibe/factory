@@ -4249,6 +4249,8 @@ test('a release whose only change since the green suite is the factory changelog
     [[{ filename: 'changelog.d/x/12.md', status: 'removed' }], 'ahead', undefined],
     [cut, 'diverged', undefined],
     [[], 'ahead', undefined],
+    [[{ filename: 'changelog.d/12.md', status: 'renamed' }], 'ahead', undefined],
+    [Array.from({ length: 300 }, (_, i) => ({ filename: `changelog.d/${i}.md`, status: 'removed' })), 'ahead', undefined],
   ];
   for (const [files, status, tested] of cases) {
     const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];

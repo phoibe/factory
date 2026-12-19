@@ -30,7 +30,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const UNTESTED = { 'other-version': 'dernière suite verte sur une autre version', none: 'aucune suite verte', red: 'la dernière suite était rouge' };
 
 // Issue #859: the four conditions of the shortcut. The full suite green on the commit deployed (`tested`, sent by the
-// factory only for a complete green pass on it), the checkout on that very commit (`head`), and nothing modified in it.
+// factory for a green pass on it or just before its changelog cut, #875), the checkout on that very commit, nothing modified.
 // Anything else: the tests run again, and the line says why.
 export function shortcut({ tested = null, untested = null, sha, head, dirty }) {
   const short = String(sha).slice(0, 7);
