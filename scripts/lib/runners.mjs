@@ -42,6 +42,16 @@ export function registeredRunners(runners, labels) {
   return (runners || []).filter((r) => carries(r, want)).length;
 }
 
+// The dev server's runners of a project (code runners carrying `labels`, and key runners), online or not: those a
+// project that is no longer private must lose (issue #866), since anyone can propose a change to a public project.
+export function serverRunners(runners, labels) {
+  const code = labels.map(lower);
+  return (runners || []).filter((r) => carries(r, code) || carries(r, [KEY_LABEL]));
+}
+
+// The one alert sent when a project gone public has lost its runners (issue #866).
+export const publicAlert = (name) => `Projet devenu public : ses runners ont été retirés du serveur de dev (${name}).`;
+
 // The free space of the dev server (#745, docs/adr/0051): the server writes `{"free":<0-100>,"at":<epoch s>}` in
 // this Actions variable of the factory every 5 minutes; the check reads it as an env value (runners.yml).
 export const DISK_VAR = 'FACTORY_DEV_DISK';
