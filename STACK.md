@@ -28,7 +28,7 @@
 ## Bibliothèques
 ### Pour faire tourner le logiciel
 - **httpx 0.28** — permet au serveur de discussion de lire GitHub
-- **Modal 1.6** — met en ligne le serveur de discussion
+- **Modal 1.6** — met en ligne le serveur de discussion ; il est installé avec toutes ses briques dans des versions figées et vérifiées, avant que les clés arrivent
 - **QR Code Generator** (copie intégrée au panneau, version non indiquée) — dessine le code à scanner pour ouvrir le panneau sur votre téléphone
 - **Geist** (police, copie intégrée au panneau, version non indiquée) — les caractères du panneau
 - **TweetNaCl 1.0** (copie intégrée au panneau, version 1.0.3) — chiffre la clé de la discussion avant de la ranger dans les secrets de GitHub
