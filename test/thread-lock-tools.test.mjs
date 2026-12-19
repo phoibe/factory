@@ -69,3 +69,45 @@ test('writing a link to a request, or reading the request itself, still goes thr
     `gh api graphql -f query='mutation { addReaction(input: {subjectId: "x", content: EYES}) { reaction { content } } }'`,
   ]) assert.ok(!bash(c), c);
 });
+
+// Review #865: more ways around the lock (a quoted method, a query in a file or a variable, a field name that only
+// contains « reviews », an address in a variable after an option, curl -G, an interpreter fed by a here-document,
+// options before node's -e, and the PR activity subscription that brings every message raw).
+test('the other ways around the lock found by review #865 are spotted', () => {
+  for (const c of [
+    "gh api repos/o/r/issues/5/comments -X 'GET' -f per_page=100",
+    'gh api repos/o/r/issues/5/comments --method "GET" -f per_page=100',
+    'gh api repos/o/r/pulls/5/reviews -X "GET" -F per_page=100',
+    'gh api graphql --input q.json',
+    'gh api graphql -f query="$(cat q.graphql)"',
+    'Q=$(cat q); gh api graphql -f query="$Q"',
+    `gh api graphql -f query='{ repository(owner:"o", name:"r") { pullRequest(number:5) { latestReviews(first:50) { nodes { body } } } } }'`,
+    'U=$(gh api repos/o/r/issues/5 --jq .comments_url); gh api --paginate "$U"',
+    "gh api -H 'Accept: application/json' $U",
+    'curl -s "$API/repos/o/r/issues/5/comments" -G -d per_page=100',
+    'curl -sG "https://api.github.com/repos/o/r/issues/5/comments" -d per_page=100',
+    "python3 - <<'EOF'\nimport urllib.request as u\nprint(u.urlopen('https://api.github.com/repos/o/r/issues/5/comments').read())\nEOF",
+    'bash <<EOF\ngh api repos/o/r/issues/5/comments\nEOF',
+    `node --input-type=module -e "console.log(await (await fetch('https://api.github.com/repos/o/r/issues/5/comments')).text())"`,
+  ]) assert.ok(bash(c), c);
+  assert.ok(readsThread('mcp__claude-code-remote__subscribe_pr_activity', { owner: 'o', repo: 'r', pullNumber: 5 }));
+  // Odd spellings of the same address that GitHub or curl read as the thread.
+  for (const c of ['gh api repos/o/r/issues/5/./comments', 'gh api repos/o/r/issues//5/comments', 'gh api repos/o/r/issues/5/%63omments',
+    'gh api repos/o/r/%69ssues/5/comments', 'gh api repos/o/r/issues/x/../5/comments', 'gh api repos/o/r/issues/5/comm\\ents']) assert.ok(bash(c), c);
+  for (const c of [
+    "gh api -X GET 'repos/o/r/pulls?head=o:b' --jq '.[0].number'",
+    `gh api graphql -f query='query($n:Int!){ repository(owner:"o", name:"r"){ issue(number:$n){ state } } }' -F n=5`,
+    "gh api -H 'Accept: application/vnd.github.diff' repos/o/r/commits/abc",
+    "python3 - <<'EOF'\nprint(1 + 1)\nEOF",
+    // Review #865's final review: an interpreter's name in a quoted title is not an interpreter fed by the here-document.
+    `git commit -m "Gate: bash heredocs" -m "$(cat <<'EOF'\nsee gh api repos/o/r/issues/5/comments -X 'GET'\nEOF\n)"`,
+    `gh api graphql -f query='{ repository(owner:"o", name:"timeline-app") { name } }' --jq .data`,
+    "gh api graphql -f query='{ viewer { login } }' > v.json && gh api repos/o/r/issues/5/comments -F body=@note.md",
+  ]) assert.ok(!bash(c), c);
+});
+
+test('the lock judges a command with many options in a moment', () => {
+  const start = Date.now();
+  bash(`node ${Array.from({ length: 40 }, (_, i) => `--opt${i}`).join(' ')} script.mjs; curl -s https://api.github.com/repos/o/r/issues/5/comments`);
+  assert.ok(Date.now() - start < 500, `${Date.now() - start} ms`);
+});

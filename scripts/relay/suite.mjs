@@ -74,7 +74,9 @@ export function suitePart(ctx) {
     log(`suite: ${state} on ${String(sha).slice(0, 7)}`);
     // The verdict is written: what follows is finished in place, never replayed (a replay would start nothing).
     if (state === 'fail') {
-      await inPlace(ctx, 'suite red, urgent request', () => openFixCard(sha, runId));
+      const card = await inPlace(ctx, 'suite red, urgent request', () => openFixCard(sha, runId));
+      // Opened with the workflow's token, it gets no event of its own: started here (review #865).
+      if (card?.number) await inPlace(ctx, 'suite red, urgent request started', () => ctx.startRedo(card.number));
       if (release) await inPlace(ctx, 'suite red, release ended', () => ctx.releaseSuiteFailed(release, runId));
       await inPlace(ctx, 'suite red, queue', () => dequeue());
       return;

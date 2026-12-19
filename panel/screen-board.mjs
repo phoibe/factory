@@ -25,12 +25,12 @@ provide('openIssues', () => (app.current && live.repo === app.current.repo.full_
 // answer is a 304 that GitHub does not count against the hourly limit.
 // Issue #740: the machine turns of this project's checks passes (by PR), of its branch suites, and who holds the machine.
 function noTurns() { return { byPr: new Map(), branches: [], holder: null }; }
-const live = { repo: null, issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), stuck: {}, waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, pauseMs: 0, prev: null, sigs: null, done: [], doneSig: null, doneLoaded: false, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 
 // Each project's board, kept while this tab stays open (issue #327; never in localStorage: a reload starts over).
 const boards = new Map();
-const BOARD_KEYS = ['issues', 'events', 'eventsDeep', 'previews', 'yesToAll', 'targets', 'sessions', 'alive', 'phases', 'handed', 'plans', 'sizes', 'closed', 'releases', 'stuck', 'waits', 'answered', 'read', 'unreadable', 'answering', 'turns', 'turnsAt', 'prev', 'done', 'doneLoaded', 'doneTried', 'last'];
 const blankBoard = () => ({ issues: null, events: [], eventsDeep: false, previews: new Map(), yesToAll: new Map(), targets: new Map(), sessions: new Map(), alive: new Map(), phases: new Map(), handed: new Map(), plans: new Map(), sizes: new Map(), closed: [], releases: new Map(), stuck: {}, waits: new Map(), answered: new Map(), read: new Map(), unreadable: new Map(), answering: new Set(), turns: noTurns(), turnsAt: 0, prev: null, done: [], doneLoaded: false, doneTried: false, last: 0 });
+const BOARD_KEYS = Object.keys(blankBoard());
+const live = { repo: null, ...blankBoard(), pauseMs: 0, sigs: null, doneSig: null, drawn: false, instant: false, activity: Date.now(), last: 0, failures: 0, timer: null, tick: null, busy: null };
 // The open requests the project list already read in the background for its dot (all pages, or nothing).
 function knownIssues(repo) {
   const issues = [];
@@ -48,7 +48,7 @@ function knownWaits(repo, issues) {
   const waits = new Map();
   for (const n of blockedNumbers(issues || [])) {
     const count = issues.find((i) => i.number === n).comments || 0;
-    const page = Math.max(1, Math.ceil(count / 100));
+    const page = Math.max(1, Math.ceil(count / 100)); // last pages: only the newest messages, never the whole thread
     const last = count && etags.get(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${page}`);
     if (!last) continue;
     const before = page > 1 ? etags.get(`/repos/${repo}/issues/${n}/comments?per_page=100&page=${page - 1}`)?.data || [] : [];
@@ -166,7 +166,7 @@ async function refresh() {
     const stale = boardItems(live.issues).filter((c) => commentsStale(c, live.read.get(c.number), { preview: live.previews.get(c.number) }));
     const comments = mapLimit(stale, 8, async (c) => {
       if (!same()) return; // left meanwhile: no more requests for this project
-      const page = Math.max(1, Math.ceil((c.comments || 0) / 100));
+      const page = Math.max(1, Math.ceil((c.comments || 0) / 100)); // last pages: only the newest messages, never the whole thread
       const res = c.comments ? await cachedGet(`/repos/${repo}/issues/${c.number}/comments?per_page=100&page=${page}`).catch(quiet) : { data: [] };
       // The agent's estimate may sit on the page before the last one on a long thread.
       const before = res && page > 1 ? await cachedGet(`/repos/${repo}/issues/${c.number}/comments?per_page=100&page=${page - 1}`).catch(quiet) : { data: [] };

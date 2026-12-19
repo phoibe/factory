@@ -13,7 +13,7 @@ test('une carte bloquée est rouge et dit depuis quand, pourquoi et quoi faire',
     await page.goto(url);
     const line = page.locator('.ticket[data-number="5"] .eta.stuck');
     await line.waitFor({ timeout: 30_000 });
-    assert.match((await line.textContent()).trim(), /^Bloquée depuis 1 h 2\d : l'agent s'est arrêté sans finir\. Écrivez « réessaie » sur la carte\.$/);
+    assert.match((await line.textContent()).replace(/\u00a0/g, ' ').trim(), /^Bloquée depuis 1 h 2\d : l'agent s'est arrêté sans finir\. Écrivez « réessaie » sur la carte\.$/);
     assert.equal(await page.locator('.ticket[data-number="5"].blocked').count(), 1, 'the card is red');
     assert.equal(await page.locator('.ticket[data-number="6"] .eta.stuck').count(), 0, 'the other card is not');
     assert.equal(await page.locator('.ticket[data-number="6"].blocked').count(), 0);

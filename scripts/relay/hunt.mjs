@@ -4,7 +4,7 @@
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { L, AGENT_MARKER } from '../lib/labels.mjs';
 import { huntStep, countHistory, isDelivery } from '../lib/hunt.mjs';
-import { branchIssue, linkedIssue, names, labelTrusted } from './shared.mjs';
+import { branchIssue, linkedIssue, names, ownerOf, labelTrusted } from './shared.mjs';
 import { trustedCard, trustedAuthor } from '../lib/trust.mjs';
 
 export const HUNT_TITLE = 'Chasse aux erreurs répétées';
@@ -15,7 +15,6 @@ const HUNT_BODY = [AGENT_MARKER,
   "Ajoute : rien à la factory (des protections dans le projet) · Retire : les règles devenues inutiles des Pièges connus · Durée d'une traversée : un peu plus courte ensuite, moins de corrections."].join('\n\n');
 
 // Only the project's own cards count: the forms put their label for any author (issue #732).
-const ownerOf = (repo) => String(repo || '').split('/')[0];
 const ownCard = (i, repo) => trustedCard(i, String(repo || '').split('/')[0]);
 
 export function huntPart(ctx) {
