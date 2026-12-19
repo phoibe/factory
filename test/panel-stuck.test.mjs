@@ -5,11 +5,13 @@ import { stuckLine, readStuck, STUCK_REASONS } from '../panel/stuck.mjs';
 
 const T0 = Date.parse('2026-12-11T10:00:00Z');
 const MIN = 60_000;
+// The line keeps « : » and the guillemets with their word by non-breaking spaces; read as plain spaces.
+const spaced = (text) => text.replace(/\u00a0/g, ' ');
 
 test('a red card says since when, why in one simple sentence, and what to do', () => {
-  assert.equal(stuckLine({ red: true, since: T0, reason: 'agent' }, T0 + 80 * MIN), "Bloquée depuis 1 h 20 : l'agent s'est arrêté sans finir. Écrivez « réessaie » sur la carte.");
-  assert.equal(stuckLine({ red: true, since: T0, reason: 'not-started' }, T0 + 75 * MIN), "Bloquée depuis 1 h 15 : les contrôles n'ont pas démarré. Écrivez « réessaie » sur la carte.");
-  assert.equal(stuckLine({ red: true, since: T0, reason: 'github' }, T0 + 90 * MIN), 'Bloquée depuis 1 h 30 : GitHub ne répond pas. Écrivez « réessaie » sur la carte.');
+  assert.equal(spaced(stuckLine({ red: true, since: T0, reason: 'agent' }, T0 + 80 * MIN)), "Bloquée depuis 1 h 20 : l'agent s'est arrêté sans finir. Écrivez « réessaie » sur la carte.");
+  assert.equal(spaced(stuckLine({ red: true, since: T0, reason: 'not-started' }, T0 + 75 * MIN)), "Bloquée depuis 1 h 15 : les contrôles n'ont pas démarré. Écrivez « réessaie » sur la carte.");
+  assert.equal(spaced(stuckLine({ red: true, since: T0, reason: 'github' }, T0 + 90 * MIN)), 'Bloquée depuis 1 h 30 : GitHub ne répond pas. Écrivez « réessaie » sur la carte.');
 });
 
 test('a card not red, or no entry, has no line; an unknown reason reads as a stopped agent', () => {

@@ -27,7 +27,7 @@ const commandOf = (input) => String(input?.command || '').replace(HEREDOC, '').r
 // A gh api / curl call that sends fields (gh api then POSTs unless told otherwise), and one that says GET.
 // `-Fbody=@c.md` (no space) too; curl's `-fsSL` is not a field.
 const SENDS_FIELDS = /\s-[fF](?:\s|[\w[\]]+=)|\s-d[\s@]|\s--(field|raw-field|input|data[\w-]*)\b/;
-const EXPLICIT_GET = /(-X\s*|--method[\s=]+|--request[\s=]+)GET\b/i;
+const EXPLICIT_GET = /(-X\s*|--method[\s=]+|--request[\s=]+)[Gg][Ee][Tt]\b|^curl\b.*(?:\s-[a-zA-Z]*G[a-zA-Z]*(?=\s|$)|\s--get\b)/;
 // Each gh api / curl call on its own, so a read chained to a write (or the other way round) does not hide it.
 const apiCalls = (cmd) => cmd.split('\n').flatMap((l) => l.split(/(?=\b(?:gh\s+api|curl)\b)/));
 // A call's own arguments: up to the first shell operator outside quotes (| ; & ) or a backtick, a `$(…)` of the
@@ -71,6 +71,14 @@ export const THREAD_REFUSAL = "Verrou de la factory : les messages d'une demande
 const SEGMENT = String.raw`(?:\$\([^)]*\)|\$(?!\()|[^/\s'"?$])+`;
 const THREAD_ADDRESS = new RegExp(String.raw`\/(issues|pulls)\/(?:comments|${SEGMENT}\/(?:comments|timeline|reviews(?:\/${SEGMENT}\/comments)?))(?:\/(?!["']?[\w%.$<{(-])|(?![\w/%.-]))`, 'i');
 const WRITES = new RegExp(`(${SENDS_FIELDS.source}|(-X\\s*|--method[\\s=]+|--request[\\s=]+)(POST|PATCH|PUT|DELETE)\\b)`, 'i');
+// The address as GitHub reads it (review #865): no quotes nor backslashes, %XX decoded, no `//`, `/./` nor `x/../`.
+function plainAddress(c) {
+  let u = c.replace(/["'\\]/g, '').replace(/%([0-9a-f]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)));
+  for (let prev = null; prev !== u;) { prev = u; u = u.replace(/(?<!:)\/{2,}/g, '/').replace(/\/\.(?=\/)/g, '').replace(/\/(?!\.\.\/)[^/\s]+\/\.\.(?=\/)/g, ''); }
+  return u;
+}
+// A call that reads: no field sent, or a method said GET (quotes are the shell's: `-X 'GET'` is a GET, review #865).
+const reads = (c) => { const u = c.replace(/["']/g, ''); return !WRITES.test(u) || EXPLICIT_GET.test(u); };
 // curl -f is --fail, not a field.
 const withoutCurlFail = (c) => (/^curl\b/.test(c) ? c.replace(/\s-f(?=\s)/g, ' ') : c);
 // A curl call that names its host, and not GitHub (a local server, another site): not a thread read. A host given by a
@@ -78,7 +86,8 @@ const withoutCurlFail = (c) => (/^curl\b/.test(c) ? c.replace(/\s-f(?=\s)/g, ' '
 const curlElsewhere = (c) => /^curl\b/.test(c) && /\bhttps?:\/\/[^/\s'"]/i.test(c) && !/github\.com/i.test(c);
 // Each `gh issue …` / `gh pr …` call on its own arguments.
 const ghCalls = (cmd) => cmd.split('\n').flatMap((l) => l.split(/(?=\bgh\s+(?:issue|pr)\b)/)).map(ownArgs);
-const MCP_THREAD_TOOLS = /(get_issue_comments|get_pull_request_comments|get_pull_request_reviews|get_pull_request_review_comments)$/;
+// The PR activity subscription brings every message of the PR, outsiders' included, raw into the session (review #865).
+const MCP_THREAD_TOOLS = /(get_issue_comments|get_pull_request_comments|get_pull_request_reviews|get_pull_request_review_comments|subscribe_pr_activity)$/;
 // Security pass #732: the web page of an issue or PR shows every message, and so does the API's address of its thread.
 const WEB_THREAD = /^(?:https?:\/\/)?(?:www\.)?github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/\d+(?:[/?#]|$)/i;
 const API_HOST = /^(?:https?:\/\/)?api\.github\.com\//i;
@@ -89,16 +98,36 @@ function fetchesThread(url) {
 // Security pass #813: the other ways around the lock. A GraphQL query that is not a mutation but hides its text (in a
 // here-document or a file); another program that fetches a thread's address or an issue's web page; a gh api call whose
 // address is a variable. A link written in a here-document (a PR's text) is not a fetch: those bodies are left out.
-const FETCHERS = /(?:^|[\s;&|(])(?:wget|curl|python3?|perl|ruby|lynx|w3m|aria2c|node\s+(?:-e|--eval|-p))\b|(?:^|[\s;&|(])https?(?=\s)/;
+const NODE_EVAL = String.raw`node\s+(?:-[\w-]*(?:=\S+)?\s+)*?(?:-e|--eval|-p|--print)|deno\s+eval|bun\s+(?:-e|--eval)`;
+const FETCHERS = new RegExp(String.raw`(?:^|[\s;&|(])(?:wget|curl|python3?|perl|ruby|lynx|w3m|aria2c|${NODE_EVAL})\b|(?:^|[\s;&|(])https?(?=\s)`);
+// A GraphQL read of the messages: any field whose name ends in comments, reviews or timelineItems (latestReviews too), or a
+// query whose text is not written in the command (a file, --input, a variable or a $(…)), review #865.
+const GRAPHQL_THREAD = /(?:comments|reviews|reviewthreads|timelineitems)\s*[({]/i;
+const GRAPHQL_HIDDEN = /--input\b|query=@|query=["']?\$/;
+// The first argument of a gh api call that is not an option nor an option's value: its address.
+const GH_VALUED = /^(?:-[HXfFqtp]|--(?:header|method|field|raw-field|jq|template|hostname|cache|preview|input))$/;
+function ghAddress(call) {
+  const words = call.replace(/^gh\s+api\s+/, '').match(/"[^"]*"|'[^']*'|\S+/g) || [];
+  for (let i = 0; i < words.length; i++) {
+    if (GH_VALUED.test(words[i])) { i++; continue; }
+    if (!words[i].startsWith('-')) return words[i];
+  }
+  return '';
+}
+// An interpreter or a shell fed by a here-document runs its text: that text is judged as a command of its own.
+const FED_INTERPRETER = /(?:^|[\s;&|(])(?:python3?|perl|ruby|node|deno|bun|bash|sh|zsh)\b[^\n<|;&"'$()]*<<-?\s*(['"]?)\w+\1/;
+const bodiesOf = (raw) => [...raw.matchAll(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n\s*\2\s*(?=\n|$)/g)].map((m) => m[3]);
 const WEB_THREAD_ANYWHERE = /\bgithub\.com\/[^/\s'"]+\/[^/\s'"]+\/(?:issues|pull)\/\d+(?![\d])/i;
 function otherWays(raw, cmd, calls) {
-  if (/\bgh\s+api\s+graphql\b/.test(raw) && !/\bmutation\b/.test(raw) && (/\b(comments|reviews|reviewThreads|timelineItems)\b/.test(raw) || /query=@/.test(raw))) return true;
+  if (/\bgh\s+api\s+graphql\b/.test(raw) && !/\bmutation\b/.test(raw) && (GRAPHQL_THREAD.test(raw) || GRAPHQL_HIDDEN.test(raw))) return true;
+  if (FED_INTERPRETER.test(raw) && bodiesOf(raw).some((b) => readsThread('Bash', { command: b })
+    || (/api\.github\.com/i.test(b) && THREAD_ADDRESS.test(b.replace(/["']/g, ''))))) return true;
   // The program and the address are looked for outside quoted texts (a link in a commit message or a PR's text is no
   // fetch; a quoted address alone stays), except in an interpreter's script, whose text is quoted.
   const bare = cmd.replace(/"[^"]*\s[^"]*"|'[^']*\s[^']*'/g, '""');
-  const where = /(?:^|[\s;&|(])(?:python3?|perl|ruby|node\s+(?:-e|--eval|-p))\b/.test(bare) ? cmd : bare;
+  const where = new RegExp(String.raw`(?:^|[\s;&|(])(?:python3?|perl|ruby|${NODE_EVAL})\b`).test(bare) ? cmd : bare;
   if (FETCHERS.test(bare) && ((/api\.github\.com/i.test(where) && THREAD_ADDRESS.test(where.replace(/["']/g, ''))) || WEB_THREAD_ANYWHERE.test(where.replace(/api\.github\.com/gi, '')))) return true;
-  return calls.some((c) => /^gh\s+api\s+["']?\$/.test(c) && (!WRITES.test(c) || EXPLICIT_GET.test(c)));
+  return calls.some((c) => /^gh\s+api\b/.test(c) && /^["']?[$`]/.test(ghAddress(c)) && reads(c));
 }
 
 export function readsThread(tool, input = {}) {
@@ -112,11 +141,10 @@ export function readsThread(tool, input = {}) {
   const viewsThread = /^gh\s+(issue|pr)\s+(view|list)\b.*?(\s--comments\b|\s-c\b|--json[\s=]+['"]?[\w,]*\b(comments|reviews|latestReviews)\b)/s;
   if (ghCalls(cmd).some((c) => viewsThread.test(c))) return true;
   const calls = apiCalls(cmd).map((c) => withoutCurlFail(ownArgs(c)));
-  if (calls.some((c) => /^gh\s+api\s+graphql\b/.test(c) && /\b(comments|reviews|reviewThreads|timelineItems)\b/.test(c) && !/\bmutation\b/.test(c))) return true;
+  if (calls.some((c) => /^gh\s+api\s+graphql\b/.test(c) && GRAPHQL_THREAD.test(c) && !/\bmutation\b/.test(c))) return true;
   if (otherWays(String(input?.command || ''), cmd, calls)) return true;
   // Quotes inside the address (`repos/"$REPO"/issues/'5'/comments`) are the shell's: the address is read without them.
-  return calls.some((c) => /^(gh\s+api|curl)\b/.test(c) && !curlElsewhere(c) && THREAD_ADDRESS.test(c.replace(/["']/g, ''))
-    && (!WRITES.test(c) || EXPLICIT_GET.test(c)));
+  return calls.some((c) => /^(gh\s+api|curl)\b/.test(c) && !curlElsewhere(c) && THREAD_ADDRESS.test(plainAddress(c)) && reads(c));
 }
 
 // Does this tool call open a PR, or hand it to the next step?

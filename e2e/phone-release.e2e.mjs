@@ -68,3 +68,18 @@ test('sur ordinateur, « Nouvelle fonctionnalité » et « Mise en production »
     assert.equal(await top(page, '#new-feature'), await top(page, '#release'));
   });
 });
+
+// Review #865: on a short phone screen, « Plus » opens whole inside the screen (it scrolls inside), « Se déconnecter »
+// never half under the bottom edge.
+test('sur un téléphone peu haut, le menu « Plus » tient dans l\'écran', async () => {
+  await withPanel({ config: approval, awaiting: pending, viewport: { width: 360, height: 560 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('#more > summary').click();
+    await page.locator('#more-menu #logout').waitFor();
+    // The menu is fitted on its « toggle » event, which comes a moment after the click: wait for it instead of measuring once.
+    const fits = () => document.getElementById('more-menu').getBoundingClientRect().bottom <= innerHeight;
+    const fitted = await page.waitForFunction(fits, null, { timeout: 5000 }).then(() => true, () => false);
+    const { bottom, height } = await page.evaluate(() => ({ bottom: document.getElementById('more-menu').getBoundingClientRect().bottom, height: innerHeight }));
+    assert.ok(fitted, `le menu finit à ${bottom} px sur ${height}`);
+  });
+});
