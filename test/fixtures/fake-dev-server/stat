@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stand-in for « stat -c %U <dir> »: a folder may name its owner in « .owner » (a runner of another account);
 # otherwise folders made by the script (and the runners' folder itself) belong to the dedicated user, those under the
-# key root to the key account, others to the owner. Any other format is the real stat's, except « -c %d <path> » (the
+# key root to the key account, those under the deploy root to the account named by their first folder, others to the owner. Any other format is the real stat's, except « -c %d <path> » (the
 # disk), which is 99999 for a path under the folder named in $FAKE/other-disk (a second disk). Paths are compared
 # once resolved, as the real stat sees them: « . » or a link is on the disk (and of the owner) of where it leads.
 real() { readlink -f -- "$1" 2>/dev/null || printf '%s' "$1"; }
@@ -10,7 +10,9 @@ if [ "$1" = -c ] && [ "$2" = %U ]; then
   path=$(real "$3")
   runners=$(real "$DEV_SERVER_ROOT")
   keys=$(real "${DEV_SERVER_KEY_ROOT:-/nonexistent}")
+  deploy=$(real "${DEV_SERVER_DEPLOY_ROOT:-/nonexistent}")
   case "$path" in
+    "$deploy"/*) rest=${path#"$deploy"/}; echo "${rest%%/*}" ;;
     "$runners"|"$runners"/*) echo "${FAKE_RUNNER_USER:-factory-runner}" ;;
     "$keys"|"$keys"/*) echo factory-cles ;;
     *) echo pierre ;;

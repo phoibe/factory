@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Prépare le serveur de dev et y ajoute les 2 runners d'un projet privé de la factory, sous deux comptes séparés :
+# Prépare le serveur de dev et y ajoute les runners d'un projet privé de la factory, chacun sous son propre compte :
 #   - 1 runner pour le code du projet (contrôles, aperçus), sous le compte « factory-runner » (ou le compte isolé déjà
 #     en place sur le serveur) ;
 #   - 1 runner pour les clés (les petites étapes de la factory, qui tiennent les clés du projet et ne lancent jamais
-#     son code), sous le compte « factory-cles », dont le dossier est fermé à tous les autres comptes.
+#     son code), sous le compte « factory-cles », dont le dossier est fermé à tous les autres comptes ;
+#   - pour un projet qui a une commande « Déployer », 1 runner de mise en ligne, sous un compte réservé à ce seul
+#     projet (« factory-ml-<numéro du projet> »), où vous rangez ses clés de mise en ligne : aucun autre compte du
+#     serveur ne peut y entrer.
 # Les autres runners du projet que cette commande a mis sur ce serveur (un deuxième runner du code ou des clés, un
 # ancien runner « léger ») sont retirés : un runner occupé par une tâche reste jusqu'à la prochaine relance.
-# À la fin, il vérifie que le compte du code ne peut pas entrer chez le compte des clés (« Séparation vérifiée »).
+# À la fin, il vérifie que le compte du code ne peut pas entrer chez le compte des clés, ni aucun autre compte chez le
+# compte de mise en ligne (« Séparation vérifiée »), et dit où ranger les clés de mise en ligne.
 # À lancer dans un terminal du serveur de dev (Linux), pas sur le Mac :
 #
 #   bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) mon-appli
@@ -37,6 +41,16 @@ WANTED_KEYS=1
 # neither read nor write its folders.
 KEY_USER=factory-cles
 KEY_HOME=${DEV_SERVER_KEY_ROOT:-/home/$KEY_USER/actions-runners}
+# The deploy runner (issue #868): for a project that has a « Déployer » command, one runner registered with this label
+# only, under an account of its own (« factory-ml-<repository id> »: never the project's name), whose home holds the
+# project's deploy credentials and is closed to every other account. Set by check_project: DEPLOY_USER, DEPLOY_HOME,
+# DEPLOY_WANTED (1 when the project's rules have a « Déployer » command).
+DEPLOY_LABEL=factory-mise-en-ligne
+DEPLOY_PREFIX=factory-ml-
+DEPLOY_ROOT=${DEV_SERVER_DEPLOY_ROOT:-/home}
+DEPLOY_WANTED=0
+DEPLOY_USER=""
+DEPLOY_HOME=/nonexistent
 # Room one full copy of the runner software takes (measured at 683 MB: the shared copy, or a runner on another disk),
 # a new runner's own folder before its first job (its bin and externals are links to the shared copy, issue #748), the
 # archive downloaded once (counted only when the cache holds none), and the share of the disk always left free (#745).
@@ -143,7 +157,7 @@ pick_user() {
     d=${f%/.runner}
     owner=$(root stat -c %U "$d" 2>/dev/null || true)
     # The key account is isolated too, but it is never the code account: its runners hold the keys.
-    case "$owner" in ''|root|"$me"|"$DEDICATED_USER"|"$KEY_USER") continue ;; esac
+    case "$owner" in ''|root|"$me"|"$DEDICATED_USER"|"$KEY_USER"|"$DEPLOY_PREFIX"*) continue ;; esac
     if isolated "$owner"; then RUNNER_USER=$owner; break; fi
   done <<EOF
 $(root find $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null | not_shared || true)
@@ -223,15 +237,23 @@ choose_project() {
 }
 
 check_project() {
-  local info private admin
-  info=$(gh api "repos/$REPO" --jq '"\(.private) \(.permissions.admin) \(.full_name)"' 2>/dev/null) || die "Je ne trouve pas le projet $REPO. Vérifiez son nom (ou lancez la commande sans nom pour choisir dans la liste)."
-  read -r private admin REPO <<EOF
+  local info private admin cmd
+  info=$(gh api "repos/$REPO" --jq '"\(.private) \(.permissions.admin) \(.full_name) \(.id)"' 2>/dev/null) || die "Je ne trouve pas le projet $REPO. Vérifiez son nom (ou lancez la commande sans nom pour choisir dans la liste)."
+  read -r private admin REPO REPO_ID <<EOF
 $info
 EOF
   # From here on REPO has GitHub's own spelling: folders and runner names stay the same whatever was typed.
   [ "$private" = true ] || die "$REPO est un projet public : ses tâches tournent sur les machines GitHub, gratuites pour lui. Pour votre sécurité, un projet public n'a jamais de runner sur le serveur."
   gh api "repos/$REPO/contents/factory.config.json" >/dev/null 2>&1 || die "$REPO n'est pas dans la factory : faites-le d'abord entrer avec l'outil Mac « Adopter un projet »."
   [ "$admin" = true ] || die "Le compte GitHub connecté sur ce serveur n'est pas administrateur de $REPO : il ne peut pas y ajouter de runner. Connectez-vous avec le compte propriétaire du projet (gh auth login), puis relancez."
+  # Issue #868: the deploy account is named by the project's number, never its name. A failed read of the rules stops
+  # the command: whether the project deploys is never guessed.
+  case "$REPO_ID" in ''|*[!0-9]*) die "Je n'arrive pas à lire le numéro du projet $REPO chez GitHub : rien n'a été installé. Relancez la commande." ;; esac
+  DEPLOY_USER=$DEPLOY_PREFIX$REPO_ID
+  DEPLOY_HOME=$DEPLOY_ROOT/$DEPLOY_USER/actions-runners
+  cmd=$(gh api "repos/$REPO/contents/factory.config.json" --jq '.content | gsub("\n"; "") | @base64d | fromjson | .commands.deploy // empty | strings' 2>/dev/null) \
+    || die "Je n'arrive pas à lire les règles de $REPO chez GitHub : rien n'a été installé. Relancez la commande."
+  if [ -n "$cmd" ]; then DEPLOY_WANTED=1; else DEPLOY_WANTED=0; fi
 }
 
 # ---- Logiciels (une fois par serveur) -----------------------------------------------------------
@@ -259,6 +281,40 @@ ensure_key_user() {
   if [ -n "$home" ]; then root chmod 700 "$home"; fi
   as_user "$KEY_USER" mkdir -p "$KEY_HOME"
   as_user "$KEY_USER" chmod 700 "$KEY_HOME"
+}
+
+# The deploy account of this project (issue #868), for a project that has a « Déployer » command: created with its own
+# group the first time, its home closed to every other account (mode 700). An account of that name that could reach
+# the administrator, Docker, the owner's files, or that shares a group with another account of the factory, is never
+# reused: the command stops.
+ensure_deploy_user() {
+  [ "$DEPLOY_WANTED" = 1 ] || return 0
+  if id "$DEPLOY_USER" >/dev/null 2>&1; then
+    deploy_account_ok "$DEPLOY_USER" || die "Le compte $DEPLOY_USER existe déjà sur ce serveur, mais il a trop de droits ou partage des droits avec un autre compte de la factory : je ne le réutilise jamais pour la mise en ligne. Demandez à la personne qui gère le serveur de le supprimer, puis relancez la commande."
+  else
+    root useradd --create-home --home-dir "$DEPLOY_ROOT/$DEPLOY_USER" --user-group --shell /bin/bash "$DEPLOY_USER"
+    ok "Compte de mise en ligne créé pour ${REPO#*/} ($DEPLOY_USER)"
+    CHANGED=1
+  fi
+  root mkdir -p "$DEPLOY_ROOT/$DEPLOY_USER"
+  root chown "$DEPLOY_USER:" "$DEPLOY_ROOT/$DEPLOY_USER"
+  root chmod 700 "$DEPLOY_ROOT/$DEPLOY_USER"
+  as_user "$DEPLOY_USER" mkdir -p "$DEPLOY_HOME"
+  as_user "$DEPLOY_USER" chmod 700 "$DEPLOY_HOME"
+}
+
+# The other deploy accounts of this server (other projects'), one per line.
+other_deploy_users() { getent passwd 2>/dev/null | cut -d: -f1 | awk -v p="$DEPLOY_PREFIX" -v me="$DEPLOY_USER" 'index($0, p) == 1 && $0 != me' || true; }
+
+# Account $1 is fit to hold a project's deploy credentials: isolated, and no group in common with the code account, the
+# key account or another project's deploy account.
+deploy_account_ok() {
+  local u
+  isolated "$1" || return 1
+  for u in "$RUNNER_USER" "$KEY_USER" $(other_deploy_users); do
+    if shares_group "$1" "$u"; then return 1; fi
+  done
+  return 0
 }
 
 install_software() {
@@ -307,9 +363,21 @@ runner_files() {
     root find "$KEY_HOME" -maxdepth 6 -name .runner 2>/dev/null || true
     return
   fi
+  # The deploy runner likewise, only in this project's deploy account (issue #868); no other runner is ever looked for
+  # in a deploy account.
+  if deploy_named "$1"; then
+    root find "$DEPLOY_HOME" -maxdepth 6 -name .runner 2>/dev/null || true
+    return
+  fi
   # shellcheck disable=SC2086
-  root find "$RUNNER_HOME" $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null | awk -v keys="$KEY_HOME/" 'index($0, keys) != 1' | not_shared || true
+  root find "$RUNNER_HOME" $SCAN_DIRS -maxdepth 6 -name .runner 2>/dev/null \
+    | awk -v keys="$KEY_HOME/" -v deploy="$DEPLOY_ROOT/$DEPLOY_PREFIX" 'index($0, keys) != 1 && index($0, deploy) != 1' | not_shared || true
 }
+
+# Runner $1 is named as the deploy runner of this project on this server (« <host>-<project>-mise-en-ligne »).
+deploy_named() { [ "$1" = "$(deploy_name)" ]; }
+deploy_name() { printf '%smise-en-ligne' "$PREFIX"; }
+deploy_dir() { printf '%s/%s-mise-en-ligne' "$DEPLOY_HOME" "$SLUG"; }
 
 # The lines of stdin that are not under the shared copy's folder: root's alone (versions, stage, old copies of a
 # switch), where no runner ever lives. A runner whose install was cut while its folder waited in the stage is not
@@ -383,7 +451,7 @@ dead_runners() {
   local id name labels status busy
   while read -r id name labels status busy <&3; do
     [ -n "$id" ] && [ "$status" != online ] || continue
-    [ -n "$(own_number "$name")" ] || own_family "$name" || continue
+    [ -n "$(own_number "$name")" ] || own_family "$name" || deploy_named "$name" || continue
     [ -z "$(local_dir "$name")" ] || continue
     printf '%s %s\n' "$id" "$name"
   done 3<<EOF
@@ -713,8 +781,9 @@ EOF
     [ -n "$id" ] || continue
     # Key runners (and the project's other runners of their family, removed by ensure_key_runners) are not code
     # runners: never counted, never given the factory label.
-    case ",$labels," in *",$KEY_LABEL,"*) continue ;; esac
+    case ",$labels," in *",$KEY_LABEL,"*|*",$DEPLOY_LABEL,"*) continue ;; esac
     own_family "$name" && continue
+    deploy_named "$name" && continue
     dir=$(local_dir "$name")
     if [ -z "$dir" ]; then
       if [ "$status" = online ]; then status="en ligne"; else status="hors ligne"; fi
@@ -723,7 +792,7 @@ EOF
     fi
     # A runner of the key account never becomes a code runner, whatever its labels.
     case "$dir" in "$KEY_HOME"/*) continue ;; esac
-    if [ "$(root stat -c %U "$dir" 2>/dev/null || true)" = "$KEY_USER" ]; then continue; fi
+    case "$(root stat -c %U "$dir" 2>/dev/null || true)" in "$KEY_USER"|"$DEPLOY_PREFIX"*) continue ;; esac
     count=$((count + 1))
     case ",$labels," in *",$LABEL,"*) here=labelled ;; *) here=unlabelled ;; esac
     printf 'keep\t%s\t%s\t%s\t%s\n' "$id" "$name" "$dir" "$here"
@@ -785,6 +854,15 @@ EOF
     if on_github "$name"; then printf 'key-foreign\t%s\n' "$name"; continue; fi
     printf 'key-add\t%s\t%s\n' "$name" "$dir"
   done
+  # The deploy runner (issue #868), for a project that has a « Déployer » command: added once in its account's folder,
+  # then kept. ensure_deploy_runner adds only a runner planned here (deploy-add).
+  if [ "$DEPLOY_WANTED" = 1 ]; then
+    name=$(deploy_name); dir=$(deploy_dir)
+    here=$(local_dir "$name")
+    if on_github "$name" && [ -n "$here" ]; then printf 'deploy-keep\t%s\t%s\n' "$name" "$here"
+    elif on_github "$name"; then printf 'deploy-foreign\t%s\n' "$name"
+    else printf 'deploy-add\t%s\t%s\n' "$name" "$dir"; fi
+  fi
 }
 
 # In plan_runners: runner $2, number $3, is added (« add »: to reach $WANTED; « move »: in place of one numbered above
@@ -832,7 +910,7 @@ ensure_runners() {
       busy) warn "Runner $a occupé par une tâche : je le laisse, relancez la commande plus tard pour le retirer" ;;
       remove) remove_runner "$a" "$b" "$c" ;;
       drop) remove_runner "$a" "$b" "$c" "Runner en trop $b retiré (un seul runner de code par projet)" ;;
-      key-*) ;;
+      key-*|deploy-*) ;;
       *) die "Étape inconnue « $action » : rien de plus n'a été fait. Signalez-le." ;;
     esac
   done 3<<EOF
@@ -930,7 +1008,8 @@ EOF
 count_additions() {
   local plan
   plan=$(plan_runners)
-  printf '%s\n' "$plan" | awk -F'\t' -v keys="${1:-}" '$1 == "key-add" || (keys == "" && ($1 == "add" || $1 == "move")) { n++ } END { printf "%d", n }'
+  # A deploy runner is counted with the key runners: like them, its folder is in an account's home.
+  printf '%s\n' "$plan" | awk -F'\t' -v keys="${1:-}" '$1 == "key-add" || $1 == "deploy-add" || (keys == "" && ($1 == "add" || $1 == "move")) { n++ } END { printf "%d", n }'
 }
 
 # The nearest folder that exists on the way to $RUNNER_HOME: the disk the runners are (or will be) written to.
@@ -1471,6 +1550,32 @@ ensure_key_runners() {
   drop_family_extras
 }
 
+# The deploy runner of the project on this server (issue #868), owned and started by its deploy account: added once,
+# then kept and started on boot. A project whose « Déployer » command was removed keeps it as it is.
+ensure_deploy_runner() {
+  [ "$DEPLOY_WANTED" = 1 ] || return 0
+  say "Runner de mise en ligne de $REPO (compte à part)"
+  local name dir here
+  name=$(deploy_name); dir=$(deploy_dir)
+  here=$(local_dir "$name")
+  if on_github "$name" && [ -n "$here" ]; then
+    ok "Runner de mise en ligne $name déjà là, je le garde"
+    start_on_boot "$here"
+    return
+  fi
+  if on_github "$name"; then
+    warn "Un runner $name existe chez GitHub mais pas sur ce serveur : je n'y touche pas"
+    return
+  fi
+  printf '%s\n' "$PLAN" | awk -F'\t' -v n="$name" '$1 == "deploy-add" && $2 == n { found = 1 } END { exit !found }' \
+    || die "Le runner de mise en ligne $name n'était pas prévu au début de la commande : rien de plus n'a été ajouté. Relancez la commande."
+  if exists "$dir"; then remove_unit "$dir"; root rm -rf "$dir"; fi
+  add_runner "$DEPLOY_USER" "$name" "$dir" --no-default-labels --labels "$DEPLOY_LABEL"
+  start_on_boot "$dir"
+  CHANGED=1
+  RUNNER_LIST=$(list_runners)
+}
+
 # The project's other runners of the key family on this server (issue #792): a second key runner, an old light runner
 # of earlier versions. Their folders were open to their own account only, or to the code account: nothing of them is
 # moved or kept; one busy with a job stays until the next run. Run before the room is checked (issue #798: an old
@@ -1573,8 +1678,37 @@ $dir"; fi
   done 3<<EOF
 $paths
 EOF
+  verify_deploy_separation
   verify_shared_copy
   ok "Séparation vérifiée : le compte du code ne peut pas entrer chez le compte des clés, et aucun ne peut changer le logiciel des runners"
+}
+
+# Issue #868: the deploy account is isolated, shares no group with another account of the factory, and neither the code
+# account, the key account nor another project's deploy account can read, write or enter its home and runner folder.
+verify_deploy_separation() {
+  [ "$DEPLOY_WANTED" = 1 ] || return 0
+  local u dir m paths
+  deploy_account_ok "$DEPLOY_USER" || die "Le compte de mise en ligne $DEPLOY_USER a trop de droits ou partage des droits avec un autre compte de la factory : ses clés ne seraient pas à l'abri. Demandez à la personne qui gère le serveur de le supprimer, puis relancez la commande."
+  paths="$DEPLOY_ROOT/$DEPLOY_USER
+$DEPLOY_HOME"
+  dir=$(local_dir "$(deploy_name)")
+  if [ -n "$dir" ]; then paths="$paths
+$dir"; fi
+  for u in "$RUNNER_USER" "$KEY_USER" $(other_deploy_users); do
+    id "$u" >/dev/null 2>&1 || continue
+    # The list comes on fd 3: sudo and runuser inside the loop never eat it.
+    while IFS= read -r dir <&3; do
+      [ -n "$dir" ] || continue
+      for m in r w x; do
+        if as_user "$u" test "-$m" "$dir" 2>/dev/null; then
+          die "Le compte $u peut entrer dans le dossier du compte de mise en ligne : les clés de mise en ligne ne seraient pas à l'abri, je m'arrête. Relancez la commande ; si ce message revient, demandez de l'aide à la personne qui gère le serveur."
+        fi
+      done
+    done 3<<EOF
+$paths
+EOF
+  done
+  ok "Séparation vérifiée : aucun autre compte du serveur (code, clés, mise en ligne d'un autre projet) ne peut entrer chez le compte de mise en ligne $DEPLOY_USER"
 }
 
 # Proves that neither account can change the shared copy, nor the software of this project's runners linked to it:
@@ -1726,6 +1860,7 @@ runner_kind() {
   for n in $(seq 1 "$WANTED_KEYS"); do
     if [ "$1" = "$(key_name "$n")" ] && [ "$2" = "$(key_dir "$n")" ]; then printf factory; return; fi
   done
+  if [ "$1" = "$(deploy_name)" ] && [ "$2" = "$(deploy_dir)" ]; then printf factory; return; fi
   printf hand
 }
 
@@ -1771,7 +1906,7 @@ switch_candidates() {
     if [ -z "$user" ] || [ "$user" = root ]; then printf 'skip\t%s\trootrun\n' "$name"; continue; fi
     if [ "$user" != "$owner" ]; then printf 'skip\t%s\taccount\n' "$name"; continue; fi
     case "$user" in
-      "$RUNNER_USER"|"$KEY_USER") ;;
+      "$RUNNER_USER"|"$KEY_USER"|"$DEPLOY_USER") ;;
       *) if ! isolated "$user"; then printf 'skip\t%s\taccount\n' "$name"; continue; fi ;;
     esac
     if ! same_disk "$dir" "$SHARED_DIR"; then printf 'skip\t%s\tdisk\n' "$name"; continue; fi
@@ -2196,10 +2331,12 @@ one_project() {
   check_space "$additions" "$switches" "$key_additions"
   ensure_user
   ensure_key_user
+  ensure_deploy_user
   install_software
   if [ "$additions" -gt 0 ] || [ "$switches" -gt 0 ]; then ensure_shared_copy; fi
   ensure_runners
   ensure_key_runners
+  ensure_deploy_runner
   switch_runners
   verify_separation
   if [ "$NO_CLEANUP" = 0 ]; then setup_cleanup last; fi
@@ -2216,6 +2353,23 @@ one_project() {
   fi
   echo "  Ils apparaissent « Idle » (connectés) dans les réglages du projet : https://github.com/$REPO/settings/actions/runners"
   echo "  Ils redémarrent tout seuls avec le serveur. Pour un autre projet privé, relancez la même commande avec son nom (ou --tous)."
+  deploy_keys_message
+}
+
+# Issue #868: where the owner puts the project's deploy credentials, and the copies to delete. The factory can neither
+# find nor move them.
+deploy_keys_message() {
+  [ "$DEPLOY_WANTED" = 1 ] || return 0
+  local code_home
+  code_home=$(getent passwd "$RUNNER_USER" 2>/dev/null | cut -d: -f6 || true)
+  [ -n "$code_home" ] || code_home="/home/$RUNNER_USER"
+  say "Clés de mise en ligne de ${REPO#*/}"
+  echo "  La commande « Déployer » de ce projet tourne désormais sous le compte $DEPLOY_USER, que nul autre compte du serveur ne peut ouvrir."
+  echo "  Rangez les clés dont elle a besoin (fichiers de connexion, mots de passe) dans ce dossier, et nulle part ailleurs :"
+  echo "    $DEPLOY_ROOT/$DEPLOY_USER"
+  echo "  Par exemple : sudo cp -r <dossier de vos clés> $DEPLOY_ROOT/$DEPLOY_USER/ && sudo chown -R $DEPLOY_USER: $DEPLOY_ROOT/$DEPLOY_USER"
+  warn "Puis supprimez celles qui sont encore sous le compte du code ($RUNNER_USER, dossier $code_home) : le code de tous vos projets peut les y lire."
+  echo "  Tant que ce runner est éteint, la mise en ligne de ce projet attend : elle repart toute seule dès qu'il est connecté."
 }
 
 if [ "${DEV_SERVER_TEST:-}" != 1 ]; then main "$@"; fi

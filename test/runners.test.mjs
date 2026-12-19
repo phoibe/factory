@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readCleanup, diskStep, diskAlerts, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readCleanup, diskStep, diskAlerts, decideDeploy, DEPLOY_LABEL, DEPLOY_VAR, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
@@ -244,4 +244,21 @@ test('an outage carried through almost full ends with « de nouveau en ligne »,
   assert.equal(up.length, 1);
   assert.match(up[0], /de nouveau en ligne/);
   assert.deepEqual(alertsFor(st(p('full', true)), st(p('offline', true))), []);
+});
+
+// Issue #868: the « Déployer » command waits for the project's own deploy runner, decided by the setting only.
+test('a deploy waits for its own runner: decided by the setting only', () => {
+  assert.equal(DEPLOY_LABEL, 'factory-mise-en-ligne');
+  assert.equal(DEPLOY_VAR, 'FACTORY_RUNS_ON_DEPLOY');
+  assert.equal(decideDeploy({ isPrivate: true, project: 'default', general: 'dev-server' }), true);
+  assert.equal(decideDeploy({ isPrivate: true, project: 'dev-server', general: 'github' }), true);
+  assert.equal(decideDeploy({ isPrivate: false, project: 'default', general: 'dev-server' }), false);
+  assert.equal(decideDeploy({ isPrivate: true, project: 'github', general: 'dev-server' }), false);
+  assert.equal(decideDeploy({ isPrivate: true, project: 'default', general: 'github' }), false);
+});
+
+test('a job waiting for the deploy runner is never stuck', () => {
+  assert.deepEqual(stuckJobs([{ status: 'queued', labels: ['factory-mise-en-ligne'] }]), []);
+  assert.deepEqual(stuckJobs([{ status: 'queued', labels: ['factory-mise-en-ligne', 'self-hosted'] }]), []);
+  assert.deepEqual(stuckJobs([{ status: 'queued', labels: ['factory-mise-en-ligne', 'factory-dev'] }], ['factory-dev']), []);
 });
