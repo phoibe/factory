@@ -1,1 +1,5 @@
 {"t":"2026-12-19T16:04:30.306Z","kind":"run","stage":"update-branch","issue":877,"pr":892,"repo":"phoibe/factory"}
+{"t":"2026-12-19T16:08:10.487Z","kind":"test","cmd":"(npm test > ….log 2>&1; echo \"test=… tail -12 ….log","ok":true,"id":"toolu_015H1Wf2d5p1QoVNmWFvoo6d"}
+{"t":"2026-12-19T16:08:15.991Z","kind":"test","cmd":"S=… (CHROMIUM_PATH=… timeout 600 npm run test:e2e > $S/e.log 2>&1; echo \"e2e=… (timeout 300 npm run test:a11y > $S/a.log 2>&1; echo \"a11y=… grep -E … $S/e.log $S/a.log","ok":true,"id":"toolu_01KLivknzY2fEnfhdS4XvxrF"}
+{"t":"2026-12-19T16:18:20.296Z","kind":"test","cmd":"npm ci >/dev/null 2>&1; echo ci=… S=… (CHROMIUM_PATH=… timeout 600 npm run test:e2e > $S/e.log 2>&1; echo \"e2e=… (CHROMIUM_PATH=… timeout 300 npm run test:a11y > $S/a.log 2>&1; echo \"a11y=… grep -E … ","ok":true,"id":"toolu_01NUTDdRe8EwwYqxHsReM7bN"}
+{"t":"2026-12-19T16:22:25.975Z","kind":"test","cmd":"S=… set -o … CHROMIUM_PATH=… timeout 1700 npm run test:e2e > $S/e.log 2>&1; echo \"e2e=… grep -E … $S/e.log","ok":true,"id":"toolu_01CpU8XAcP2zBWGWbHwJ1TpF"}
