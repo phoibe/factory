@@ -48,7 +48,8 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // the panel is served from its sources.
 // `usage`: the « Consommation » records (issue #628), full name → month ('YYYY-MM') → the month file's object, 'invalid'
 // (served as text that is not JSON) or an HTTP status; served at contents/usage/<month>.json?ref=claude/factory-usage
-// of any project, the factory included. A month not given is a 404.
+// of any project, the factory included. A month not given is a 404. Issue #877: `{ big: … }` is a month file over 1 MB, whose
+// contents answer has no content (as GitHub's): `big` is the object served by the raw read, or that read's HTTP status.
 // Issue #642: the open `issues` list is filtered by label when the panel asks for `labels=factory:question` (as GitHub
 // does), so a board card never shows as a conversation. A `factory:question` issue the panel creates is recorded in
 // `writes` and created like the features: added to `issues` (number 100 + its length) and answered in full.
@@ -278,6 +279,10 @@ export async function withPanel({ root = null, issues = [], token = true, files 
         const data = usage[usageFile[1]]?.[usageFile[2]];
         if (data === undefined) return json({ message: 'Not Found' }, 404);
         if (typeof data === 'number') return json({ message: 'Server Error' }, data);
+        if (data && typeof data === 'object' && 'big' in data) {
+          if (req.headers().accept !== 'application/vnd.github.raw') return json({ content: '', encoding: 'none', size: 2_000_000, sha: 'u' });
+          return typeof data.big === 'number' ? json({ message: 'Server Error' }, data.big) : json(data.big);
+        }
         const text = data === 'invalid' ? '{ not json' : JSON.stringify(data);
         return json({ content: Buffer.from(text).toString('base64'), encoding: 'base64', sha: 'u' });
       }

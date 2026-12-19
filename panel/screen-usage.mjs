@@ -2,7 +2,7 @@ import { fromBase64, toBase64 } from './lib.mjs';
 import { errorText } from './errors.mjs';
 import { readRunnersFile, ensureRunnersBranch } from './machine.mjs';
 import { FACTORY_REPO, $, app, el, store, toast, onReset, provide, call } from './common.mjs';
-import { api, cachedGet, mapLimit } from './github.mjs';
+import { api, cachedGet, mapLimit, contentsJson } from './github.mjs';
 import { TASK_TYPES, aggregate, costBetween, engineLabel, fmtDollars, fmtTokens, fmtShare, fmtAverage } from './consumption.mjs';
 import { periodOptions, weeks, weekStart, parseReading, needsQuestion, addReading, deleteLast, livePerPoint, calibrationLine, splitLines } from './quota.mjs';
 import { PRICES_DATE, costOf } from './prices.mjs';
@@ -58,17 +58,11 @@ function monthsBetween(from, now) {
   while (d <= now) { out.push(d.toISOString().slice(0, 7)); d.setUTCMonth(d.getUTCMonth() + 1); }
   return out;
 }
-// One project's runs; a 404 (never measured, or no run that month) is no data, anything else fails the project.
+// One project's runs; a missing month (never measured, or no run that month) is no data, anything else fails the project
+// (issue #877: a month over 1 MB is read raw, and a failed raw read fails the project instead of counting for zero).
 async function readProject(fullName, months) {
-  const files = await Promise.all(months.map((m) => api(`/repos/${fullName}/contents/usage/${m}.json?ref=${USAGE_REF}`, { cache: 'no-store' }).catch((e) => {
-    if (e?.status === 404) return null;
-    throw e;
-  })));
-  return files.flatMap((f) => {
-    if (!f?.content) return [];
-    const json = JSON.parse(fromBase64(f.content));
-    return Object.values(json?.runs || {}).filter((r) => r && typeof r === 'object');
-  });
+  const files = await Promise.all(months.map((m) => contentsJson(`/repos/${fullName}/contents/usage/${m}.json?ref=${USAGE_REF}`)));
+  return files.flatMap(({ data }) => Object.values(data?.runs || {}).filter((r) => r && typeof r === 'object'));
 }
 
 async function openUsage() {

@@ -71,6 +71,21 @@ test('isTestCommand spots Python test runs', () => {
   assert.equal(isTestCommand('python3 server/chat/service.py'), false);
 });
 
+// Issue #876: projects that are not (only) JavaScript or Python prove their tests too.
+test('isTestCommand spots the usual test runners of other languages and multi-part projects', () => {
+  for (const c of ['cargo test', 'cargo test -p core --release', 'cargo +nightly test', 'cargo nextest run', 'go test ./...', 'go test -race ./pkg/...',
+    'mvn test', 'mvn -q -pl api verify', './mvnw test', 'gradle test', './gradlew :app:test', './gradlew check', 'dotnet test', 'dotnet test src/App.Tests',
+    'bundle exec rspec', 'rspec spec/models', 'bundle exec rake test', 'rails test', 'vendor/bin/phpunit', './vendor/bin/pest', 'composer test',
+    'mix test', 'swift test', 'deno test -A', 'flutter test', 'dart test', 'sbt test', 'ctest --output-on-failure', 'zig build test',
+    'make test', 'make check', 'make -C api test', 'make -j4 test-unit', 'just test', 'task test', 'tox', 'tox -e py312', 'nox', 'uv run pytest', 'poetry run pytest -q',
+    './scripts/test.sh', 'scripts/test', 'bin/test', './run-tests.sh', 'sh test.sh', 'bash scripts/run_tests.sh',
+    'cd backend && cargo test', '(cd api && go test ./...)', 'npm --prefix web test', 'pnpm --filter web test', 'pnpm -C web run test', 'yarn workspace web test',
+    'turbo run test', 'npx nx test api', 'pnpm --filter=@x/y test']) assert.ok(isTestCommand(c), c);
+  for (const c of ['cargo build', 'go build ./...', 'go vet ./...', 'mvn package', 'dotnet build', 'make', 'make build', 'just lint', 'cat Makefile',
+    'grep -rn "cargo test" .', 'echo go test', 'git commit -m "make test passes"', 'cat scripts/test.sh', 'test -f Cargo.toml', '[ -f go.mod ] && test -d src',
+    'git add scripts/test.sh', 'ls tests/', 'vim bin/test', 'mix compile', 'swift build', 'deno run main.ts', 'composer install', '/usr/bin/test -f x']) assert.ok(!isTestCommand(c), c);
+});
+
 test('a secret put before the test command never reaches the committed journal', () => {
   const e = entryFor({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'DATABASE_URL=postgres://u:hunter2@db/x CHROMIUM_PATH=/opt/c npm test' }, tool_response: { stdout: '# fail 0' } }, now);
   assert.doesNotMatch(e.cmd, /hunter2/);

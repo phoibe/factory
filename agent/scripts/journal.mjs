@@ -6,11 +6,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findRoot, rememberRoot, sessionRoot } from './run-root.mjs';
 
-const RUNNER = /^(?:(?:npx|bunx|pnpm (?:exec|dlx)|yarn)\s+)?(?:vitest|jest|playwright test|node --test|pytest|python3? -m (?:pytest|unittest))\b|^(?:npm|pnpm|yarn|bun)(?: run)? test(?::[\w-]+)?(?:\s|$)/;
+// A Bash command runs the tests when one of its parts (heredocs left out) starts with a runner: JavaScript, Python, other languages, the project's own
+// (make, just, bin/test, never the builtin « test -f ») or one part's (npm --prefix web test, make -C api test), options before the subcommand (#876).
+const O = String.raw`(?:\s+[-+][\w.:=/@+-]*(?:\s+(?![-+]|test\b|check\b|verify\b)[\w./@:-]+)?)*`, E = String.raw`(?:\s|$)`;
+const RUNNER = new RegExp([String.raw`(?:(?:npx|bunx|pnpm (?:exec|dlx)|yarn|bundle exec|uv run|poetry run|pipenv run)\s+)?(?:vitest|jest|playwright test|node --test|pytest|python3? -m (?:pytest|unittest)|rspec|tox|nox|ctest|(?:\.?\/)?(?:vendor\/bin\/)?(?:phpunit|pest))\b`,
+  String.raw`(?:npm|pnpm|yarn|bun)${O}(?:\s+workspace\s+\S+)?(?:\s+run)?\s+test(?::[\w-]+)?${E}`, String.raw`cargo${O}\s+nextest\s+run\b|zig\s+build\s+test\b|(?:npx\s+)?(?:turbo(?:\s+run)?|nx)\s+test\b`,
+  String.raw`(?:cargo|go|dotnet|mix|swift|deno|flutter|dart|sbt|lein|stack|cabal|composer|rails|(?:bundle exec\s+)?rake)${O}\s+test${E}`, String.raw`(?:\.\/)?(?:mvnw?|gradlew?)${O}\s+(?:\S*:)?(?:test|verify|check)${E}`,
+  String.raw`(?:g?make|just|task)${O}\s+(?:tests?|check)(?:[-_:][\w:-]+)?${E}`, String.raw`(?:(?:ba|z)?sh\s+(?:\.?\/)?(?:[\w.-]+\/)*|(?:\.\/)?(?:[\w.-]+\/)+)(?:run[-_]?)?tests?(?:[-_][\w-]+)?(?:\.(?:sh|bash))?${E}`].map((r) => `^(?:${r})`).join('|'));
 const PREFIX = /^(?:cd\s+\S+|[A-Z_][A-Z0-9_]*=\S*|timeout\s+\S+|env|time|CI=\S+)\s*/;
 
-// A Bash command runs the tests when one of its commands starts with a test runner. The text of a heredoc
-// (a file being written that merely mentions vitest) does not count.
 // The journal is committed (#820): query/env values, option values, an address's user and password and key-like strings are masked.
 export const shownCommand = (cmd) => String(cmd).replace(/(?<![\w+.-])([a-z][\w+.-]*:\/\/)[^\s/@'"]+@/gi, '$1…@')
   .replace(/(^|[\s;&|(?'",#/[])([A-Za-z_][A-Za-z0-9_]*)=(?:'[^']*'|"[^"]*"|\S+)/g, '$1$2=…').replace(/(\s--?[A-Za-z][\w.-]*)(=|\s+(?!-))(?:'[^']*'|"[^"]*"|\S+)/g, '$1$2…')
@@ -135,20 +139,17 @@ export function entryFor(input, now = new Date()) {
     const agent = agentEntry(input);
     if (agent) return { t, ...agent };
   }
-  if (input.tool_name === 'Bash' && (ev === 'PostToolUse' || ev === 'PostToolUseFailure')) {
-    return entriesFor(input, now)[0] ?? null;
-  }
+  if (input.tool_name === 'Bash' && (ev === 'PostToolUse' || ev === 'PostToolUseFailure')) return entriesFor(input, now)[0] ?? null;
   return null;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
-    const entries = entriesFor(input);
-    if (entries.length) {
-      const entry = entries[0];
+    const entries = entriesFor(input), [entry] = entries;
+    const session = String(input.session_id || 'session').replace(/[^\w-]/g, '').slice(0, 36);
+    if (entry) {
       const projectDir = process.env.CLAUDE_PROJECT_DIR || input.cwd || '.';
-      const session = String(input.session_id || 'session').replace(/[^\w-]/g, '').slice(0, 36);
       let root;
       if (entry.kind === 'run') { root = findRoot(projectDir, entry.repo); rememberRoot(session, root); } else root = sessionRoot(session, projectDir);
       const dir = join(root, '.factory/journal');
@@ -163,7 +164,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     // The agent's sign of life on the card, so the factory does not take a long run for a dead one (alive.mjs).
     if (input.hook_event_name !== 'UserPromptSubmit') {
-      const session = String(input.session_id || 'session').replace(/[^\w-]/g, '').slice(0, 36);
       const root = sessionRoot(session, process.env.CLAUDE_PROJECT_DIR || input.cwd || '.');
       // Loaded here, so a project whose copy lacks it still keeps its journal.
       const { heartbeat } = await import('./alive.mjs');

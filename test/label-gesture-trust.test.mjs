@@ -169,3 +169,40 @@ test('the factory\'s own dispatches (a checks request, a replay) carry no sender
     assert.equal(strangerMessage(ev), false);
   }
 });
+
+// ---- Issue #872: closing and reopening a card, and step labels the stuck detector acts on ----
+
+test('a triager closing or reopening a card takes no relay pass; the owner, a writer or the factory do as today', async () => {
+  for (const action of ['closed', 'reopened']) {
+    const p = { ...issuePayload(action, undefined, TRIAGER), label: undefined };
+    const ev = await withSenderTrust(eventFromPayload('issues', p), (l) => trustedActor(l, OWNER, isWriter));
+    assert.equal(ev.senderTrusted, false, action);
+    assert.equal(strangerMessage(ev), true, action);
+    for (const sender of [OWNER, WRITER, 'github-actions[bot]']) {
+      const ok = await withSenderTrust(eventFromPayload('issues', { ...p, sender: { login: sender } }), (l) => trustedActor(l, OWNER, isWriter));
+      assert.equal(strangerMessage(ok), false, `${action} by ${sender}`);
+    }
+  }
+  const pr = { action: 'closed', sender: { login: TRIAGER }, repository: { owner: { login: OWNER } },
+    pull_request: { number: 7, labels: [], state: 'closed', merged: false, head: { ref: 'claude/issue-5-x' } } };
+  assert.equal(strangerMessage(await withSenderTrust(eventFromPayload('pull_request', pr), (l) => trustedActor(l, OWNER, isWriter))), true);
+});
+
+test('GitHub down while asking who closed a card: the event is replayed, never trusted by default', async () => {
+  const down = async () => { throw Object.assign(new Error('Service Unavailable'), { status: 503 }); };
+  const p = { ...issuePayload('closed', undefined, TRIAGER), label: undefined };
+  await assert.rejects(withSenderTrust(eventFromPayload('issues', p), (l) => trustedActor(l, OWNER, down)));
+});
+
+test('a delivered card a triager reopened after the merge is closed all the same; reopened by a writer, it stays open', async () => {
+  const { watchPart } = await import('../scripts/relay/watch.mjs');
+  for (const [who, closed] of [[TRIAGER, true], [WRITER, false]]) {
+    const calls = [];
+    const gh = { isWriter, listOpenIssues: async () => [{ number: 5, state: 'open', labels: [{ name: L.feature }, { name: L.building }] }],
+      listEvents: async () => [{ event: 'reopened', actor: { login: who }, created_at: '2026-12-15T11:00:00Z' }],
+      removeLabel: async () => {}, closeIssue: async (n) => calls.push(n) };
+    const part = watchPart({ gh, repo: `${OWNER}/app`, env: {}, log: quiet, now: () => NOW });
+    await part.closeMerged([{ number: 7, merged_at: '2026-12-15T10:00:00Z', body: 'Closes #5', head: { ref: 'claude/issue-5-x' } }]);
+    assert.equal(calls.includes(5), closed, who);
+  }
+});

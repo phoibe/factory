@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 let n = 0;
 function page({ hash = '', stored = {} } = {}) {
   const nodes = new Map();
-  const node = () => ({ hidden: false, textContent: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); } });
+  const node = () => ({ hidden: false, textContent: '', attrs: {}, classList: { add() {}, remove() {} }, setAttribute(k, v) { this.attrs[k] = String(v); } });
   const storage = Object.assign(Object.create({
     getItem(k) { return Object.hasOwn(this, k) ? this[k] : null; },
     setItem(k, v) { this[k] = String(v); },
@@ -12,7 +12,7 @@ function page({ hash = '', stored = {} } = {}) {
   }), stored);
   const replaced = [];
   const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-  set('document', { getElementById: (id) => nodes.get(id) || nodes.set(id, node()).get(id) });
+  set('document', { getElementById: (id) => nodes.get(id) || nodes.set(id, node()).get(id), querySelectorAll: () => [] });
   set('localStorage', storage);
   set('location', { hash, pathname: '/panel/', search: '' });
   set('history', { replaceState: (...a) => replaced.push(a) });

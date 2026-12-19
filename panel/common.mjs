@@ -118,6 +118,15 @@ export function resetSession({ forget = false } = {}) {
   if (forget) for (const k of sessionKeys(store.keys())) store.del(k);
   app.token = null; app.readToken = null; app.projects = []; app.current = null;
   for (const reset of resets) reset();
+  // Issue #869: nothing of the session stays hidden in the page. Each place marked data-session is emptied
+  // (data-session="href": only its link goes), and an open window closes.
+  for (const n of document.querySelectorAll('[data-session]')) {
+    if (n.dataset.session !== 'href') n.replaceChildren();
+    n.removeAttribute('href');
+  }
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  const t = $('toast'); // a toast may name a card or a project
+  if (t) { clearTimeout(toast.t); t.classList.remove('show'); t.textContent = ''; }
 }
 
 // A refused token (expired, revoked) sends the owner back to the login page instead of leaving a frozen panel.

@@ -1,6 +1,6 @@
 import { errorText } from './errors.mjs';
 import { tokenCreateUrl, OLD_LINK } from './lib.mjs';
-import { TOKEN_KEY, $, store, app, toast, resetSession, show, call, isPhone, oldLink, readLink } from './common.mjs';
+import { TOKEN_KEY, PROJECT_KEY, $, store, app, toast, resetSession, show, call, isPhone, oldLink, readLink } from './common.mjs';
 
 $('login-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -13,6 +13,16 @@ $('login-form').addEventListener('submit', (e) => {
 });
 $('logout').addEventListener('click', () => {
   resetSession({ forget: true });
+  show('login');
+});
+// Issue #869: the token gone from the browser (« Se déconnecter » in another tab, the site's data cleared) signs this tab
+// out too, with no message: its reads and timers stop and it keeps nothing of the session. A token another tab stored
+// since (a new sign-in) is left alone, and the stored project names are forgotten only after a real sign-out: a token
+// refused in another tab keeps them (resetSession without `forget`).
+window.addEventListener('storage', (e) => {
+  if (!app.token || (e.key !== null && (e.key !== TOKEN_KEY || e.newValue !== null))) return;
+  resetSession({ forget: !store.get(TOKEN_KEY) && !store.get(PROJECT_KEY) });
+  $('login-error').textContent = '';
   show('login');
 });
 
