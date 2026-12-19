@@ -17,6 +17,10 @@ function account({ repos, runners = {}, vars = {}, runs = {}, jobs = {}, refused
       const r = repos.find((x) => x.full_name === m[1]);
       return r?.config === undefined ? null : { content: b64(r.config) };
     }
+    if ((m = /^\/repos\/([^/]+\/[^/]+)\/actions\/runners\/(\d+)$/.exec(path)) && method === 'DELETE') {
+      runners[m[1]] = (runners[m[1]] || []).filter((x) => x.id !== Number(m[2]));
+      return null;
+    }
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/actions\/runners/.exec(path))) return { runners: runners[m[1]] || [] };
     // FACTORY_RUNS_ON is kept under the repository's name, any other variable under « repo:NAME ».
     const varKey = (repo, name) => (name === 'FACTORY_RUNS_ON' ? repo : `${repo}:${name}`);
@@ -654,7 +658,8 @@ test('off, back almost full, then off again: « hors ligne » is not repeated', 
 test('almost full leaves the projects set to GitHub and the public ones alone, and is announced even without the key', async () => {
   const a = account({
     repos: [{ ...priv('site'), private: false }, priv('tool', { machine: 'github' })],
-    runners: { 'pierre/site': online, 'pierre/tool': online },
+    // A public project has no runner left on the server (issue #866: the check removes them).
+    runners: { 'pierre/tool': online },
   });
   const res = await runDisk({ keyApi: a.keyApi, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: disk(4), fetchImpl: async () => ({ ok: true }) });
   assert.equal(res.status.projects[await repoKey('103')].reason, 'public');
@@ -722,4 +727,116 @@ test('almost full, then the key runners go off: what waited on them is cancelled
   assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/cancel'));
   assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
   assert.equal('keysFull' in res.status.projects[key], false);
+});
+
+// ---- A project that is no longer private (issue #866) -------------------------------------------------------------------
+const pub = (name, config = {}) => ({ ...priv(name, config), private: false });
+const serverRunners = () => [
+  { id: 1, status: 'online', busy: true, labels: [{ name: 'self-hosted' }] },
+  { id: 2, status: 'online', labels: [{ name: 'self-hosted' }, { name: 'factory-cles' }] },
+];
+
+test('a project gone public loses its dev server runners, its stuck runs move to GitHub and the owner is told once', async () => {
+  const a = account({
+    repos: [pub('site')],
+    runners: { 'pierre/site': serverRunners() },
+    vars: { 'pierre/site': '["self-hosted"]', 'pierre/site:FACTORY_RUNS_ON_KEYS': '["factory-cles"]' },
+    runs: { 'pierre/site': [{ id: 7, status: 'in_progress', event: 'issues' }, { id: 8, status: 'queued', event: 'issues' }] },
+    jobs: { 7: [{ status: 'in_progress', labels: ['self-hosted'] }], 8: [{ status: 'queued', labels: ['factory-cles'] }] },
+  });
+  const sent = [];
+  const prev = { checkedAt: new Date(NOW - 15 * 60_000).toISOString(), key: 'ok', projects: { [await repoKey('103')]: { machine: 'dev-server', reason: 'online', online: 2, keys: true } } };
+  const s = store({ 'status.json': prev });
+  const res = await run({ keyApi: a.keyApi, store: s, fetchImpl: async (url, init) => { sent.push(String(init?.body)); return { ok: true }; } });
+  assert.deepEqual(a.keyApi && (await a.keyApi.request('GET', '/repos/pierre/site/actions/runners')).runners, []);
+  assert.deepEqual(a.state.vars, {});
+  const cancelled = a.calls.filter(([m, p]) => m === 'POST' && /\/cancel$/.test(p)).map(([, p]) => p).sort();
+  assert.deepEqual(cancelled, ['/repos/pierre/site/actions/runs/7/cancel', '/repos/pierre/site/actions/runs/8/cancel']);
+  assert.ok(a.calls.some(([m, p]) => m === 'POST' && p.endsWith('/runs/7/rerun-failed-jobs')));
+  const entry = res.status.projects[await repoKey('103')];
+  assert.equal(entry.exposed, undefined);
+  assert.equal(sent.filter((b) => /public/i.test(b)).length, 1);
+  // The next check finds nothing left: no second alert.
+  sent.length = 0;
+  await run({ keyApi: a.keyApi, store: s, fetchImpl: async (url, init) => { sent.push(String(init?.body)); return { ok: true }; } });
+  assert.equal(sent.filter((b) => /public/i.test(b)).length, 0);
+});
+
+test('a public project whose runners GitHub refuses to remove is flagged, then cleared once they are gone', async () => {
+  const a = account({ repos: [pub('site')], runners: { 'pierre/site': serverRunners() } });
+  const request = a.keyApi.request;
+  let refuse = true;
+  a.keyApi.request = async (method, path, body) => {
+    if (refuse && method === 'DELETE' && /\/actions\/runners\/\d+$/.test(path)) throw new Error(`GitHub ${method} ${path} -> 403`);
+    return request(method, path, body);
+  };
+  const s = store();
+  const first = await run({ keyApi: a.keyApi, store: s });
+  assert.equal(first.status.projects[await repoKey('103')].exposed, true);
+  refuse = false;
+  const second = await run({ keyApi: a.keyApi, store: s });
+  assert.equal(second.status.projects[await repoKey('103')].exposed, undefined);
+});
+
+test('a project gone public whose runners the key can no longer read is flagged when it was on the server', async () => {
+  const a = account({ repos: [pub('site')] });
+  const request = a.keyApi.request;
+  a.keyApi.request = async (method, path, body) => {
+    if (path.includes('/actions/')) throw new Error(`GitHub ${method} ${path} -> 403`);
+    return request(method, path, body);
+  };
+  const prev = { checkedAt: new Date(NOW - 15 * 60_000).toISOString(), key: 'ok', projects: { [await repoKey('103')]: { machine: 'dev-server', reason: 'online', online: 1 } } };
+  const res = await run({ keyApi: a.keyApi, store: store({ 'status.json': prev }) });
+  assert.equal(res.status.projects[await repoKey('103')].exposed, true);
+});
+
+test('a private project meant for the server without any runner is told to run the install command', async () => {
+  const a = account({ repos: [priv('app')], runners: { 'pierre/app': [] } });
+  const res = await run({ keyApi: a.keyApi, store: store() });
+  assert.equal(res.status.projects[await repoKey('101')].install, true);
+  const b = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
+  const again = await run({ keyApi: b.keyApi, store: store() });
+  assert.equal(again.status.projects[await repoKey('101')].install, undefined);
+});
+
+test('one failing GitHub call while moving the runs of a project gone public neither loses its alert nor its stuck runs', async () => {
+  const a = account({
+    repos: [pub('site')], runners: { 'pierre/site': serverRunners() }, vars: { 'pierre/site': '["self-hosted"]' },
+    runs: { 'pierre/site': [{ id: 9, status: 'queued', event: 'issues' }] }, jobs: { 9: [{ status: 'queued', labels: ['factory-cles'] }] },
+  });
+  const request = a.keyApi.request;
+  let failOnce = true;
+  a.keyApi.request = async (method, path, body) => {
+    if (failOnce && method === 'GET' && /\/actions\/runs\?status=/.test(path)) { failOnce = false; throw new Error(`GitHub ${method} ${path} -> 502`); }
+    return request(method, path, body);
+  };
+  const s = store();
+  const sent = [];
+  const fetchImpl = async (url, init) => { sent.push(String(init?.body)); return { ok: true }; };
+  for (let i = 0; i < 3; i++) await run({ keyApi: a.keyApi, store: s, fetchImpl });
+  assert.equal(sent.filter((b) => /public/i.test(b)).length, 1);
+  assert.ok(a.calls.some(([m, p]) => m === 'POST' && p.endsWith('/runs/9/cancel')));
+});
+
+test('a runner already gone when the check removes it (404) counts as removed', async () => {
+  const a = account({ repos: [pub('site')], runners: { 'pierre/site': serverRunners() } });
+  const request = a.keyApi.request;
+  a.keyApi.request = async (method, path, body) => {
+    if (method === 'DELETE' && /\/actions\/runners\/1$/.test(path)) { await request(method, path, body); throw new Error(`GitHub ${method} ${path} -> 404`); }
+    return request(method, path, body);
+  };
+  const s = store();
+  const sent = [];
+  const res = await run({ keyApi: a.keyApi, store: s, fetchImpl: async (url, init) => { sent.push(String(init?.body)); return { ok: true }; } });
+  assert.equal(res.status.projects[await repoKey('103')].exposed, undefined);
+  assert.equal(sent.filter((b) => /public/i.test(b)).length, 1);
+});
+
+test('a failed phone send of the public alert is tried again at the next check', async () => {
+  const a = account({ repos: [pub('site')], runners: { 'pierre/site': serverRunners() } });
+  const s = store();
+  const sent = [];
+  await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: false }) });
+  await run({ keyApi: a.keyApi, store: s, fetchImpl: async (url, init) => { sent.push(String(init?.body)); return { ok: true }; } });
+  assert.equal(sent.filter((b) => /public/i.test(b)).length, 1);
 });

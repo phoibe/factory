@@ -258,3 +258,17 @@ test('the command is the install command filled in for the project', () => {
   assert.ok(!cmd.includes('--leger'));
 });
 
+
+test('a public project whose runners are still on the dev server gets a warning with the steps (issue #866)', () => {
+  const l = machineLine({ ...base, isPrivate: false, status: status({ h: { reason: 'public', exposed: true } }) });
+  assert.equal(l.tone, 'warn');
+  assert.match(l.text, /runners/);
+  assert.match(l.text, /Settings/);
+  assert.equal(machineLine({ ...base, isPrivate: false, status: status({ h: { reason: 'public' } }) }).tone, 'muted');
+});
+
+test('a private project meant for the server without any runner shows the install command (issue #866)', () => {
+  const l = machineLine({ ...base, status: status({ h: { reason: 'offline', install: true } }) });
+  assert.equal(l.secure, true);
+  assert.equal(l.tone, 'warn');
+});
