@@ -1,0 +1,23 @@
+{
+ "id": "20261221-155037-bbzy2",
+ "title": "Je veux mettre en production pulsar wheel. Je lance la suite de…",
+ "state": "open",
+ "created": "2026-12-21T15:50:59Z",
+ "updated": "2026-12-21T15:50:59Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Je veux mettre en production pulsar wheel. Je lance la suite de tests depuis la factory, puis la mise en production. J'ai le message en PJ. Le bouton de mise en production est alors grisé, et je lance le déploiement depuis le serveur (autre PJ).",
+   "images": [
+    "attachments/chat/1797868226601-p193yo.jpg",
+    "attachments/chat/1797868227892-i9l8yp.jpg"
+   ],
+   "at": "2026-12-21T15:50:59Z"
+  },
+  {
+   "who": "agent",
+   "text": "Non, la mise en production n'est pas partie. La version en service reste la 0.24.0. Le message de l'écran dit que le refus vient du contrôle fait avant le déploiement.\n\n**Ce qui s'est passé**\n- Les paquets installés sur le serveur ne sont pas les versions prévues par le fichier de verrouillage. Par exemple, `pandas` est en 3.1.1 au lieu de 3.1.2, et `numpy` en 2.5.4 au lieu de 2.5.5. Environ 17 paquets sont en retard.\n- L'outil refuse de déployer, parce que les tests tourneraient sur d'autres versions que celles qui partent en production.\n- Le message orange du début est une simple alerte. Un changement (#748) a été fusionné avant que les contrôles de la factory soient verts. Ce n'est pas lui qui a bloqué, car vous avez confirmé avec « oui ».\n\n**Pourquoi le bouton était grisé**\nCette alerte explique le grisé : la factory refuse le départ automatique pour cette version. Il restait donc la commande manuelle, que vous avez lancée.\n\n➡️ Sur le serveur, lancez d'abord la reconstruction des environnements, comme l'écran l'indique :\n\n```\nscripts/venv_worktree.sh\n```\n\nPuis relancez :\n\n```\nscripts/publier_version.sh deployer 0.24.1\n```\n\n⚠️ Le message propose une autre piste, `scripts/update_locks.sh`, mais seulement si c'est le verrou qui est en retard, c'est-à-dire si ces versions plus anciennes sont voulues. Ce n'est pas le cas ici. Les paquets installés sont plus anciens que le verrou, donc il faut reconstruire l'environnement, pas toucher au verrou.\n\nAutre point : la version 0.24.1 est déjà publiée sur le dépôt d'origine, avec son étiquette. Seul le départ vers le serveur a échoué. Relancer la commande ne recrée donc pas la version.\n\n**Ma certitude** : je me base uniquement sur ce que montrent vos deux captures. Ces scripts ne sont pas dans le projet que je peux lire, donc je n'ai pas pu vérifier ce qu'ils font. Leur nom et le message d'erreur vont tous deux dans le sens que je vous indique.",
+   "at": "2026-12-21T15:50:59Z"
+  }
+ ]
+}
