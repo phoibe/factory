@@ -424,22 +424,22 @@ export function deliveryPart(ctx) {
     if (!release?.issue) return;
     const done = (what, write) => inPlace(ctx, `deploy of ${version}, ${what}`, write);
     const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
-    const prs = [];
-    for (const n of release.prs || []) prs.push({ number: n, title: (await gh.getPr(n).catch(() => null))?.title || 'Modification' });
-    // Issue #868: stopped before its end without failing (a deploy dropped by GitHub after waiting for its runner, or a
-    // command past its time limit): no broken command to repair, the owner checks the runner and the site.
+    const prs = await Promise.all((release.prs || []).map(async (n) => ({ number: n, title: (await gh.getPr(n).catch(() => null))?.title || 'Modification' })));
+    // Issue #897: nothing went live: the changes wait again (as after a rollback), once nothing else can throw (a green replay).
+    const again = () => Promise.all((release.prs || []).map((n) => done(`#${n} waits again`, () => gh.addLabels(n, [L.awaitingProd]))));
+    const retry = 'Les modifications attendent de nouveau : recliquez sur « Mise en production » avec un nouveau numéro de version';
+    // Issue #868: stopped before its end without failing (runner left off, command past its time limit): nothing to repair.
     if (result === 'cancelled') {
-      await done('ended', () => endRelease(release.issue, `La mise en ligne de la version ${version} n'a pas abouti${link} : elle s'est arrêtée avant la fin (runner de mise en ligne de ce projet resté éteint, ou commande de déploiement trop longue). Vérifiez que ce runner est allumé sur le serveur et regardez le site en ligne, puis recliquez sur « Mise en production ».`,
-        { state: 'failed', reason: "La mise en ligne s'est arrêtée avant la fin.", todo: 'Allumez le runner de mise en ligne du projet, puis recliquez sur « Mise en production ».' }));
+      await again().then(() => done('ended', () => endRelease(release.issue, `La mise en ligne de la version ${version} n'a pas abouti${link} : elle s'est arrêtée avant la fin (runner de mise en ligne de ce projet resté éteint, ou commande de déploiement trop longue). Vérifiez que ce runner est allumé sur le serveur et regardez le site en ligne. ${retry}.`,
+        { state: 'failed', reason: "La mise en ligne s'est arrêtée avant la fin.", todo: 'Allumez le runner de mise en ligne du projet, puis recliquez sur « Mise en production » avec un nouveau numéro.' })));
       return;
     }
     if (result !== 'success') {
-      const body = [AGENT_MARKER, `La commande de déploiement du projet a échoué pour la version ${version}${link} (demande #${release.issue}).`, '',
-        "Trouve pourquoi, corrige-le dans le projet, et vérifie que la commande de déploiement passe avant de rendre ta PR."].join('\n');
+      const body = [AGENT_MARKER, `La commande de déploiement du projet a échoué pour la version ${version}${link} (demande #${release.issue}).`, '', "Trouve pourquoi, corrige-le dans le projet, et vérifie que la commande de déploiement passe avant de rendre ta PR. Si elle a refusé parce que la machine n'était pas prête (dépendances installées en retard sur le fichier de verrouillage, par exemple), fais-la remettre la machine en état elle-même avant son contrôle, au lieu de compter sur une remise à jour à la main."].join('\n');
       const bug = await gh.createIssue('Réparer le déploiement', body, [L.bug, L.urgent, L.kept]);
       if (bug?.number) await done('repair started', () => startRedo(bug.number)); // no event of its own (review #865)
-      await done('ended', () => endRelease(release.issue, `La commande de déploiement a échoué pour la version ${version}${link}. La demande #${bug?.number} s'en occupe ; recliquez sur « Mise en production » une fois réparée.`,
-        { state: 'failed', reason: 'La commande de déploiement du projet a échoué.', todo: 'Recliquez sur « Mise en production » une fois le déploiement réparé.' }));
+      await again().then(() => done('ended', () => endRelease(release.issue, `La commande de déploiement a échoué pour la version ${version}${link}. La demande #${bug?.number} s'en occupe. ${retry}, une fois le déploiement réparé.`,
+        { state: 'failed', reason: 'La commande de déploiement du projet a échoué.', todo: 'Recliquez sur « Mise en production » avec un nouveau numéro, une fois le déploiement réparé.' })));
       return;
     }
     const checking = config.checks?.liveCheck === true && release.prs?.length

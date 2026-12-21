@@ -64,7 +64,7 @@ test('a deploy cancelled before it started ends the release without a bug card',
     getIssue: async () => ({ body: '' }),
     closeIssue: async (n) => calls.push(['close', n]),
     removeLabel: async () => {},
-    addLabels: async () => {},
+    addLabels: async (n, ls) => { calls.push(['add', n, ...ls]); },
     listComments: async () => [],
   };
   const r = createRelay({ gh, repo: 'pierre/app', config: { production: 'approval', commands: { deploy: './deploy.sh' } }, env: {}, fetchImpl: async () => ({ ok: true, json: async () => [] }), log: () => {}, sleep: async () => {} });
@@ -72,4 +72,6 @@ test('a deploy cancelled before it started ends the release without a bug card',
   assert.ok(!calls.some((c) => c[0] === 'createIssue'));
   const said = calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n');
   assert.match(said, /runner de mise en ligne/);
+  // Issue #897: the change waits again, so that the « Mise en production » button can send it once more.
+  assert.ok(calls.some((c) => c[0] === 'add' && c[1] === 11 && c.includes('factory:awaiting-production')));
 });
