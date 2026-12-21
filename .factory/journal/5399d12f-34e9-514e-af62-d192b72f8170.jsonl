@@ -11,3 +11,5 @@
 {"t":"2026-12-21T16:57:31.385Z","kind":"test","cmd":"cat ….output; timeout 100 node --test … 2>&1 | grep -E …","ok":false,"id":"toolu_015i2YfpFLwjR7695His2MYc"}
 {"t":"2026-12-21T16:58:43.320Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\nrep=…    // Issue #868: stopped before its end without failing (a deploy dropped by GitHub after waiting for its runner, or a\n    // command past its time limit): no broken ","ok":true,"id":"toolu_01MmtfE1zLdC412sD4hqYT4k"}
 {"t":"2026-12-21T17:02:26.801Z","kind":"test","cmd":"set -o … timeout 1500 npm test > ….log 2>&1; echo exit=… grep -E … ….log","ok":true,"id":"toolu_017DohLdGo4o2ws89HrHzTvL"}
+{"t":"2026-12-21T17:02:53.439Z","kind":"gate","event":"PreToolUse","id":"toolu_01C8G79sonoDDbgYeyN5MwBw"}
+{"t":"2026-12-21T17:02:58.953Z","kind":"skill","name":"requesting-code-review","id":"toolu_01Y4giLEPadAJhwETRaVXWtD"}
