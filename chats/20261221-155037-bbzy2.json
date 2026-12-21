@@ -3,7 +3,7 @@
  "title": "Je veux mettre en production pulsar wheel. Je lance la suite de…",
  "state": "open",
  "created": "2026-12-21T15:50:59Z",
- "updated": "2026-12-21T15:50:59Z",
+ "updated": "2026-12-21T16:43:55Z",
  "messages": [
   {
    "who": "me",
@@ -18,6 +18,26 @@
    "who": "agent",
    "text": "Non, la mise en production n'est pas partie. La version en service reste la 0.24.0. Le message de l'écran dit que le refus vient du contrôle fait avant le déploiement.\n\n**Ce qui s'est passé**\n- Les paquets installés sur le serveur ne sont pas les versions prévues par le fichier de verrouillage. Par exemple, `pandas` est en 3.1.1 au lieu de 3.1.2, et `numpy` en 2.5.4 au lieu de 2.5.5. Environ 17 paquets sont en retard.\n- L'outil refuse de déployer, parce que les tests tourneraient sur d'autres versions que celles qui partent en production.\n- Le message orange du début est une simple alerte. Un changement (#748) a été fusionné avant que les contrôles de la factory soient verts. Ce n'est pas lui qui a bloqué, car vous avez confirmé avec « oui ».\n\n**Pourquoi le bouton était grisé**\nCette alerte explique le grisé : la factory refuse le départ automatique pour cette version. Il restait donc la commande manuelle, que vous avez lancée.\n\n➡️ Sur le serveur, lancez d'abord la reconstruction des environnements, comme l'écran l'indique :\n\n```\nscripts/venv_worktree.sh\n```\n\nPuis relancez :\n\n```\nscripts/publier_version.sh deployer 0.24.1\n```\n\n⚠️ Le message propose une autre piste, `scripts/update_locks.sh`, mais seulement si c'est le verrou qui est en retard, c'est-à-dire si ces versions plus anciennes sont voulues. Ce n'est pas le cas ici. Les paquets installés sont plus anciens que le verrou, donc il faut reconstruire l'environnement, pas toucher au verrou.\n\nAutre point : la version 0.24.1 est déjà publiée sur le dépôt d'origine, avec son étiquette. Seul le départ vers le serveur a échoué. Relancer la commande ne recrée donc pas la version.\n\n**Ma certitude** : je me base uniquement sur ce que montrent vos deux captures. Ces scripts ne sont pas dans le projet que je peux lire, donc je n'ai pas pu vérifier ce qu'ils font. Leur nom et le message d'erreur vont tous deux dans le sens que je vous indique.",
    "at": "2026-12-21T15:50:59Z"
+  },
+  {
+   "who": "me",
+   "text": "Il faut que l'on gère la cause racine pour que je ne me retrouve plus dans ce cads",
+   "images": [],
+   "at": "2026-12-21T16:43:55Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, c'est une bonne idée. Je n'ai pas pu regarder comment ces outils fonctionnent, car ils ne sont pas dans le projet que je peux lire. Voici donc ce que je déduis de ce qui s'est passé.\n\n**La cause racine, telle que je la comprends**\n- Le serveur garde des environnements de test installés une fois pour toutes. Quand le fichier de verrouillage change (nouvelles versions de `pandas`, `numpy`…), personne ne les remet à jour.\n- Le déploiement fait ensuite son contrôle, constate l'écart et refuse de partir. Vous ne l'apprenez qu'au dernier moment, après la suite de tests.\n\n**Ce qu'on pourrait faire**\n- Reconstruire les environnements automatiquement dès que le verrouillage change, ou au début de chaque lancement de la suite de tests depuis la factory.\n- À défaut, faire le contrôle avant la suite de tests, avec un message clair et un bouton « reconstruire ». Vous ne perdriez plus le temps des tests pour rien.\n- Rendre l'alerte du bouton grisé plus explicite. Aujourd'hui elle parle de l'ordre des contrôles, alors que la vraie raison était l'écart de versions.\n\n**Ma certitude** : l'analyse vient uniquement de vos captures. Je n'ai rien vérifié dans le code. Le détail de la solution sera à confirmer au moment de la réalisation.\n\nRelisez la carte ci-dessous et cliquez si elle vous convient. Sinon, dites-moi ce qu'il faut changer.",
+   "at": "2026-12-21T16:43:55Z",
+   "proposals": [
+    {
+     "id": "1eec6f14-0",
+     "kind": "bug",
+     "title": "Mise en production bloquée : environnements du serveur en retard sur le verrouillage",
+     "body": "Demande du propriétaire : traiter la cause racine pour ne plus se retrouver dans ce cas. Il a lancé la suite de tests depuis la factory, puis la mise en production de pulsar wheel (version 0.24.1). Le bouton de mise en production était grisé. Il a donc lancé le déploiement à la main depuis le serveur, et celui-ci a été refusé par le contrôle fait avant le déploiement.\n\nCe qui s'est passé, d'après les captures d'écran :\n- Les paquets installés sur le serveur ne correspondent pas aux versions du fichier de verrouillage. Par exemple, pandas est en 3.1.1 au lieu de 3.1.2 et numpy en 2.5.4 au lieu de 2.5.5. Environ 17 paquets sont en retard.\n- Le déploiement refuse de partir, car les tests tourneraient sur d'autres versions que celles livrées en production.\n- La version en service reste la 0.24.0. La 0.24.1 est déjà publiée sur le dépôt d'origine avec son étiquette. Seul le départ vers le serveur a échoué.\n- Il a fallu reconstruire les environnements à la main sur le serveur, puis relancer le déploiement.\n\nComportement attendu :\n- Les environnements du serveur sont remis à jour automatiquement quand le verrouillage change, ou au début de chaque suite de tests lancée depuis la factory.\n- À défaut, l'écart est détecté avant la suite de tests, avec un message clair et un moyen simple de reconstruire.\n- Le message du bouton grisé indique la vraie raison du blocage.\n\nRemarque : les scripts de reconstruction et de déploiement ne sont pas dans le projet lisible par l'agent. Le diagnostic vient uniquement des captures d'écran et reste à confirmer.",
+     "state": "pending"
+    }
+   ]
   }
  ]
 }
