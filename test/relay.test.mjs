@@ -2627,11 +2627,26 @@ test('a red deploy ends the release as failed and opens one urgent request; a gr
   assert.ok(gh.calls.find((c) => c[0] === 'createIssue')[3].includes(L.urgent));
   assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 60 && c[2] === L.noPick), 'the urgent request is started (review #865)');
   assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+  // Issue #897: nothing went live, so the changes wait again: the button counts them instead of « Rien en attente ».
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 11 && c.includes(L.awaitingProd)), 'the released change waits again');
+  assert.match(gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n'), /attendent de nouveau[\s\S]*nouveau numéro/);
   const ok = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
   await createRelay({ gh: ok.gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} })
     .deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', result: 'success' });
   assert.ok(ok.gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
   assert.ok(!ok.gh.calls.some((c) => c[0] === 'createIssue'));
+  assert.ok(!ok.gh.calls.some((c) => c[0] === 'add' && c.includes(L.awaitingProd)), 'a green deploy puts nothing back');
+});
+
+test('a deploy report replayed after a rate limit and ending green leaves no change waiting (issue #897)', async () => {
+  const { gh } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  let limited = true;
+  gh.createIssue = async () => { if (limited) { limited = false; throw Object.assign(new Error('HTTP 403: API rate limit exceeded'), { status: 403 }); } return { number: 60 }; };
+  const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+  const release = { from: 'm1', prs: [11], issue: 50, version: '1.0.0' };
+  await assert.rejects(r.deployReport({ release, version: '1.0.0', result: 'failure' }));
+  await r.deployReport({ release, version: '1.0.0', sha: 'm2', result: 'success' });
+  assert.ok(!gh.calls.some((c) => c[0] === 'add' && c.includes(L.awaitingProd)), 'nothing waits again after the green replay');
 });
 
 test('a release that breaks the live site without a production branch resets nothing and opens a correction', async () => {

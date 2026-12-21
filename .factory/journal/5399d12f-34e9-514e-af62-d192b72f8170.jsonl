@@ -1,0 +1,15 @@
+{"t":"2026-12-21T16:47:50.661Z","kind":"run","stage":"bugfix","issue":897,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-21T16:47:59.324Z","kind":"skill","name":"systematic-debugging","id":"toolu_01QNwYbVX2A8ek8JrBxBjTDP"}
+{"t":"2026-12-21T16:50:57.074Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\nold=…\"  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));\n  const ok = prodGh(\"\"\"\nnew=…\"  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));\n ","ok":true,"id":"toolu_0177k87PkQUUNhqkWLzFHQ3k"}
+{"t":"2026-12-21T16:51:50.293Z","kind":"test","cmd":"grep '\"test\"' package.json; timeout 300 node --test … test/relay.test.mjs 2>&1 | grep -E …","ok":false,"id":"toolu_01B7JWW8Qud2iUWScYykcyjY"}
+{"t":"2026-12-21T16:52:49.362Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\nold=…\"    for (const n of release.prs || []) prs.push({ number: n, title: (await gh.getPr(n).catch(() => null))?.title || 'Modification' });\n    // Issue #868\"\"\"\nnew=…\"    f","ok":true,"id":"toolu_01NYmo27GM7evVCgmgZxDhdT"}
+{"t":"2026-12-21T16:53:01.746Z","kind":"test","cmd":"set -o … timeout 1500 npm test > ….log 2>&1; echo exit=… grep -E … ….log","ok":true,"id":"toolu_01M7ycjNJtMtiss2ZSiYMdnq"}
+{"t":"2026-12-21T16:53:01.793Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"final-review","label":"review deploy fix","id":"toolu_01KYZi6YZFa2hpUfXqWGUpj9"}
+{"t":"2026-12-21T16:54:11.051Z","kind":"test","cmd":"timeout 300 node --test … test/relay.test.mjs test/relay-chaos.test.mjs 2>&1 | grep -E …","ok":true,"id":"toolu_017bxMfTDhuZVZG5u3ZT6HGp"}
+{"t":"2026-12-21T16:55:19.454Z","kind":"test","cmd":"set -o … node --test … test/deploy-waiting.test.mjs test/relay-chaos.test.mjs test/relay-replayable.test.mjs test/plain-field.test.mjs test/no-project-names.test.mjs 2>&1 | tail -12; node scripts/engi","ok":true,"id":"toolu_01VdLouGYsPebD3irMwMjLsp"}
+{"t":"2026-12-21T16:57:05.557Z","kind":"test","cmd":"git stash -q … git merge -q … && git stash pop -q … git status --short … python3 - <<'EOF'\np=…; s=…\nold=…\"    // Issue #897: nothing went live: the changes wait again (as after a rollback), so the but","ok":true,"id":"toolu_01AQZBtNcDuYSANZ2kryuQpS"}
+{"t":"2026-12-21T16:57:31.385Z","kind":"test","cmd":"cat ….output; timeout 100 node --test … 2>&1 | grep -E …","ok":false,"id":"toolu_015i2YfpFLwjR7695His2MYc"}
+{"t":"2026-12-21T16:58:43.320Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\nrep=…    // Issue #868: stopped before its end without failing (a deploy dropped by GitHub after waiting for its runner, or a\n    // command past its time limit): no broken ","ok":true,"id":"toolu_01MmtfE1zLdC412sD4hqYT4k"}
+{"t":"2026-12-21T17:02:26.801Z","kind":"test","cmd":"set -o … timeout 1500 npm test > ….log 2>&1; echo exit=… grep -E … ….log","ok":true,"id":"toolu_017DohLdGo4o2ws89HrHzTvL"}
+{"t":"2026-12-21T17:02:53.439Z","kind":"gate","event":"PreToolUse","id":"toolu_01C8G79sonoDDbgYeyN5MwBw"}
+{"t":"2026-12-21T17:02:58.953Z","kind":"skill","name":"requesting-code-review","id":"toolu_01Y4giLEPadAJhwETRaVXWtD"}
