@@ -35,7 +35,8 @@
      "kind": "bug",
      "title": "Mise en production bloquée : environnements du serveur en retard sur le verrouillage",
      "body": "Demande du propriétaire : traiter la cause racine pour ne plus se retrouver dans ce cas. Il a lancé la suite de tests depuis la factory, puis la mise en production de pulsar wheel (version 0.24.1). Le bouton de mise en production était grisé. Il a donc lancé le déploiement à la main depuis le serveur, et celui-ci a été refusé par le contrôle fait avant le déploiement.\n\nCe qui s'est passé, d'après les captures d'écran :\n- Les paquets installés sur le serveur ne correspondent pas aux versions du fichier de verrouillage. Par exemple, pandas est en 3.1.1 au lieu de 3.1.2 et numpy en 2.5.4 au lieu de 2.5.5. Environ 17 paquets sont en retard.\n- Le déploiement refuse de partir, car les tests tourneraient sur d'autres versions que celles livrées en production.\n- La version en service reste la 0.24.0. La 0.24.1 est déjà publiée sur le dépôt d'origine avec son étiquette. Seul le départ vers le serveur a échoué.\n- Il a fallu reconstruire les environnements à la main sur le serveur, puis relancer le déploiement.\n\nComportement attendu :\n- Les environnements du serveur sont remis à jour automatiquement quand le verrouillage change, ou au début de chaque suite de tests lancée depuis la factory.\n- À défaut, l'écart est détecté avant la suite de tests, avec un message clair et un moyen simple de reconstruire.\n- Le message du bouton grisé indique la vraie raison du blocage.\n\nRemarque : les scripts de reconstruction et de déploiement ne sont pas dans le projet lisible par l'agent. Le diagnostic vient uniquement des captures d'écran et reste à confirmer.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/897"
     }
    ]
   }
