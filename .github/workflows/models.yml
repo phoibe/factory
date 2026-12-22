@@ -1,8 +1,9 @@
-# Monthly: proposes the latest model versions of the catalog and the public prices as a pull request.
+# Daily (issue #900): proposes the latest model versions of the catalog and the public prices as a pull request, one at a
+# time on the same branch; nothing is pushed when the open one already holds the same files.
 name: Mise à jour des modèles
 on:
   schedule:
-    - cron: '23 6 1 * *'
+    - cron: '23 6 * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -27,7 +28,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet -- scripts/lib/models.mjs scripts/lib/prices.mjs; then echo "Modèles et tarifs déjà à jour"; exit 0; fi
-          branch="models-update-$(date +%Y-%m)"
+          branch="models-update"
+          if git fetch --depth=1 origin "$branch" 2>/dev/null && git diff --quiet FETCH_HEAD -- scripts/lib/models.mjs scripts/lib/prices.mjs; then
+            echo "La proposition ouverte contient déjà ces modèles et tarifs"; exit 0
+          fi
           {
             if ! git diff --quiet -- scripts/lib/models.mjs; then
               echo "Les versions des familles de modèles proposées dans les réglages ont changé :"
@@ -50,6 +54,6 @@ jobs:
           git commit -m "chore: update model catalog and prices"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -c "http.https://github.com/.extraheader=$auth" push -f origin "$branch"
-          gh pr create --title "Mise à jour mensuelle des modèles" --body-file "$RUNNER_TEMP/pr-body.md" --head "$branch" \
+          gh pr create --title "Mise à jour des modèles" --body-file "$RUNNER_TEMP/pr-body.md" --head "$branch" \
             || gh pr edit "$branch" --body-file "$RUNNER_TEMP/pr-body.md" \
             || echo "::warning::Activez « Allow GitHub Actions to create and approve pull requests » dans Settings → Actions → General."

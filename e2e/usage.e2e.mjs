@@ -89,7 +89,8 @@ test('la page montre type de tâche, moteur et effort, tâches, total en dollars
     const types = await page.locator('#usage tbody tr:not([hidden]) th').evaluateAll((n) => n.map((x) => x.innerText.trim()));
     assert.deepEqual(types, ['Réfléchir', 'Exécuter', 'Total'], 'the order of the settings');
     assert.deepEqual(await cells(page, 'Total'), ['Total', '', '9', '22 $\n1,8 M de tokens', '']);
-    await page.getByText('Équivalent au tarif public de Claude du 3 nov. 2026. Ce n\'est pas une facture.', { exact: true }).waitFor();
+    // Any date: the daily model update (issue #900) moves it when a price changes.
+    await page.getByText(/^Équivalent au tarif public de Claude du \d{1,2} \S+ \d{4}\. Ce n'est pas une facture\.$/).waitFor();
   });
 });
 
@@ -334,17 +335,17 @@ test('une page sans mesure dit Aucune mesure pour l\'instant', async () => {
 });
 
 test('un moteur sans tarif affiche tarif inconnu', async () => {
-  const unpriced = run(1, 'small', [['plan', 'plan', 'claude-opus-5-6', 'high', { output: 2_000_000 }]]);
+  const unpriced = run(1, 'small', [['plan', 'plan', 'claude-opus-9-9', 'high', { output: 2_000_000 }]]);
   await withPanel({ usage: { 'o/r': months([recent, unpriced]) } }, async ({ page, url }) => {
     await openUsage(page, url);
     // Under « Réfléchir », after the priced Fable row: an unpriced row sorts last in its type.
-    assert.deepEqual((await cells(page, 'Opus 5.6')).slice(1, 4), ['Opus 5.6 · élevé', '1', 'tarif inconnu\n2 M de tokens']);
+    assert.deepEqual((await cells(page, 'Opus 9.9')).slice(1, 4), ['Opus 9.9 · élevé', '1', 'tarif inconnu\n2 M de tokens']);
     assert.equal((await cells(page, 'Total'))[3].split('\n')[0], 'tarif inconnu');
     // In the Total column too, the phrase is small and grey like « trop peu de mesures » (DESIGN.md).
     const look = await page.evaluate(() => {
       const st = (n) => (n ? { size: getComputedStyle(n).fontSize, color: getComputedStyle(n).color, font: getComputedStyle(n).fontFamily } : null);
       const rows = [...document.querySelectorAll('#usage tbody tr')];
-      const plan = rows.find((r) => r.textContent.includes('Opus 5.6'));
+      const plan = rows.find((r) => r.textContent.includes('Opus 9.9'));
       const total = rows.find((r) => r.classList.contains('usage-total'));
       const phrase = (row) => [...row.querySelectorAll('td.fig .usage-word')].find((w) => w.textContent === 'tarif inconnu');
       const average = [...document.querySelectorAll('#usage td.fig .usage-word')].find((w) => w.textContent === 'trop peu de mesures');
