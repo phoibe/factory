@@ -3,7 +3,7 @@
  "title": "Parfois, de nouveaux modèles sortent. Par exemple, Anthropic vient…",
  "state": "open",
  "created": "2026-12-22T10:08:38Z",
- "updated": "2026-12-22T10:08:38Z",
+ "updated": "2026-12-22T10:10:09Z",
  "messages": [
   {
    "who": "me",
@@ -15,6 +15,26 @@
    "who": "agent",
    "text": "Oui, c'est déjà prévu et automatisé. Aujourd'hui, la liste affiche Opus 5.5 et Sonnet 5.5 (avec Fable 5.2 et Haiku 5.5).\n\nUne mise à jour automatique tourne le 1er de chaque mois, tôt le matin. Elle lit dans la documentation d'Anthropic les versions les plus récentes de chaque famille de modèles. Elle met à jour la liste, puis les tarifs affichés. Elle ajoute les familles nouvelles et passe les existantes à la version supérieure. Elle ne supprime jamais un modèle et ne revient jamais à une version plus ancienne. Si le site d'Anthropic est injoignable, elle laisse la liste telle quelle.\n\nPour Opus 5.6 et Sonnet 5.6, la liste ne bougera donc que lors du prochain passage mensuel, le 1er janvier. Je n'ai pas vu de moyen de la mettre à jour avant dans l'outil. Une exécution à la main de cette mise à jour est peut-être possible depuis GitHub, mais je n'ai pas pu le vérifier.\n\nCertitude : c'est lu dans le code, et le principe (ajout, montée de version, pas de retour en arrière) est couvert par des tests. Je n'ai pas vérifié que la documentation d'Anthropic affiche déjà les versions 5.6 sous la forme que l'outil sait lire.\n\nSi vous voulez que la liste se mette à jour plus vite, par exemple chaque semaine ou avec un bouton dans les réglages, je peux vous proposer une fiche.",
    "at": "2026-12-22T10:08:38Z"
+  },
+  {
+   "who": "me",
+   "text": "Je veux qu'on la mette à jour immédiatement, puis une fois par jour au lieu d'une fois par mois.",
+   "images": [],
+   "at": "2026-12-22T10:10:09Z"
+  },
+  {
+   "who": "agent",
+   "text": "Je propose une fiche qui couvre les deux demandes : une mise à jour immédiate, puis une exécution quotidienne.\n\nJe n'ai pas pu agir moi-même : je peux seulement lire le projet, et c'est votre clic qui crée la demande.\n\n⚠️ Une mise à jour quotidienne sera sans danger, car l'outil ne supprime jamais de modèle et ne revient jamais en arrière. Si la documentation d'Anthropic n'affiche pas encore les versions 5.6 sous une forme lisible, la liste ne changera pas tant que ce n'est pas le cas.\n\nRelisez la carte ci-dessous et cliquez dessus si elle vous convient. Dites-moi ce qu'il faut changer sinon.",
+   "at": "2026-12-22T10:10:09Z",
+   "proposals": [
+    {
+     "id": "d5e90a59-0",
+     "kind": "feature",
+     "title": "Mettre à jour la liste des modèles tout de suite, puis chaque jour",
+     "body": "Demande du propriétaire : « Je veux qu'on la mette à jour immédiatement, puis une fois par jour au lieu d'une fois par mois. »\n\nContexte : Anthropic vient de publier Opus 5.6 et Sonnet 5.6. La liste affiche aujourd'hui Opus 5.5, Sonnet 5.5, Fable 5.2 et Haiku 5.5.\n\nExistant : une mise à jour automatique tourne le 1er de chaque mois, tôt le matin. Elle lit dans la documentation d'Anthropic les versions les plus récentes de chaque famille, met à jour la liste puis les tarifs affichés. Elle ajoute les familles nouvelles et monte les existantes de version. Elle ne supprime jamais un modèle et ne revient jamais à une version plus ancienne. Si le site est injoignable, elle laisse la liste telle quelle.\n\nAttendu :\n1. Lancer la mise à jour maintenant, sans attendre le 1er janvier, pour que Opus 5.6 et Sonnet 5.6 apparaissent dans la liste. Vérifier que la documentation d'Anthropic affiche bien ces versions sous une forme que l'outil sait lire, et corriger la lecture si ce n'est pas le cas.\n2. Passer la fréquence de la mise à jour automatique d'une fois par mois à une fois par jour.\n3. Garder les garde-fous actuels (jamais de suppression, jamais de retour en arrière, liste inchangée si le site est injoignable).\n4. Ne rien changer ni publier lorsqu'il n'y a aucune nouveauté, pour éviter un bruit quotidien.",
+     "state": "pending"
+    }
+   ]
   }
  ]
 }
