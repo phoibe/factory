@@ -32,7 +32,8 @@
      "kind": "feature",
      "title": "Mettre à jour la liste des modèles tout de suite, puis chaque jour",
      "body": "Demande du propriétaire : « Je veux qu'on la mette à jour immédiatement, puis une fois par jour au lieu d'une fois par mois. »\n\nContexte : Anthropic vient de publier Opus 5.6 et Sonnet 5.6. La liste affiche aujourd'hui Opus 5.5, Sonnet 5.5, Fable 5.2 et Haiku 5.5.\n\nExistant : une mise à jour automatique tourne le 1er de chaque mois, tôt le matin. Elle lit dans la documentation d'Anthropic les versions les plus récentes de chaque famille, met à jour la liste puis les tarifs affichés. Elle ajoute les familles nouvelles et monte les existantes de version. Elle ne supprime jamais un modèle et ne revient jamais à une version plus ancienne. Si le site est injoignable, elle laisse la liste telle quelle.\n\nAttendu :\n1. Lancer la mise à jour maintenant, sans attendre le 1er janvier, pour que Opus 5.6 et Sonnet 5.6 apparaissent dans la liste. Vérifier que la documentation d'Anthropic affiche bien ces versions sous une forme que l'outil sait lire, et corriger la lecture si ce n'est pas le cas.\n2. Passer la fréquence de la mise à jour automatique d'une fois par mois à une fois par jour.\n3. Garder les garde-fous actuels (jamais de suppression, jamais de retour en arrière, liste inchangée si le site est injoignable).\n4. Ne rien changer ni publier lorsqu'il n'y a aucune nouveauté, pour éviter un bruit quotidien.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/900"
     }
    ]
   }
