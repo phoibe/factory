@@ -39,7 +39,7 @@ En dessous, une ligne d'explication : l'agent qui pilote chaque lancement tourne
 ### Règles et cas limites
 - Un seul réglage pour toute la factory : pas de choix des modèles projet par projet.
 - On choisit une famille, pas une version : c'est toujours sa dernière version qui sert (Opus 6 le jour où il sort, sans rien faire).
-- Quand une famille nouvelle apparaît, la mise à jour mensuelle de la factory la repère et l'ajoute à la liste.
+- Quand une famille nouvelle apparaît, la mise à jour quotidienne de la factory la repère et l'ajoute à la liste.
 - Tant que vous n'avez rien enregistré, ce sont les valeurs par défaut qui servent (Fable / Opus / Fable / Sonnet).
 - Si une famille choisie disparaît un jour de la liste, la factory reprend la valeur par défaut du rôle.
 

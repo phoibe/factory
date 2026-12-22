@@ -2,13 +2,13 @@
 // « Réglages généraux » of the panel and saved in settings.json on the factory-runners branch. Pure, shared by the
 // relay (which hands the result to each run) and the panel. See docs/adr/0012.
 
-// The families offered, each with its version of the moment. Rewritten by the monthly update (scripts/models.mjs):
+// The families offered, each with its version of the moment. Rewritten by the daily update (scripts/models.mjs):
 // keep the markers and one family per line.
 // catalog:start
 export const MODEL_FAMILIES = [
   { id: 'fable', name: 'Fable', version: '5.2' },
-  { id: 'opus', name: 'Opus', version: '5.5' },
-  { id: 'sonnet', name: 'Sonnet', version: '5.5' },
+  { id: 'opus', name: 'Opus', version: '5.6' },
+  { id: 'sonnet', name: 'Sonnet', version: '5.6' },
   { id: 'haiku', name: 'Haiku', version: '5.5' },
 ];
 // catalog:end
@@ -60,7 +60,7 @@ export function payloadModels(raw, families = MODEL_FAMILIES) {
   return { think, execute, plan: think, review: think, audit: think, code: execute, simple: execute };
 }
 
-// The monthly catalog update (scripts/models.mjs). Pure: text in, text out.
+// The daily catalog update (scripts/models.mjs). Pure: text in, text out.
 const versionParts = (v) => String(v).split('.').map(Number);
 // > 0 when version a is newer than b ("6" > "5.5" > "5.2" > "4.8"; no minor reads as 0).
 export function compareVersions(a, b) {
@@ -77,11 +77,14 @@ export function compareVersions(a, b) {
 // that share the prefix (claude-code-2, claude-instant-1...).
 const NOT_FAMILIES = new Set(['code', 'instant', 'agent', 'sdk', 'api', 'app', 'desktop', 'ai', 'cli', 'docs']);
 const KNOWN = new Set(MODEL_FAMILIES.map((f) => f.id));
+// A family the documentation marks « (Verification required) » is offered only to verified organisations (issue #900):
+// the factory's agents cannot run it, so it is never read.
 export function parseModelIds(text) {
   const latest = new Map();
+  const restricted = new Set([...String(text).matchAll(/Claude ([A-Z][a-z]+) [\d.]+ \(Verification required\)/g)].map((m) => m[1].toLowerCase()));
   for (const m of String(text).matchAll(/(?<![A-Za-z0-9])claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?(-\d{8})?/g)) {
     const [, id, major, minor, date] = m;
-    if (NOT_FAMILIES.has(id)) continue;
+    if (NOT_FAMILIES.has(id) || restricted.has(id)) continue;
     // A family we do not know yet is only believed from a minor version or a date (claude-max-5 is not a model).
     if (!KNOWN.has(id) && minor === undefined && !date) continue;
     const version = minor === undefined ? major : `${major}.${minor}`;

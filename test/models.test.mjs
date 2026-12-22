@@ -17,6 +17,12 @@ test('model ids that are not model families are ignored', () => {
   assert.deepEqual(parseModelIds(text), [{ id: 'opus', version: '5.5' }]);
 });
 
+// Issue #900: a family offered only to verified organisations cannot run the factory's agents: it is never added.
+test('a family whose documentation says « Verification required » is not read', () => {
+  const text = '<a>Claude Mythos 5.1 (Verification required)</a> claude-mythos-5-2 claude-opus-5-6 claude-sonnet-5-6';
+  assert.deepEqual(parseModelIds(text), [{ id: 'opus', version: '5.6' }, { id: 'sonnet', version: '5.6' }]);
+});
+
 // Issue #788: two roles replace the five of #544/#570.
 test('two roles, Réfléchir then Exécuter, with their defaults', () => {
   assert.deepEqual(MODEL_ROLES.map((r) => r.id), ['think', 'execute']);
