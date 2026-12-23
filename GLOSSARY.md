@@ -173,7 +173,7 @@ Le geste, lancé à la main, qui recrée d'après la copie des réglages ce qui 
 _À éviter_ : restauration, restore
 
 **Documents du projet** :
-Le glossaire et le registre des décisions d'un projet. L'agent les tient à jour pendant les questions ; un projet qui n'en a pas encore les reçoit une fois, reconstitués à partir de sa fiche produit, de son design, de ses features livrées et des échanges passés, au prochain passage de l'agent. Ils arrivent toujours dans une petite mise à jour de documents que la factory valide seule.
+Le glossaire et le registre des décisions d'un projet. L'agent les tient à jour pendant les questions ; un projet qui n'en a pas encore les reçoit une fois, reconstitués à partir de sa fiche produit, de son design, de ses features livrées et des échanges passés, au prochain passage de l'agent. Ils arrivent toujours dans une petite mise à jour de documents que la factory valide seule, après les contrôles allégés d'une modification texte seulement.
 _À éviter_ : documentation, docs
 
 **Refus noté** :
@@ -227,6 +227,10 @@ _À éviter_ : run, job, tour de contrôles
 **Contrôles rapides** :
 La commande d'un projet qui vérifie chaque modification, à la place des types, du style, des tests et de la construction ; sans elle, les scripts npm habituels. Ils ne passent qu'une fois par modification et par version du code : ni après la fusion, ni quand seule une mise à jour de la factory arrive sur une modification déjà verte.
 _À éviter_ : CI, pipeline, smoke tests
+
+**Modification texte seulement** :
+Une modification qui ne change que des documents rédigés (consignes, fiches, specs, décisions, journal des changements) et leurs images. Sur un projet « sur accord », sa carte ne passe que les tests, avec la ligne « Contrôles allégés : seulement du texte a changé » ; la suite complète reste obligatoire avant la mise en production. Les mots affichés à l'écran et le réglage de la factory du projet n'en font jamais partie, et dans le doute tous les contrôles tournent.
+_À éviter_ : modif de doc, changement cosmétique, contrôles partiels
 
 **Suite complète** :
 La commande d'un projet qui vérifie tout, sur la version exacte de `main` : avant une mise en production sur accord, ou au bouton « Lancer » du panneau. Rouge, elle ouvre seule une demande urgente « Réparer la suite complète », traitée comme un bug. Sans commande, ce sont tous les contrôles, accessibilité et parcours compris.
