@@ -549,7 +549,7 @@ function placeMenu() {
 }
 placeMenu();
 phoneMq.addEventListener('change', placeMenu);
-// Tapping outside, Escape or an action closes « Plus ».
+// Tapping outside, Escape or an action closes « Plus »; Escape inside it gives the focus back to « Plus » (review #924).
 const closeMore = () => { $('more').open = false; };
 // Review #865: opened, « Plus » ends inside the screen (it scrolls inside), its last line never cut by the edge.
 $('more').addEventListener('toggle', () => {
@@ -559,7 +559,7 @@ $('more').addEventListener('toggle', () => {
   menu.scrollIntoView({ block: 'nearest' });
 });
 document.addEventListener('click', (e) => { if (!$('more').contains(e.target) || e.target.closest('#more-menu a, #more-menu button')) closeMore(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMore(); });
+document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; const inside = $('more-menu').contains(document.activeElement); closeMore(); if (inside) $('more').querySelector('summary').focus(); });
 
 onReset(() => {
   for (const m of [gap.at, gap.busy, gap.again, gap.views]) m.clear();

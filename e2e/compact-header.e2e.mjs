@@ -73,3 +73,17 @@ test('sur téléphone, sans « Mise en production », le nom et « Plus » sont 
     assert.ok(Math.abs(await mid('#project-switch') - await mid('#more > summary')) < 12);
   });
 });
+
+test('au clavier, Échap dans « Plus » referme le menu et rend la main au bouton « Plus »', async () => {
+  await withPanel(desktop, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('#more > summary').waitFor();
+    await page.locator('#more > summary').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#more').open);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#more').open);
+    assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('#more > summary')), true);
+  });
+});
