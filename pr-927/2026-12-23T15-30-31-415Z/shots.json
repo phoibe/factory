@@ -1,0 +1,28 @@
+{
+  "files": [
+    "projet--desktop--sombre.png",
+    "projet--desktop.png",
+    "projet--mobile--sombre.png",
+    "projet--mobile.png",
+    "projet-plus--desktop--sombre.png",
+    "projet-plus--desktop.png",
+    "projet-plus--mobile--sombre.png",
+    "projet-plus--mobile.png",
+    "projet-sur-accord--desktop--sombre.png",
+    "projet-sur-accord--desktop.png",
+    "projet-sur-accord--mobile--sombre.png",
+    "projet-sur-accord--mobile.png"
+  ],
+  "unchanged": [],
+  "framed": [
+    "projet--desktop--sombre.png",
+    "projet--desktop.png",
+    "projet--mobile--sombre.png",
+    "projet--mobile.png",
+    "projet-sur-accord--desktop--sombre.png",
+    "projet-sur-accord--desktop.png",
+    "projet-sur-accord--mobile--sombre.png",
+    "projet-sur-accord--mobile.png"
+  ],
+  "also": "Agent, Paramètres même en-tête"
+}
