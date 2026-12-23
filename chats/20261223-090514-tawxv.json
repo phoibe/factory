@@ -50,7 +50,8 @@
      "kind": "feature",
      "title": "Alerte de nuit sur les bibliothèques vulnérables",
      "body": "Demande du propriétaire : améliorer la sécurité des logiciels développés dans la factory sans ralentir les livraisons.\nConstat : aucune veille sur les bibliothèques vulnérables n'a été trouvée pour les projets.\nAttendu : une vérification planifiée la nuit, hors du chemin des livraisons. Elle n'ouvre une demande que si la faille est grave, pour ne pas noyer le propriétaire. Elle ne doit bloquer aucune carte en cours.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/904"
     },
     {
      "id": "b305125c-1",
