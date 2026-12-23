@@ -93,6 +93,8 @@ export const SCREENS = [
     await page.locator('.ticket[data-number="3"] .eta.stuck', { hasText: 'Bloquée depuis' }).waitFor();
     await page.locator('.ticket[data-number="4"] .eta', { hasText: 'Plus long que prévu' }).waitFor();
     await page.locator('.ticket[data-number="4"] .step-name', { hasText: 'relecture' }).waitFor();
+    await page.locator('#traversal-detail > summary').click();
+    await page.locator('#traversal-stages li', { hasText: "File d'attente" }).waitFor();
   } },
   { name: 'Suivi d\'un projet au nom ordinaire', files: ['screen-header.mjs'], project: NAMED, open: async (page, url) => {
     await home(page, url);
@@ -190,7 +192,8 @@ async function sweep({ login = false, screens }) {
   const options = login ? { token: false } : {
     issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES, 'status.json': STATUS }, usage: USAGE,
     chatServer: { answer: 'Bien reçu.' }, actions: ACTIONS, device: { hasTouch: true, isMobile: true }, stuck: STUCK,
-    traversal: { entries: [{ issue: 1, mergedAt: '2026-12-01T10:00:00Z', minutes: 754 }] }, // issue #801: the longest line, « 12 h 34 »
+    // Issue #801: the longest line, « 12 h 34 »; issue #903: its « Détail », opened on the board, with the longest stage name.
+    traversal: { entries: [{ issue: 1, mergedAt: '2026-12-01T10:00:00Z', minutes: 754, stages: { queue: 600, build: 100, checks: 44, merge: 10 } }] },
   };
   await withPanel({ ...options, viewport: { width: WIDTHS[0], height: 800 } }, async ({ page, url, chatKey }) => {
     const keyAsUsual = { ...chatKey };

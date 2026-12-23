@@ -156,6 +156,18 @@ _À éviter_ : sous-revue, relecture finale (celle d'avant chaque PR)
 L'arrivée dans un projet de la nouvelle version de ce que la factory y installe elle-même : les consignes de l'agent, les skills et les réglages de l'agent. Sur un projet « sur accord », elle arrive sur la version principale puis est ramenée dans la préproduction.
 _À éviter_ : synchro, synchronisation, nouvelle version (qui désigne aussi celle du tableau de bord)
 
+**Copie des réglages** :
+La copie, faite chaque semaine, de ce qui fait marcher la factory sur un projet sans être dans son code : étiquettes, variables, règles de publication du tableau de bord et réglages généraux. Les secrets n'y figurent que par leur nom et l'endroit où les recréer, jamais par leur valeur ; les routines Claude, par la façon de les recréer à la main. Chaque projet garde la sienne chez lui, à part de son code.
+_À éviter_ : sauvegarde, backup, export
+
+**Vérification de reconstruction** :
+Le contrôle du début de chaque mois qui s'assure que chaque copie des réglages est récente, complète et suffit pour tout reconstruire. Il n'écrit rien dans les projets et ne prévient le propriétaire que s'il manque quelque chose.
+_À éviter_ : test de restauration, audit des sauvegardes
+
+**Reconstruction** :
+Le geste, lancé à la main, qui recrée d'après la copie des réglages ce qui a disparu d'un projet. Il ajoute seulement ce qui manque, ne remplace jamais une valeur existante et ne touche jamais aux secrets.
+_À éviter_ : restauration, restore
+
 **Documents du projet** :
 Le glossaire et le registre des décisions d'un projet. L'agent les tient à jour pendant les questions ; un projet qui n'en a pas encore les reçoit une fois, reconstitués à partir de sa fiche produit, de son design, de ses features livrées et des échanges passés, au prochain passage de l'agent. Ils arrivent toujours dans une petite mise à jour de documents que la factory valide seule.
 _À éviter_ : documentation, docs
@@ -421,7 +433,7 @@ Le petit nombre sombre qui dit combien de réponses de l'agent le propriétaire 
 _À éviter_ : compteur de non lus, notification, pastille de message
 
 **Traversée** :
-Le trajet d'une demande depuis le moment où elle est prête à être construite jusqu'à la fusion de sa modification, sans le temps où sa carte attendait le propriétaire (captures à valider, recette) ; l'attente de la machine compte. Le tableau de bord affiche, par projet, la durée moyenne des traversées des 20 dernières demandes livrées, avec l'objectif de moins de 30 minutes.
+Le trajet d'une demande depuis le moment où elle est prête à être construite jusqu'à la fusion de sa modification, sans le temps où sa carte attendait le propriétaire (captures à valider, recette) ; l'attente de la machine compte. Le tableau de bord affiche, par projet, la durée moyenne des traversées des 20 dernières demandes livrées, avec l'objectif de moins de 30 minutes, et sous elle un « Détail » replié : la moyenne de chacune de ses quatre étapes (File d'attente, Construction avec la relecture, Contrôles avec l'attente de la machine, Fusion depuis « tout est vert »), la plus longue en premier.
 _À éviter_ : chrono, délai de livraison, lead time, temps de cycle
 
 **Bandeau de nouvelle version** :
