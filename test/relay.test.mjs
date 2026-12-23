@@ -2638,6 +2638,54 @@ test('a red deploy ends the release as failed and opens one urgent request; a gr
   assert.ok(!ok.gh.calls.some((c) => c[0] === 'add' && c.includes(L.awaitingProd)), 'a green deploy puts nothing back');
 });
 
+// Issue #906: the dry run of the deployment failed: nothing went live, the changes wait again, and its own urgent
+// request repairs it. Any other value from the deploy job (old run, skipped step, junk) keeps the deploy failure path.
+test('a failed dry run of the deployment ends the release as failed and opens its own urgent repair', async () => {
+  const { gh } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
+  const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh', deployCheck: './deploy.sh --dry-run' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+  await r.deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', result: 'failure', check: 'failure' });
+  const created = gh.calls.filter((c) => c[0] === 'createIssue');
+  assert.equal(created.length, 1);
+  assert.equal(created[0][1], "Réparer l'essai du déploiement");
+  assert.ok(created[0][3].includes(L.urgent) && created[0][3].includes(L.bug));
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 60 && c[2] === L.noPick), 'the urgent request is started');
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 11 && c.includes(L.awaitingProd)), 'the change waits again');
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+  const said = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n');
+  assert.match(said, /L'essai du déploiement a échoué : rien n'a été mis en ligne\./);
+  assert.ok(!gh.calls.some((c) => c[0] === 'dispatch'), 'no live check');
+});
+
+test('a deploy failure whose dry run did not fail keeps the deploy repair', async () => {
+  for (const check of [undefined, '', 'success', 'skipped', 'FAILURE', 'failure; x']) {
+    const { gh } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+    gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
+    const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+    await r.deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', result: 'failure', check });
+    assert.equal(gh.calls.find((c) => c[0] === 'createIssue')[1], 'Réparer le déploiement', String(check));
+  }
+});
+
+test('a cancelled deploy stays cancelled whatever the dry run said', async () => {
+  const { gh } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
+  const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh', deployCheck: './c' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+  await r.deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', result: 'cancelled', check: 'failure' });
+  assert.ok(!gh.calls.some((c) => c[0] === 'createIssue'));
+});
+
+test('a release of a project with a dry run says the deployment is tried first, publishing nothing', async () => {
+  for (const [commands, tried] of [[{ deploy: './deploy.sh', deployCheck: './deploy.sh --dry-run' }, true], [{ deploy: './deploy.sh' }, false]]) {
+    const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+    const { gh } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+    const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+    await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+    const said = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n');
+    assert.equal(said.includes("Elle est d'abord essayée sans rien publier."), tried);
+  }
+});
+
 test('a deploy report replayed after a rate limit and ending green leaves no change waiting (issue #897)', async () => {
   const { gh } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
   let limited = true;

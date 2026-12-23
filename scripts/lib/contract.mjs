@@ -5,9 +5,11 @@ import { trustedCard } from './trust.mjs';
 
 export const CONTRACT_TITLE = 'Se conformer au contrat de la factory';
 // Its revision (issue #859): a project brought to an earlier one gets one new card for the rules that came after.
-export const CONTRACT_MARKER = '<!-- factory-contract-2 -->';
-// The card of the earlier revision: one still open is finished before the new one opens (issue #859).
-export const EARLIER_MARKER = '<!-- factory-contract -->';
+// Revision 3 (issue #906): the dry run of a deployment. The relay keeps the card's number in the state CONTRACT_STATE.
+export const CONTRACT_MARKER = '<!-- factory-contract-3 -->';
+export const CONTRACT_STATE = 'contract-3';
+// The cards of the earlier revisions: one still open is finished before the new one opens (issue #859).
+export const EARLIER_MARKERS = ['<!-- factory-contract-2 -->', '<!-- factory-contract -->'];
 export const CONTRACT_PAYLOAD = '{"contractCard":true}';
 // A card the factory opened already decided: it starts alone, without questions (agent/stages/grilling.md).
 export const DECIDED_MARKER = '<!-- factory-decided -->';

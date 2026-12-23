@@ -692,6 +692,9 @@ jobs:
     timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksJobMinutes || '70') }}
     permissions:
       contents: read
+    # Issue #906: the dry run's outcome, written by GitHub (never by the project's code); only « failure » counts.
+    outputs:
+      check: ${{ steps.check.outcome }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -720,6 +723,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/contents/factory.config.json" --jq .content | base64 -d > "$RUNNER_TEMP/factory.config.json"
           node .factory-src/scripts/deploy-version.mjs --command "$RUNNER_TEMP/factory.config.json" > "$RUNNER_TEMP/deploy.sh"
+          node .factory-src/scripts/deploy-version.mjs --command "$RUNNER_TEMP/factory.config.json" --check > "$RUNNER_TEMP/deploy-check.sh"
       # Issue #859: FACTORY_TESTED_SHA only when the full suite is green on this exact, unmodified checkout; the log
       # says whether the tests are replayed, and why.
       - id: shortcut
@@ -728,6 +732,18 @@ jobs:
         env:
           DEPLOY: ${{ needs.decide.outputs.deploy || needs.suite-report.outputs.deploy }}
         run: node ../.factory-src/scripts/deploy-version.mjs --shortcut
+      # Issue #906: the project's dry run (« Tester le déploiement »), publishing nothing, on the same runner just before
+      # the real command, which only starts once it passed. None declared: nothing runs, the deploy goes on as before.
+      - id: check
+        name: Deploy dry run
+        working-directory: project
+        shell: bash
+        timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
+        env:
+          FACTORY_VERSION: ${{ steps.what.outputs.version }}
+          FACTORY_TESTED_SHA: ${{ steps.shortcut.outputs.tested }}
+        run: |
+          if [ -s "$RUNNER_TEMP/deploy-check.sh" ]; then bash "$RUNNER_TEMP/deploy-check.sh" "$FACTORY_VERSION"; else echo "Pas d'essai du déploiement déclaré."; fi
       - name: Deploy
         working-directory: project
         timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
@@ -758,9 +774,10 @@ jobs:
         with:
           node-version: 22
       - id: report
-        run: node .factory-src/scripts/relay.mjs deploy-report --result "$RESULT"
+        run: node .factory-src/scripts/relay.mjs deploy-report --result "$RESULT" --check "$CHECK"
         env:
           RESULT: ${{ needs.deploy.result }}
+          CHECK: ${{ needs.deploy.outputs.check }}
           DEPLOY: ${{ needs.decide.outputs.deploy || needs.suite-report.outputs.deploy }}
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}

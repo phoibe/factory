@@ -17,11 +17,12 @@
     "sensitive": { "type": "boolean", "default": false, "description": "Projet sensible (argent, ordres, données personnelles, secrets) : mise en production sur accord imposée, suite complète verte sur la version exacte avant tout déploiement, règles de sensitive.md pour l'agent." },
     "commands": {
       "type": "object",
-      "description": "Commandes du projet : contrôles rapides (chaque PR, à la place de typecheck, lint, test et build), suite complète (avant une mise en production ou à la demande), déployer (reçoit le numéro de version en $1 et FACTORY_VERSION).",
+      "description": "Commandes du projet : contrôles rapides (chaque PR, à la place de typecheck, lint, test et build), suite complète (avant une mise en production ou à la demande), déployer (reçoit le numéro de version en $1 et FACTORY_VERSION), tester le déploiement (essai sans rien publier, juste avant déployer, mêmes $1 et FACTORY_VERSION).",
       "properties": {
         "quick": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" },
         "full": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" },
-        "deploy": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" }
+        "deploy": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" },
+        "deployCheck": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]*$" }
       },
       "additionalProperties": false
     },

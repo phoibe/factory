@@ -2,6 +2,7 @@
 // The deploy job of relay.yml (issue #790): what the project's « Déployer » command gets.
 //   node scripts/deploy-version.mjs                    DEPLOY env (decide's job output): writes version= and sha= to GITHUB_OUTPUT
 //   node scripts/deploy-version.mjs --command <file>   prints the project's deploy command from its rules (default branch)
+//   node scripts/deploy-version.mjs --command <file> --check   prints its dry run (`deployCheck`, issue #906), or nothing
 //   node scripts/deploy-version.mjs --shortcut         in the project's checkout, DEPLOY env: says in the log whether the
 //                                                      tests are replayed, and writes tested= to GITHUB_OUTPUT when not (#859)
 // The command is run by bash with the version as $1 and in FACTORY_VERSION. Both values are checked here: a version is
@@ -41,18 +42,19 @@ export function shortcut({ tested = null, untested = null, sha, head, dirty }) {
   return { skip: true, line: `Tests déjà verts sur cette version (${short}), non rejoués.` };
 }
 
-export function deployCommand(text) {
-  const catalog = JSON.parse(readFileSync(join(ROOT, 'packs/catalog.json'), 'utf8'));
-  return resolveConfig(parseRawConfig(text).raw, catalog).config.commands?.deploy || null;
-}
+const commands = (text) => resolveConfig(parseRawConfig(text).raw, JSON.parse(readFileSync(join(ROOT, 'packs/catalog.json'), 'utf8'))).config.commands;
+export const deployCommand = (text) => commands(text)?.deploy || null;
+// Issue #906: the dry run of the deployment, run just before it on the same runner; it publishes nothing.
+export const deployCheckCommand = (text) => commands(text)?.deployCheck || null;
 
 function main() {
   const args = process.argv.slice(2);
   const i = args.indexOf('--command');
   if (i >= 0) {
-    const cmd = deployCommand(readFileSync(args[i + 1], 'utf8'));
-    if (!cmd) { console.error('::error::Le projet n\'a pas de commande « Déployer ».'); process.exit(1); }
-    process.stdout.write(`${cmd}\n`);
+    const text = readFileSync(args[i + 1], 'utf8');
+    if (!deployCommand(text)) { console.error('::error::Le projet n\'a pas de commande « Déployer ».'); process.exit(1); }
+    const cmd = args.includes('--check') ? deployCheckCommand(text) : deployCommand(text);
+    if (cmd) process.stdout.write(`${cmd}\n`);
     return;
   }
   const target = deployTarget(process.env.DEPLOY);

@@ -6,7 +6,7 @@
 //   node scripts/relay.mjs docs-save --bundle <file> --branch <name>   (documents of a « Préparer » run: PAYLOAD env)
 //   node scripts/relay.mjs answer-save --dir <folder>                    (answer of a « Répondre » run: PAYLOAD env)
 //   node scripts/relay.mjs suite-report --sha <sha> --result success|failure [--transient true]
-//   node scripts/relay.mjs deploy-report --result success|failure          (the deploy job's end: DEPLOY env)
+//   node scripts/relay.mjs deploy-report --result success|failure [--check <dry run outcome>]  (the deploy job's end: DEPLOY env)
 import { appendFileSync, readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -215,7 +215,7 @@ async function main() {
     // The end of the project's « Déployer » command (issue #790), which got the version of a release.
     let deploy = {};
     try { deploy = JSON.parse(fromJobOutput(process.env.DEPLOY) || '{}') || {}; } catch { /* nothing to report */ }
-    await withLock(gh.queueLock, () => relay.deployReport({ release: deploy.release, version: deploy.version, sha: deploy.sha, result: arg('result'), runId: process.env.GITHUB_RUN_ID }));
+    await withLock(gh.queueLock, () => relay.deployReport({ release: deploy.release, version: deploy.version, sha: deploy.sha, result: arg('result'), check: arg('check'), runId: process.env.GITHUB_RUN_ID }));
   } else {
     throw new Error(`unknown command ${command}`);
   }

@@ -382,7 +382,8 @@ export function deliveryPart(ctx) {
       const untested = green ? null : suite?.state === 'fail' ? 'red' : suite?.state === 'pass' ? 'other-version' : 'none';
       ctx.outputs.deploy = JSON.stringify({ version, sha: head, ...(green ? { tested: head } : { untested }), release });
       const tests = shortcut({ tested: green ? head : null, untested, sha: head, head, dirty: false }).line;
-      if (issueNumber) await gh.comment(issueNumber, say(`Je lance votre commande de déploiement pour la version ${version}. ${tests} Je vous dis ici quand elle a fini.${tagged ? `\n\n${tagged}` : ''}`));
+      const tried = config.commands?.deployCheck ? " Elle est d'abord essayée sans rien publier." : '';
+      if (issueNumber) await gh.comment(issueNumber, say(`Je lance votre commande de déploiement pour la version ${version}.${tried} ${tests} Je vous dis ici quand elle a fini.${tagged ? `\n\n${tagged}` : ''}`));
       return;
     }
     const firstTime = created ? `\n\nLa branche « production » vient d'être créée : réglez votre hébergeur pour qu'il publie cette branche (et non plus « ${plainField(ref)} »), sinon chaque fusion part en ligne sans votre accord.` : '';
@@ -420,7 +421,7 @@ export function deliveryPart(ctx) {
   // The end of the project's « Déployer » command (deploy job of relay.yml), which got the version. Green: the release
   // goes on as any other (live check when it is on). Red: the release ends failed, nothing is rolled back (the project's
   // command and its emergency stop are the project's), and an urgent request fixes it.
-  async function deployReport({ release, version, sha = null, result, runId = null }) {
+  async function deployReport({ release, version, sha = null, result, check = null, runId = null }) {
     if (!release?.issue) return;
     const done = (what, write) => inPlace(ctx, `deploy of ${version}, ${what}`, write);
     const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
@@ -435,11 +436,16 @@ export function deliveryPart(ctx) {
       return;
     }
     if (result !== 'success') {
-      const body = [AGENT_MARKER, `La commande de déploiement du projet a échoué pour la version ${version}${link} (demande #${release.issue}).`, '', "Trouve pourquoi, corrige-le dans le projet, et vérifie que la commande de déploiement passe avant de rendre ta PR. Si elle a refusé parce que la machine n'était pas prête (dépendances installées en retard sur le fichier de verrouillage, par exemple), fais-la remettre la machine en état elle-même avant son contrôle, au lieu de compter sur une remise à jour à la main."].join('\n');
-      const bug = await gh.createIssue('Réparer le déploiement', body, [L.bug, L.urgent, L.kept]);
+      // Issue #906: the dry run (`deployCheck`) failed, so the real command never started. Only GitHub's exact outcome counts.
+      const dry = check === 'failure';
+      const what = dry ? "L'essai du déploiement (commande `deployCheck`, qui ne publie rien)" : 'La commande de déploiement du projet';
+      const body = [AGENT_MARKER, `${what} a échoué pour la version ${version}${link} (demande #${release.issue})${dry ? ' : rien n\'a été mis en ligne' : ''}.`, '', `Trouve pourquoi, corrige-le dans le projet, et vérifie que ${dry ? 'l\'essai du déploiement' : 'la commande de déploiement'} passe avant de rendre ta PR. Si elle a refusé parce que la machine n'était pas prête (dépendances installées en retard sur le fichier de verrouillage, par exemple), fais-la remettre la machine en état elle-même avant son contrôle, au lieu de compter sur une remise à jour à la main.`].join('\n');
+      const bug = await gh.createIssue(dry ? "Réparer l'essai du déploiement" : 'Réparer le déploiement', body, [L.bug, L.urgent, L.kept]);
       if (bug?.number) await done('repair started', () => startRedo(bug.number)); // no event of its own (review #865)
-      await again().then(() => done('ended', () => endRelease(release.issue, `La commande de déploiement a échoué pour la version ${version}${link}. La demande #${bug?.number} s'en occupe. ${retry}, une fois le déploiement réparé.`,
-        { state: 'failed', reason: 'La commande de déploiement du projet a échoué.', todo: 'Recliquez sur « Mise en production » avec un nouveau numéro, une fois le déploiement réparé.' })));
+      const reason = dry ? "L'essai du déploiement a échoué : rien n'a été mis en ligne." : 'La commande de déploiement du projet a échoué.';
+      const fixed = dry ? "l'essai du déploiement réparé" : 'le déploiement réparé';
+      await again().then(() => done('ended', () => endRelease(release.issue, `${dry ? `L'essai du déploiement a échoué pour la version ${version}${link} : rien n'a été mis en ligne.` : `La commande de déploiement a échoué pour la version ${version}${link}.`} La demande #${bug?.number} s'en occupe. ${retry}, une fois ${fixed}.`,
+        { state: 'failed', reason, todo: `Recliquez sur « Mise en production » avec un nouveau numéro, une fois ${fixed}.` })));
       return;
     }
     const checking = config.checks?.liveCheck === true && release.prs?.length
