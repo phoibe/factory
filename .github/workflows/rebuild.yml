@@ -1,0 +1,33 @@
+# Issue #905: « Reconstruction des réglages », by hand only (Actions → Run workflow). From the settings copy of the
+# factory and of every project the owner's key sees, it adds what has gone (labels, variables), never replaces a value
+# and never touches a secret; what is left to do by hand comes as one phone message (scripts/settings-copy.mjs).
+name: Reconstruction des réglages
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: factory-rebuild
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: node scripts/settings-copy.mjs rebuild
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_RUNNERS_TOKEN: ${{ secrets.FACTORY_RUNNERS_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          FACTORY_VARS: ${{ toJSON(vars) }}

@@ -43,6 +43,8 @@ dans l'ordre d'arrivée : un deuxième runner du code n'y gagnerait rien.
    - **Variables** : Read and write (noter dans chaque projet « serveur » ou « GitHub ») ;
    - **Actions** : Read and write (relancer sur GitHub les tâches coincées sur le serveur éteint) ;
    - **Contents** : Read-only (lire le réglage de chaque projet) ;
+   - **Issues** : Read and write (facultatif : seulement pour que la « Reconstruction des réglages » recrée les
+     étiquettes disparues d'un projet privé ; sans elle, ces étiquettes sont listées à refaire à la main) ;
    - « Metadata » est cochée d'office.
 5. **Generate token**, puis copiez la clé.
 
@@ -582,3 +584,13 @@ jobs:
     la machine, qui vit pendant les tests, ne reçoit aucune variable de jeton : le code testé n'en trouve aucun.
   - Ce qui ne teste rien : un workflow de mise en ligne, d'aperçu ou de remise à jour d'un environnement de dev reste
     tel quel : il n'attend pas.
+
+## Copie des réglages et reconstruction
+
+Chaque lundi, chaque projet range une copie de ses réglages (étiquettes, variables, noms des secrets, jamais leur
+valeur) sur sa propre branche `factory-settings`, jamais fusionnée. Le 1er du mois, la factory vérifie avec cette clé
+que chaque copie a moins de deux semaines et suffit pour tout reconstruire, et vous prévient sur le téléphone
+seulement s'il manque quelque chose. Si un réglage a disparu : onglet **Actions** de la factory, « Reconstruction des
+réglages », **Run workflow**. Elle ne fait qu'ajouter ce qui manque et vous envoie la liste de ce qui reste à refaire à
+la main (les secrets, les règles de publication du tableau de bord). La clé ne voit que les projets que vous lui avez
+donnés : un projet public qu'elle ne voit pas garde sa copie, mais n'est ni vérifié ni reconstruit par ce bouton.

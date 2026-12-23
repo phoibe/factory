@@ -1,0 +1,9 @@
+{"t":"2026-12-23T10:04:28.913Z","kind":"run","stage":"build","issue":905,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-23T10:07:32.107Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"plan","label":"Plan","id":"toolu_01TnnHCzpx7ir7FJkY8Ufp8e"}
+{"t":"2026-12-23T10:07:34.419Z","kind":"skill","name":"writing-plans","id":"toolu_01MTEunzfS75YK8pHZGUdyX6"}
+{"t":"2026-12-23T10:08:41.493Z","kind":"skill","name":"test-driven-development","id":"toolu_01JoNrLMScaz3okmTjeJh2aM"}
+{"t":"2026-12-23T10:11:29.766Z","kind":"test","cmd":"npm test -- test/settings-copy.test.mjs 2>&1 | tail -8","ok":true,"id":"toolu_01XXyyiYqmB3bDHBaVjyVmp2"}
+{"t":"2026-12-23T10:11:32.069Z","kind":"test","cmd":"node --test … 2>&1 | tail -8","ok":false,"id":"toolu_014uVqJBhR16SXETB2TmXVG5"}
+{"t":"2026-12-23T10:12:17.886Z","kind":"test","cmd":"node --test … 2>&1 | grep -E … | head -30","ok":true,"id":"toolu_01DATQ3ShY8xDAQM3M4nqhmh"}
+{"t":"2026-12-23T10:12:28.854Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\ns=…      for (const l of copy.labels) {\n        if (live.labels?.some((x) => x.name === l.name)) continue;\n        const done = await add(() => t.api.request('POST', `${base}","ok":true,"id":"toolu_018YFDuywWVBHvFa9Now4Cr9"}
+{"t":"2026-12-23T10:14:50.986Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nold=…\"   - **Contents** : Read-only (lire le réglage de chaque projet) ;\n\"\"\"\nnew=…   - **Issues** : Read and write (facultatif : seulement pour que la « Reconstruction des ré","ok":true,"id":"toolu_01UZ4mQjDrBSaPpBQx2HkCW6"}
