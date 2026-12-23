@@ -41,3 +41,10 @@
 - [ ] CHANGELOG entry (glossary/ADR already in #920: « Modification texte seulement »).
 - [ ] `npm test`, `npm run test:a11y`, `npm run test:e2e` with `set -o pipefail` on the final tree.
 - [ ] PR body: « Ajouts / retraits / effet sur la durée » from `node scripts/engine-size.mjs --base origin/main`, duration effect written; `<!-- factory-engine-grows -->` if a setting or mechanism is net added.
+
+## Final review follow-ups (done)
+
+- [x] `textOnly` ignores the factory's own files (the run journal every build commits) as long as one text file changed.
+- [x] `mergeDocsPr(n, { green: sha })` merges only the head its green checks saw.
+- [x] The stuck detector (`cardsOf`) skips docs PRs; `unstickConflicts` leaves a conflicting docs PR with a comment, no agent.
+- [x] A failed docs merge removes `factory:checks`; a rate limit or outage is rethrown and replayed.
