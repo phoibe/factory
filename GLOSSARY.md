@@ -224,6 +224,10 @@ _À éviter_ : mise aux normes, migration, alignement
 Le réglage d'un projet qui touche à l'argent, aux commandes, à des données personnelles ou à des secrets. Il impose la mise en production sur accord, la suite complète verte sur la version exacte avant toute mise en ligne, et la vérification de portée, la revue de sécurité et les tours de relecture pour chaque changement qui touche à l'argent, aux ordres ou aux secrets.
 _À éviter_ : projet critique, projet de bourse, mode sécurisé
 
+**Recherche de secrets** :
+Le contrôle de la factory qui regarde, dans les lignes qu'une modification ajoute, si une clé, un mot de passe ou un jeton y a été laissé, sur tous les projets. Un secret trouvé bloque la modification : le message donne le fichier et la ligne, jamais le secret lui-même. Une fausse alerte (un faux secret d'exemple) peut être marquée « pas un secret » par l'agent, avec sa raison dans le résumé. L'analyse complète des projets sensibles reste en plus.
+_À éviter_ : scan, détection de fuites, gitleaks
+
 **Réservation de la machine** :
 Le fait, pour un passage de contrôles qui tourne sur le serveur de dev, de garder ce serveur pour lui seul du début à la fin ; un seul passage la tient à la fois, tous projets confondus. Sur les machines GitHub, rien n'est réservé.
 _À éviter_ : verrou, lock, sémaphore
