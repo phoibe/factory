@@ -7,11 +7,11 @@ import { withPanel, issue } from './fixture.mjs';
 const SHEET = readFileSync(new URL('../STACK.md', import.meta.url), 'utf8');
 const withSheet = { files: { 'STACK.md': SHEET }, fileDates: { 'STACK.md': '2026-11-06T15:00:00Z' } };
 
-test('le bouton « Stack technique » est en haut, juste après « Review générale » et « Amélioration UI »', async () => {
+test('le bouton « Stack technique » est dans « Plus », juste après « Review générale » et « Amélioration UI »', async () => {
   await withPanel(withSheet, async ({ page, url }) => {
     await page.goto(url);
-    const button = page.getByRole('button', { name: 'Stack technique' });
-    await button.waitFor();
+    const button = page.locator('#more-menu #stack-open');
+    await button.waitFor({ state: 'attached' });
     assert.equal(await page.locator('#general-review + #ui-polish + #stack-open').count(), 1);
   });
 });
@@ -30,6 +30,7 @@ test('sur téléphone, le bouton « Stack technique » est dans « Plus »', asy
 test('un clic ouvre la fiche tout de suite, « Fermer » la referme et je retrouve le suivi', async () => {
   await withPanel({ ...withSheet, issues: [issue(1, 'Partager une recette', ['factory:feature', 'factory:spec-review'])] }, async ({ page, url }) => {
     await page.goto(url);
+    await page.locator('#more > summary').click();
     await page.getByRole('button', { name: 'Stack technique' }).click();
     await page.waitForSelector('#stack[open] #stack-body h3');
     await page.getByRole('button', { name: 'Fermer' }).click();
@@ -41,6 +42,7 @@ test('un clic ouvre la fiche tout de suite, « Fermer » la referme et je retrou
 test('la fiche de la factory montre ses parties dans l\'ordre, avec « Mise à jour le … » en haut', async () => {
   await withPanel(withSheet, async ({ page, url }) => {
     await page.goto(url);
+    await page.locator('#more > summary').click();
     await page.getByRole('button', { name: 'Stack technique' }).click();
     await page.waitForSelector('#stack[open] #stack-body h3');
     assert.equal(await page.locator('#stack-date').textContent(), 'Mise à jour le 6 novembre 2026');
@@ -53,6 +55,7 @@ test('la fiche de la factory montre ses parties dans l\'ordre, avec « Mise à j
 test('sans fiche, je vois « Pas encore de fiche » et « Établir la fiche » lance l\'agent', async () => {
   await withPanel({}, async ({ page, writes, url }) => {
     await page.goto(url);
+    await page.locator('#more > summary').click();
     await page.getByRole('button', { name: 'Stack technique' }).click();
     await page.getByText('Pas encore de fiche').waitFor();
     await page.getByRole('button', { name: 'Établir la fiche' }).click();
@@ -65,6 +68,7 @@ test('sans fiche, je vois « Pas encore de fiche » et « Établir la fiche » l
 test('une fiche déjà demandée n\'est pas redemandée : la fenêtre dit qu\'elle arrive', async () => {
   await withPanel({ issues: [issue(7, 'Établir la fiche stack technique', ['factory:stack', 'factory:building', 'factory:running'])] }, async ({ page, writes, url }) => {
     await page.goto(url);
+    await page.locator('#more > summary').click();
     await page.getByRole('button', { name: 'Stack technique' }).click();
     await page.getByText("L'agent rédige la fiche.").waitFor();
     assert.equal(await page.getByRole('link', { name: /Suivre la demande/ }).count(), 1);
@@ -77,6 +81,7 @@ test('si la fiche ne se charge pas, je peux réessayer, sans message technique',
   const failing = new Set(['/repos/o/r/contents/STACK.md']);
   await withPanel({ ...withSheet, failing }, async ({ page, url }) => {
     await page.goto(url);
+    await page.locator('#more > summary').click();
     await page.getByRole('button', { name: 'Stack technique' }).click();
     await page.getByText("La fiche ne s'est pas chargée.").waitFor();
     assert.doesNotMatch(await page.locator('#stack-body').textContent(), /500|Error/);
@@ -90,6 +95,7 @@ test('si la fiche ne se charge pas, je peux réessayer, sans message technique',
 test('la fiche qui défile au clavier est une région nommée « Stack technique »', async () => {
   await withPanel(withSheet, async ({ page, url }) => {
     await page.goto(url);
+    await page.locator('#more > summary').click();
     await page.getByRole('button', { name: 'Stack technique' }).click();
     await page.waitForSelector('#stack[open] #stack-body h3');
     await page.getByRole('region', { name: 'Stack technique' }).waitFor({ timeout: 1000 });

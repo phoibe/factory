@@ -55,7 +55,7 @@ test('une publication en échec s\'affiche en couleur d\'alerte avec l\'écart',
 test('un projet sans site n\'affiche rien', async () => {
   await withPanel({ deploy: { deployments: [] } }, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('#new-feature').waitFor();
+    await page.locator('#more > summary').waitFor();
     await page.waitForTimeout(500);
     assert.equal(await line(page).isVisible(), false);
   });

@@ -260,7 +260,6 @@ export function drawRelease() {
   const btn = $('release');
   const on = Boolean(app.current) && effectiveProduction(app.current.config, app.current.delivery) === 'approval';
   btn.hidden = !on;
-  placeNewFeature();
   if (!on) return;
   const pending = release.repo === app.current.repo.full_name ? release.pending : [];
   // Issue #370: a release is on its way while its request is still open on the board (one at a time).
@@ -533,44 +532,34 @@ const startGeneralReview = () => startRun('general-review', { question: 'Lancer 
 const startUiPolish = () => startRun('ui-polish', { question: 'Lancer une amélioration de l\'interface ?',
   title: 'Amélioration UI de l\'appli', label: 'factory:ui-polish', body: UI_POLISH_BODY, done: 'Amélioration UI lancée', failed: 'Impossible de lancer l\'amélioration.' });
 
-// On a phone the secondary actions fold into « Plus »; on a computer they stay where they were.
+// « Plus » holds the project's three requests (issue #924); on a phone it also takes the secondary actions
+// (the site's links first, then what concerns the whole factory, « Se déconnecter » last).
 const menuItems = [...document.querySelectorAll('[data-menu]')].map((node) => ({ node, home: node.parentNode, next: node.nextSibling }));
 const phoneMq = matchMedia(PHONE);
 function placeMenu() {
   const menu = $('more-menu');
   // The menu lives in the project view: with no project shown, the items stay in the header.
-  // Project actions first, then what concerns the whole factory, « Se déconnecter » last.
   const ofProject = (i) => $('project-view').contains(i.home);
-  if (phoneMq.matches && shown().screen === 'project-view') [...menuItems.filter(ofProject), ...menuItems.filter((i) => !ofProject(i))].forEach(({ node }) => menu.append(node));
-  else menuItems.slice().reverse().forEach(({ node, home, next }) => home.insertBefore(node, next && next.parentNode === home ? next : null));
-  $('more').open = !(phoneMq.matches && shown().screen === 'project-view');
-  placeNewFeature();
-}
-// On a phone, a project with « Mise en production » keeps that button on the top line and
-// « Nouvelle fonctionnalité » becomes the first line of « Plus » (issue #343).
-function placeNewFeature() {
-  const node = $('new-feature');
-  const menu = $('more-menu');
-  // Read the media query here: drawRelease may run before phoneMq is declared.
-  if (matchMedia(PHONE).matches && shown().screen === 'project-view' && !$('release').hidden) {
-    // Moving a focused link blurs it: only move it when it is not already first (live refreshes call this).
-    if (menu.firstElementChild !== node) menu.prepend(node);
+  if (phoneMq.matches && shown().screen === 'project-view') {
+    menu.prepend(...menuItems.filter(ofProject).map((i) => i.node));
+    menu.append(...menuItems.filter((i) => !ofProject(i)).map((i) => i.node));
   }
-  else if (node.parentNode !== $('release').parentNode) $('release').before(node);
+  else menuItems.slice().reverse().forEach(({ node, home, next }) => home.insertBefore(node, next && next.parentNode === home ? next : null));
+  $('more').open = false;
 }
 placeMenu();
 phoneMq.addEventListener('change', placeMenu);
-// Tapping outside, Escape or an action closes « Plus » on a phone.
-const closeMore = () => { if (phoneMq.matches) $('more').open = false; };
-// Review #865: opened on a phone, « Plus » ends inside the screen (it scrolls inside), its last line never cut by the edge.
+// Tapping outside, Escape or an action closes « Plus »; Escape inside it gives the focus back to « Plus » (review #924).
+const closeMore = () => { $('more').open = false; };
+// Review #865: opened, « Plus » ends inside the screen (it scrolls inside), its last line never cut by the edge.
 $('more').addEventListener('toggle', () => {
   const menu = $('more-menu');
-  if (!$('more').open || !phoneMq.matches) { menu.style.maxHeight = ''; return; }
+  if (!$('more').open) { menu.style.maxHeight = ''; return; }
   menu.style.maxHeight = `${Math.max(200, innerHeight - menu.getBoundingClientRect().top - 16)}px`;
   menu.scrollIntoView({ block: 'nearest' });
 });
 document.addEventListener('click', (e) => { if (!$('more').contains(e.target) || e.target.closest('#more-menu a, #more-menu button')) closeMore(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMore(); });
+document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; const inside = $('more-menu').contains(document.activeElement); closeMore(); if (inside) $('more').querySelector('summary').focus(); });
 
 onReset(() => {
   for (const m of [gap.at, gap.busy, gap.again, gap.views]) m.clear();

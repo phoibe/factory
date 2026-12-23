@@ -23,21 +23,21 @@ test('dans les paramètres d\'un projet, le choix « Mise en production » exist
 test('sur un projet « automatique », le haut de la page est inchangé : pas de bouton « Mise en production »', async () => {
   await withPanel({}, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('#new-feature').waitFor();
+    await page.locator('#more > summary').waitFor();
     await page.getByRole('tab', { name: 'Suivi' }).waitFor();
     assert.equal(await button(page).isVisible(), false);
   });
 });
 
-test('sur un projet « sur mon accord » sans rien en attente, le bouton est à côté de « Nouvelle fonctionnalité », grisé, avec « Rien en attente »', async () => {
+test('sur un projet « sur mon accord » sans rien en attente, le bouton est à côté de « Plus », grisé, avec « Rien en attente »', async () => {
   await withPanel({ config: approval }, async ({ page, url, writes }) => {
     await page.goto(url);
     await button(page).waitFor();
     assert.equal((await button(page).textContent()).trim(), 'Mise en production');
     assert.equal(await button(page).getAttribute('aria-disabled'), 'true');
     assert.equal(await button(page).getAttribute('title'), 'Rien en attente');
-    const next = await page.evaluate(() => document.getElementById('new-feature').nextElementSibling?.id);
-    assert.equal(next, 'release');
+    const next = await page.evaluate(() => document.getElementById('release').nextElementSibling?.id);
+    assert.equal(next, 'more');
     // Playwright waits forever on an aria-disabled button; a finger or a mouse still taps it.
     await button(page).click({ force: true });
     await page.locator('#toast', { hasText: 'Rien en attente' }).waitFor();

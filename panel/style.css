@@ -45,8 +45,28 @@ form#login-form button { margin-top: 12px; }
 #login-error { margin: 8px 0 0; }
 #login-error:empty { min-height: 0; margin: 0; }
 .error { color: var(--danger); min-height: 1.5em; }
-.project-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.project-head { display: flex; justify-content: space-between; align-items: center; gap: 4px 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.head-title { flex: 1 1 8rem; min-width: 0; } /* Issue #924: the name with « Plus » on row 1, one line of states and links under it */
+.head-title h1 { margin: 0; }
+.head-meta { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); font-size: .875rem; }
+.head-meta > p { margin: 0; }
+/* The « · » ends the group before the next one shown: a wrapped line never starts with it. « Détail » follows its traversal. */
+.head-meta > :not([hidden], .traversal-detail):has(~ :not([hidden], .traversal-detail))::after { content: '·'; color: var(--muted); }
+.head-meta > .traversal-detail:has(~ :not([hidden])) > summary::after { content: '·'; display: inline-block; margin-left: 8px; color: var(--muted); text-decoration: none; }
+.project-head .head-meta :is(.suite-run, .prod-gap, a) { min-height: 44px; margin-block: -12px; padding-block: 0; display: inline-flex; align-items: center; font-size: inherit; } /* 44 px under the thumb, spilling over the neighbours */
+.head-meta .traversal-detail[open] { flex-basis: 100%; }
+.head-meta > #traversal-line:has(+ .traversal-detail:not([hidden]))::after, .head-meta > .traversal-detail[open] > summary::after { content: none; }
+.project-head .head-meta .traversal-detail > summary { min-width: 44px; } /* a thumb-wide target for a five-letter word */
+.head-meta #site { color: inherit; font-weight: inherit; } /* the same quiet link as its neighbours on the line */
+@media (max-width: 600px) {
+  .head-meta { gap: 2px 8px; }
+  .head-meta > * { flex: 1 1 100%; }
+  .head-meta > #traversal-line:has(+ .traversal-detail:not([hidden])), .head-meta > .traversal-detail:not([open]) { flex: 0 1 auto; }
+  .head-meta > ::after, .head-meta > .traversal-detail > summary::after { display: none; }
+  .project-sub-line:not(:has(#prod-gap:not([hidden]))) { display: none; }
+}
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.project-head > .actions { flex-wrap: nowrap; margin-left: auto; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
 .tabs button { min-height: 44px; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 8px 12px; }
 .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--text); }
@@ -538,7 +558,6 @@ button.go:disabled { opacity: .6; cursor: default; }
 .track li.now { background: var(--text); }
 .doing, .ticket .session, details summary { color: var(--text); }
 .tabs button, .actions .button { font-weight: 500; }
-.actions .button:first-child { font-weight: 600; }
 @media (max-width: 600px) { .you-card { padding: 16px; margin-bottom: 32px; } }
 @media (max-width: 600px) {
   .top { position: static; }
@@ -547,8 +566,6 @@ button.go:disabled { opacity: .6; cursor: default; }
   body:not(:has(#chat.viewing:not([hidden]))):has(.new-version:not([hidden])) .top { position: sticky; top: calc(var(--new-version-h, 0px) - var(--top-h, 0px)); }
   /* Keyboard focus never lands under the stuck strip. */
   html:not(:has(#chat.viewing:not([hidden]))):has(.new-version:not([hidden])) { scroll-padding-top: var(--new-version-h, 0px); }
-  .actions .button { flex: 1 1 calc(50% - 8px); }
-  .actions #new-feature { flex-basis: 100%; }
 }
 .site-line a, .quiet-link { display: inline-block; padding: 12px 0; }
 .site-line { margin: 0; }
@@ -588,25 +605,24 @@ a:not(.main):focus-visible { outline: 2px solid var(--text); outline-offset: 2px
 #chat-key-save:disabled { opacity: .6; cursor: default; }
 button.go:focus-visible { outline-color: var(--text); }
 
-/* « Plus » menu: invisible plumbing on a computer, a folding menu on a phone. */
-.more { display: contents; }
-.more > summary { display: none; }
-.more-menu { display: contents; }
+/* « Plus » menu (issue #924): a folding menu at every width, floating over the board (review #338). */
+.more { display: block; flex: none; position: relative; }
+.more > summary { display: flex; align-items: center; justify-content: center; gap: 6px; list-style: none; cursor: pointer; }
+.more-chevron { flex: none; color: var(--muted); }
+.more[open] .more-chevron { transform: rotate(180deg); }
+.more > summary::-webkit-details-marker { display: none; }
+.more-menu { display: flex; flex-direction: column; gap: 8px; position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(320px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+.more-menu .button, .more-menu button { width: 100%; text-align: center; }
 @media (max-width: 600px) {
-  .more { display: block; flex: 1 1 0; min-width: 6.5rem; position: relative; }
-  .more > summary { display: block; list-style: none; text-align: center; cursor: pointer; }
-  .more > summary::-webkit-details-marker { display: none; }
-  /* A floating menu: opening it never pushes the board down (review #338). */
-  .more-menu { display: flex; flex-direction: column; gap: 8px; position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(320px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
-  .more-menu .button, .more-menu button { width: 100%; text-align: center; }
   .more-menu .ghost { color: var(--text); } /* review #813: in the menu a muted label read as a disabled button */
   .more-menu .site-line { flex-direction: column; align-items: stretch; }
-  .actions #new-feature { flex: 3 1 0; white-space: nowrap; }
-  /* Issue #343: « Mise en production » takes the top line, « Nouvelle fonctionnalité » the first line of « Plus ». */
-  .actions #release { flex: 3 1 0; white-space: nowrap; } /* first on the line: the same weight as « Plus » next to it */
-  /* Its own line under the project name, whatever the count: the first card's « go » never moves. */
-  .actions { flex: 1 1 100%; } /* whichever button comes first, the row spans the screen */
-  .more-menu #new-feature { flex: none; }
+  /* The name and « Plus » share the top line. With « Mise en production », whatever its count, the two buttons take
+     their own line under the name, filling it: the first card's « go » never moves (#343). */
+  .project-head > .head-title { flex: 1 1 0; min-width: 5rem; }
+  .project-head .actions .button { flex: none; }
+  .more > summary, .actions #release { padding-inline: 12px; white-space: nowrap; }
+  .project-head:has(#release:not([hidden])) > .actions { flex: 1 1 100%; }
+  .project-head:has(#release:not([hidden])) > .actions > #release { flex: 1 1 auto; }
   #project-sub, #prod-gap-sep { display: none; } /* phone: the project's name and the live site's state above the buttons (DESIGN.md) */
 }
 
@@ -810,7 +826,7 @@ body:has(#tab-chat[aria-selected="true"]) .traversal-detail { display: none; }
   body.has-projects #project-name { display: none; }
   /* Issue #692: the button's -8px margin made its block 8px narrower than the name (« Atlasnor… »);
      the block may also shrink, so a very long name ends with « … » instead of pushing the page sideways. */
-  body.has-projects .project-head > div:first-child { min-width: 0; max-width: 100%; }
+  body.has-projects .project-head > div:first-child { max-width: 100%; } /* min-width: .head-title (0 by default, 5rem on a phone) */
   body.has-projects .project-switch { display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% + 8px); min-height: 44px; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; color: inherit; text-align: left; }
   .project-switch:hover { background: var(--surface-2); }
   #project-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }

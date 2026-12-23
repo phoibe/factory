@@ -34,7 +34,7 @@ test('le bouton à deux flèches passe la conversation en plein écran, sous la 
     await openAgent(page, url);
     await full(page).click();
     await normal(page).waitFor();
-    assert.equal(await page.getByRole('link', { name: 'Nouvelle fonctionnalité' }).isVisible(), false, 'le haut du projet reste visible');
+    assert.equal(await page.locator('#more > summary').isVisible(), false, 'le haut du projet reste visible');
     // The project name stays the page's title for screen readers, only out of sight.
     assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1, 'la page perd son titre');
     assert.equal(await page.getByRole('tab', { name: 'Suivi' }).isVisible(), false, 'les onglets restent visibles');
@@ -58,7 +58,7 @@ test('Échap ou un second clic sur le bouton reviennent à la largeur normale, a
     await full(page).click();
     await page.keyboard.press('Escape');
     await full(page).waitFor();
-    assert.equal(await page.getByRole('link', { name: 'Nouvelle fonctionnalité' }).isVisible(), true);
+    assert.equal(await page.locator('#more > summary').isVisible(), true);
     assert.equal(await page.getByRole('tab', { name: 'Suivi' }).isVisible(), true);
     await full(page).click();
     await normal(page).click();
@@ -76,7 +76,7 @@ test('en plein écran, changer de projet ouvre le « Suivi » du nouveau projet,
     await page.locator('#projects .project-item[aria-current="true"]', { hasText: 'autre' }).waitFor();
     await page.getByRole('tab', { name: 'Suivi', selected: true }).waitFor();
     assert.equal(await page.evaluate(() => document.body.classList.contains('chat-fullscreen')), false, 'plein écran resté');
-    assert.equal(await page.getByRole('link', { name: 'Nouvelle fonctionnalité' }).isVisible(), true);
+    assert.equal(await page.locator('#more > summary').isVisible(), true);
   });
 });
 
@@ -87,7 +87,7 @@ test('après un rechargement, l\'onglet Agent revient à la largeur normale', as
     await page.reload();
     await page.getByRole('tab', { name: 'Agent', exact: true }).click();
     await full(page).waitFor();
-    assert.equal(await page.getByRole('link', { name: 'Nouvelle fonctionnalité' }).isVisible(), true);
+    assert.equal(await page.locator('#more > summary').isVisible(), true);
   });
 });
 
