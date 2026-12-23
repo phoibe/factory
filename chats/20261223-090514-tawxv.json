@@ -21,7 +21,8 @@
      "kind": "feature",
      "title": "Recherche de secrets sur tous les projets",
      "body": "Demande : améliorer la sécurité des logiciels fabriqués sans ralentir la factory. Aujourd'hui, la recherche de secrets (clés, mots de passe oubliés dans le code) ne tourne que sur les projets marqués « sensibles » (lu dans les règles du contrat de projet). Proposition : la lancer sur tous les projets, seulement sur les fichiers modifiés par la demande, pour rester rapide. Un secret trouvé bloque la demande avec une explication simple. Le comportement des projets sensibles (analyse complète) ne change pas.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/902"
     },
     {
      "id": "b228d7bc-1",
