@@ -1,5 +1,7 @@
 # La vérification de portée ne vise que les sujets sensibles et les ordres de bourse, sans réglage par projet
 
+> **Remplacée en partie par 0063** (#790) : l'interrupteur « Projet sensible » remplace la règle qui nommait un projet et les ordres de bourse.
+
 Le propriétaire demande (#606) qu'avant la relecture finale, un agent neuf cherche ce qu'un changement peut casser en dehors de ce qu'il modifie, et prouve le fait qui le rend sûr en faisant tourner le vrai code ou un test. Il a refusé qu'elle s'applique aux demandes non sensibles, pour ne pas allonger les petites retouches : ne pas proposer de l'étendre à toutes les demandes. Décidé avec lui : elle se fait seulement quand le changement touche à un sujet sensible (la liste de la revue de sécurité : connexion, codes, comptes, données personnelles, argent, partage, suppression de données) ou aux ordres de bourse.
 
 Choix faits en connaissance de cause :
