@@ -1324,6 +1324,16 @@ test('green checks on a documentation PR merge it, and its card goes on untouche
   assert.ok(!gh.calls.some((c) => c[0] === 'close' || (c[1] === 155 && ['add', 'remove'].includes(c[0]))));
 });
 
+test('green checks on an older head of a documentation PR merge nothing', async () => {
+  const gh = fakeGh({ issues: [], prs: [docsPrOf([L.checks])], files: { 8: [{ filename: 'GLOSSARY.md' }] } });
+  const relay = createRelay({ gh, repo: 'o/r', config: withChecks, env, log: quiet });
+  const real = gh.getPr;
+  let reads = 0;
+  gh.getPr = async (n) => { const pr = await real(n); return reads++ ? { ...pr, head: { ...pr.head, sha: 'd2' } } : pr; };
+  await relay.report({ result: 'success', pr: 8, sha: 'd1' });
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
+});
+
 test('red checks on a documentation PR leave it unmerged, without an agent, and say so', async () => {
   const gh = fakeGh({ issues: [{ number: 155, labels: [L.feature, L.grilling] }], prs: [docsPrOf([L.checks])], files: { 8: [{ filename: 'GLOSSARY.md' }] } });
   const sent = [];

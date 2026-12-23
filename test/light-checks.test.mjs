@@ -20,6 +20,12 @@ test('text only: every file is text, and at least one; in doubt, not text', () =
   assert.equal(textOnly(null), false);
 });
 
+test("the factory's own files (the run journal every build adds) never make a text change count as code", () => {
+  assert.equal(textOnly(['docs/guide.md', '.factory/journal/abc.jsonl']), true);
+  assert.equal(textOnly(['.factory/journal/abc.jsonl']), false);
+  assert.equal(textOnly(['docs/guide.md', '.factory/journal/abc.jsonl', 'src/a.js']), false);
+});
+
 const approval = { production: 'approval' };
 test('lighter checks only on a project on approval, for text only, never for the full suite', () => {
   assert.equal(lightChecks({ config: approval, changed: ['README.md'] }), true);

@@ -784,9 +784,9 @@ export function eventsPart(ctx) {
     // A documentation PR (issue #907): merged once green, left with a word when red; never its card's path (no agent,
     // no recette, its issue is still in its questions).
     if (isDocsBranch(pr.head?.ref)) {
-      if (result === 'success') return mergeDocsPr(prNumber, { green: true });
+      if (result === 'success') return mergeDocsPr(prNumber, { green: sha || pr.head.sha });
       await gh.removeLabel(prNumber, L.checks);
-      await gh.comment(prNumber, say("Les contrôles automatiques ne passent pas sur ces documents (glossaire et décisions) : je ne les fusionne pas. Rien n'est cassé : le projet continue sans eux pour l'instant."));
+      await gh.comment(prNumber, say("Les contrôles automatiques ne passent pas sur ces documents (glossaire et décisions) : ils restent en attente, sans être ajoutés au projet. Rien n'est cassé : le projet continue sans eux pour l'instant."));
       return;
     }
     if (flaky?.length) await tellFlaky(pr, flaky, { runId, proceeds: result === 'success' });

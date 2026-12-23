@@ -68,8 +68,8 @@ export function deliveryPart(ctx) {
   // The documents written during the questions (glossary, decisions), only when their PR touches nothing else: a doc
   // PR that carries code is left for the owner. Issue #907: merged once green, never without checks (the checks
   // stage on): sent to them first, and merged by their report (`green`). A text only change: the tests alone, on a
-  // project on approval (scripts/checks.mjs).
-  async function mergeDocsPr(prNumber, { green = false } = {}) {
+  // project on approval (scripts/checks.mjs). `green`: the commit those checks saw; any other head is not merged.
+  async function mergeDocsPr(prNumber, { green = null } = {}) {
     const pr = await gh.getPr(prNumber);
     const sha = pr?.head?.sha;
     const def = (await gh.getRepo?.())?.default_branch || 'main';
@@ -77,6 +77,7 @@ export function deliveryPart(ctx) {
     if (!pr || pr.state !== 'open' || pr.draft || pr.base?.ref !== def || fromFork(pr)) {
       log(`docs PR #${prNumber}: not a plain docs PR of this repo, left alone`); return;
     }
+    if (green && sha !== green) { log(`docs PR #${prNumber}: its head moved since its checks, its own checks will decide`); return; }
     const list = (await gh.listPrFiles(prNumber)) || [];
     if (!list.length || !list.every((f) => f.status !== 'renamed' && !f.previous_filename && isDocFile(f.filename))) { log(`docs PR #${prNumber}: not only documents, left alone`); return; }
     if (config.stages?.checks && !green && !(await stillGreen(gh, pr, log, (e) => isRateLimited(e) || isGitHubDown(e)))) {
@@ -90,7 +91,9 @@ export function deliveryPart(ctx) {
       log(`docs PR #${prNumber} merged`);
       if (names(pr.labels).includes(L.checks)) await gh.removeLabel(prNumber, L.checks).catch(() => {});
     } catch (e) {
+      if (isRateLimited(e) || isGitHubDown(e)) throw e; // not a refusal: replayed
       log(`docs PR #${prNumber} not merged: ${e.message || e}`);
+      await gh.removeLabel(prNumber, L.checks).catch(() => {});
       await gh.comment(prNumber, say("Je n'ai pas pu fusionner ces documents (glossaire et décisions) tout seul, sans doute un conflit. Rien n'est cassé : le projet continue sans eux pour l'instant.")).catch(() => {});
     }
   }

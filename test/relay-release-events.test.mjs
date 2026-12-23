@@ -26,6 +26,7 @@ function fakeGh({ issues = [], prs = [], files = {} } = {}) {
     listPulls: async () => prs.filter((p) => p.state === 'open').map((p) => ({ ...p, labels: (p.labels || []).map((name) => ({ name })) })),
     listPrFiles: async (n) => files[n] || [],
     removeLabel: async (n, l) => { calls.push(['remove', n, l]); const i = find(n); if (i) i.labels = i.labels.filter((x) => x !== l); },
+    addLabels: async (n, ls) => { calls.push(['add', n, ls]); const i = find(n); if (i) i.labels = [...new Set([...(i.labels || []), ...ls])]; },
     dispatch: async (wf, ref, inputs) => calls.push(['dispatch', JSON.parse(inputs.payload)]),
     merge: async (n) => calls.push(['merge', n]),
     comment: async (n, b) => calls.push(['comment', n, b]),
@@ -105,14 +106,15 @@ test('a push on another PR of the card, during a run on the issue, gets its chec
   assert.deepEqual(checksStarted(gh), [12]);
 });
 
-test('the documents PR of the card is merged', async () => {
+test('the documents PR of the card is sent to its checks, merged once they are green (issue #907)', async () => {
   const gh = fakeGh({
     issues: [{ number: 7, labels: [L.feature, L.specReview] }],
     prs: [{ number: 13, state: 'open', body: '', head: own('claude/docs-7'), base: { ref: 'main' }, labels: [], user: { login: 'github-actions[bot]' } }],
     files: { 13: [{ filename: 'GLOSSARY.md', status: 'added' }] },
   });
   await release(gh, { issue: 7 }, { heads: {} });
-  assert.deepEqual(gh.calls.filter((c) => c[0] === 'merge').map((c) => c[1]), [13]);
+  assert.deepEqual(gh.calls.filter((c) => c[0] === 'merge').map((c) => c[1]), []);
+  assert.deepEqual(checksStarted(gh), [13]);
 });
 
 test('the stack sheet PR, whose checks the documents save asks for, is not sent to them a second time', async () => {

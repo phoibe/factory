@@ -46,7 +46,8 @@ export const isTextFile = (path) => {
   return /\.(md|markdown)$/i.test(f) || /^docs\/.+\.(png|jpe?g|gif|webp|svg)$/i.test(f);
 };
 
-// A change of text only: a list read in full, not empty, every file text. In doubt (null), not text.
-export const textOnly = (paths) => Array.isArray(paths) && paths.length > 0 && paths.every(isTextFile);
+// A change of text only: a list read in full, at least one text file, every other one the factory's own (the run
+// journal each build adds). In doubt (null), not text.
+export const textOnly = (paths) => Array.isArray(paths) && paths.some(isTextFile) && paths.every((f) => isTextFile(f) || isFactoryFile(f));
 // The line the card shows when its checks were lighter.
 export const LIGHT_LINE = 'Contrôles allégés : seulement du texte a changé.';
