@@ -29,7 +29,8 @@
      "kind": "feature",
      "title": "Mesurer le temps passé par étape et par carte",
      "body": "Demande : améliorer la rapidité de la factory dans la durée sans baisser la fiabilité. Les jauges de consommation du forfait existent, mais je n'ai pas trouvé de suivi du temps passé par étape (attente en file, spec, réalisation, relectures, contrôles, fusion). Proposition : enregistrer ces durées et les montrer dans le panneau de façon calme (par exemple une moyenne par étape sur les dernières demandes), pour décider avec des chiffres où gagner du temps avant de toucher aux relectures ou aux contrôles.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/903"
     }
    ]
   },
