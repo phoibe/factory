@@ -157,3 +157,31 @@ test('a library name cannot bring a note, a mention or markup into the idea', as
   assert.ok(!body.body.includes('factory-go -->'));
   assert.ok(!body.body.includes('@someone'));
 });
+
+test('an idea the owner already started (by writing in it) is never rewritten: a new alert opens a new idea', async () => {
+  for (const step of ['factory:grilling', 'factory:spec-review', 'factory:queued', 'factory:building', 'factory:blocked', 'factory:running']) {
+    const w = world({ alerts: [alert('GHSA-aaaa'), alert('GHSA-gggg')], issues: [issue(7, ['GHSA-aaaa'], { labels: ['factory:feature', step] })] });
+    await w.run();
+    assert.equal(patched(w).length, 0, step);
+    const [[, , body]] = posted(w);
+    assert.ok(body.body.includes('GHSA-gggg') && !body.body.includes('GHSA-aaaa'), step);
+  }
+});
+
+test('one project that fails is logged and the next projects are still checked', async () => {
+  const w = world({ alerts: [alert('GHSA-aaaa')] });
+  let first = true;
+  const keyApi = { repos: async () => ({ ok: true, repos: [{ id: 1, full_name: 'o/one', owner: { login: 'o' } }, { id: 2, full_name: 'o/two', owner: { login: 'o' } }] }) };
+  const bad = { request: async (m, p) => { if (p.endsWith('factory.config.json')) throw new Error('GET x -> 500'); return null; }, paginate: async () => [] };
+  const good = { request: async (m, p, b) => { if (m === 'GET') return { content: '' }; if (!p.endsWith('/vulnerability-alerts')) w.writes.push([m, p, b]); return { number: 1 }; },
+    paginate: async (p) => (p.includes('/dependabot/') ? [alert('GHSA-aaaa')] : []) };
+  await checkVulns({ keyApi, clientFor: () => { const c = first ? bad : good; first = false; return c; }, log: () => {} });
+  assert.equal(posted(w).length, 1);
+});
+
+test('the same alert listed twice is written once', async () => {
+  const w = world({ alerts: [alert('GHSA-aaaa'), alert('GHSA-aaaa')] });
+  await w.run();
+  const [[, , body]] = posted(w);
+  assert.equal(body.body.split('left-pad').length - 1, 1);
+});

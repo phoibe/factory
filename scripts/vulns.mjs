@@ -50,7 +50,9 @@ async function checkOne(gh, repo, owner, log, tag) {
     return 'unread';
   }
   const ours = issues.filter((i) => !i.pull_request && trustedAuthor(i, owner) && String(i.body || '').includes(VULNS_NOTE));
-  const waiting = ours.find((i) => i.state === 'open' && !(i.labels || []).some((l) => (l.name ?? l) === L.kept));
+  // Still waiting in « Idées à trier »: open, and no factory label but its kind. Kept, started by a message (a step
+  // label), running or being closed: never rewritten, a new alert gets a new idea.
+  const waiting = ours.find((i) => i.state === 'open' && (i.labels || []).every((l) => !String(l.name ?? l).startsWith('factory:') || (l.name ?? l) === L.feature));
   const known = new Set(ours.filter((i) => i !== waiting).flatMap((i) => idsOf(i.body)));
   const mine = new Set(idsOf(waiting?.body));
   const seen = new Set();
@@ -80,7 +82,9 @@ export async function checkVulns({ keyApi, clientFor, log = console.log }) {
   if (!listed.ok) { log(`key refused or GitHub did not answer (${listed.status}): nothing checked tonight`); return out; }
   for (const repo of listed.repos) {
     const tag = await repoKey(String(repo.id));
-    const result = await checkOne(clientFor(repo.full_name), repo.full_name, repo.owner?.login || repo.full_name.split('/')[0], log, tag);
+    // One project failing (GitHub down, a write refused) never stops the others: it is tried again the next night.
+    const result = await checkOne(clientFor(repo.full_name), repo.full_name, repo.owner?.login || repo.full_name.split('/')[0], log, tag)
+      .catch((e) => { if (isRateLimited(e)) throw e; log(`${tag}: stopped (${status(e)})`); return 'unread'; });
     if (result in out) out[result]++;
     if (result !== 'skipped') log(`${tag}: ${result}`);
   }

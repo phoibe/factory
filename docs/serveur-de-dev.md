@@ -51,6 +51,8 @@ dans l'ordre d'arrivée : un deuxième runner du code n'y gagnerait rien.
    allumez une fois les alertes de GitHub pour tous vos projets : <https://github.com/settings/security_analysis>,
    ligne **Dependabot alerts**, **Enable all**, et cochez « Automatically enable for new repositories ». La clé reste
    en lecture seule sur « Administration » exprès : en écriture, elle pourrait supprimer un projet.
+   La veille ne voit que les projets de votre compte, pas ceux d'une organisation. Sans les deux droits ci-dessus, elle
+   ne lit rien : le journal de la tâche « Veille de nuit des failles » dit alors « not read (403) » pour chaque projet.
 5. **Generate token**, puis copiez la clé.
 
 Ouvrez ensuite <https://github.com/phoibe/factory/settings/secrets/actions>, **New repository secret** :
