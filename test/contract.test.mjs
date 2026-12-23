@@ -2,7 +2,7 @@
 // found again only when a trusted author wrote it (open or closed).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONTRACT_TITLE, CONTRACT_MARKER, CONTRACT_PAYLOAD, DECIDED_MARKER, contractCard } from '../scripts/lib/contract.mjs';
+import { CONTRACT_TITLE, CONTRACT_MARKER, CONTRACT_PAYLOAD, DECIDED_MARKER, EARLIER_MARKERS, contractCard } from '../scripts/lib/contract.mjs';
 import { contractBody } from '../scripts/relay/contract.mjs';
 import { SHARED } from '../scripts/stamp-panel.mjs';
 
@@ -50,4 +50,13 @@ test("la demande d'une version précédente du contrat ne compte plus : une nouv
 
 test('le panneau reçoit le module partagé', () => {
   assert.ok(SHARED.includes('scripts/lib/contract.mjs'));
+});
+
+// Issue #906: revision 3 asks for the dry run of a deployment; a card of revision 2 is an earlier one.
+test("la demande de la révision 2 du contrat est une version précédente, et la nouvelle demande l'essai du déploiement", () => {
+  const old = { number: 2, state: 'closed', body: 'x\n<!-- factory-contract-2 -->\ny', user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
+  assert.equal(contractCard([old], 'acme'), null);
+  assert.ok(EARLIER_MARKERS.includes('<!-- factory-contract-2 -->'));
+  assert.match(contractBody().split('### For the agent')[0], /sans rien publier/);
+  assert.match(contractBody().split('### For the agent')[1], /deployCheck/);
 });

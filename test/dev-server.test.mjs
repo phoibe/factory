@@ -1854,6 +1854,32 @@ describe('dev-server.sh', { concurrency: true }, () => {
     });
   }
 
+  // Issue #923: bash's printf writes a list line by line; an awk that stopped reading at the runner it looked for made
+  // the rest of the writes fail (SIGPIPE), which « pipefail » turned into an error that stopped the whole command, at
+  // random on a loaded machine. A list longer than a pipe holds (64 KB) makes it happen every time, with an awk that
+  // stops reading at « exit » as gawk does (mawk reads its input to the end, unless « -W interactive »).
+  test('reading one runner of a long runner list never stops the command, whichever line it is on', async () => {
+    const r = await sourced(`
+      mkdir -p "$FAKE/awk-bin"
+      if command -v gawk >/dev/null; then printf '#!/bin/sh\\nexec gawk "$@"\\n' > "$FAKE/awk-bin/awk"
+      elif command -v mawk >/dev/null; then printf '#!/bin/sh\\nexec mawk -W interactive "$@"\\n' > "$FAKE/awk-bin/awk"
+      else printf '#!/bin/sh\\nexec /usr/bin/awk "$@"\\n' > "$FAKE/awk-bin/awk"; fi
+      chmod +x "$FAKE/awk-bin/awk"
+      PATH="$FAKE/awk-bin:$PATH"
+      REPO=phoibe/prive
+      { echo "11 devbox-prive-1 self-hosted,Linux,X64,factory-dev online"
+        for i in $(seq 1 1500); do echo "$((i + 100)) other-runner-with-a-long-name-$i self-hosted,Linux,X64,some-label offline"; done
+      } > "$FAKE/runners.txt"
+      RUNNER_LIST=$(list_runners)
+      now=$(runner_now devbox-prive-1)
+      line=$(github_line devbox-prive-1)
+      echo "now=$now"
+      echo "line=$line"`);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^now=online false$/m);
+    assert.match(r.out, /^line=11 devbox-prive-1 self-hosted,Linux,X64,factory-dev online false$/m);
+  });
+
   test('a command cut while it deletes the old software of a switched runner leaves it switched, never half-way', async () => {
     const { fake } = await fourPrivate();
     const dir = join(fake, 'runners', 'phoibe-prive-1');

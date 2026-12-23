@@ -16,8 +16,9 @@ export function effectiveProduction(config, delivery) {
 }
 
 // The project's three commands (issue #790): « Contrôles rapides » on every PR (in place of typecheck, lint, test and
-// build), « Suite complète » before a release or on demand, and « Déployer la version X », which gets the number.
-export const COMMANDS = ['quick', 'full', 'deploy'];
+// build), « Suite complète » before a release or on demand, and « Déployer la version X », which gets the number;
+// « Tester le déploiement » (issue #906), its dry run just before it, publishing nothing.
+export const COMMANDS = ['quick', 'full', 'deploy', 'deployCheck'];
 export function parseCommands(input, warnings = []) {
   if (input === undefined) return {};
   if (!input || typeof input !== 'object' || Array.isArray(input)) { warnings.push('commands invalide (un objet est attendu), ignoré'); return {}; }

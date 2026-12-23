@@ -1,0 +1,3 @@
+# Plus de boutons « Nouvelle fonctionnalité » et « Signaler un bug » dans l'en-tête d'un projet
+
+Décidé avec le propriétaire (#924) : l'en-tête d'un projet était devenu trop haut et repoussait les cartes à mi-écran. Les boutons « Nouvelle fonctionnalité » et « Signaler un bug » en sont retirés, sur ordinateur comme sur téléphone : le propriétaire ne s'en sert jamais et crée ses demandes depuis l'onglet Agent. Les boutons « Review générale », « Amélioration UI » et « Stack technique » restent, rangés dans « Plus », et les lignes d'état tiennent sur une seule ligne. Ne pas remettre ces deux boutons dans l'en-tête.
