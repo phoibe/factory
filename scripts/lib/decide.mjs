@@ -109,7 +109,8 @@ function onPr(ev) {
   if (ev.event === 'pull_request') {
     if (ev.action === 'closed') return { type: 'dequeue', reason: 'PR fermée' };
     if (!ev.fromOwner) return ignore("PR d'un tiers");
-    // The glossary and decisions written during the questions travel in their own small PR: no card, no checks.
+    // The glossary and decisions written during the questions travel in their own small PR, without a card: merged
+    // once their checks are green (issue #907).
     if (isDocsBranch(ev.headRef) && ['opened', 'synchronize', 'reopened'].includes(ev.action)) return { type: 'docs-merge', add: [], remove: [], reason: 'PR de documents (glossaire et décisions)' };
     if (ev.action === 'synchronize' && has(ev.labels, L.acceptance)) {
       return { type: 'checks', add: [L.checks], remove: [L.acceptance], reason: 'nouveau code pendant la recette : on recontrôle' };

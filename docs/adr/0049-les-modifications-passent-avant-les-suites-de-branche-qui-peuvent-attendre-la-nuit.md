@@ -1,5 +1,7 @@
 # Les modifications passent avant les suites de branche, qui peuvent attendre jusqu'à la nuit
 
+> **Remplacée par 0064** (#792) : la machine de dev sert un passage de contrôles à la fois dans l'ordre d'arrivée, sans horaires de jour ni de nuit.
+
 Une suite de branche (`main`, `preprod`) lancée par un projet pouvait prendre le serveur de dev devant une modification qui attendait ses contrôles. Décidé avec le propriétaire (#740) : le jour, une suite de branche ne prend la machine que si aucune modification ne l'attend ; la nuit (de 22 h à 7 h, heure de Paris, les mêmes heures pour tous les projets), elle prend simplement son tour dans l'ordre d'arrivée.
 
 Choix faits en connaissance de cause :

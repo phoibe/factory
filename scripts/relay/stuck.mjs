@@ -14,6 +14,7 @@ import { aliveAt } from '../../agent/scripts/alive.mjs';
 import { readRelaunch } from '../lib/relaunch.mjs';
 import { cardPhase, stepSig, stuckStep, jobCause, stuckAlertText, STUCK_STATE, STUCK_REASONS, STUCK_MARKER, ALIVE_START_MS, STUCK_MS, RED_AFTER_MS } from '../lib/stuck.mjs';
 import { humanMinutes } from '../../panel/eta.mjs';
+import { isDocsBranch } from '../lib/decide.mjs';
 import { PROJECT_WORKFLOW, ALIVE_MINUTES, prIssue, names, ownerOf, say, updateMark, inPlace, labelTrusted } from './shared.mjs';
 
 // The kinds of request a card is made of: an issue without one is no factory card.
@@ -170,6 +171,7 @@ export function stuckPart(ctx) {
     const byIssue = new Map(issues.map((i) => [i.number, { issue: i, pr: null }]));
     const cards = [...byIssue.values()];
     for (const p of pulls) {
+      if (isDocsBranch(p.head?.ref)) continue; // documents (issue #907): merged by their checks, never a card
       const n = prIssue(p);
       if (n && byIssue.has(n)) byIssue.get(n).pr = byIssue.get(n).pr || p;
       else if (!n) cards.push({ issue: null, pr: p });

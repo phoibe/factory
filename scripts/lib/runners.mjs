@@ -52,7 +52,7 @@ export function serverRunners(runners, labels) {
 // The one alert sent when a project gone public has lost its runners (issue #866).
 export const publicAlert = (name) => `Projet devenu public : ses runners ont été retirés du serveur de dev (${name}).`;
 
-// The free space of the dev server (#745, docs/adr/0051): the server writes `{"free":<0-100>,"at":<epoch s>}` in
+// The free space of the dev server (#745, docs/adr/0076): the server writes `{"free":<0-100>,"at":<epoch s>}` in
 // this Actions variable of the factory every 5 minutes; the check reads it as an env value (runners.yml).
 export const DISK_VAR = 'FACTORY_DEV_DISK';
 export const DISK_FRESH_MS = 30 * 60_000; // an older reading is unknown

@@ -19,6 +19,9 @@ import { toJobOutput } from './lib/job-output.mjs';
 import { isNetworkFailure, CANT_RUN_HERE } from './lib/outage.mjs';
 import { isManifest, stackVerdict, STACK_FILE } from './lib/stack.mjs';
 import { findSecrets, NOT_A_SECRET } from './lib/secrets.mjs';
+import { effectiveProduction } from './lib/config-core.mjs';
+import { textOnly, LIGHT_LINE } from './lib/mix.mjs';
+import { deliveryOf } from '../panel/stack.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CHECKS = [
@@ -39,16 +42,30 @@ const QUICK = ['typecheck', 'lint', 'test', 'build'];
 // Which commands to run for the enabled checks; a check whose npm script is missing is reported as missing.
 // `commands`: the project's own (config.commands). `full`: the « Suite complète », run before a release or on demand:
 // its command with the known flaws, or else every usual check, accessibility and journeys included.
-export function planChecks(enabled, pkg, { commands = {}, full = false } = {}) {
+// `light` (issue #907, lightChecks): the tests only, or the project's own « Contrôles rapides » command that holds them.
+export function planChecks(enabled, pkg, { commands = {}, full = false, light = false } = {}) {
   const scripts = pkg?.scripts || {};
   const own = full ? (commands.full ? { id: 'full', label: 'Suite complète', cmd: commands.full } : null) : (commands.quick ? { id: 'quick', label: 'Contrôles rapides', cmd: commands.quick } : null);
-  const on = full && !own ? { ...enabled, a11y: true, e2e: true } : enabled;
+  const on = light ? { test: enabled.test } : full && !own ? { ...enabled, a11y: true, e2e: true } : enabled;
   const replaced = own ? (full ? CHECKS.map((c) => c.id) : QUICK) : [];
   const head = own ? [{ id: own.id, label: own.label, run: ['bash', '-c', own.cmd] }] : [];
   return [...head, ...CHECKS.filter((c) => on[c.id] && !replaced.includes(c.id)).map((c) => {
     if (!scripts[c.script]) return { ...c, missing: true, ...(c.optional ? { skipped: true } : {}) };
     return { ...c, run: ['npm', 'run', c.script] };
   })];
+}
+
+// Issue #907: the card of a project on approval whose change is text only runs only its tests. The « Suite complète »
+// still runs before each release; an automatic project (its merge is its release) keeps every check. In doubt, all.
+export function lightChecks({ full = false, config = {}, delivery = null, changed = null }) {
+  return !full && effectiveProduction(config, delivery) === 'approval' && textOnly(changed);
+}
+
+// The files the PR changes since where it started (both sides of a rename): null when that start is unknown.
+export function changedFiles(dir, baseRef, headRef = 'HEAD') {
+  if (!baseRef) return null;
+  const r = spawnSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', '-z', baseRef, headRef], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout.split('\0').filter(Boolean) : null;
 }
 
 // « CLAUDE.md de 300 lignes au plus » (issue #790): the instructions every agent reads stay short. No file: green.
@@ -262,7 +279,16 @@ function main() {
     console.log("::error::L'installation des dépendances a échoué.");
     process.exit(1);
   }
-  const plan = planChecks(config.checks, pkg, { commands: config.commands || {}, full });
+  // The checkout's stack sheet is the target branch's: a text only change cannot change it (lib/mix.mjs isTextFile).
+  let delivery = null;
+  try { delivery = deliveryOf(readFileSync(join(projectDir, 'STACK.md'), 'utf8')); } catch { /* no sheet: automatic */ }
+  const light = lightChecks({ full, config, delivery, changed: changedFiles(projectDir, opt('--base'), opt('--head') || 'HEAD') });
+  if (light) {
+    console.log(`::notice::${LIGHT_LINE}`);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${LIGHT_LINE}\n\n`);
+    output('light=true');
+  }
+  const plan = planChecks(config.checks, pkg, { commands: config.commands || {}, full, light });
   const browser = plan.some((c) => (c.id === 'a11y' || c.id === 'e2e') && c.run) && browserSetup(pkg);
   if (browser) {
     const got = fetchStep(browser.install);
