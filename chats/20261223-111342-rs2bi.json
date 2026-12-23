@@ -1,0 +1,20 @@
+{
+ "id": "20261223-111342-rs2bi",
+ "title": "Existe-t-il un système de mise à jour des skills externes pour la…",
+ "state": "open",
+ "created": "2026-12-23T11:14:06Z",
+ "updated": "2026-12-23T11:14:06Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Existe-t-il un système de mise à jour des skills externes pour la factory ?",
+   "images": [],
+   "at": "2026-12-23T11:14:06Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, ce système existe.\n\n- **Fréquence :** le 1er de chaque mois, la factory va chercher la dernière version de chaque source de skills externes. Vous pouvez aussi la lancer à la main à tout moment.\n- **Contrôle :** elle fait tourner ses propres tests sur les nouvelles versions.\n- **Proposition :** si quelque chose a changé, elle ouvre une demande de fusion intitulée « Mise à jour mensuelle des skills ». Elle ne change rien d'elle-même. Si rien n'a changé dans les skills, elle ne propose rien.\n- **Contenu de la proposition :** la description liste, pour chaque source, un lien vers tout ce que l'auteur a changé. Elle indique ensuite les skills nouveaux, retirés et modifiés, puis le détail fichier par fichier.\n- **Programmes :** si la mise à jour touche des programmes, et pas seulement des fiches de texte, un avertissement orange en haut demande de les regarder avant de fusionner.\n- **Votre décision :** si vous fusionnez, vos projets utilisent les nouvelles versions à leur prochaine synchro. Si vous fermez la demande, ils gardent les versions actuelles.\n\n⚠️ Pour que la demande s'ouvre, l'autorisation « Allow GitHub Actions to create and approve pull requests » doit être activée dans les réglages du dépôt. Sans elle, le système prépare tout mais n'ouvre pas la demande, et il ne laisse qu'un avertissement dans les journaux d'exécution.\n\nMa certitude : j'ai lu le fonctionnement dans le code. Je n'ai pas vérifié si une mise à jour a déjà tourné en vrai, ni si cette autorisation est activée chez vous.",
+   "at": "2026-12-23T11:14:06Z"
+  }
+ ]
+}
