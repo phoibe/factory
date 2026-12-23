@@ -20,7 +20,7 @@ Issue / commentaire / PR ──► GitHub Actions (relay.yml) ──► decide()
              ▼                      ▼                             ▼
    Agent Claude (routine     Contrôles (checks.mjs)      Merge, file d'attente,
    cloud, ou Actions)        types, lint, tests,          messages au propriétaire
-   grilling, spec, plan,     build, a11y, audit
+   grilling, spec, plan,     build, a11y
    TDD, revue, impeccable,
    captures, PR
 ```

@@ -1,6 +1,8 @@
 # 790 · Simplification 2/5 : les contrôles et la mise en production
 
 > Demande [#790](https://github.com/phoibe/factory/issues/790) · 2026-12-11
+>
+> Modifiée par la demande n° [#904](https://github.com/phoibe/factory/issues/904)
 
 **En une phrase** : chaque projet déclare ses « contrôles rapides », sa « suite complète » et, s'il le veut, sa commande « déployer », les contrôles ne passent plus qu'une fois par PR, la mise en production n'a plus qu'une branche (main) et deux modes, et un interrupteur « Projet sensible » remplace tout ce qui parlait d'un projet ou d'ordres de bourse en particulier.
 
