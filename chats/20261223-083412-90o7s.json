@@ -1,0 +1,20 @@
+{
+ "id": "20261223-083412-90o7s",
+ "title": "La skill Superpowers utilisée dans les projets est supposée…",
+ "state": "open",
+ "created": "2026-12-23T08:34:35Z",
+ "updated": "2026-12-23T08:34:35Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "La skill Superpowers utilisée dans les projets est supposée promouvoir l'utilisation de sous-agents lors des phases de développement. Est-ce que c'est bien le cas dans les projets de la Factory ?",
+   "images": [],
+   "at": "2026-12-23T08:34:35Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, c'est le cas, mais ce n'est pas systématique.\n\n- **Ce qui est en place :** le mode de travail par sous-agents de Superpowers est installé dans les projets de la Factory et activé dans la configuration. Les consignes de l'agent le listent parmi les outils à utiliser quand l'étape le demande. Les plans de travail que la Factory écrit recommandent eux-mêmes ce mode (« sous-agents recommandés, sinon exécution pas à pas »).\n- **Ce qui est mesuré :** la Factory tient un journal de chaque sous-agent lancé, avec son modèle, son niveau d'effort et sa tâche. Ce journal alimente une ligne « Sous-agents » dans le compte rendu de chaque demande. Des tests couvrent cette partie.\n- **Ce que j'ai vu à l'usage :** plusieurs journaux de travail récents montrent que ce mode a bien été lancé. Je n'en ai regardé que quelques-uns.\n\n⚠️ Rien ne l'impose. Le plan le recommande, et l'agent peut choisir l'autre mode. Je n'ai pas vérifié si toutes les demandes l'ont utilisé. La ligne « Sous-agents » dans le compte rendu de chaque demande vous dira si c'est le cas, et elle affiche « aucun » quand il n'y en a pas eu.\n\nMa certitude : j'ai lu l'installation, la configuration et les tests dans le code. Je n'ai pas regardé de bout en bout une demande réelle.",
+   "at": "2026-12-23T08:34:35Z"
+  }
+ ]
+}
