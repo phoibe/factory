@@ -23,3 +23,5 @@
 {"t":"2026-12-23T10:18:58.400Z","kind":"test","cmd":"npm test > ….log 2>&1; echo exit=… grep -E … ….log | head; tail -1 ….log","ok":true,"id":"toolu_01Juv4yGXRfvLiC88o1fBpKY"}
 {"t":"2026-12-23T10:19:10.672Z","kind":"test","cmd":"grep -rn … e2e a11y test panel | head; sed -i … ….e2e.mjs && CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_01CXAtJbh4E7yw2rZRmA644x"}
 {"t":"2026-12-23T10:19:14.802Z","kind":"test","cmd":"S=… CHROMIUM_PATH=… timeout 1500 npm run test:e2e > $S/e2e2.log 2>&1; echo e2e=… CHROMIUM_PATH=… timeout 600 npm run test:a11y > $S/a11y2.log 2>&1; echo a11y=… grep -E … $S/e2e2.log $S/a11y2.log","ok":true,"id":"toolu_01KD7VoTn6MZH2o2NcwNbRDz"}
+{"t":"2026-12-23T10:35:06.788Z","kind":"test","cmd":"S=… npm test > $S/t4.log 2>&1; echo test=… CHROMIUM_PATH=… timeout 600 npm run test:a11y > $S/a3.log 2>&1; echo a11y=… CHROMIUM_PATH=… timeout 1500 npm run test:e2e > $S/e3.log 2>&1; echo e2e=… grep -","ok":true,"id":"toolu_01Qu1Reb5dCp6f3NrTixpZAQ"}
+{"t":"2026-12-23T10:52:25.215Z","kind":"merge-guard","id":"toolu_01WqtEndxczT3Bqv7DomVoMH","checks":["lines"],"files":["engine-ceiling.json"],"lost":"5786d58343f1"}
