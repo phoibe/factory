@@ -1,6 +1,6 @@
 // Part of the relay engine (scripts/relay.mjs): reacting to events (a message, a « go », a label, the end of a run), previews, captures and the end-of-run report.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
-import { decide, afterChecks } from '../lib/decide.mjs';
+import { decide, afterChecks, isDocsBranch } from '../lib/decide.mjs';
 import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, CHECKS_FAILED_MARKER, CHECKS_RESET_MARKER, VISUAL_OK_MARKER, NOTHING_TO_TEST_MARKER, ENGINE_GROWS_MARKER, REVERT_MARKER, PRODUCTION_MARKER, startsWithMarker } from '../lib/labels.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
@@ -11,7 +11,7 @@ import { toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
 import { readChecked, writeChecked } from '../lib/checked.mjs';
-import { stillGreen } from '../lib/mix.mjs';
+import { stillGreen, LIGHT_LINE } from '../lib/mix.mjs';
 import { TICK_PAYLOAD } from '../lib/tick.mjs';
 import { flakyTitle, flakyIssueMark, flakySeenMark, flakyIssueBody, flakySeenLine, flakyMessage } from '../lib/flaky.mjs';
 import { markdownTable, brokenShotRows, NO_CHANGE_MARKER, FRAMES_SENTENCE } from '../../agent/scripts/shots.mjs';
@@ -658,7 +658,8 @@ export function eventsPart(ctx) {
 
   // Posts (or refreshes) the PR's « Fabrication » comment from the journal the hook wrote on the branch; its alerts
   // stay there (issue #788: no label, no catch-up run). `captures`: changed screens shown (true/false) or unknown (null).
-  async function fabrication(prNumber, pr, { captures = null, prFiles = null } = {}) {
+  // `light` (issue #907): the checks ran on text only, said in one line.
+  async function fabrication(prNumber, pr, { captures = null, prFiles = null, light = false } = {}) {
     // Only the journal files this PR adds or changes: older runs already merged into main are not this PR's.
     const changed = (prFiles || (await gh.listPrFiles(prNumber)) || []).filter((f) => f.status !== 'removed');
     const files = changed.map((f) => f.filename);
@@ -671,7 +672,7 @@ export function eventsPart(ctx) {
     const changelog = runs.some((r) => ['build', 'bugfix'].includes(r.stage)) ? await changelogState(gh, pr, files) : null;
     const { body } = summarize(runs, { stages: config.stages, ui: uiChanged(changed), small: smallChange(changed), changelog, captures });
     const mine = ((await gh.listComments(prNumber)) || []).find((c) => (c.body || '').includes(FABRICATION_MARKER));
-    const text = say(body);
+    const text = say(light ? `${body}\n\n${LIGHT_LINE}` : body);
     if (mine) await gh.updateComment(mine.id, text); else await gh.comment(prNumber, text);
     return { ui: uiChanged(changed) };
   }
@@ -726,7 +727,7 @@ export function eventsPart(ctx) {
     const body = (await gh.getPr(args.pr))?.body;
     if (readWatch(body)) await gh.updateIssue(args.pr, { body: writeWatch(body, null) });
   }
-  async function reportStep({ result, pr: prNumber, runId, sha, started = null, queued = null, now: nowMs = now(), preview = null, transient = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false, secrets = [] }, call) {
+  async function reportStep({ result, pr: prNumber, runId, sha, started = null, queued = null, now: nowMs = now(), preview = null, transient = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false, secrets = [], light = false }, call) {
     let pr = await gh.getPr(prNumber);
     if (!pr) return log(`report: PR #${prNumber} no longer exists`);
     // A PR from a fork is never the factory's: none of the notes in its description is read, nothing is merged.
@@ -780,6 +781,14 @@ export function eventsPart(ctx) {
       pr = { ...pr, body: writeChecked(pr.body, { sha }) };
       await gh.updateIssue(prNumber, { body: pr.body });
     }
+    // A documentation PR (issue #907): merged once green, left with a word when red; never its card's path (no agent,
+    // no recette, its issue is still in its questions).
+    if (isDocsBranch(pr.head?.ref)) {
+      if (result === 'success') return mergeDocsPr(prNumber, { green: sha || pr.head.sha });
+      await gh.removeLabel(prNumber, L.checks);
+      await gh.comment(prNumber, say("Les contrôles automatiques ne passent pas sur ces documents (glossaire et décisions) : ils restent en attente, sans être ajoutés au projet. Rien n'est cassé : le projet continue sans eux pour l'instant."));
+      return;
+    }
     if (flaky?.length) await tellFlaky(pr, flaky, { runId, proceeds: result === 'success' });
     const issueNumber = prIssue(pr);
     // The factory's own undo of a broken delivery: no agent built it, there are no captures to show.
@@ -795,7 +804,7 @@ export function eventsPart(ctx) {
       await showCaptures(prNumber, live);
       captures = ((await gh.listComments(prNumber)) || []).some(postedCaptures);
     }
-    if (prFiles) try { await fabrication(prNumber, pr, { captures, prFiles }); } catch (e) { log(`fabrication: ${e.message}`); }
+    if (prFiles) try { await fabrication(prNumber, pr, { captures, prFiles, light }); } catch (e) { log(`fabrication: ${e.message}`); }
     const issue = issueNumber ? await gh.getIssue(issueNumber) : null;
     // A bug fix, or the factory undoing a broken delivery, goes live without a recette.
     const isBug = names(issue?.labels).includes(L.bug) || reverting;

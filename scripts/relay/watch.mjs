@@ -9,6 +9,7 @@ import { syncStep } from '../lib/outage.mjs';
 import { waitedFor } from '../lib/waits.mjs';
 import { isTickRun } from '../lib/tick.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
+import { isDocsBranch } from '../lib/decide.mjs';
 import { ownFingerprint, projectFingerprint, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
 import { deployWaiting } from './delivery.mjs';
 import { trustedActor } from '../lib/trust.mjs';
@@ -48,6 +49,11 @@ export function watchPart(ctx) {
       const pr = await settledPr(item.number);
       if (pr?.state !== 'open' || pr.mergeable_state !== 'dirty') continue;
       if (!(await liveLabels(item.number)).includes(L.checks)) continue; // another relay run took it
+      if (isDocsBranch(pr.head?.ref)) { // documents (issue #907): no agent updates them, the next questions bring them again
+        await gh.removeLabel(item.number, L.checks);
+        await gh.comment(item.number, say("Ces documents (glossaire et décisions) sont en conflit avec la version en ligne : ils restent en attente. Rien n'est cassé : le projet continue sans eux pour l'instant."));
+        continue;
+      }
       const updates = branchUpdates(await gh.listComments(item.number), pr.head?.sha);
       const issue = prIssue(pr);
       if (updates >= MAX_BRANCH_UPDATES) {

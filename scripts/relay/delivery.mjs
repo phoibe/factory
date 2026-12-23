@@ -7,6 +7,7 @@ import { effectiveProduction } from '../lib/config-core.mjs';
 import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
+import { stillGreen } from '../lib/mix.mjs';
 import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { deliveryOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
 import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
@@ -64,9 +65,11 @@ export function deliveryPart(ctx) {
   const unstickConflicts = (...a) => ctx.unstickConflicts(...a);
   const handle = (...a) => ctx.handle(...a);
 
-  // The documents written during the questions (glossary, decisions) are merged as soon as their PR opens, but only
-  // when it touches nothing else: a doc PR that carries code is left for the owner.
-  async function mergeDocsPr(prNumber) {
+  // The documents written during the questions (glossary, decisions), only when their PR touches nothing else: a doc
+  // PR that carries code is left for the owner. Issue #907: merged once green, never without checks (the checks
+  // stage on): sent to them first, and merged by their report (`green`). A text only change: the tests alone, on a
+  // project on approval (scripts/checks.mjs). `green`: the commit those checks saw; any other head is not merged.
+  async function mergeDocsPr(prNumber, { green = null } = {}) {
     const pr = await gh.getPr(prNumber);
     const sha = pr?.head?.sha;
     const def = (await gh.getRepo?.())?.default_branch || 'main';
@@ -74,13 +77,23 @@ export function deliveryPart(ctx) {
     if (!pr || pr.state !== 'open' || pr.draft || pr.base?.ref !== def || fromFork(pr)) {
       log(`docs PR #${prNumber}: not a plain docs PR of this repo, left alone`); return;
     }
+    if (green && sha !== green) { log(`docs PR #${prNumber}: its head moved since its checks, its own checks will decide`); return; }
     const list = (await gh.listPrFiles(prNumber)) || [];
     if (!list.length || !list.every((f) => f.status !== 'renamed' && !f.previous_filename && isDocFile(f.filename))) { log(`docs PR #${prNumber}: not only documents, left alone`); return; }
+    if (config.stages?.checks && !green && !(await stillGreen(gh, pr, log, (e) => isRateLimited(e) || isGitHubDown(e)))) {
+      await gh.addLabels(prNumber, [L.checks]);
+      await gh.dispatch(PROJECT_WORKFLOW, def, { payload: JSON.stringify({ checksFor: prNumber }) });
+      log(`docs PR #${prNumber}: sent to its checks`);
+      return;
+    }
     try {
       await gh.merge(prNumber, sha);
       log(`docs PR #${prNumber} merged`);
+      if (names(pr.labels).includes(L.checks)) await gh.removeLabel(prNumber, L.checks).catch(() => {});
     } catch (e) {
+      if (isRateLimited(e) || isGitHubDown(e)) throw e; // not a refusal: replayed
       log(`docs PR #${prNumber} not merged: ${e.message || e}`);
+      await gh.removeLabel(prNumber, L.checks).catch(() => {});
       await gh.comment(prNumber, say("Je n'ai pas pu fusionner ces documents (glossaire et décisions) tout seul, sans doute un conflit. Rien n'est cassé : le projet continue sans eux pour l'instant.")).catch(() => {});
     }
   }
