@@ -959,7 +959,9 @@ marker_for() { printf '%s/.installing-%s' "$RUNNER_HOME" "$1"; }
 finish_install() { root rm -f "$(marker_for "${1##*/}")"; }
 
 # GitHub's « id name labels status busy » line for runner $1, empty when GitHub does not list it.
-github_line() { printf '%s\n' "$RUNNER_LIST" | awk -v n="$1" '$2==n { print; exit }'; }
+# awk reads the whole list (no « exit »): bash writes it line by line, and a reader gone early would make a write fail
+# (SIGPIPE), which « pipefail » turns into an error that stops the command (issue #923).
+github_line() { printf '%s\n' "$RUNNER_LIST" | awk -v n="$1" '$2==n && !f { print; f = 1 }'; }
 
 # The runner $1 of folder $2 must be left as it is: its folder belongs to the administrator (installed by hand), holds
 # a configured runner of another name or another project, or a runner with that name is configured in another folder
@@ -1810,7 +1812,8 @@ restore_labels() {
 runner_now() {
   local list
   list=$(list_runners) || die "Je n'arrive pas à lire la liste des runners chez GitHub. Relancez la commande : elle reprendra là où elle en était."
-  printf '%s\n' "$list" | awk -v n="$1" '$2==n { print $4, $5; exit }'
+  # The whole list is read, as in github_line.
+  printf '%s\n' "$list" | awk -v n="$1" '$2==n && !f { print $4, $5; f = 1 }'
 }
 
 # A job of the runner of folder $1 runs on this server now: a « Runner.Worker » process (the listener starts one for each
