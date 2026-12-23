@@ -1,4 +1,4 @@
-# Monthly: proposes the latest version of every skill pack as a pull request.
+# Monthly: proposes the latest version of every skill pack as a pull request, and checks the settings copies (#905).
 name: Mise à jour des skills
 on:
   schedule:
@@ -41,3 +41,26 @@ jobs:
           gh pr create --title "Mise à jour mensuelle des skills" --body-file "$RUNNER_TEMP/pr-body.md" --head "$branch" \
             || gh pr edit "$branch" --body-file "$RUNNER_TEMP/pr-body.md" \
             || echo "::warning::Activez « Allow GitHub Actions to create and approve pull requests » dans Settings → Actions → General."
+
+  # Issue #905: the monthly rebuild check of the settings copies (scripts/settings-copy.mjs). Reads only; one phone
+  # alert when a copy falls short.
+  settings-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: node scripts/settings-copy.mjs check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_RUNNERS_TOKEN: ${{ secrets.FACTORY_RUNNERS_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          FACTORY_VARS: ${{ toJSON(vars) }}
