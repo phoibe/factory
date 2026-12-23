@@ -24,3 +24,4 @@
 {"t":"2026-12-23T09:30:07.611Z","kind":"test","cmd":"set -o … npm test > ….log 2>&1; echo exit=… grep -E … ….log","ok":true,"id":"toolu_01WAazJY9RPPncdABRo5Cd4a"}
 {"t":"2026-12-23T09:30:30.615Z","kind":"test","cmd":"export CHROMIUM_PATH=… S=… timeout 600 npm run test:a11y > $S/a11y.log 2>&1; echo a11y=… grep -E … $S/a11y.log","ok":true,"id":"toolu_01ViYt9bKijmqiuUr8vD2EHq"}
 {"t":"2026-12-23T09:30:30.726Z","kind":"test","cmd":"export CHROMIUM_PATH=… S=… timeout 1800 npm run test:e2e > $S/e2e.log 2>&1; echo e2e=… grep -E … $S/e2e.log; grep -E … $S/e2e.log","ok":true,"id":"toolu_01EgpVd1MZuHdnzEbacWPjHX"}
+{"t":"2026-12-23T09:46:35.634Z","kind":"shots","step":"publish","id":"toolu_016hYh5XWkME7omtv467VosR"}
