@@ -16,3 +16,11 @@
 {"t":"2026-12-23T09:25:11.363Z","kind":"design","scope":"retouche","id":"toolu_01Rau7u4we2mKfEu3A2PziVZ"}
 {"t":"2026-12-23T09:25:33.695Z","kind":"test","cmd":"python3 - <<'EOF'\np=…\ns=…\nrep=… The traversal of a delivered request (issue #801, GLOSSARY « Traversée »): from its first `factory:queued` or\n// `factory:building` label to the merge of its PR, withou","ok":true,"id":"toolu_01SqQvnca6pbfwYJg9CHoLSf"}
 {"t":"2026-12-23T09:25:38.365Z","kind":"skill","name":"requesting-code-review","id":"toolu_01MJsyFUTWqUcpc8N6PKENQX"}
+{"t":"2026-12-23T09:25:49.905Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"final-review","label":"Relecture finale","id":"toolu_01EUAu7YybXXjFUs1yEShYgk"}
+{"t":"2026-12-23T09:28:33.430Z","kind":"test","cmd":"git status --short … head; git log --oneline -1; node --test … test/relay-traversal.test.mjs test/panel-session.test.mjs test/phone-widths.test.mjs test/no-project-names.test.mjs test/github-lists.tes","ok":true,"id":"toolu_01RXbPuKobKYdWsL7knFX5tw"}
+{"t":"2026-12-23T09:29:33.175Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -E … ; CHROMIUM_PATH=… timeout 600 node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_01RJU5DjsYwNLhoU1CVGRV1k"}
+{"t":"2026-12-23T09:29:40.151Z","kind":"test","cmd":"node scripts/engine-size.mjs --base … 2>&1 | tail -15; node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_01Gc7sMSK4DENRAqzsn7bvBh"}
+{"t":"2026-12-23T09:30:06.663Z","kind":"test","cmd":"CHROMIUM_PATH=… timeout 600 node --test … a11y/panel.a11y.mjs e2e/logout-tabs.e2e.mjs 2>&1 | grep -E …","ok":true,"id":"toolu_012VQSzDDhpPxvnViHxTNdUh"}
+{"t":"2026-12-23T09:30:07.611Z","kind":"test","cmd":"set -o … npm test > ….log 2>&1; echo exit=… grep -E … ….log","ok":true,"id":"toolu_01WAazJY9RPPncdABRo5Cd4a"}
+{"t":"2026-12-23T09:30:30.615Z","kind":"test","cmd":"export CHROMIUM_PATH=… S=… timeout 600 npm run test:a11y > $S/a11y.log 2>&1; echo a11y=… grep -E … $S/a11y.log","ok":true,"id":"toolu_01ViYt9bKijmqiuUr8vD2EHq"}
+{"t":"2026-12-23T09:30:30.726Z","kind":"test","cmd":"export CHROMIUM_PATH=… S=… timeout 1800 npm run test:e2e > $S/e2e.log 2>&1; echo e2e=… grep -E … $S/e2e.log; grep -E … $S/e2e.log","ok":true,"id":"toolu_01EgpVd1MZuHdnzEbacWPjHX"}
