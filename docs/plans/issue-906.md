@@ -53,8 +53,8 @@ without `deploy` in the rules, `--check` fails exactly like `--command` (exit 1)
 ### Task 5: contract card revision 3 — `scripts/lib/contract.mjs`, `scripts/relay/contract.mjs`
 - [ ] `CONTRACT_MARKER = '<!-- factory-contract-3 -->'`, `STATE = 'contract-3'`; `EARLIER_MARKER` becomes `EARLIER_MARKERS = ['<!-- factory-contract-2 -->', '<!-- factory-contract -->']`
   (an open card of either revision still makes the new one wait; loop `contractCards(m, 'open')`).
-- [ ] Gate in `ensureContractCard`, after the open-card wait: if `!ctx.config?.commands?.deploy` and an earlier card exists (any state) → `setState(STATE, { skipped: 'no-deploy' })`, log, return.
-  At the top: `state?.skipped` and still no `commands.deploy` → return at once (no listing each heartbeat); `deploy` added later → goes on.
+- [ ] Gate in `ensureContractCard`, after the open-card wait and the known-card lookup: if `!ctx.config?.commands?.deploy` and an earlier card exists (any state) →
+  `setState(STATE, { card: earlier.number, started: true })` (its earlier card stands for revision 3: next passes return at once, the panel shows its link).
 - [ ] `AGENT_PART` « Deployment » line: declare `"deployCheck"`: prepares the version, checks its keys/credentials and that the target answers, publishes nothing;
   run by bash with the version as `$1` and `FACTORY_VERSION`, on the same deploy runner, just before `deploy`; show it passing. « Commands » line names it.
   `OWNER_PART`: « Avant chaque mise en ligne, la factory essaie votre déploiement sans rien publier : s'il échoue, rien ne part en ligne. »
