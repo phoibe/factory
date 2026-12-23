@@ -726,7 +726,7 @@ export function eventsPart(ctx) {
     const body = (await gh.getPr(args.pr))?.body;
     if (readWatch(body)) await gh.updateIssue(args.pr, { body: writeWatch(body, null) });
   }
-  async function reportStep({ result, pr: prNumber, runId, sha, started = null, queued = null, now: nowMs = now(), preview = null, transient = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false }, call) {
+  async function reportStep({ result, pr: prNumber, runId, sha, started = null, queued = null, now: nowMs = now(), preview = null, transient = false, flaky = [], timedOut: hitLimit = false, base = null, conflict = false, secrets = [] }, call) {
     let pr = await gh.getPr(prNumber);
     if (!pr) return log(`report: PR #${prNumber} no longer exists`);
     // A PR from a fork is never the factory's: none of the notes in its description is read, nothing is merged.
@@ -876,7 +876,7 @@ export function eventsPart(ctx) {
     }
     if (next === 'fix') {
       const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
-      const what = timedOut ? `Les contrôles automatiques ont dépassé la durée maximale réglée dans Paramètres (${config.checksMinutes || 30} min), je les ai arrêtés : aucun contrôle n'a échoué, mais un test bloqué peut en être la cause` : 'Un contrôle automatique a échoué';
+      const what = timedOut ? `Les contrôles automatiques ont dépassé la durée maximale réglée dans Paramètres (${config.checksMinutes || 30} min), je les ai arrêtés : aucun contrôle n'a échoué, mais un test bloqué peut en être la cause` : secrets.length ? await secretsFound(secrets) : 'Un contrôle automatique a échoué';
       await fireOrBlock({ stage: 'fix-checks', issue: issueNumber, pr: prNumber, extra: { checksRun: runId || null }, why: 'Un contrôle automatique a échoué', then: {
         labels: [{ n: prNumber, remove: [L.checks], add: [L.fixing] }],
         comments: [{ n: prNumber, body: `${CHECKS_FAILED_MARKER}\n${say(`${what}${link}. L'agent corrige (tentative ${failures + 1} sur ${config.review.maxLoops}), rien à faire de votre côté.`)}` }],
@@ -884,6 +884,17 @@ export function eventsPart(ctx) {
       return;
     }
     return blockOnRed(prNumber, issueNumber, timedOut);
+  }
+
+  // The secrets search found something (issue #902): files and lines (already plain, see readSecrets), never the value.
+  // On a public project (or one GitHub does not describe) the branch was visible: the key must be changed.
+  async function secretsFound(secrets) {
+    const repoInfo = await gh.getRepo().catch((e) => { if (isRateLimited(e) || isGitHubDown(e)) throw e; return null; });
+    const where = secrets.map((s) => `${s.file} ligne ${s.line}`).join(', ');
+    const advice = repoInfo?.private === true
+      ? "Ce projet est privé : l'agent le retire du code"
+      : "Ce projet est public et la modification est déjà sur GitHub : ce secret a pu être vu. Changez cette clé ou ce mot de passe là où il a été créé, le retirer du code ne suffit pas. L'agent le retire aussi du code";
+    return `La recherche de secrets a trouvé une clé, un mot de passe ou un jeton laissé dans le code (${where}) : la modification est bloquée. ${advice} ; s'il s'agit d'un faux secret d'exemple, il marque la ligne « pas un secret » et en donne la raison dans le résumé de la PR`;
   }
 
   // Checks that failed on a passing outage (network, GitHub, the dev server away), not on the code (issue #213): the
@@ -967,5 +978,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, blockOnRed, retrySoon, relaunchSoon, dispatchLater, refilling, refill, outageBlockedPr };
+  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, secretsFound, blockOnRed, retrySoon, relaunchSoon, dispatchLater, refilling, refill, outageBlockedPr };
 }
