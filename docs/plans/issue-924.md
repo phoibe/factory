@@ -38,3 +38,8 @@ Unit: extend `test/panel-site-line.test.mjs` (or new `test/header-compact.test.m
 
 ## Finish
 `npm test`, `npm run test:a11y`, `npm run test:e2e` on the final tree (`set -o pipefail`); screenshots at 1280 and 320/390. PR body: `node scripts/engine-size.mjs --base origin/main` section (expected effect on traversal duration: none).
+
+## As built
+- Phones: with `#release` shown, `.actions` takes its own full row under the name whatever the count (a shared row moved the first « go » when the count appeared, #343); without it, the name and « Plus » share the top row.
+- Design pass added a chevron to « Plus », quiet `#site` in the meta line, and Escape inside the menu focuses its summary.
+- CSS kept at the engine ceiling by merging redundant rules.
