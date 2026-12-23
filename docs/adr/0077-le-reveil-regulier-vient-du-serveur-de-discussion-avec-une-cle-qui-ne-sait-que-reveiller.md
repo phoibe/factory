@@ -1,5 +1,7 @@
 # Le réveil régulier vient du serveur de discussion, avec une clé qui ne sait que réveiller
 
+> **Remplacée en partie par 0064** (#792) : le réveil planifié de GitHub et le réveil à chaque évènement d'un projet ont disparu ; le battement toutes les 5 minutes est le seul réveil.
+
 Le gardien ne tournait qu'au réveil planifié par GitHub, qui saute beaucoup : le 09/12/2026, une carte de Pulsar Wheel est restée 2 h 45 sur « Contrôles automatiques en cours » sans qu'aucune tâche tourne. Décidé avec le propriétaire (#754) : le réveil de GitHub reste, et le serveur de discussion réveille en plus la factory toutes les 5 minutes, qui passe alors le gardien sur tous les projets. Il reçoit pour cela une clé de réveil, la plus étroite possible : elle ne permet ni de lire ni de modifier un projet. Contrepartie acceptée : une clé de plus à créer une fois par le propriétaire, et quelques secondes de machine payées à chaque réveil.
 
 Choix faits en connaissance de cause :

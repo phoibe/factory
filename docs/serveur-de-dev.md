@@ -509,7 +509,7 @@ même commande.
   rien annuler (les runners des clés finissent ce qu'ils tiennent), et `keysFull: true` dans `status.json` dit que
   ces runners sont en ligne mais tenus à l'écart ; s'ils s'éteignent ensuite, ce qui les attendait est annulé puis
   relancé sur GitHub.
-- Réservation de la machine (issue #740, ADR 0048 à 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
+- Réservation de la machine (issue #740, ADR 0075, 0049 et 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
   sous `.factory/scripts/machine-turn.mjs`. La machine est tenue par un `flock` sur `/run/lock/factory-machine.lock`
   (le fichier de la factory, distinct de la réservation propre qu'un projet peut avoir) ; l'état est dans le dossier
   `/run/lock/factory-machine.lock.d` : `queue/` (un ticket par passage qui attend) et `holder/` (qui tient la

@@ -1,5 +1,7 @@
 # La chasse aux erreurs répétées se lance seule toutes les 50 demandes livrées, et reste dans la review générale
 
+> **Remplacée en partie par 0066** (#801) : la chasse ne démarre plus seule ; elle est proposée toutes les 50 demandes livrées dans « Idées à trier » et ne part qu'au bouton « Garder ».
+
 Le propriétaire veut (#708) que la factory s'améliore d'elle-même à l'usage, alors que la chasse aux erreurs répétées (#605) ne tournait que pendant une review générale, lancée à la main. Décidé avec lui : elle se lance seule, pour chaque projet, toutes les 50 demandes livrées, comme une demande à part sur le tableau, sans la passe design ni la relecture de tout le code ; et chaque review générale continue de la faire aussi, passe de sécurité comprise.
 
 Choix faits en connaissance de cause :

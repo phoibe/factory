@@ -1,5 +1,7 @@
 # Les contrôles portent sur le mélange, et repartent si la version a bougé avant l'intégration
 
+> **Remplacée en partie par 0063** (#790) : les contrôles ne repartent plus quand la version a bougé ; ils passent une fois par modification et par version du code.
+
 Les contrôles automatiques étaient lancés sur la modification telle qu'elle avait été écrite : deux demandes menées en même temps pouvaient être vertes chacune de son côté et casser le projet une fois réunies, sans que rien ne le voie avant l'intégration. Décidé avec le propriétaire (#706) : les contrôles vérifient le mélange (la modification réunie avec la version du moment), et si une autre modification a été intégrée entre des contrôles verts et le moment d'intégrer, ils repartent sur le nouveau mélange d'abord. Rien n'est intégré sans avoir été vérifié dans son mélange exact.
 
 Choix faits en connaissance de cause :

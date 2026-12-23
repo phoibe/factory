@@ -1,0 +1,8 @@
+{"t":"2026-12-23T12:22:08.428Z","kind":"run","stage":"build","issue":908,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-23T12:23:51.637Z","kind":"agent","model":"opus","effort":"high","role":"think","task":"plan","label":"Plan","id":"toolu_01Cm8b71xiWYw2JMtRZHuQa2"}
+{"t":"2026-12-23T12:23:51.969Z","kind":"skill","name":"test-driven-development","id":"toolu_01SdCAcwoZqZsJ54ZaU1CB2T"}
+{"t":"2026-12-23T12:23:52.705Z","kind":"skill","name":"writing-plans","id":"toolu_01Kivem7QZ2vF2QpqRN9B8bX"}
+{"t":"2026-12-23T12:24:04.896Z","kind":"test","cmd":"npm test -- 2>/dev/null | head -0; node --test … 2>&1 | grep -E … | head -20","ok":false,"id":"toolu_01DWypem4XE772isJhnsXr1y"}
+{"t":"2026-12-23T12:24:33.885Z","kind":"test","cmd":"mkdir -p … && cat > ….mjs <<'EOF'\nimport { readFileSync, writeFileSync, readdirSync } from 'node:fs';\nconst dir = process.argv[2];\nconst M = {\n  '0003': 'Remplacée par 0012 (#544) : les modèles se cho","ok":true,"id":"toolu_01Mzubfs7FFs6zpeAEMpmPGD"}
+{"t":"2026-12-23T12:24:38.055Z","kind":"test","cmd":"cd /home/user/factory && for f in docs/adr/*.md; do perl -0pi -e … \"$f\"; done; head -6 docs/adr/0003*; for f in docs/adr/0061* docs/adr/0033* docs/adr/0026*; do tail -n … \"$f\"; done; node --test … 2>&","ok":true,"id":"toolu_01F3dzzJf6EGa5UNHHb7MV73"}
+{"t":"2026-12-23T12:25:46.622Z","kind":"test","cmd":"ls CHANGELOG.md docs/CHANGELOG.md changelog.d 2>&1 | head; (set -o … npm test > ….log 2>&1; echo exit=… grep -E … ….log","ok":true,"id":"toolu_01AmLQn64dhLvd5FRrKBvhcV"}

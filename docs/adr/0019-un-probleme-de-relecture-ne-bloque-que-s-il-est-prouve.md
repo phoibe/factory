@@ -1,5 +1,7 @@
 # À la relecture du code, un problème ne bloque que s'il est prouvé
 
+> **Remplacée en partie par 0062** (#788) : une seule relecture finale par demande au lieu des quatre relectures à tours (seuls les sujets sensibles gardent leurs tours). Reste vrai : un problème ne bloque que s'il est prouvé.
+
 Le relecteur du code pouvait signaler un problème sans le démontrer : on perdait des tours de correction, et le propriétaire recevait parfois des problèmes qui n'existaient pas. Décidé avec lui (#604) : dans les quatre relectures qui ont des tours (avant la PR d'une feature ou du socle d'un nouveau projet, avant celle d'une correction de bug, au rattrapage des étapes sautées, et sur les corrections d'une review générale), un problème n'est bloquant que si le relecteur en donne la preuve, c'est-à-dire une commande qu'il a lancée, avec ce qu'elle a affiché et ce qu'elle aurait dû afficher ; l'agent qui corrige la relance avant de toucher au code. Trois cas restent bloquants sans commande, parce qu'ils se constatent à la lecture : un risque de sécurité ou de perte de données dont le scénario est expliqué précisément, un écart avec la spec, et une règle écrite du projet ou de la factory qui n'est pas respectée. Tout le reste est une simple remarque, qui ne bloque pas et ne compte pas dans les tours.
 
 Choix faits en connaissance de cause :
