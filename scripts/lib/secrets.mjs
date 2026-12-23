@@ -4,7 +4,7 @@
 export const NOT_A_SECRET = 'factory-not-a-secret';
 
 // A value written in place of a secret: a variable, a template, an example.
-const PLACEHOLDER = /^(\$|\{|<|%|process\.env|os\.environ)|^(x+|\*+|\.+|changeme|example\w*|placeholder\w*|dummy\w*|your[_-].*|test\w*)$/i;
+const PLACEHOLDER = /^(\\?\$|\{|<|%|process\.env|os\.environ)|^(x+|\*+|\.+|changeme|example\w*|placeholder\w*|dummy\w*|your[_-].*|test\w*)$/i;
 
 const KINDS = [
   ['clé privée', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
@@ -29,13 +29,15 @@ function kindOf(text) {
 // `git diff -U0` text → [{ file, line, kind }] for each added line that looks like a secret.
 export function findSecrets(diffText) {
   const found = [];
-  let file = null, line = 0;
+  // `header`: between « diff --git » and the first hunk, the only place a « +++ » row names the file (an added line
+  // starting with « ++ » shows as « +++ » inside a hunk, and is content).
+  let file = null, line = 0, header = false;
   for (const row of String(diffText || '').split('\n')) {
-    if (row.startsWith('+++ ')) {
-      const path = row.slice(4);
+    if (row.startsWith('diff --git ')) { file = null; header = true; }
+    else if (header && row.startsWith('+++ ')) {
+      const path = row.slice(4).replace(/\t$/, '');
       file = path === '/dev/null' ? null : path.replace(/^"?b\//, '').replace(/"$/, '');
-    } else if (row.startsWith('diff --git ')) file = null;
-    else if (row.startsWith('@@')) line = Number(/\+(\d+)/.exec(row)?.[1] || 0);
+    } else if (row.startsWith('@@')) { header = false; line = Number(/\+(\d+)/.exec(row)?.[1] || 0); }
     else if (row.startsWith('+') && file) {
       const text = row.slice(1);
       const kind = text.includes(NOT_A_SECRET) ? null : kindOf(text);

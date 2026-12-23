@@ -140,3 +140,13 @@ test('the search is a setting like the other checks, on by default', () => {
   assert.ok(JSON.parse(read('schema/factory.config.schema.json')).properties.checks.properties.secrets);
   assert.match(read('panel/screen-rules.mjs'), /\['secrets', '/);
 });
+
+test('an added line starting with « ++ » is content, never a file name', () => {
+  const text = ['diff --git a/c.md b/c.md', '--- a/c.md', '+++ b/c.md', '@@ -0,0 +1,2 @@', `+++ ${AWS}`, `+password = "${PWD}"`].join('\n');
+  assert.deepEqual(findSecrets(text).map(({ file, line }) => ({ file, line })), [{ file: 'c.md', line: 1 }, { file: 'c.md', line: 2 }]);
+});
+
+test('a file name with a space keeps no trailing tab, an escaped template is a placeholder', () => {
+  const text = diff('my file.js', 1, [`+const key = '${AWS}';`, '+const secret = "\\${SECRET_VALUE}";']).replace('+++ b/my file.js', '+++ b/my file.js\t');
+  assert.deepEqual(findSecrets(text).map(({ file, line }) => ({ file, line })), [{ file: 'my file.js', line: 1 }]);
+});

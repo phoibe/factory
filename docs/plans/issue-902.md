@@ -21,7 +21,7 @@
 
 ### Task 1: `scripts/lib/secrets.mjs` + `test/secrets.test.mjs`
 **Produces:** `findSecrets(diffText: string) => Array<{file: string, line: number, kind: string}>`, `NOT_A_SECRET = 'factory-not-a-secret'`.
-- [ ] Failing tests, one per kind (private key header, `AKIA`/`ASIA`, `ghp_`/`github_pat_`, `xox[abp]-`, `sk_live_`, `AIza`, `sk-ant-`/`sk-proj-`, `https://user:pass@host`, generic `password|secret|api_key|token = "…8+ chars…"`), each asserting `{file, line}` from a two-hunk diff; marker line → `[]`; removed/context lines → `[]`; placeholders → `[]`; result JSON never contains the fake token.
+- [ ] Failing tests, one per kind (private key header, `AKIA`/`ASIA`, `ghp_`/`github_pat_`, `xox[abp]-`, `sk_live_`, `AIza`, `sk-ant-`/`sk-proj-`, URL with a password, generic `password|secret|api_key|token = "…8+ chars…"`), each asserting `{file, line}` from a two-hunk diff; marker line → `[]`; removed/context lines → `[]`; placeholders → `[]`; result JSON never contains the fake token.
 - [ ] Implement: track file from `+++ b/`, line from `@@ … +c` hunk header, scan only `+` lines (not `+++`). Run `npm test -- test/secrets.test.mjs` → PASS. Commit.
 
 ### Task 2: check in `scripts/checks.mjs` (+ `test/checks.test.mjs`)
