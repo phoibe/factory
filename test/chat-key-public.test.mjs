@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const read = (f) => readFileSync(join(ROOT, f), 'utf8');
@@ -55,7 +55,8 @@ function runChatServerStep(key, { deployFails = false, pythonFails = false, wake
     const bin = join(dir, 'bin');
     mkdirSync(bin);
     mkdirSync(join(dir, '_site'));
-    cpSync(join(ROOT, 'server/chat'), join(dir, 'server/chat'), { recursive: true });
+    // Sources only: a Python cache left by a local run is no part of the step (issue #914).
+    cpSync(join(ROOT, 'server/chat'), join(dir, 'server/chat'), { recursive: true, filter: (src) => basename(src) !== '__pycache__' });
     const calls = join(dir, 'calls.txt');
     const url = 'https://ws--chat-$FACTORY_CHAT_KEY.us-east.modal.run';
     stub(bin, 'pip', 'exit 0');

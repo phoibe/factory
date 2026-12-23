@@ -1,11 +1,33 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+
+// -B: Python keeps no bytecode cache next to the sources (issue #914).
+const runChatTests = (dir) => spawnSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', dir], { encoding: 'utf8' });
 
 // The chat server is Python: its own unit tests run as part of the project's test command.
 test('chat server unit tests pass', () => {
-  const r = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'server/chat'], { encoding: 'utf8' });
+  const r = runChatTests('server/chat');
   assert.equal(r.status, 0, r.stderr);
+});
+
+// Issue #914: the Python tests wrote __pycache__ into server/chat while test/chat-key-public.test.mjs, running at the
+// same time, copied that folder: the copy now and then met a file Python was still writing (ENOENT), and « Tests » failed.
+test('the chat server unit tests write nothing in the folder they test', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'chat-tests-'));
+  try {
+    const chat = join(dir, 'server/chat');
+    cpSync(new URL('../server/chat', import.meta.url).pathname, chat, { recursive: true, filter: (src) => basename(src) !== '__pycache__' });
+    cpSync(new URL('../panel/chat.mjs', import.meta.url).pathname, join(dir, 'panel/chat.mjs')); // read by test_core.py
+    const r = runChatTests(chat);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(existsSync(join(chat, '__pycache__')), false, 'Python wrote its cache next to the sources');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // Guard: the server and the panel must probe the same writes, or a token the panel accepts is refused by the server
