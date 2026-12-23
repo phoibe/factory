@@ -284,6 +284,10 @@ _À éviter_ : chasse de sécurité, audit de sécurité, contrôle de sécurit�
 Une faille trouvée par une revue de sécurité ou par une passe de sécurité. Elle entre dans les Pièges connus dès le premier cas, sans attendre de revenir une deuxième fois, avec une protection prouvée sur ce cas.
 _À éviter_ : alerte, vulnérabilité, faille connue
 
+**Veille de nuit des failles** :
+La vérification, une fois par nuit et pour chaque projet suivi, des bibliothèques réellement livrées dans l'appli qui ont une faille connue élevée ou critique. Elle ne bloque aucune carte ; pour un projet touché, elle ouvre une seule demande « Sécurité : … » qui regroupe ses failles et attend dans les idées à trier, sans être rouverte pour une faille déjà jetée par le propriétaire.
+_À éviter_ : audit des dépendances, contrôle des failles, scan de sécurité
+
 **Erreur venue de la factory** :
 Une famille d'erreurs trouvée sur un projet mais dont la cause est dans les consignes ou les outils de la factory. Elle ne se corrige pas dans le projet : elle devient une idée à trier dans la factory, avec ses cas passés.
 _À éviter_ : leçon pour la factory, bug de la factory
