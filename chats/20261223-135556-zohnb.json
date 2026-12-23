@@ -1,0 +1,31 @@
+{
+ "id": "20261223-135556-zohnb",
+ "title": "L'en-tête des projets est devenu bien trop gros. Il faut le réduire…",
+ "state": "open",
+ "created": "2026-12-23T13:56:27Z",
+ "updated": "2026-12-23T13:56:27Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "L'en-tête des projets est devenu bien trop gros. Il faut le réduire drastiquement en hauteur, ce sont les cartes qui importent. On peut d'ailleurs commencer par les boutons d'ajout de fonctionnalité et de signalement de bug, que je n'utilise jamais.",
+   "images": [
+    "attachments/chat/1798034153187-uk8wsl.jpg"
+   ],
+   "at": "2026-12-23T13:56:27Z"
+  },
+  {
+   "who": "agent",
+   "text": "Oui, c'est faisable. Aujourd'hui, l'en-tête empile le nom du projet, trois lignes d'état (en ligne, suite de tests, temps de traversée), une ligne de liens, puis la rangée de boutons. Les cartes ne commencent qu'après tout cela. Sur votre capture, elles démarrent à peu près à mi-hauteur de l'écran.\n\nVoici ce que je propose :\n- Retirer « Nouvelle fonctionnalité » et « Signaler un bug » de l'en-tête.\n- Regrouper les informations d'état sur une ou deux lignes compactes, au lieu de cinq.\n- Garder « Review générale », « Amélioration UI » et « Stack technique », sauf avis contraire de votre part.\n\n⚠️ Ces deux boutons servent aussi sur téléphone. « Nouvelle fonctionnalité » y a une place précise, à côté de « Plus » ou dans « Plus ». Si on les retire, il faut que vous puissiez toujours créer une demande autrement. Le chat le permet déjà : il propose une carte, comme ici.\n\nJe n'ai pas vérifié l'aspect exact des lignes d'état après regroupement. Ce que je décris vient de votre capture et de la lecture du code. Aucune demande ouverte ne traite ce sujet.\n\nRelisez la carte et cliquez si elle vous convient. Vous pouvez aussi me dire ce qu'il faut changer.",
+   "at": "2026-12-23T13:56:27Z",
+   "proposals": [
+    {
+     "id": "e64d634e-0",
+     "kind": "feature",
+     "title": "Réduire fortement la hauteur de l'en-tête des projets",
+     "body": "Demande du propriétaire : « L'en-tête des projets est devenu bien trop gros. Il faut le réduire drastiquement en hauteur, ce sont les cartes qui importent. On peut d'ailleurs commencer par les boutons d'ajout de fonctionnalité et de signalement de bug, que je n'utilise jamais. »\n\nContexte : l'en-tête empile le nom du projet, trois lignes d'état (en ligne, suite complète, temps de traversée avec « Détail »), une ligne de liens (adresse du site, demandes sur GitHub, agents lancés), puis la rangée de boutons (Nouvelle fonctionnalité, Signaler un bug, Review générale, Amélioration UI, Stack technique), avant les onglets. Les cartes ne commencent qu'à mi-écran.\n\nAttendu :\n- Retirer « Nouvelle fonctionnalité » et « Signaler un bug » de l'en-tête. Le chat permet déjà de créer ces demandes.\n- Regrouper les lignes d'état et de liens sur une ou deux lignes compactes.\n- Garder les autres boutons (Review générale, Amélioration UI, Stack technique) sauf avis contraire.\n\nPoints d'attention :\n- Sur téléphone, « Nouvelle fonctionnalité » a une place précise (issue #343, à côté de « Plus » ou dans « Plus »). Il faut décider de ce qu'on garde sur téléphone.\n- Des contrôles de bout en bout vérifient la présence de ces boutons. Ils devront être adaptés.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
