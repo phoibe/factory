@@ -1,5 +1,7 @@
 # Une faille trop grosse pour la chasse attend dans « Idées à trier »
 
+> **Remplacée en partie par 0066** (#801) : la carte de la chasse elle-même n'est plus lancée d'office, elle attend aussi le bouton « Garder ».
+
 Depuis la passe de sécurité (#712), une faille trop grosse pour être corrigée pendant la chasse devenait une demande gardée d'office (`factory:kept`) : elle se lançait toute seule, sans que le propriétaire l'ait choisie. Décidé avec le propriétaire (#755) : elle s'ouvre désormais comme une idée ordinaire de l'agent, sans `factory:kept`, et attend dans « Idées à trier », où il la garde ou la jette d'un clic. Son titre commence toujours par « Sécurité : ». Cela vaut pour tous les projets, pour la chasse lancée seule comme pour la passe de sécurité d'une review générale ; les demandes déjà lancées continuent leur parcours.
 
 Choix faits en connaissance de cause :

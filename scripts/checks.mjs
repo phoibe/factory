@@ -18,6 +18,7 @@ import { resolveConfig } from './lib/config.mjs';
 import { toJobOutput } from './lib/job-output.mjs';
 import { isNetworkFailure, CANT_RUN_HERE } from './lib/outage.mjs';
 import { isManifest, stackVerdict, STACK_FILE } from './lib/stack.mjs';
+import { findSecrets, NOT_A_SECRET } from './lib/secrets.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CHECKS = [
@@ -29,7 +30,7 @@ export const CHECKS = [
   // The user journeys written from each spec's acceptance criteria. A project from before them has none yet: the
   // next build adds the script, so its absence is noted but never turns the checks red.
   { id: 'e2e', label: 'Parcours', script: 'test:e2e', optional: true },
-  { id: 'audit', label: 'Failles des dépendances', command: ['npm', 'audit', '--omit=dev', '--audit-level=high'] },
+  // Vulnerable libraries are searched each night, off the delivery path (scripts/vulns.mjs, issue #904).
 ];
 
 // The checks a project's own « Contrôles rapides » command stands for (issue #790).
@@ -42,10 +43,9 @@ export function planChecks(enabled, pkg, { commands = {}, full = false } = {}) {
   const scripts = pkg?.scripts || {};
   const own = full ? (commands.full ? { id: 'full', label: 'Suite complète', cmd: commands.full } : null) : (commands.quick ? { id: 'quick', label: 'Contrôles rapides', cmd: commands.quick } : null);
   const on = full && !own ? { ...enabled, a11y: true, e2e: true } : enabled;
-  const replaced = own ? (full ? CHECKS.map((c) => c.id).filter((id) => id !== 'audit') : QUICK) : [];
+  const replaced = own ? (full ? CHECKS.map((c) => c.id) : QUICK) : [];
   const head = own ? [{ id: own.id, label: own.label, run: ['bash', '-c', own.cmd] }] : [];
   return [...head, ...CHECKS.filter((c) => on[c.id] && !replaced.includes(c.id)).map((c) => {
-    if (c.command) return { ...c, run: c.command };
     if (!scripts[c.script]) return { ...c, missing: true, ...(c.optional ? { skipped: true } : {}) };
     return { ...c, run: ['npm', 'run', c.script] };
   })];
@@ -92,10 +92,10 @@ export function browserSetup(pkg) {
   };
 }
 
-// Steps that only download things (dependencies, the browser, the advisories database): when they fail with a clear
+// Steps that only download things (dependencies, the browser): when they fail with a clear
 // network or GitHub error, the code is not at fault and the relay retries instead of sending the agent (issue #213).
 // The project's own checks never count as an outage, even when their output mentions the network.
-const DOWNLOADS = ['install', 'browser', 'audit'];
+const DOWNLOADS = ['install', 'browser'];
 export const isOutage = (step, status, output) => status !== 0 && DOWNLOADS.includes(step) && isNetworkFailure(output);
 
 // A check that ends with CANT_RUN_HERE says it can only run on the project's own machine (its server, away right now):
@@ -144,6 +144,19 @@ export function stackFromGit(dir, baseRef, headRef = 'HEAD') {
   return stackVerdict({ base, head });
 }
 
+// The « Recherche de secrets » (issue #902): only the lines the PR adds since where it started (`baseRef`), read before
+// any of the project's code runs. Without that starting point it is skipped, never red. `found`: files and lines only.
+export function secretsResult(dir, baseRef, headRef = 'HEAD') {
+  const label = 'Recherche de secrets';
+  if (!baseRef) return { label, status: 'skipped', note: 'pas de point de départ à comparer', found: [] };
+  const r = spawnSync('git', ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', baseRef, headRef], { cwd: dir, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0) return { label, status: 'skipped', note: 'point de départ introuvable', found: [] };
+  const found = findSecrets(r.stdout).map(({ file, line }) => ({ file, line }));
+  return found.length
+    ? { label, status: 'fail', note: `${found.length} secret${found.length > 1 ? 's' : ''} possible${found.length > 1 ? 's' : ''} (fichier et ligne dans le détail)`, found }
+    : { label, status: 'pass', note: 'rien dans les lignes ajoutées', found };
+}
+
 // One line for the owner when the sheet was forgotten (shown in the checks' log and summary).
 export function stackMessage(v) {
   if (v.sheetLost) return `La fiche stack (${STACK_FILE}) a été supprimée : remettez-la.`;
@@ -186,12 +199,7 @@ function main() {
     const extra = c.id === 'extra';
     console.log(`::group::${c.label}${retry ? ' (relance)' : extra ? ' (contrôle supplémentaire)' : ''}`);
     if (extra) console.log(`$ ${c.run[2]}`);
-    let status;
-    if (c.id === 'audit') {
-      const r = fetchStep(c.run);
-      if (isOutage('audit', r.status, r.output)) { console.log('::endgroup::'); outage('La vérification des failles'); }
-      status = r.status === 0 ? 'pass' : 'fail';
-    } else status = statusOf(run(c.run));
+    const status = statusOf(run(c.run));
     console.log('::endgroup::');
     if (status === 'fail') console.log(`::error::${c.label} : échec${extra ? ' (contrôle supplémentaire du projet)' : ''}${retry ? ' à la relance aussi' : ''}`);
     if (status === 'elsewhere') console.log(`::error::${c.label} : ne tourne que sur le serveur du projet, déconnecté en ce moment (je relance quand il revient)`);
@@ -236,6 +244,12 @@ function main() {
   // Computed here, nothing to install: the CLAUDE.md every agent reads stays short.
   const claudeMd = config.checks.claudeMd ? [claudeMdResult(projectDir)] : [];
   for (const r of claudeMd) if (r.status === 'fail') console.log(`::error::${r.label} : ${r.note}`);
+  // Before the install: no code of the project has run yet. Its finds go to the report as files and lines only.
+  const secrets = config.checks.secrets ? [secretsResult(projectDir, opt('--base'), opt('--head') || 'HEAD')] : [];
+  for (const r of secrets) {
+    for (const f of r.found) console.log(`::error::Recherche de secrets : ${f.file} ligne ${f.line}. Un vrai secret se retire du code ; un faux secret d'exemple se marque « ${NOT_A_SECRET} » sur sa ligne, avec la raison dans le résumé de la PR.`);
+    if (r.found.length) output(`leaks=${toJobOutput(JSON.stringify(r.found.slice(0, 20)))}`);
+  }
   const pkgPath = join(projectDir, 'package.json');
   if (!existsSync(pkgPath)) {
     console.log("::error::Pas de package.json : aucun script ne lance les contrôles de ce projet (typecheck, lint, test, build, test:a11y). Un projet sans npm les branche par un package.json sans dépendance qui lance ses propres outils (voir l'étape « fiche stack »).");
@@ -258,7 +272,7 @@ function main() {
       run(browser.deps);
     }
   }
-  const results = [stackResult, ...claudeMd];
+  const results = [stackResult, ...claudeMd, ...secrets.map(({ found, ...r }) => r)];
   for (const c of plan) {
     if (c.skipped) { results.push({ ...c, status: 'skipped' }); console.log(`::notice::Script npm « ${c.script} » absent : pas encore de ${c.label.toLowerCase()} à rejouer.`); continue; }
     if (c.missing) { results.push({ ...c, status: 'missing' }); console.log(`::error::Script npm « ${c.script} » absent.`); continue; }

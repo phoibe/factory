@@ -43,7 +43,18 @@ dans l'ordre d'arrivée : un deuxième runner du code n'y gagnerait rien.
    - **Variables** : Read and write (noter dans chaque projet « serveur » ou « GitHub ») ;
    - **Actions** : Read and write (relancer sur GitHub les tâches coincées sur le serveur éteint) ;
    - **Contents** : Read-only (lire le réglage de chaque projet) ;
+   - **Dependabot alerts** : Read-only (la veille de nuit des failles lit les bibliothèques vulnérables) ;
+   - **Issues** : Read and write (la veille de nuit ouvre la demande « Sécurité : … » du projet touché, et la
+     « Reconstruction des réglages » recrée les étiquettes disparues d'un projet privé ; sans ce droit, ces étiquettes
+     sont listées à refaire à la main) ;
    - « Metadata » est cochée d'office.
+
+   Pour la veille de nuit des failles, cochez dans **Repository access** tous vos projets, publics compris, puis
+   allumez une fois les alertes de GitHub pour tous vos projets : <https://github.com/settings/security_analysis>,
+   ligne **Dependabot alerts**, **Enable all**, et cochez « Automatically enable for new repositories ». La clé reste
+   en lecture seule sur « Administration » exprès : en écriture, elle pourrait supprimer un projet.
+   La veille ne voit que les projets de votre compte, pas ceux d'une organisation. Sans les deux droits ci-dessus, elle
+   ne lit rien : le journal de la tâche « Veille de nuit des failles » dit alors « not read (403) » pour chaque projet.
 5. **Generate token**, puis copiez la clé.
 
 Ouvrez ensuite <https://github.com/phoibe/factory/settings/secrets/actions>, **New repository secret** :
@@ -498,7 +509,7 @@ même commande.
   rien annuler (les runners des clés finissent ce qu'ils tiennent), et `keysFull: true` dans `status.json` dit que
   ces runners sont en ligne mais tenus à l'écart ; s'ils s'éteignent ensuite, ce qui les attendait est annulé puis
   relancé sur GitHub.
-- Réservation de la machine (issue #740, ADR 0048 à 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
+- Réservation de la machine (issue #740, ADR 0075, 0049 et 0050) : `agent/scripts/machine-turn.mjs`, livré à chaque projet
   sous `.factory/scripts/machine-turn.mjs`. La machine est tenue par un `flock` sur `/run/lock/factory-machine.lock`
   (le fichier de la factory, distinct de la réservation propre qu'un projet peut avoir) ; l'état est dans le dossier
   `/run/lock/factory-machine.lock.d` : `queue/` (un ticket par passage qui attend) et `holder/` (qui tient la
@@ -582,3 +593,16 @@ jobs:
     la machine, qui vit pendant les tests, ne reçoit aucune variable de jeton : le code testé n'en trouve aucun.
   - Ce qui ne teste rien : un workflow de mise en ligne, d'aperçu ou de remise à jour d'un environnement de dev reste
     tel quel : il n'attend pas.
+
+## Copie des réglages et reconstruction
+
+Chaque lundi, chaque projet range une copie de ses réglages (étiquettes, variables, noms des secrets, jamais leur
+valeur) sur sa propre branche `factory-settings`, jamais fusionnée. Le 1er du mois, la factory vérifie avec cette clé
+que chaque copie a moins de deux semaines et suffit pour tout reconstruire, et vous prévient sur le téléphone
+seulement s'il manque quelque chose. Si un réglage a disparu : onglet **Actions** de la factory, « Reconstruction des
+réglages », **Run workflow**. Elle ne fait qu'ajouter ce qui manque et vous envoie la liste de ce qui reste à refaire à
+la main (les secrets, les règles de publication du tableau de bord). La clé ne voit que les projets que vous lui avez
+donnés : un projet public qu'elle ne voit pas garde sa copie, mais n'est ni vérifié ni reconstruit par ce bouton.
+Sur un projet public, sa branche de copie est publique comme le reste du projet : n'y mettez en variable que ce que
+vous accepteriez de voir publié (ce qui est secret va dans un secret). Les règles de publication ne se recréent pas
+seules : la clé ne peut pas créer un environnement, la liste reçue dit lesquelles remettre.

@@ -17,7 +17,7 @@ C'est la première des deux livraisons prévues. La seconde (mode économe, effo
 - Vous saisissez la remise à zéro de chaque jauge, telle que claude.ai l'affiche sous chacune : elles peuvent tomber à des moments différents. Les périodes de la page suivent celle de la jauge « tous moteurs ».
 - Dans un relevé, le champ « Fable » peut rester vide. Le dernier relevé peut être supprimé, en cas de faute de frappe.
 - Un étalonnage dont le second relevé a moins de 3 heures est marqué « provisoire » : la mesure d'un lancement n'arrive qu'à sa fin, le chiffre peut donc encore bouger.
-- Le tarif public utilisé est affiché en bas de la page avec sa date. Il est noté pour chaque version de moteur, et la mise à jour mensuelle de la factory (celle qui repère déjà les nouvelles versions) le relève aussi. Tant qu'une version n'a pas de tarif connu, ses lignes montrent les tokens et « tarif inconnu », jamais un chiffre faux.
+- Le tarif public utilisé est affiché en bas de la page avec sa date. Il est noté pour chaque version de moteur, et la mise à jour quotidienne de la factory (celle qui repère déjà les nouvelles versions) le relève aussi. Tant qu'une version n'a pas de tarif connu, ses lignes montrent les tokens et « tarif inconnu », jamais un chiffre faux.
 - La factory est mesurée dès la livraison. Vos autres projets le sont dès qu'ils reçoivent cette version, c'est-à-dire quand vous la déclarez stable.
 - La construction de cette demande enregistre sa propre mesure : la page de la preview ne sera donc pas vide.
 - Les mesures de plus de 3 mois sont effacées : la page ne remonte jamais au-delà de 30 jours.

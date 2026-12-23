@@ -1,8 +1,9 @@
 // « Suite complète » (issue #790): the line under the project's name and its button. The relay keeps the result in a
 // factory state (refs/factory/state-suite, whose commit message is { sha, state, at }): read here, never written.
-// Issue #801: under it, the mean traversal of the latest delivered requests (refs/factory/state-traversal).
+// Issue #801: under it, the mean traversal of the latest delivered requests (refs/factory/state-traversal), and its
+// folded « Détail » per stage (issue #903).
 import { suiteLine } from './suite-line.mjs';
-import { traversalLine, TRAVERSAL_STATE } from './traversal.mjs';
+import { traversalLine, stageLines, TRAVERSAL_STATE } from './traversal.mjs';
 import { $, app, onReset, toast } from './common.mjs';
 import { api } from './github.mjs';
 import { errorText } from './errors.mjs';
@@ -37,6 +38,11 @@ export function drawSuite() {
   $('traversal-line').hidden = !crossing;
   $('traversal-line').textContent = crossing?.text || '';
   $('traversal-line').dataset.tone = crossing?.tone || 'none';
+  const stages = crossing ? stageLines(suite.traversal) : null;
+  const detail = $('traversal-detail');
+  detail.hidden = !stages;
+  if (!stages) detail.open = false;
+  $('traversal-stages').replaceChildren(...(stages || []).map((s) => Object.assign(document.createElement('li'), { textContent: s.text })));
 }
 
 export async function refreshSuite() {
@@ -84,4 +90,5 @@ $('suite-run').addEventListener('click', async () => {
 onReset(() => {
   clearTimeout(suite.timer);
   suite.repo = null; suite.state = null; suite.head = null; suite.timer = null; suite.traversal = null;
+  $('traversal-detail').hidden = true; $('traversal-detail').open = false;
 });

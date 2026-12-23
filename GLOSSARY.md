@@ -106,6 +106,10 @@ _À éviter_ : backlog, file de déploiement
 Les modifications validées d'un projet qui ne sont pas encore sur son site en ligne, quel que soit le mode de mise en production ; les modifications en attente d'un projet « sur accord » en sont un cas particulier.
 _À éviter_ : retard de déploiement, diff de prod
 
+**Essai du déploiement** :
+La commande facultative « Tester le déploiement » d'un projet qui se déploie lui-même : elle prépare la version et vérifie les clés sans rien mettre en ligne. Elle tourne avant chaque mise en production ; si elle échoue, rien n'est publié, les modifications restent en attente et une demande urgente de réparation s'ouvre. Le retour arrière automatique reste le filet de sécurité.
+_À éviter_ : dry-run, déploiement à blanc, préproduction
+
 **Étiquette de version** :
 La petite indication, invisible pour les visiteurs, qu'un site publie avec lui-même pour dire quelle modification il contient ; le tableau de bord la lit quand l'hébergeur ne prévient pas de la fin de ses publications.
 _À éviter_ : version endpoint, fichier de version
@@ -156,8 +160,20 @@ _À éviter_ : sous-revue, relecture finale (celle d'avant chaque PR)
 L'arrivée dans un projet de la nouvelle version de ce que la factory y installe elle-même : les consignes de l'agent, les skills et les réglages de l'agent. Sur un projet « sur accord », elle arrive sur la version principale puis est ramenée dans la préproduction.
 _À éviter_ : synchro, synchronisation, nouvelle version (qui désigne aussi celle du tableau de bord)
 
+**Copie des réglages** :
+La copie, faite chaque semaine, de ce qui fait marcher la factory sur un projet sans être dans son code : étiquettes, variables, règles de publication du tableau de bord et réglages généraux. Les secrets n'y figurent que par leur nom et l'endroit où les recréer, jamais par leur valeur ; les routines Claude, par la façon de les recréer à la main. Chaque projet garde la sienne chez lui, à part de son code.
+_À éviter_ : sauvegarde, backup, export
+
+**Vérification de reconstruction** :
+Le contrôle du début de chaque mois qui s'assure que chaque copie des réglages est récente, complète et suffit pour tout reconstruire. Il n'écrit rien dans les projets et ne prévient le propriétaire que s'il manque quelque chose.
+_À éviter_ : test de restauration, audit des sauvegardes
+
+**Reconstruction** :
+Le geste, lancé à la main, qui recrée d'après la copie des réglages ce qui a disparu d'un projet. Il ajoute seulement ce qui manque, ne remplace jamais une valeur existante et ne touche jamais aux secrets.
+_À éviter_ : restauration, restore
+
 **Documents du projet** :
-Le glossaire et le registre des décisions d'un projet. L'agent les tient à jour pendant les questions ; un projet qui n'en a pas encore les reçoit une fois, reconstitués à partir de sa fiche produit, de son design, de ses features livrées et des échanges passés, au prochain passage de l'agent. Ils arrivent toujours dans une petite mise à jour de documents que la factory valide seule.
+Le glossaire et le registre des décisions d'un projet. L'agent les tient à jour pendant les questions ; un projet qui n'en a pas encore les reçoit une fois, reconstitués à partir de sa fiche produit, de son design, de ses features livrées et des échanges passés, au prochain passage de l'agent. Ils arrivent toujours dans une petite mise à jour de documents que la factory valide seule, après les contrôles allégés d'une modification texte seulement.
 _À éviter_ : documentation, docs
 
 **Refus noté** :
@@ -212,6 +228,10 @@ _À éviter_ : run, job, tour de contrôles
 La commande d'un projet qui vérifie chaque modification, à la place des types, du style, des tests et de la construction ; sans elle, les scripts npm habituels. Ils ne passent qu'une fois par modification et par version du code : ni après la fusion, ni quand seule une mise à jour de la factory arrive sur une modification déjà verte.
 _À éviter_ : CI, pipeline, smoke tests
 
+**Modification texte seulement** :
+Une modification qui ne change que des documents rédigés (consignes, fiches, specs, décisions, journal des changements) et leurs images. Sur un projet « sur accord », sa carte ne passe que les tests, avec la ligne « Contrôles allégés : seulement du texte a changé » ; la suite complète reste obligatoire avant la mise en production. Les mots affichés à l'écran et le réglage de la factory du projet n'en font jamais partie, et dans le doute tous les contrôles tournent.
+_À éviter_ : modif de doc, changement cosmétique, contrôles partiels
+
 **Suite complète** :
 La commande d'un projet qui vérifie tout, sur la version exacte de `main` : avant une mise en production sur accord, ou au bouton « Lancer » du panneau. Rouge, elle ouvre seule une demande urgente « Réparer la suite complète », traitée comme un bug. Sans commande, ce sont tous les contrôles, accessibilité et parcours compris.
 _À éviter_ : suite de non-régression, full CI, suite de main
@@ -223,6 +243,10 @@ _À éviter_ : mise aux normes, migration, alignement
 **Projet sensible** :
 Le réglage d'un projet qui touche à l'argent, aux commandes, à des données personnelles ou à des secrets. Il impose la mise en production sur accord, la suite complète verte sur la version exacte avant toute mise en ligne, et la vérification de portée, la revue de sécurité et les tours de relecture pour chaque changement qui touche à l'argent, aux ordres ou aux secrets.
 _À éviter_ : projet critique, projet de bourse, mode sécurisé
+
+**Recherche de secrets** :
+Le contrôle de la factory qui regarde, dans les lignes qu'une modification ajoute, si une clé, un mot de passe ou un jeton y a été laissé, sur tous les projets. Un secret trouvé bloque la modification : le message donne le fichier et la ligne, jamais le secret lui-même. Une fausse alerte (un faux secret d'exemple) peut être marquée « pas un secret » par l'agent, avec sa raison dans le résumé. L'analyse complète des projets sensibles reste en plus.
+_À éviter_ : scan, détection de fuites, gitleaks
 
 **Réservation de la machine** :
 Le fait, pour un passage de contrôles qui tourne sur le serveur de dev, de garder ce serveur pour lui seul du début à la fin ; un seul passage la tient à la fois, tous projets confondus. Sur les machines GitHub, rien n'est réservé.
@@ -279,6 +303,10 @@ _À éviter_ : chasse de sécurité, audit de sécurité, contrôle de sécurit�
 **Trouvaille de sécurité** :
 Une faille trouvée par une revue de sécurité ou par une passe de sécurité. Elle entre dans les Pièges connus dès le premier cas, sans attendre de revenir une deuxième fois, avec une protection prouvée sur ce cas.
 _À éviter_ : alerte, vulnérabilité, faille connue
+
+**Veille de nuit des failles** :
+La vérification, une fois par nuit et pour chaque projet suivi, des bibliothèques réellement livrées dans l'appli qui ont une faille connue élevée ou critique. Elle ne bloque aucune carte ; pour un projet touché, elle ouvre une seule demande « Sécurité : … » qui regroupe ses failles et attend dans les idées à trier, sans être rouverte pour une faille déjà jetée par le propriétaire.
+_À éviter_ : audit des dépendances, contrôle des failles, scan de sécurité
 
 **Erreur venue de la factory** :
 Une famille d'erreurs trouvée sur un projet mais dont la cause est dans les consignes ou les outils de la factory. Elle ne se corrige pas dans le projet : elle devient une idée à trier dans la factory, avec ses cas passés.
@@ -413,7 +441,7 @@ Le petit nombre sombre qui dit combien de réponses de l'agent le propriétaire 
 _À éviter_ : compteur de non lus, notification, pastille de message
 
 **Traversée** :
-Le trajet d'une demande depuis le moment où elle est prête à être construite jusqu'à la fusion de sa modification, sans le temps où sa carte attendait le propriétaire (captures à valider, recette) ; l'attente de la machine compte. Le tableau de bord affiche, par projet, la durée moyenne des traversées des 20 dernières demandes livrées, avec l'objectif de moins de 30 minutes.
+Le trajet d'une demande depuis le moment où elle est prête à être construite jusqu'à la fusion de sa modification, sans le temps où sa carte attendait le propriétaire (captures à valider, recette) ; l'attente de la machine compte. Le tableau de bord affiche, par projet, la durée moyenne des traversées des 20 dernières demandes livrées, avec l'objectif de moins de 30 minutes, et sous elle un « Détail » replié : la moyenne de chacune de ses quatre étapes (File d'attente, Construction avec la relecture, Contrôles avec l'attente de la machine, Fusion depuis « tout est vert »), la plus longue en premier.
 _À éviter_ : chrono, délai de livraison, lead time, temps de cycle
 
 **Bandeau de nouvelle version** :

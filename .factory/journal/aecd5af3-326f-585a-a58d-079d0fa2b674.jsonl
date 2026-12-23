@@ -1,0 +1,5 @@
+{"t":"2026-12-23T10:32:47.429Z","kind":"run","stage":"update-branch","issue":905,"pr":915,"repo":"phoibe/factory"}
+{"t":"2026-12-23T10:35:06.195Z","kind":"test","cmd":"git add engine-ceiling.json && git status --short … grep -v … | head; set -o … npm test > ….log 2>&1; echo exit $?; tail -12 ….log","ok":true,"id":"toolu_01GBvUZtjXv2Sa1Mi2ocKw11"}
+{"t":"2026-12-23T10:59:57.670Z","kind":"test","cmd":"kill 1096 1195 26759 27538 2>/dev/null; sleep 1; S=… timeout 400 node --test … > $S/bsc.log 2>&1; echo exit $?; grep -E … $S/bsc.log","ok":true,"id":"toolu_01XwDa1Wb8KfpAoDS4UFzViF"}
+{"t":"2026-12-23T11:06:46.014Z","kind":"test","cmd":"S=… rm -rf … && git worktree add -q … origin/main && cd $S/main && (ls node_modules >/dev/null 2>&1 || ln -s … node_modules 2>/dev/null; true); timeout 400 node --test … > $S/bsc-main.log 2>&1; echo e","ok":true,"id":"toolu_0159ZJDA2ajVuYQCSQpcBzPu"}
+{"t":"2026-12-23T11:10:01.144Z","kind":"test","cmd":"S=… rm -f … git worktree remove --force … F=… test/*.test.mjs | grep -v … timeout 580 node --test … > $S/rest.log 2>&1; echo exit $?; grep -E … $S/rest.log; grep -E … $S/rest.log | head","ok":true,"id":"toolu_01XenNf9RUirySQQAXKRp5Ha"}

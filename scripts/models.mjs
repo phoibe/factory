@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Monthly catalog update (issue #544): reads the latest Claude model ids from Anthropic's documentation and rewrites
+// Daily catalog update (issues #544, #900): reads the latest Claude model ids from Anthropic's documentation and rewrites
 // the catalog of scripts/lib/models.mjs; then reads the public prices (issue #628) and rewrites the table of
 // scripts/lib/prices.mjs. Usage: node scripts/models.mjs --latest
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -52,8 +52,12 @@ const short = (model) => model.replace(/^claude-/, '');
 const triple = (p) => `${p.input}/${p.output}/${p.cacheRead}`;
 
 // Returns true when the price table changed (the file is written only then). Never throws on a network error.
-export async function updatePrices({ fetchImpl = fetch, file = PRICE_TABLE, log = console.log, timeoutMs = 30_000, today = new Date().toISOString().slice(0, 10) } = {}) {
-  const found = await readFirst(PRICE_SOURCES, parsePrices, { fetchImpl, timeoutMs });
+// Only the families of the catalog (`catalog`, read after its own update) are priced: one offered to verified
+// organisations alone is not (issue #900).
+export async function updatePrices({ fetchImpl = fetch, file = PRICE_TABLE, catalog = CATALOG, log = console.log, timeoutMs = 30_000, today = new Date().toISOString().slice(0, 10) } = {}) {
+  const families = new Set([...readFileSync(catalog, 'utf8').matchAll(/\{ id: '([^']+)', name: /g)].map((m) => m[1]));
+  const offered = (text) => parsePrices(text).filter((p) => families.has(p.model.split('-')[1]));
+  const found = await readFirst(PRICE_SOURCES, offered, { fetchImpl, timeoutMs });
   if (!found.length) { log('Prices: no price found, table left as is.'); return false; }
   const source = readFileSync(file, 'utf8');
   const next = updatePriceTable(source, found, today);
@@ -63,7 +67,7 @@ export async function updatePrices({ fetchImpl = fetch, file = PRICE_TABLE, log 
   const before = new Map([...source.matchAll(line)].map((m) => [m[1], { input: +m[2], output: +m[3], cacheRead: +m[4] }]));
   for (const f of found) {
     const was = before.get(f.model);
-    if (!was) log(`Prices: added ${short(f.model)} ${triple(f)}`);
+    if (!was) { if (next.includes(`model: '${f.model}', `)) log(`Prices: added ${short(f.model)} ${triple(f)}`); }
     else if (triple(was) !== triple(f)) log(`Prices: ${short(f.model)} ${triple(was)} -> ${triple(f)}`);
   }
   return true;

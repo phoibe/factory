@@ -18,8 +18,8 @@ test('a dated id is priced as its base version', () => {
 });
 
 test('a version with no price gives null', () => {
-  assert.equal(priceFor('claude-opus-5-6'), null);
-  assert.equal(costOf(MTOK, 'claude-opus-5-6'), null);
+  assert.equal(priceFor('claude-opus-9-9'), null);
+  assert.equal(costOf(MTOK, 'claude-opus-9-9'), null);
   assert.equal(priceFor('<synthetic>'), null);
   assert.equal(priceFor(undefined), null);
 });
@@ -128,10 +128,24 @@ test('updatePrices bumps a changed version and appends a new one, removing none'
   assert.equal(next.slice(next.indexOf('// prices:end')), source.slice(source.indexOf('// prices:end')));
 });
 
+// Issue #900: the pricing page moved output right after input (input | output | 5 min write | 1 h write | cache read),
+// and an earlier block of the page (a script) named a version near stray dollar amounts.
+test('parsePrices reads the columns whatever their order, from the cache-write multipliers', () => {
+  const html = '<script>var a="Claude Opus 5.6 $5 $5 $5 $4 $5";</script><table>'
+    + '<tr><th>Model</th><th>Base input</th><th>Output</th><th>5m write</th><th>1h write</th><th>Cache hits</th></tr>'
+    + '<tr><td>Claude Opus 5.6 For long-running work</td><td>$4 / MTok</td><td>$20 / MTok</td><td>$5 / MTok</td><td>$8 / MTok</td><td>$0.20 / MTok</td></tr>'
+    + '<tr><td>Claude Sonnet 5.6</td><td>$2 / MTok</td><td>$10 / MTok</td><td>$2.50 / MTok</td><td>$4 / MTok</td><td>$0.10 / MTok</td></tr></table>';
+  assert.deepEqual(parsePrices(html), [
+    { model: 'claude-opus-5-6', input: 4, output: 20, cacheRead: 0.2 },
+    { model: 'claude-sonnet-5-6', input: 2, output: 10, cacheRead: 0.1 },
+  ]);
+  assert.deepEqual(parsePrices('Claude Opus 6 | $5 | $6.25 | $10 | $0.50 | $25'), [{ model: 'claude-opus-6', input: 5, output: 25, cacheRead: 0.5 }]);
+});
+
 test('parsePrices fails safe: a row is kept only when cache read <= input <= output, all positive', () => {
   const rows = [
     'Claude Opus 5.5 | $4 | $5 | $8 | $0.40 | $20',
-    'Claude Opus 5.6 | $20 | $5 | $8 | $0.40 | $4',
+    'Claude Opus 5.6 | $20 | $6 | $8 | $0.40 | $4',
     'Claude Opus 5.7 | $4 | $5 | $8 | $6 | $20',
     'Claude Opus 5.8 | $0 | $0 | $0 | $0 | $0',
     'Claude Opus 5.9 | $4 | $5 | $8 | $0 | $20',
@@ -153,13 +167,44 @@ test('updatePrices appends no legacy version older than the table for its family
   assert.equal(updatePrices(source, found.slice(0, 2), '2026-12-01'), source);
 });
 
+// Issue #900: the pricing page also lists older minor versions of a family (Opus 5, Sonnet 5 under Opus 5.5).
+test('updatePrices appends no older minor version of a family either', () => {
+  const found = [
+    { model: 'claude-opus-5', input: 5, output: 25, cacheRead: 0.5 },
+    { model: 'claude-fable-5-1', input: 10, output: 50, cacheRead: 0.25 },
+  ];
+  assert.equal(updatePrices(source, found, '2026-12-01'), source);
+});
+
+// Issue #900: the page also lists versions older than the table, never appended: the log must not trip on them.
+test('the script survives an older version listed next to a new one', async () => {
+  const { updatePrices: checkPrices } = await import('../scripts/models.mjs');
+  const file = join(mkdtempSync(join(tmpdir(), 'prices-legacy-')), 'prices.mjs');
+  writeFileSync(file, source);
+  const page = 'Claude Opus 5.6 | $4 | $20 | $5 | $8 | $0.20\nClaude Opus 4.1 | $15 | $75 | $18.75 | $30 | $1.50';
+  assert.equal(await checkPrices({ fetchImpl: async () => ({ ok: true, text: async () => page }), file, log: () => {}, today: '2026-12-01' }), true);
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /claude-opus-4-1/);
+});
+
+// Issue #900: a family that is not offered in the settings (one for verified organisations only) gets no price.
+test('the script prices only the families of the catalog', async () => {
+  const { updatePrices: checkPrices } = await import('../scripts/models.mjs');
+  const file = join(mkdtempSync(join(tmpdir(), 'prices-families-')), 'prices.mjs');
+  writeFileSync(file, source);
+  const page = 'Claude Mythos 5.2 | $8 | $40 | $10 | $16 | $0.80\nClaude Opus 6 | $5 | $6.25 | $10 | $0.50 | $25';
+  assert.equal(await checkPrices({ fetchImpl: async () => ({ ok: true, text: async () => page }), file, log: () => {}, today: '2026-12-01' }), true);
+  const next = readFileSync(file, 'utf8');
+  assert.match(next, /model: 'claude-opus-6'/);
+  assert.doesNotMatch(next, /mythos/);
+});
+
 test('updatePrices returns the same text when nothing changed', () => {
   const same = [{ model: 'claude-opus-5-5', input: 4, output: 20, cacheRead: 0.2 }];
   assert.equal(updatePrices(source, same, '2026-12-01'), source);
   assert.equal(updatePrices(source, [], '2026-12-01'), source);
 });
 
-test('the monthly script checks prices too, logs changes and survives a network failure', async () => {
+test('the daily script checks prices too, logs changes and survives a network failure', async () => {
   const { updatePrices: checkPrices, PRICE_SOURCES } = await import('../scripts/models.mjs');
   assert.deepEqual(PRICE_SOURCES, ['https://platform.claude.com/docs/en/about-claude/pricing', 'https://docs.anthropic.com/en/docs/about-claude/pricing']);
   const file = join(mkdtempSync(join(tmpdir(), 'prices-cli-')), 'prices.mjs');
@@ -194,9 +239,20 @@ test('a price source that never answers is given up, and the next one is read', 
   assert.equal(calls, 2);
 });
 
-test('the monthly workflow proposes the price table with the catalog', () => {
+test('the daily workflow proposes the price table with the catalog', () => {
   const yml = readFileSync(new URL('../.github/workflows/models.yml', import.meta.url), 'utf8');
   assert.match(yml, /git diff --quiet -- scripts\/lib\/models\.mjs scripts\/lib\/prices\.mjs/);
   assert.match(yml, /git add scripts\/lib\/models\.mjs scripts\/lib\/prices\.mjs/);
   assert.match(yml, /git diff -U0 -- scripts\/lib\/prices\.mjs/);
+});
+
+// Issue #900: every day, one pull request at a time, nothing pushed when the open one already holds the same files.
+test('the update runs every day on one branch and pushes nothing new', () => {
+  const yml = readFileSync(new URL('../.github/workflows/models.yml', import.meta.url), 'utf8');
+  const cron = /cron: '([^']+)'/.exec(yml)[1].split(' ');
+  assert.deepEqual(cron.slice(2), ['*', '*', '*']);
+  assert.match(yml, /branch="models-update"\n/);
+  assert.match(yml, /--title "Mise à jour des modèles"/);
+  assert.doesNotMatch(yml, /mensuelle/);
+  assert.match(yml, /git diff --quiet FETCH_HEAD -- scripts\/lib\/models\.mjs scripts\/lib\/prices\.mjs/);
 });
