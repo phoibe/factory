@@ -116,9 +116,12 @@ test('production: two modes; « Externe » and a « Manuelle » sheet read as «
   assert.equal(resolveConfig({}, catalog).config.sensitive, false);
 });
 
-test('default checks: types, style, tests, build, known flaws and CLAUDE.md on; accessibility, journeys, preview and live check off', () => {
+test('default checks: types, style, tests, build and CLAUDE.md on; accessibility, journeys, preview and live check off', () => {
   const { checks } = resolveConfig({}, catalog).config;
-  for (const k of ['typecheck', 'lint', 'test', 'build', 'audit', 'claudeMd']) assert.equal(checks[k], true, k);
+  for (const k of ['typecheck', 'lint', 'test', 'build', 'claudeMd']) assert.equal(checks[k], true, k);
+  // Issue #904: the « audit » switch is gone; a project's old rules that still carry it load as before.
+  assert.equal('audit' in checks, false);
+  assert.equal('audit' in resolveConfig({ checks: { audit: true } }, catalog).config.checks, false);
   for (const k of ['a11y', 'e2e', 'preview', 'liveCheck']) assert.equal(checks[k], false, k);
   // A choice the project already made stays.
   const kept = resolveConfig({ checks: { a11y: true, e2e: true, lint: false } }, catalog).config.checks;

@@ -29,7 +29,7 @@ export const CHECKS = [
   // The user journeys written from each spec's acceptance criteria. A project from before them has none yet: the
   // next build adds the script, so its absence is noted but never turns the checks red.
   { id: 'e2e', label: 'Parcours', script: 'test:e2e', optional: true },
-  { id: 'audit', label: 'Failles des dépendances', command: ['npm', 'audit', '--omit=dev', '--audit-level=high'] },
+  // Vulnerable libraries are searched each night, off the delivery path (scripts/vulns.mjs, issue #904).
 ];
 
 // The checks a project's own « Contrôles rapides » command stands for (issue #790).
@@ -42,10 +42,9 @@ export function planChecks(enabled, pkg, { commands = {}, full = false } = {}) {
   const scripts = pkg?.scripts || {};
   const own = full ? (commands.full ? { id: 'full', label: 'Suite complète', cmd: commands.full } : null) : (commands.quick ? { id: 'quick', label: 'Contrôles rapides', cmd: commands.quick } : null);
   const on = full && !own ? { ...enabled, a11y: true, e2e: true } : enabled;
-  const replaced = own ? (full ? CHECKS.map((c) => c.id).filter((id) => id !== 'audit') : QUICK) : [];
+  const replaced = own ? (full ? CHECKS.map((c) => c.id) : QUICK) : [];
   const head = own ? [{ id: own.id, label: own.label, run: ['bash', '-c', own.cmd] }] : [];
   return [...head, ...CHECKS.filter((c) => on[c.id] && !replaced.includes(c.id)).map((c) => {
-    if (c.command) return { ...c, run: c.command };
     if (!scripts[c.script]) return { ...c, missing: true, ...(c.optional ? { skipped: true } : {}) };
     return { ...c, run: ['npm', 'run', c.script] };
   })];
@@ -92,10 +91,10 @@ export function browserSetup(pkg) {
   };
 }
 
-// Steps that only download things (dependencies, the browser, the advisories database): when they fail with a clear
+// Steps that only download things (dependencies, the browser): when they fail with a clear
 // network or GitHub error, the code is not at fault and the relay retries instead of sending the agent (issue #213).
 // The project's own checks never count as an outage, even when their output mentions the network.
-const DOWNLOADS = ['install', 'browser', 'audit'];
+const DOWNLOADS = ['install', 'browser'];
 export const isOutage = (step, status, output) => status !== 0 && DOWNLOADS.includes(step) && isNetworkFailure(output);
 
 // A check that ends with CANT_RUN_HERE says it can only run on the project's own machine (its server, away right now):
@@ -186,12 +185,7 @@ function main() {
     const extra = c.id === 'extra';
     console.log(`::group::${c.label}${retry ? ' (relance)' : extra ? ' (contrôle supplémentaire)' : ''}`);
     if (extra) console.log(`$ ${c.run[2]}`);
-    let status;
-    if (c.id === 'audit') {
-      const r = fetchStep(c.run);
-      if (isOutage('audit', r.status, r.output)) { console.log('::endgroup::'); outage('La vérification des failles'); }
-      status = r.status === 0 ? 'pass' : 'fail';
-    } else status = statusOf(run(c.run));
+    const status = statusOf(run(c.run));
     console.log('::endgroup::');
     if (status === 'fail') console.log(`::error::${c.label} : échec${extra ? ' (contrôle supplémentaire du projet)' : ''}${retry ? ' à la relance aussi' : ''}`);
     if (status === 'elsewhere') console.log(`::error::${c.label} : ne tourne que sur le serveur du projet, déconnecté en ce moment (je relance quand il revient)`);

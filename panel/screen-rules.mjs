@@ -29,7 +29,7 @@ const STAGES = [
   ['acceptance', 'Recette avant la mise en ligne'],
 ];
 const CHECKS = [
-  ['typecheck', 'Types'], ['lint', 'Style du code'], ['test', 'Tests'], ['build', 'Construction'], ['a11y', 'Accessibilité de base'], ['e2e', 'Parcours rejoués à chaque livraison'], ['audit', 'Failles connues des dépendances'],
+  ['typecheck', 'Types'], ['lint', 'Style du code'], ['test', 'Tests'], ['build', 'Construction'], ['a11y', 'Accessibilité de base'], ['e2e', 'Parcours rejoués à chaque livraison'],
   ['claudeMd', 'Consignes de l\'agent courtes (300 lignes au plus)'], ['preview', 'Vérification de l\'aperçu'],
   ['liveCheck', 'Vérification du site en ligne, avec retour arrière'],
 ];

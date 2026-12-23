@@ -26,7 +26,6 @@
     "build": true,
     "a11y": false,
     "e2e": false,
-    "audit": true,
     "claudeMd": true,
     "preview": false,
     "liveCheck": false

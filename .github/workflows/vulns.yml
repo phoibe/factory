@@ -1,0 +1,31 @@
+# The nightly vulnerability watch (scripts/vulns.mjs, issue #904): once a night, for every factory project the owner's
+# key (secret FACTORY_RUNNERS_TOKEN) sees, GitHub's alerts on vulnerable libraries are read and one idea « Sécurité : … »
+# per project groups the high and critical ones. Off the delivery path: it blocks no card. Runs here, in the factory:
+# a public project, so these minutes are free. Without the key, nothing is checked.
+name: Veille de nuit des failles
+on:
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-vulns
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: node scripts/vulns.mjs
+        env:
+          FACTORY_RUNNERS_TOKEN: ${{ secrets.FACTORY_RUNNERS_TOKEN }}
