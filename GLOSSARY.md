@@ -106,6 +106,10 @@ _À éviter_ : backlog, file de déploiement
 Les modifications validées d'un projet qui ne sont pas encore sur son site en ligne, quel que soit le mode de mise en production ; les modifications en attente d'un projet « sur accord » en sont un cas particulier.
 _À éviter_ : retard de déploiement, diff de prod
 
+**Essai du déploiement** :
+La commande facultative « Tester le déploiement » d'un projet qui se déploie lui-même : elle prépare la version et vérifie les clés sans rien mettre en ligne. Elle tourne avant chaque mise en production ; si elle échoue, rien n'est publié, les modifications restent en attente et une demande urgente de réparation s'ouvre. Le retour arrière automatique reste le filet de sécurité.
+_À éviter_ : dry-run, déploiement à blanc, préproduction
+
 **Étiquette de version** :
 La petite indication, invisible pour les visiteurs, qu'un site publie avec lui-même pour dire quelle modification il contient ; le tableau de bord la lit quand l'hébergeur ne prévient pas de la fin de ses publications.
 _À éviter_ : version endpoint, fichier de version

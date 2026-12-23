@@ -39,7 +39,7 @@
       "type": "object",
       "properties": {
         "typecheck": { "type": "boolean" }, "lint": { "type": "boolean" }, "test": { "type": "boolean" },
-        "build": { "type": "boolean" }, "a11y": { "type": "boolean" }, "e2e": { "type": "boolean" }, "audit": { "type": "boolean" },
+        "build": { "type": "boolean" }, "a11y": { "type": "boolean" }, "e2e": { "type": "boolean" },
         "claudeMd": { "type": "boolean", "description": "CLAUDE.md de 300 lignes au plus" },
         "secrets": { "type": "boolean", "description": "Recherche de secrets dans les lignes ajoutées par chaque modification" },
         "preview": { "type": "boolean", "description": "Vérification de la preview avant la recette" },

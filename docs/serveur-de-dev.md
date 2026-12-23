@@ -43,9 +43,18 @@ dans l'ordre d'arrivée : un deuxième runner du code n'y gagnerait rien.
    - **Variables** : Read and write (noter dans chaque projet « serveur » ou « GitHub ») ;
    - **Actions** : Read and write (relancer sur GitHub les tâches coincées sur le serveur éteint) ;
    - **Contents** : Read-only (lire le réglage de chaque projet) ;
-   - **Issues** : Read and write (facultatif : seulement pour que la « Reconstruction des réglages » recrée les
-     étiquettes disparues d'un projet privé ; sans elle, ces étiquettes sont listées à refaire à la main) ;
+   - **Dependabot alerts** : Read-only (la veille de nuit des failles lit les bibliothèques vulnérables) ;
+   - **Issues** : Read and write (la veille de nuit ouvre la demande « Sécurité : … » du projet touché, et la
+     « Reconstruction des réglages » recrée les étiquettes disparues d'un projet privé ; sans ce droit, ces étiquettes
+     sont listées à refaire à la main) ;
    - « Metadata » est cochée d'office.
+
+   Pour la veille de nuit des failles, cochez dans **Repository access** tous vos projets, publics compris, puis
+   allumez une fois les alertes de GitHub pour tous vos projets : <https://github.com/settings/security_analysis>,
+   ligne **Dependabot alerts**, **Enable all**, et cochez « Automatically enable for new repositories ». La clé reste
+   en lecture seule sur « Administration » exprès : en écriture, elle pourrait supprimer un projet.
+   La veille ne voit que les projets de votre compte, pas ceux d'une organisation. Sans les deux droits ci-dessus, elle
+   ne lit rien : le journal de la tâche « Veille de nuit des failles » dit alors « not read (403) » pour chaque projet.
 5. **Generate token**, puis copiez la clé.
 
 Ouvrez ensuite <https://github.com/phoibe/factory/settings/secrets/actions>, **New repository secret** :

@@ -4,9 +4,10 @@ import { planChecks, summary, browserSetup } from '../scripts/checks.mjs';
 
 const all = { typecheck: true, lint: true, test: true, build: true, a11y: true, audit: true };
 
-test('enabled checks map to npm scripts, audit is built in', () => {
+test('enabled checks map to npm scripts; vulnerable libraries are no longer searched there (#904)', () => {
   const plan = planChecks(all, { scripts: { typecheck: 'tsc', lint: 'eslint .', test: 'vitest', build: 'next build', 'test:a11y': 'pw' } });
-  assert.deepEqual(plan.map((p) => p.run.join(' ')), ['npm run typecheck', 'npm run lint', 'npm run test', 'npm run build', 'npm run test:a11y', 'npm audit --omit=dev --audit-level=high']);
+  assert.deepEqual(plan.map((p) => p.run.join(' ')), ['npm run typecheck', 'npm run lint', 'npm run test', 'npm run build', 'npm run test:a11y']);
+  assert.ok(!plan.some((p) => p.run.includes('audit')), 'the nightly watch replaces npm audit');
 });
 
 test('a missing script is reported, a disabled check is skipped', () => {
@@ -42,7 +43,6 @@ test('a download that fails on the network is an outage, a test that mentions th
   const { isOutage } = await import('../scripts/checks.mjs');
   assert.equal(isOutage('install', 1, 'npm error code ECONNRESET'), true);
   assert.equal(isOutage('browser', 1, 'Error: Download failed: server returned code 503'), true);
-  assert.equal(isOutage('audit', 1, 'npm error code E503 Service Unavailable'), true);
   assert.equal(isOutage('install', 1, 'npm error code ERESOLVE'), false);
   assert.equal(isOutage('install', 0, 'npm warn ECONNRESET, retrying'), false);
   assert.equal(isOutage('test', 1, 'connect ECONNREFUSED 127.0.0.1:3000'), false);
@@ -120,16 +120,16 @@ const scripts = { scripts: { typecheck: 'tsc', lint: 'l', test: 't', build: 'b',
 
 test('the quick command replaces types, style, tests and build; the other switches stay', () => {
   const plan = planChecks({ ...all, a11y: false }, scripts, { commands: { quick: 'make check' } });
-  assert.deepEqual(plan.map((p) => p.id), ['quick', 'audit']);
+  assert.deepEqual(plan.map((p) => p.id), ['quick']);
   assert.deepEqual(plan[0].run, ['bash', '-c', 'make check']);
 });
 
 test('the full suite runs the full command with the known flaws, or else every check, accessibility and journeys included', () => {
   const withCmd = planChecks({ ...all, a11y: false }, scripts, { commands: { quick: 'q', full: 'make full' }, full: true });
-  assert.deepEqual(withCmd.map((p) => p.id), ['full', 'audit']);
+  assert.deepEqual(withCmd.map((p) => p.id), ['full']);
   assert.deepEqual(withCmd[0].run, ['bash', '-c', 'make full']);
   const without = planChecks({ ...all, a11y: false, e2e: false }, scripts, { full: true });
-  assert.deepEqual(without.map((p) => p.id), ['typecheck', 'lint', 'test', 'build', 'a11y', 'e2e', 'audit']);
+  assert.deepEqual(without.map((p) => p.id), ['typecheck', 'lint', 'test', 'build', 'a11y', 'e2e']);
 });
 
 test('CLAUDE.md: 300 lines pass, 301 fail, no file passes', () => {
