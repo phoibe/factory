@@ -33,6 +33,15 @@ jobs:
       - run: node .factory-src/scripts/labels-setup.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      # Issue #905: the Monday copy of the project's settings (never a secret's value) on its own branch. A failed copy
+      # never stops the sync: the monthly check says it.
+      - name: Copie des réglages
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: node .factory-src/scripts/settings-copy.mjs save
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_VARS: ${{ toJSON(vars) }}
       - name: Commit
         run: |
           rm -rf .factory-src

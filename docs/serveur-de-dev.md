@@ -44,7 +44,9 @@ dans l'ordre d'arrivée : un deuxième runner du code n'y gagnerait rien.
    - **Actions** : Read and write (relancer sur GitHub les tâches coincées sur le serveur éteint) ;
    - **Contents** : Read-only (lire le réglage de chaque projet) ;
    - **Dependabot alerts** : Read-only (la veille de nuit des failles lit les bibliothèques vulnérables) ;
-   - **Issues** : Read and write (la veille de nuit ouvre la demande « Sécurité : … » du projet touché) ;
+   - **Issues** : Read and write (la veille de nuit ouvre la demande « Sécurité : … » du projet touché, et la
+     « Reconstruction des réglages » recrée les étiquettes disparues d'un projet privé ; sans ce droit, ces étiquettes
+     sont listées à refaire à la main) ;
    - « Metadata » est cochée d'office.
 
    Pour la veille de nuit des failles, cochez dans **Repository access** tous vos projets, publics compris, puis
@@ -591,3 +593,16 @@ jobs:
     la machine, qui vit pendant les tests, ne reçoit aucune variable de jeton : le code testé n'en trouve aucun.
   - Ce qui ne teste rien : un workflow de mise en ligne, d'aperçu ou de remise à jour d'un environnement de dev reste
     tel quel : il n'attend pas.
+
+## Copie des réglages et reconstruction
+
+Chaque lundi, chaque projet range une copie de ses réglages (étiquettes, variables, noms des secrets, jamais leur
+valeur) sur sa propre branche `factory-settings`, jamais fusionnée. Le 1er du mois, la factory vérifie avec cette clé
+que chaque copie a moins de deux semaines et suffit pour tout reconstruire, et vous prévient sur le téléphone
+seulement s'il manque quelque chose. Si un réglage a disparu : onglet **Actions** de la factory, « Reconstruction des
+réglages », **Run workflow**. Elle ne fait qu'ajouter ce qui manque et vous envoie la liste de ce qui reste à refaire à
+la main (les secrets, les règles de publication du tableau de bord). La clé ne voit que les projets que vous lui avez
+donnés : un projet public qu'elle ne voit pas garde sa copie, mais n'est ni vérifié ni reconstruit par ce bouton.
+Sur un projet public, sa branche de copie est publique comme le reste du projet : n'y mettez en variable que ce que
+vous accepteriez de voir publié (ce qui est secret va dans un secret). Les règles de publication ne se recréent pas
+seules : la clé ne peut pas créer un environnement, la liste reçue dit lesquelles remettre.
