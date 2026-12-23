@@ -1,0 +1,7 @@
+{"t":"2026-12-23T14:05:09.846Z","kind":"run","stage":"grilling","issue":924,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-23T14:05:32.509Z","kind":"skill","name":"grilling","id":"toolu_012SF3C9UsZVEeVGyFGKMyrY"}
+{"t":"2026-12-23T14:05:32.800Z","kind":"skill","name":"domain-modeling","id":"toolu_01XwjgKzvxvxpJtECBuUoUkN"}
+{"t":"2026-12-23T14:05:33.060Z","kind":"skill","name":"prototype","id":"toolu_012fqpkbaLEuen8gbcVq8gZt"}
+{"t":"2026-12-23T14:07:40.838Z","kind":"shots","step":"capture","id":"toolu_01VDPadHsN63wxjEM32nMrHF"}
+{"t":"2026-12-23T14:08:01.866Z","kind":"shots","step":"capture","id":"toolu_01GgCHx9oQf6MQj82vhDGAEk"}
+{"t":"2026-12-23T14:08:18.087Z","kind":"shots","step":"publish","id":"toolu_01HJ1QdobVyDC32TjXv1yptY"}
