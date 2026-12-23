@@ -3,7 +3,7 @@
  "title": "Propose moi de nouvelles choses à ajouter/retirer/modifier dans la…",
  "state": "open",
  "created": "2026-12-23T09:06:11Z",
- "updated": "2026-12-23T09:06:11Z",
+ "updated": "2026-12-23T09:08:44Z",
  "messages": [
   {
    "who": "me",
@@ -28,6 +28,40 @@
      "kind": "feature",
      "title": "Mesurer le temps passé par étape et par carte",
      "body": "Demande : améliorer la rapidité de la factory dans la durée sans baisser la fiabilité. Les jauges de consommation du forfait existent, mais je n'ai pas trouvé de suivi du temps passé par étape (attente en file, spec, réalisation, relectures, contrôles, fusion). Proposition : enregistrer ces durées et les montrer dans le panneau de façon calme (par exemple une moyenne par étape sur les dernières demandes), pour décider avec des chiffres où gagner du temps avant de toucher aux relectures ou aux contrôles.",
+     "state": "pending"
+    }
+   ]
+  },
+  {
+   "who": "me",
+   "text": "Je veux tout faire",
+   "images": [],
+   "at": "2026-12-23T09:08:44Z"
+  },
+  {
+   "who": "agent",
+   "text": "Très bien : je vous propose les cinq autres points sous forme de cartes. Les deux premières (recherche de secrets et mesure du temps) sont toujours en attente de votre clic. Je ne les remets pas.\n\nDeux garde-fous pour que chaque amélioration ne nuise pas aux autres :\n- **Contrôles limités à ce qui a changé :** la suite complète reste obligatoire avant toute mise en production.\n- **Alerte sur les bibliothèques :** elle tourne la nuit et n'ouvre une demande que pour les failles graves.\n\nCes cartes reprennent mes constats d'avant. Je n'ai pas relu le code pour celles-ci.\n\n➡️ Relisez chaque carte et cliquez sur celles qui vous conviennent. Dites-moi si vous voulez changer quelque chose.\n\n_2 autres demandes n'ont pas été proposées (au plus 3 à la fois) : redemandez-les ensuite._",
+   "at": "2026-12-23T09:08:44Z",
+   "proposals": [
+    {
+     "id": "b305125c-0",
+     "kind": "feature",
+     "title": "Alerte de nuit sur les bibliothèques vulnérables",
+     "body": "Demande du propriétaire : améliorer la sécurité des logiciels développés dans la factory sans ralentir les livraisons.\nConstat : aucune veille sur les bibliothèques vulnérables n'a été trouvée pour les projets.\nAttendu : une vérification planifiée la nuit, hors du chemin des livraisons. Elle n'ouvre une demande que si la faille est grave, pour ne pas noyer le propriétaire. Elle ne doit bloquer aucune carte en cours.",
+     "state": "pending"
+    },
+    {
+     "id": "b305125c-1",
+     "kind": "feature",
+     "title": "Sauvegarde et test de restauration de la factory",
+     "body": "Demande du propriétaire : rendre la factory plus fiable dans le temps.\nConstat : la factory repose sur des étiquettes, des réglages et des conversations. Aucune sauvegarde ni aucun test de reconstruction n'a été trouvé si un réglage ou un secret saute.\nAttendu : une copie hebdomadaire des réglages non secrets (jamais les secrets eux-mêmes). Une vérification mensuelle prouve qu'on sait reconstruire la factory à partir de cette copie. Le dispositif doit rester léger et ne pas toucher aux livraisons.",
+     "state": "pending"
+    },
+    {
+     "id": "b305125c-2",
+     "kind": "feature",
+     "title": "Test de mise en ligne à blanc avant la production",
+     "body": "Demande du propriétaire : éviter les versions publiées puis retirées.\nConstat : le retour arrière automatique existe, mais il intervient après coup.\nAttendu : avant une vraie mise en production, vérifier que la commande « Déployer » du projet fonctionne, sans rien publier. En cas d'échec, la mise en production est bloquée avec une explication claire. Le retour arrière actuel est conservé comme filet de sécurité.",
      "state": "pending"
     }
    ]
