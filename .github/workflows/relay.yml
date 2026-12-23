@@ -416,6 +416,8 @@ jobs:
       transient: ${{ steps.turn.outcome == 'failure' && 'machine' || steps.run.outputs.transient || steps.retry.outputs.transient || steps.outage.outputs.transient }}
       # The checks that failed, then passed when re-run (hex JSON list, lib/job-output.mjs).
       flaky: ${{ steps.retry.outputs.flaky }}
+      # The secrets search's finds, files and lines only (hex JSON list, issue #902): read by the relay as fixed-form data.
+      leaks: ${{ steps.run.outputs.leaks }}
       # « true » when a pass was stopped by its time limit.
       timedout: ${{ steps.limit.outputs.timedout }}
       # The target branch commit the PR was mixed with, and « true » when the mix was impossible (a conflict).
@@ -563,7 +565,7 @@ jobs:
         with:
           node-version: 22
       - id: report
-        run: node .factory-src/scripts/relay.mjs report --result "$RESULT" --pr "$PR" --sha "$SHA" --started "$STARTED" --queued "$QUEUED" --transient "$TRANSIENT" --flaky "$FLAKY" --timed-out "$TIMEDOUT" --base "$BASE" --conflict "$CONFLICT"
+        run: node .factory-src/scripts/relay.mjs report --result "$RESULT" --pr "$PR" --sha "$SHA" --started "$STARTED" --queued "$QUEUED" --transient "$TRANSIENT" --flaky "$FLAKY" --timed-out "$TIMEDOUT" --base "$BASE" --conflict "$CONFLICT" --leaks "$LEAKS"
         env:
           RESULT: ${{ needs.checks.result }}
           PR: ${{ needs.decide.outputs.pr }}
@@ -572,6 +574,7 @@ jobs:
           QUEUED: ${{ needs.checks.outputs.queued }}
           TRANSIENT: ${{ needs.checks.outputs.transient }}
           FLAKY: ${{ needs.checks.outputs.flaky }}
+          LEAKS: ${{ needs.checks.outputs.leaks }}
           TIMEDOUT: ${{ needs.checks.outputs.timedout }}
           BASE: ${{ needs.checks.outputs.base }}
           CONFLICT: ${{ needs.checks.outputs.conflict }}

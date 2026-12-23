@@ -18,6 +18,7 @@ import { resolveConfig } from './lib/config.mjs';
 import { toJobOutput } from './lib/job-output.mjs';
 import { isNetworkFailure, CANT_RUN_HERE } from './lib/outage.mjs';
 import { isManifest, stackVerdict, STACK_FILE } from './lib/stack.mjs';
+import { findSecrets, NOT_A_SECRET } from './lib/secrets.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CHECKS = [
@@ -144,6 +145,19 @@ export function stackFromGit(dir, baseRef, headRef = 'HEAD') {
   return stackVerdict({ base, head });
 }
 
+// The « Recherche de secrets » (issue #902): only the lines the PR adds since where it started (`baseRef`), read before
+// any of the project's code runs. Without that starting point it is skipped, never red. `found`: files and lines only.
+export function secretsResult(dir, baseRef, headRef = 'HEAD') {
+  const label = 'Recherche de secrets';
+  if (!baseRef) return { label, status: 'skipped', note: 'pas de point de départ à comparer', found: [] };
+  const r = spawnSync('git', ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', baseRef, headRef], { cwd: dir, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0) return { label, status: 'skipped', note: 'point de départ introuvable', found: [] };
+  const found = findSecrets(r.stdout).map(({ file, line }) => ({ file, line }));
+  return found.length
+    ? { label, status: 'fail', note: `${found.length} secret${found.length > 1 ? 's' : ''} possible${found.length > 1 ? 's' : ''} (fichier et ligne dans le détail)`, found }
+    : { label, status: 'pass', note: 'rien dans les lignes ajoutées', found };
+}
+
 // One line for the owner when the sheet was forgotten (shown in the checks' log and summary).
 export function stackMessage(v) {
   if (v.sheetLost) return `La fiche stack (${STACK_FILE}) a été supprimée : remettez-la.`;
@@ -236,6 +250,12 @@ function main() {
   // Computed here, nothing to install: the CLAUDE.md every agent reads stays short.
   const claudeMd = config.checks.claudeMd ? [claudeMdResult(projectDir)] : [];
   for (const r of claudeMd) if (r.status === 'fail') console.log(`::error::${r.label} : ${r.note}`);
+  // Before the install: no code of the project has run yet. Its finds go to the report as files and lines only.
+  const secrets = config.checks.secrets ? [secretsResult(projectDir, opt('--base'), opt('--head') || 'HEAD')] : [];
+  for (const r of secrets) {
+    for (const f of r.found) console.log(`::error::Recherche de secrets : ${f.file} ligne ${f.line}. Un vrai secret se retire du code ; un faux secret d'exemple se marque « ${NOT_A_SECRET} » sur sa ligne, avec la raison dans le résumé de la PR.`);
+    if (r.found.length) output(`leaks=${toJobOutput(JSON.stringify(r.found.slice(0, 20)))}`);
+  }
   const pkgPath = join(projectDir, 'package.json');
   if (!existsSync(pkgPath)) {
     console.log("::error::Pas de package.json : aucun script ne lance les contrôles de ce projet (typecheck, lint, test, build, test:a11y). Un projet sans npm les branche par un package.json sans dépendance qui lance ses propres outils (voir l'étape « fiche stack »).");
@@ -258,7 +278,7 @@ function main() {
       run(browser.deps);
     }
   }
-  const results = [stackResult, ...claudeMd];
+  const results = [stackResult, ...claudeMd, ...secrets.map(({ found, ...r }) => r)];
   for (const c of plan) {
     if (c.skipped) { results.push({ ...c, status: 'skipped' }); console.log(`::notice::Script npm « ${c.script} » absent : pas encore de ${c.label.toLowerCase()} à rejouer.`); continue; }
     if (c.missing) { results.push({ ...c, status: 'missing' }); console.log(`::error::Script npm « ${c.script} » absent.`); continue; }
