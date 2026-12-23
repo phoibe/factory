@@ -1,0 +1,3 @@
+# Les failles des bibliothèques se cherchent la nuit, pas pendant les contrôles
+
+La recherche des bibliothèques vulnérables quitte les contrôles de chaque modification : une faille publiée un matin, même dans une bibliothèque que la modification ne touche pas, bloquait toutes les cartes en cours. Une vérification de nuit, hors du chemin des livraisons, la remplace pour tous les projets suivis, quel que soit leur langage, grâce aux alertes gratuites de GitHub ; elle n'ouvre une demande que pour une faille élevée ou critique d'une bibliothèque réellement livrée. Le prix accepté : une bibliothèque vulnérable ajoutée dans la journée n'est signalée que la nuit suivante (#904).
