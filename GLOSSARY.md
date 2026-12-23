@@ -433,7 +433,7 @@ Le petit nombre sombre qui dit combien de réponses de l'agent le propriétaire 
 _À éviter_ : compteur de non lus, notification, pastille de message
 
 **Traversée** :
-Le trajet d'une demande depuis le moment où elle est prête à être construite jusqu'à la fusion de sa modification, sans le temps où sa carte attendait le propriétaire (captures à valider, recette) ; l'attente de la machine compte. Le tableau de bord affiche, par projet, la durée moyenne des traversées des 20 dernières demandes livrées, avec l'objectif de moins de 30 minutes.
+Le trajet d'une demande depuis le moment où elle est prête à être construite jusqu'à la fusion de sa modification, sans le temps où sa carte attendait le propriétaire (captures à valider, recette) ; l'attente de la machine compte. Le tableau de bord affiche, par projet, la durée moyenne des traversées des 20 dernières demandes livrées, avec l'objectif de moins de 30 minutes, et sous elle un « Détail » replié : la moyenne de chacune de ses quatre étapes (File d'attente, Construction avec la relecture, Contrôles avec l'attente de la machine, Fusion depuis « tout est vert »), la plus longue en premier.
 _À éviter_ : chrono, délai de livraison, lead time, temps de cycle
 
 **Bandeau de nouvelle version** :

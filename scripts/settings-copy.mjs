@@ -65,14 +65,17 @@ export function buildCopy({ repo, now, labels = [], vars = {}, secrets = [], env
 export function copyProblems(copy, live, now) {
   if (copy === undefined) return ['aucune copie'];
   if (!copy || !Array.isArray(copy.labels) || !copy.variables || typeof copy.variables !== 'object' || !Array.isArray(copy.secrets)) return ['copie illisible ou incomplète'];
-  const age = now - Date.parse(copy.copiedAt);
-  if (!(age <= MAX_AGE_MS)) return ['copie de plus de deux semaines'];
-  const out = [];
+  const at = Date.parse(copy.copiedAt);
+  if (Number.isNaN(at)) return ['copie sans date lisible'];
+  if (now - at > MAX_AGE_MS) return ['copie de plus de deux semaines'];
+  // An environment the project's token may not read (a private project) is not a part the copy could have held.
+  const notRead = (Array.isArray(copy.incomplete) ? copy.incomplete : []).filter((p) => p !== 'environments');
+  const out = notRead.length ? [`copie incomplète (${notRead.map(plainField).join(', ')} non lus)`] : [];
   const labels = (live.labels || []).map((l) => l.name).filter((n) => !copy.labels.some((l) => l.name === n));
   if (labels.length) out.push(`étiquettes absentes de la copie : ${labels.slice(0, 5).map(plainField).join(', ')}`);
   const vars = Object.keys(live.variables || {}).filter((n) => !RECOMPUTED.includes(n) && !(n in copy.variables));
   if (vars.length) out.push(`variables absentes de la copie : ${vars.slice(0, 5).map(plainField).join(', ')}`);
-  if (live.environment && !copy.environments?.[ENV]) out.push('règles de publication du tableau de bord absentes de la copie');
+  if (live.environment && !copy.environments?.[ENV] && !copy.incomplete?.includes?.('environments')) out.push('règles de publication du tableau de bord absentes de la copie');
   return out;
 }
 
@@ -123,8 +126,9 @@ async function readLive(t) {
   };
 }
 
-export async function checkCopies({ targets, topic, now = () => Date.now(), fetchImpl = fetch, log = console.log }) {
-  const report = [];
+// `unreached`: the HTTP status of the key's refused list of projects, when it was refused: they were not checked.
+export async function checkCopies({ targets, unreached, topic, now = () => Date.now(), fetchImpl = fetch, log = console.log }) {
+  const report = unreached ? [`projets non vérifiés : la clé de la factory est refusée ou GitHub ne répond pas (${unreached})`] : [];
   for (const t of targets) {
     const k = await repoKey(String(t.id));
     let problems;
@@ -149,7 +153,7 @@ async function add(write) {
   }
 }
 
-export async function rebuildAll({ targets, topic, fetchImpl = fetch, log = console.log }) {
+export async function rebuildAll({ targets, unreached, topic, fetchImpl = fetch, log = console.log }) {
   const results = [];
   for (const t of targets) {
     const k = await repoKey(String(t.id));
@@ -161,8 +165,10 @@ export async function rebuildAll({ targets, topic, fetchImpl = fetch, log = cons
       const live = await readLive(t);
       const base = `/repos/${t.repo}`;
       const labelsRefused = [];
-      for (const l of copy.labels) {
-        if (live.labels?.some((x) => x.name === l.name)) continue;
+      // Labels this token cannot read are never written blind.
+      if (!live.labels && copy.labels.length) r.byHand.push("étiquettes non vérifiées (la clé n'a pas la permission « Issues ») : comparez avec la copie");
+      for (const l of live.labels ? copy.labels : []) {
+        if (live.labels.some((x) => x.name === l.name)) continue;
         const done = await add(() => t.api.request('POST', `${base}/labels`, { name: l.name, color: l.color, description: l.description || '' }));
         if (done) r.labels.push(l.name); else if (done === null) labelsRefused.push(plainField(l.name));
       }
@@ -174,7 +180,7 @@ export async function rebuildAll({ targets, topic, fetchImpl = fetch, log = cons
         if (done) r.variables.push(name); else if (done === null) r.byHand.push(`variable ${plainField(name)} (valeur dans la copie)`);
       }
       const rules = copy.environments?.[ENV];
-      if (rules && live.environment === null) r.byHand.push(`environnement ${ENV} : Settings → Environments, branches ${rules.branches.map(plainField).join(', ') || 'protégées'}`);
+      if (rules && live.environment === null) r.byHand.push(`environnement ${ENV} : Settings → Environments, branches ${(Array.isArray(rules.branches) ? rules.branches : []).map(plainField).join(', ') || 'protégées'}`);
       const secrets = (copy.secrets || []).map((s) => plainField(s.name));
       if (secrets.length) r.byHand.push(`secrets à remettre s'ils ont disparu : ${secrets.join(', ')} (Settings → Secrets and variables → Actions)`);
       log(`${k}: ${r.labels.length} label(s) and ${r.variables.length} variable(s) recreated, ${r.byHand.length} by hand`);
@@ -184,6 +190,7 @@ export async function rebuildAll({ targets, topic, fetchImpl = fetch, log = cons
     }
   }
   const lines = results.map((r) => `${plainField(r.name)} : recréé ${r.labels.length ? `étiquettes ${r.labels.map(plainField).join(', ')}` : 'aucune étiquette'}, ${r.variables.length ? `variables ${r.variables.map(plainField).join(', ')}` : 'aucune variable'}${r.byHand.length ? ` ; à la main : ${r.byHand.join(' ; ')}` : ''}`);
+  if (unreached) lines.push(`Projets non reconstruits : la clé de la factory est refusée ou GitHub ne répond pas (${unreached}).`);
   const sent = await sendAlert({ topic, title: 'Factory · reconstruction', message: lines.join('\n') || 'Aucun projet vu.', fetchImpl });
   log(`summary ${sent ? 'sent' : 'not sent'}`);
   return results;
@@ -197,17 +204,17 @@ async function targetsFromEnv(env) {
   try { vars = JSON.parse(env.FACTORY_VARS || ''); } catch { vars = undefined; }
   const out = [{ id: self.id, name: self.name, repo: self.full_name, api: own, vars }];
   const key = (env.FACTORY_RUNNERS_TOKEN || '').trim();
-  if (!key) return out;
+  if (!key) return { targets: out };
   const { keyClient } = await import('./runners.mjs');
   const listed = await keyClient(key).repos();
-  if (!listed.ok) { console.log(`key refused by GitHub (${listed.status}): the factory alone`); return out; }
+  if (!listed.ok) { console.log(`key refused by GitHub (${listed.status}): the factory alone`); return { targets: out, unreached: listed.status }; }
   const api = github({ token: key, repo: '' });
   for (const r of listed.repos) {
     if (r.full_name === self.full_name || r.archived) continue;
     if (!(await api.request('GET', `/repos/${r.full_name}/contents/factory.config.json`))) continue; // not a factory project
     out.push({ id: r.id, name: r.name, repo: r.full_name, api });
   }
-  return out;
+  return { targets: out };
 }
 
 function workflowTexts(dir) {
@@ -228,8 +235,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const { incomplete } = await saveCopy({ gh: github({ token: env.GITHUB_TOKEN, repo: env.GITHUB_REPOSITORY }), env, workflows: workflowTexts('.') });
       return `settings copied${incomplete.length ? ` (not read: ${incomplete.join(', ')})` : ''}`;
     }
-    if (command === 'check') return `${(await checkCopies({ targets: await targetsFromEnv(env), topic })).length} copy problem(s)`;
-    if (command === 'rebuild') return `${(await rebuildAll({ targets: await targetsFromEnv(env), topic })).length} project(s) seen`;
+    if (command === 'check') return `${(await checkCopies({ ...(await targetsFromEnv(env)), topic })).length} copy problem(s)`;
+    if (command === 'rebuild') return `${(await rebuildAll({ ...(await targetsFromEnv(env)), topic })).length} project(s) seen`;
     throw new Error('usage: settings-copy.mjs save|check|rebuild');
   };
   run().then(console.log, (e) => { console.error(`settings copy stopped (${code(e)})`); process.exit(1); });

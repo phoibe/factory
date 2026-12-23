@@ -757,6 +757,12 @@ body:has(#tab-chat[aria-selected="true"]) .suite-line { display: none; }
 .suite-line[data-tone="bad"] #suite-state { color: var(--danger); font-weight: 650; }
 #traversal-line[data-tone="ok"] { color: var(--ok); }
 #traversal-line { display: block; overflow-wrap: break-word; } /* one text run, not flex items: no wide gaps around the figures, « 30 min » stays whole */
+/* Issue #903: the traversal's folded « Détail », quiet like the line above it, hidden with it on the « Agent » tab. */
+body:has(#tab-chat[aria-selected="true"]) .traversal-detail { display: none; }
+.traversal-detail > summary { margin: 0; color: var(--muted); list-style: none; }
+.traversal-detail > summary::-webkit-details-marker { display: none; }
+.traversal-stages { margin: 0 0 4px; padding: 0; list-style: none; color: var(--muted); }
+.traversal-stages li { overflow-wrap: break-word; }
 .suite-run { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: none; background: none; color: inherit; font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .command-field + .command-field { margin-top: 12px; }
 .command-field label { display: block; margin-bottom: 4px; }

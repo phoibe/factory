@@ -212,3 +212,26 @@ test('a project without a copy has nothing rebuilt, and says so', async () => {
   assert.ok(results[0].byHand.length > 0);
   assert.equal(sent.length, 1);
 });
+
+test('a copy that could not read a part of the settings is incomplete; an environment the project token may not see is not', () => {
+  assert.equal(copyProblems(fresh({ incomplete: ['variables'] }), {}, NOW).length, 1);
+  assert.deepEqual(copyProblems(fresh({ incomplete: ['environments'] }), { environment: true }, NOW), []);
+  assert.ok(!copyProblems(fresh({ copiedAt: 'hier' }), {}, NOW)[0].includes('deux semaines'));
+});
+
+test('projects the key could not list are said, by the check and by the rebuild, never taken for « all is well »', async () => {
+  const a = project({ copy: fresh(), labels: [{ name: 'factory:feature' }], variables: { DEPLOY_HOST: 'example' } });
+  const { sent, fetchImpl } = alerts();
+  const problems = await checkCopies({ targets: [a.target], unreached: 502, topic: 't', now: () => NOW, fetchImpl, log: () => {} });
+  assert.equal(problems.length, 1);
+  assert.equal(sent.length, 1);
+  await rebuildAll({ targets: [a.target], unreached: 401, topic: 't', fetchImpl, log: () => {} });
+  assert.ok(sent[1].message.includes('401'));
+});
+
+test('labels the key cannot read are not written blind: one by-hand line', async () => {
+  const a = project({ copy: fresh(), refuse: { labels: 403 } });
+  const results = await rebuildAll({ targets: [a.target], topic: 't', fetchImpl: alerts().fetchImpl, log: () => {} });
+  assert.ok(!a.writes.some(([, p]) => p.endsWith('/labels')));
+  assert.equal(results[0].byHand.filter((l) => l.includes('étiquettes')).length, 1);
+});
