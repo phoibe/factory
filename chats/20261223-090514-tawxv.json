@@ -3,7 +3,7 @@
  "title": "Propose moi de nouvelles choses à ajouter/retirer/modifier dans la…",
  "state": "open",
  "created": "2026-12-23T09:06:11Z",
- "updated": "2026-12-23T09:08:44Z",
+ "updated": "2026-12-23T09:09:44Z",
  "messages": [
   {
    "who": "me",
@@ -68,6 +68,33 @@
      "body": "Demande du propriétaire : éviter les versions publiées puis retirées.\nConstat : le retour arrière automatique existe, mais il intervient après coup.\nAttendu : avant une vraie mise en production, vérifier que la commande « Déployer » du projet fonctionne, sans rien publier. En cas d'échec, la mise en production est bloquée avec une explication claire. Le retour arrière actuel est conservé comme filet de sécurité.",
      "state": "created",
      "url": "https://github.com/phoibe/factory/issues/906"
+    }
+   ]
+  },
+  {
+   "who": "me",
+   "text": "Fais les cartes suivantes",
+   "images": [],
+   "at": "2026-12-23T09:09:44Z"
+  },
+  {
+   "who": "agent",
+   "text": "Voici les deux dernières. Les cinq autres sont déjà dans votre liste (n° 902 à 906), je ne les repropose pas.\n\n- **Contrôles limités à ce qui a changé :** une modification de texte ne relancerait pas tout ce que relance une modification de code. La suite complète resterait obligatoire avant la mise en production, pour que la fiabilité ne baisse pas.\n- **Tri dans les décisions écrites :** un nettoyage ponctuel des décisions en double ou périmées (numéros 0010, 0048, 0051 et 0055 en double). L'agent ne lirait plus de consignes contradictoires.\n\nCes cartes reprennent mes constats d'avant. Je n'ai pas relu le code pour celles-ci, donc leur contenu vient de la liste des décisions et de ma lecture précédente.\n\n➡️ Relisez les deux cartes ci-dessous et cliquez sur « Créer cette demande » pour celles qui vous conviennent. Dites-moi si vous voulez changer quelque chose.",
+   "at": "2026-12-23T09:09:44Z",
+   "proposals": [
+    {
+     "id": "4f2e441e-0",
+     "kind": "feature",
+     "title": "Contrôles limités à ce qui a changé",
+     "body": "Demande du propriétaire : améliorer la rapidité de la factory sans baisser la fiabilité. Une modification de texte ne devrait pas relancer tous les contrôles qu'une modification de code relance.\n\nContexte : une règle existe déjà pour ignorer les fichiers sans effet sur le produit. Il s'agit de l'étendre pour adapter les contrôles à la nature de la modification (texte, documentation, code).\n\nGarde-fou impératif : la suite complète de contrôles reste obligatoire avant toute mise en production. Seuls les contrôles intermédiaires, sur les cartes, sont allégés. Ce point dépend de la mesure du temps par étape (demande n° 903), qui montrera où le gain est réel.",
+     "state": "pending"
+    },
+    {
+     "id": "4f2e441e-1",
+     "kind": "feature",
+     "title": "Faire le tri dans les décisions écrites",
+     "body": "Demande du propriétaire : alléger la factory en retirant ce qui est périmé ou contradictoire.\n\nContexte : il y a plus de 70 décisions écrites, avec des numéros en double (deux fois 0010, 0048, 0051 et 0055). L'agent risque de lire des consignes périmées ou contradictoires, ce qui le ralentit et brouille ses choix.\n\nAttendu : un nettoyage ponctuel. Renuméroter ou fusionner les doublons, marquer clairement les décisions remplacées, et ne rien supprimer qui soit encore appliqué. Le propriétaire doit pouvoir relire la liste des changements avant validation.",
+     "state": "pending"
     }
    ]
   }
