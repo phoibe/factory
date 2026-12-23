@@ -28,6 +28,6 @@ jamais sur la branche `claude/docs-<n>` : ne l'ajoute pas au commit de cette bra
 3. Écris, commit `docs: glossary and decisions (#<n>)`. PR encore ouverte : `git push` ; si elle a été fusionnée entre-temps, repars de
    `origin/{{base}}`, `git cherry-pick <ton commit>`, puis comme ci-dessous. Sinon (fermée ou fusionnée) :
    `git push --force-with-lease -u origin claude/docs-<n>` et une PR vers `{{base}}`, « Glossaire et décisions (#<n>) », sans `Closes` ni
-   label `factory:*` : la factory la fusionne seule. **Agent de secours au niveau Préparer** : ne pousse pas et n'ouvre pas de PR ;
+   label `factory:*` : la factory la fusionne seule une fois ses contrôles verts. **Agent de secours au niveau Préparer** : ne pousse pas et n'ouvre pas de PR ;
    laisse ton commit sur la branche locale `claude/docs-<n>`, la factory l'enregistre à la fin du run.
 4. Reviens sur ta branche `claude/issue-<n>-…` (ou crée-la depuis `origin/{{base}}`) ; ni `GLOSSARY.md` ni `docs/adr/` dans la PR de la feature.

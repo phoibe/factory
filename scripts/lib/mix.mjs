@@ -37,3 +37,16 @@ export async function stillGreen(gh, pr, log = () => {}, keep = () => false) {
   const compare = await gh.compareAll(note.sha, head).catch((e) => { if (keep(e)) throw e; log(`PR #${pr.number}: ${e.message || e}, checks again`); return null; });
   return onlyFactoryFiles(compare);
 }
+
+// Issue #907: written text (Markdown, and the images of the documents under docs/). The stack sheet holds how the
+// project goes to production: never text, nor anything else (code, settings, the screen's words).
+export const isTextFile = (path) => {
+  const f = String(path || '');
+  if (f === 'STACK.md') return false;
+  return /\.(md|markdown)$/i.test(f) || /^docs\/.+\.(png|jpe?g|gif|webp|svg)$/i.test(f);
+};
+
+// A change of text only: a list read in full, not empty, every file text. In doubt (null), not text.
+export const textOnly = (paths) => Array.isArray(paths) && paths.length > 0 && paths.every(isTextFile);
+// The line the card shows when its checks were lighter.
+export const LIGHT_LINE = 'Contrôles allégés : seulement du texte a changé.';

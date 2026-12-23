@@ -82,7 +82,7 @@ test('the owner\'s « ok » on a fork PR in recette never merges it', async () =
   assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
 });
 
-// A docs PR is merged at once when it touches only documents. One from a fork whose repository was since deleted
+// A docs PR touching only documents is sent to its checks (issue #907). One from a fork whose repository was since deleted
 // (`head.repo: null`) is still a fork's: the owner's « Reopen » must not merge it.
 const docsPr = (repoOfHead) => ({ number: 98, state: 'open', title: 'docs', base: { ref: 'main' }, body: '', labels: [],
   head: { sha: 'd1', ref: 'claude/docs-5', repo: repoOfHead } });
@@ -95,11 +95,12 @@ test('a docs PR from a fork whose repository was deleted is never merged', async
   assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
 });
 
-test('the same docs PR from this repository is still merged', async () => {
+test('the same docs PR from this repository goes to its checks, merged once they are green (issue #907)', async () => {
   const gh = fakeGh({ prs: [docsPr({ full_name: 'phoibe/app' })] });
   gh.listPrFiles = async () => [{ filename: 'GLOSSARY.md' }];
   await relayOn(gh).relay.handle(docsReopened, { ownerLogin: 'phoibe' });
-  assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 98));
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
+  assert.ok(gh.calls.some((c) => c[0] === 'dispatch' && JSON.parse(c[3].payload).checksFor === 98));
 });
 
 // ---- Issues opened by someone else than the owner ----

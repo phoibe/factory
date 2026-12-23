@@ -1304,6 +1304,45 @@ test('a documentation PR with no file at all is left alone', async () => {
   assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
 });
 
+// Issue #907: a documentation PR no longer merges without checks (the checks stage on): it gets its checks first,
+// merges once they are green, never touching its card's issue, and stays out when they are red.
+const withChecks = { ...config, stages: { ...config.stages, checks: true } };
+const docsPrOf = (labels = []) => ({ number: 8, body: 'Glossaire', state: 'open', base: { ref: 'main' }, head: { sha: 'd1', ref: 'claude/docs-155' }, labels });
+
+test('a documentation PR is sent to its checks instead of being merged at once', async () => {
+  const gh = fakeGh({ issues: [{ number: 155, labels: [L.feature, L.grilling] }], prs: [docsPrOf()], files: { 8: [{ filename: 'GLOSSARY.md' }] } });
+  await createRelay({ gh, repo: 'o/r', config: withChecks, env, log: quiet }).handle(docsEvent(8), { ownerLogin: 'o' });
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
+  assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 8 && c[2] === L.checks));
+  assert.ok(gh.calls.some((c) => c[0] === 'dispatch' && JSON.parse(c[3].payload).checksFor === 8));
+});
+
+test('green checks on a documentation PR merge it, and its card goes on untouched', async () => {
+  const gh = fakeGh({ issues: [{ number: 155, labels: [L.feature, L.grilling] }], prs: [docsPrOf([L.checks])], files: { 8: [{ filename: 'GLOSSARY.md' }] } });
+  await createRelay({ gh, repo: 'o/r', config: withChecks, env, log: quiet }).report({ result: 'success', pr: 8, sha: 'd1' });
+  assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 8));
+  assert.ok(!gh.calls.some((c) => c[0] === 'close' || (c[1] === 155 && ['add', 'remove'].includes(c[0]))));
+});
+
+test('red checks on a documentation PR leave it unmerged, without an agent, and say so', async () => {
+  const gh = fakeGh({ issues: [{ number: 155, labels: [L.feature, L.grilling] }], prs: [docsPrOf([L.checks])], files: { 8: [{ filename: 'GLOSSARY.md' }] } });
+  const sent = [];
+  await createRelay({ gh, repo: 'o/r', config: withChecks, env, fetchImpl: fetchOk(sent), log: quiet }).report({ result: 'failure', pr: 8, sha: 'd1', base: 'b1' });
+  assert.ok(!gh.calls.some((c) => c[0] === 'merge'));
+  assert.equal(sent.length, 0);
+  assert.ok(gh.calls.some((c) => c[0] === 'comment' && c[1] === 8));
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 8 && c[2] === L.checks));
+});
+
+test('lighter checks are said in one line on the card', async () => {
+  const gh = fakeGh({ issues: [{ number: 5, labels: [L.building] }], prs: [{ number: 10, labels: [L.checks], head: { sha: 'abc' }, body: 'Closes #5' }] });
+  gh.listPrFiles = async () => [{ filename: 'README.md' }];
+  gh.getContent = async () => null;
+  await createRelay({ gh, repo: 'r', config, env, log: quiet, sleep: async () => {} }).report({ result: 'success', pr: 10, sha: 'abc', light: true });
+  const fab = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 10 && /## Fabrication/.test(c[2])).at(-1);
+  assert.match(fab[2], /Contrôles allégés : seulement du texte a changé/);
+});
+
 test('eventFromPayload gives the branch name of a PR', () => {
   const ev = eventFromPayload('pull_request', { action: 'opened', repository: { owner: { login: 'phoibe' } }, sender: { login: 'phoibe' }, pull_request: { number: 9, labels: [], head: { ref: 'claude/docs-155' } } });
   assert.equal(ev.headRef, 'claude/docs-155');
