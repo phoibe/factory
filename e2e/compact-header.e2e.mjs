@@ -51,3 +51,25 @@ test('sur ordinateur, le nom et « Plus » sont sur la même ligne, et les état
     assert.ok(await page.locator('.head-meta #issues-link').isVisible(), 'les liens sont dans la ligne des états');
   });
 });
+
+test('sur téléphone, « Mise en production » et « Plus » ont leur ligne sous le nom, quel que soit le nombre en attente', async () => {
+  await withPanel({ config: { production: 'approval' }, viewport: { width: 390, height: 844 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('#release').waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const box = (s) => page.locator(s).evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, mid: r.top + r.height / 2 }; });
+    const name = await box('#project-switch');
+    const release = await box('#release');
+    assert.ok(release.top >= name.bottom - 1, 'Mise en production sous le nom');
+    assert.ok(Math.abs(release.mid - (await box('#more > summary')).mid) < 2, 'Plus à côté de Mise en production');
+  });
+});
+
+test('sur téléphone, sans « Mise en production », le nom et « Plus » sont sur la même ligne', async () => {
+  await withPanel({ viewport: { width: 320, height: 700 } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('#more > summary').waitFor();
+    const mid = (s) => page.locator(s).evaluate((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; });
+    assert.ok(Math.abs(await mid('#project-switch') - await mid('#more > summary')) < 12);
+  });
+});

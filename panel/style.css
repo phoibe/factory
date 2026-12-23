@@ -59,6 +59,9 @@ form#login-form button { margin-top: 12px; }
 /* Small to the eye, a thumb-sized (44 px) touch area that spills over the line's neighbours. */
 .project-head .head-meta :is(.suite-run, .prod-gap, a) { min-height: 44px; margin-block: -12px; padding-block: 0; display: inline-flex; align-items: center; font-size: inherit; }
 .head-meta .traversal-detail[open] { flex-basis: 100%; }
+.head-meta > .traversal-detail[open] > summary::after { content: none; }
+.project-head .head-meta .traversal-detail > summary { min-width: 44px; } /* a thumb-wide target for a five-letter word */
+.head-meta #site { color: inherit; font-weight: inherit; } /* the same quiet link as its neighbours on the line */
 @media (max-width: 600px) {
   .head-meta { gap: 2px 8px; }
   .head-meta > * { flex: 1 1 100%; }
@@ -607,7 +610,10 @@ button.go:focus-visible { outline-color: var(--text); }
 
 /* « Plus » menu (issue #924): a folding menu at every width, floating over the board (review #338). */
 .more { display: block; flex: none; min-width: 6.5rem; position: relative; }
-.more > summary { display: block; list-style: none; text-align: center; cursor: pointer; }
+.more > summary { display: flex; align-items: center; justify-content: center; gap: 6px; list-style: none; cursor: pointer; }
+.more-chevron { flex: none; color: var(--muted); transition: transform .15s ease-out; }
+.more[open] .more-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .more-chevron { transition: none; } }
 .more > summary::-webkit-details-marker { display: none; }
 .more-menu { display: flex; flex-direction: column; gap: 8px; position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(320px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
 .more-menu .button, .more-menu button { width: 100%; text-align: center; }
@@ -617,6 +623,15 @@ button.go:focus-visible { outline-color: var(--text); }
   .more-menu .site-line { flex-direction: column; align-items: stretch; }
   /* Issue #343: « Mise en production » sits next to « Plus », on its own line under the name when both do not fit. */
   .actions #release { white-space: nowrap; }
+  /* The name and « Plus » share the top line. With « Mise en production », whatever its count, the two buttons take
+     their own line under the name, filling it: the first card's « go » never moves (#343). */
+  .project-head > .head-title { flex: 1 1 0; min-width: 5rem; }
+  .project-head .actions .button { flex: none; }
+  .more { min-width: 0; }
+  .more > summary, .actions #release { padding-inline: 12px; }
+  .project-head:has(#release:not([hidden])) > .actions { flex: 1 1 100%; }
+  .project-head:has(#release:not([hidden])) > .actions > #release { flex: 1 1 auto; }
+  .more > summary { white-space: nowrap; }
   #project-sub, #prod-gap-sep { display: none; } /* phone: the project's name and the live site's state above the buttons (DESIGN.md) */
 }
 
@@ -820,7 +835,7 @@ body:has(#tab-chat[aria-selected="true"]) .traversal-detail { display: none; }
   body.has-projects #project-name { display: none; }
   /* Issue #692: the button's -8px margin made its block 8px narrower than the name (« Atlasnor… »);
      the block may also shrink, so a very long name ends with « … » instead of pushing the page sideways. */
-  body.has-projects .project-head > div:first-child { min-width: 0; max-width: 100%; }
+  body.has-projects .project-head > div:first-child { max-width: 100%; } /* min-width: .head-title (0 by default, 5rem on a phone) */
   body.has-projects .project-switch { display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% + 8px); min-height: 44px; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; color: inherit; text-align: left; }
   .project-switch:hover { background: var(--surface-2); }
   #project-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }

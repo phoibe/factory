@@ -13,3 +13,10 @@
 {"t":"2026-12-23T14:35:53.787Z","kind":"test","cmd":"set -o … CHROMIUM_PATH=… timeout 1700 npm run test:e2e > /tmp/claude-0/e2e2.log 2>&1; echo exit=… >> /tmp/claude-0/e2e2.log","ok":true,"id":"toolu_01NCvPE9RAWjQGqBiJKqKEKu"}
 {"t":"2026-12-23T14:41:33.393Z","kind":"test","cmd":"set -o … timeout 590 npm test > /tmp/claude-0/unit.log 2>&1; echo exit=… grep -E … /tmp/claude-0/unit.log; grep -E … /tmp/claude-0/unit.log | head","ok":false,"id":"toolu_01AemuqJ8ejsPn2ueh3fFDXJ"}
 {"t":"2026-12-23T14:49:43.317Z","kind":"test","cmd":"set -o … CHROMIUM_PATH=… timeout 590 npm run test:a11y > /tmp/claude-0/a11y.log 2>&1; echo exit=… grep -E … /tmp/claude-0/a11y.log | head","ok":true,"id":"toolu_01PzwvkE1an6wc5vZHN6Si2j"}
+{"t":"2026-12-23T14:49:51.895Z","kind":"design","scope":"critique","id":"toolu_01GHvoR6YULv5Es3jQhCCnic"}
+{"t":"2026-12-23T14:49:51.955Z","kind":"skill","name":"impeccable","id":"toolu_01C4aVyMfSVRGpViTjdnzFwz"}
+{"t":"2026-12-23T14:50:12.018Z","kind":"agent","model":"opus","effort":"medium","role":"execute","task":"design-critique","label":"Évaluation A en-tête","id":"toolu_018fYKc4XosTCR847TD1Pvwe"}
+{"t":"2026-12-23T14:50:20.643Z","kind":"agent","model":"opus","effort":"medium","role":"execute","task":"design-critique","label":"Évaluation B détecteur","id":"toolu_019f5bZoTDmVSf4KDcgZmVvS"}
+{"t":"2026-12-23T14:54:42.895Z","kind":"test","cmd":"set -o … (CHROMIUM_PATH=… timeout 1700 npm run test:e2e > /tmp/claude-0/e2e3.log 2>&1; echo exit=… >> /tmp/claude-0/e2e3.log; CHROMIUM_PATH=… timeout 590 npm run test:a11y > /tmp/claude-0/a11y2.log 2>","ok":true,"id":"toolu_01QCiT8LXABpUMsV9CxgpyJS"}
+{"t":"2026-12-23T14:55:07.177Z","kind":"agent","model":"opus","effort":"medium","role":"execute","task":"design-critique","label":"Recritique en-tête","id":"toolu_015iHDW7DVbpoZoF553EszwK"}
+{"t":"2026-12-23T15:03:04.791Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\na=…\"  /* Name, « Mise en production » and « Plus » share the top line while the name keeps 5rem; else the buttons go under it. */\n  .project-head { column-gap: 8px; }\n  .pro","ok":true,"id":"toolu_01VzrMPgnfJVbDG3cdAEjcCS"}
