@@ -1,6 +1,8 @@
 # 651 · Deux jauges de quota toujours visibles (hebdo général et Fable)
 
 > Demande [#651](https://github.com/phoibe/factory/issues/651) · 2026-11-30
+>
+> Modifiée par la demande n° [#924](https://github.com/phoibe/factory/issues/924)
 
 **En une phrase** : deux petites jauges, « Tous moteurs » et « Fable », restent visibles dans la barre du haut du tableau de bord, avec les vrais pourcentages de votre semaine de forfait et leur remise à zéro, que la factory demande elle-même à Claude tant qu'un tableau de bord est ouvert.
 

@@ -9,6 +9,7 @@ test('la demande créée par « Review générale » annonce la chasse aux erreu
   await withPanel({}, async ({ page, writes, url }) => {
     await page.goto(url);
     page.once('dialog', (d) => d.accept());
+    await page.locator('#more > summary').click();
     await page.getByRole('button', { name: 'Review générale' }).click();
     for (let i = 0; i < 20 && !created(writes).length; i++) await page.waitForTimeout(250);
     const [card] = created(writes);

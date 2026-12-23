@@ -45,7 +45,27 @@ form#login-form button { margin-top: 12px; }
 #login-error { margin: 8px 0 0; }
 #login-error:empty { min-height: 0; margin: 0; }
 .error { color: var(--danger); min-height: 1.5em; }
-.project-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.project-head { display: flex; justify-content: space-between; align-items: center; gap: 4px 16px; flex-wrap: wrap; margin-bottom: 12px; }
+/* Issue #924: the name with « Plus » on the first row, then one line of states and links under it. */
+.head-title { flex: 1 1 8rem; min-width: 0; }
+.head-title h1 { margin: 0; }
+.actions { margin-left: auto; }
+.head-meta { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); font-size: .875rem; }
+.head-meta > p { margin: 0; }
+/* The « · » ends the group before the next one shown: a wrapped line never starts with it. « Détail » follows its traversal. */
+.head-meta > :not([hidden], .traversal-detail):has(~ :not([hidden], .traversal-detail))::after { content: '·'; color: var(--muted); }
+.head-meta > #traversal-line:has(+ .traversal-detail:not([hidden]))::after { content: none; }
+.head-meta > .traversal-detail:has(~ :not([hidden])) > summary::after { content: '·'; display: inline-block; margin-left: 8px; color: var(--muted); text-decoration: none; }
+/* Small to the eye, a thumb-sized (44 px) touch area that spills over the line's neighbours. */
+.project-head .head-meta :is(.suite-run, .prod-gap, a) { min-height: 44px; margin-block: -12px; padding-block: 0; display: inline-flex; align-items: center; font-size: inherit; }
+.head-meta .traversal-detail[open] { flex-basis: 100%; }
+@media (max-width: 600px) {
+  .head-meta { gap: 2px 8px; }
+  .head-meta > * { flex: 1 1 100%; }
+  .head-meta > #traversal-line:has(+ .traversal-detail:not([hidden])), .head-meta > .traversal-detail:not([open]) { flex: 0 1 auto; }
+  .head-meta > ::after, .head-meta > .traversal-detail > summary::after { display: none; }
+  .project-sub-line:not(:has(#prod-gap:not([hidden]))) { display: none; }
+}
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
 .tabs button { min-height: 44px; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 8px 12px; }
@@ -538,7 +558,6 @@ button.go:disabled { opacity: .6; cursor: default; }
 .track li.now { background: var(--text); }
 .doing, .ticket .session, details summary { color: var(--text); }
 .tabs button, .actions .button { font-weight: 500; }
-.actions .button:first-child { font-weight: 600; }
 @media (max-width: 600px) { .you-card { padding: 16px; margin-bottom: 32px; } }
 @media (max-width: 600px) {
   .top { position: static; }
@@ -547,8 +566,6 @@ button.go:disabled { opacity: .6; cursor: default; }
   body:not(:has(#chat.viewing:not([hidden]))):has(.new-version:not([hidden])) .top { position: sticky; top: calc(var(--new-version-h, 0px) - var(--top-h, 0px)); }
   /* Keyboard focus never lands under the stuck strip. */
   html:not(:has(#chat.viewing:not([hidden]))):has(.new-version:not([hidden])) { scroll-padding-top: var(--new-version-h, 0px); }
-  .actions .button { flex: 1 1 calc(50% - 8px); }
-  .actions #new-feature { flex-basis: 100%; }
 }
 .site-line a, .quiet-link { display: inline-block; padding: 12px 0; }
 .site-line { margin: 0; }
@@ -588,25 +605,18 @@ a:not(.main):focus-visible { outline: 2px solid var(--text); outline-offset: 2px
 #chat-key-save:disabled { opacity: .6; cursor: default; }
 button.go:focus-visible { outline-color: var(--text); }
 
-/* « Plus » menu: invisible plumbing on a computer, a folding menu on a phone. */
-.more { display: contents; }
-.more > summary { display: none; }
-.more-menu { display: contents; }
+/* « Plus » menu (issue #924): a folding menu at every width, floating over the board (review #338). */
+.more { display: block; flex: none; min-width: 6.5rem; position: relative; }
+.more > summary { display: block; list-style: none; text-align: center; cursor: pointer; }
+.more > summary::-webkit-details-marker { display: none; }
+.more-menu { display: flex; flex-direction: column; gap: 8px; position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(320px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+.more-menu .button, .more-menu button { width: 100%; text-align: center; }
+.actions { flex-wrap: nowrap; }
 @media (max-width: 600px) {
-  .more { display: block; flex: 1 1 0; min-width: 6.5rem; position: relative; }
-  .more > summary { display: block; list-style: none; text-align: center; cursor: pointer; }
-  .more > summary::-webkit-details-marker { display: none; }
-  /* A floating menu: opening it never pushes the board down (review #338). */
-  .more-menu { display: flex; flex-direction: column; gap: 8px; position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(320px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
-  .more-menu .button, .more-menu button { width: 100%; text-align: center; }
   .more-menu .ghost { color: var(--text); } /* review #813: in the menu a muted label read as a disabled button */
   .more-menu .site-line { flex-direction: column; align-items: stretch; }
-  .actions #new-feature { flex: 3 1 0; white-space: nowrap; }
-  /* Issue #343: « Mise en production » takes the top line, « Nouvelle fonctionnalité » the first line of « Plus ». */
-  .actions #release { flex: 3 1 0; white-space: nowrap; } /* first on the line: the same weight as « Plus » next to it */
-  /* Its own line under the project name, whatever the count: the first card's « go » never moves. */
-  .actions { flex: 1 1 100%; } /* whichever button comes first, the row spans the screen */
-  .more-menu #new-feature { flex: none; }
+  /* Issue #343: « Mise en production » sits next to « Plus », on its own line under the name when both do not fit. */
+  .actions #release { white-space: nowrap; }
   #project-sub, #prod-gap-sep { display: none; } /* phone: the project's name and the live site's state above the buttons (DESIGN.md) */
 }
 

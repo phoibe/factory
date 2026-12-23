@@ -48,8 +48,6 @@ async function openProject(fullName) {
   drawGap();
   refreshGap(true).catch(() => {});
   const base = app.current.repo.html_url;
-  $('new-feature').href = `${base}/issues/new?template=feature.yml`;
-  $('new-bug').href = `${base}/issues/new?template=bug.yml`;
   $('issues-link').href = issuesUrl(base);
   $('issues-link').textContent = issuesLinkText(null);
   // Everything under the name starts over at once, before any request (issue #319); the board's grey cards come with renderBoard.

@@ -8,7 +8,7 @@ const created = (writes) => writes.filter((w) => w.method === 'POST' && w.path =
 test('le menu du tableau montre « Amélioration UI » à côté de « Review générale »', async () => {
   await withPanel({}, async ({ page, url }) => {
     await page.goto(url);
-    await page.getByRole('button', { name: 'Amélioration UI' }).waitFor();
+    await page.locator('#ui-polish').waitFor({ state: 'attached' });
     assert.equal(await page.locator('#general-review + #ui-polish').count(), 1);
   });
 });
@@ -28,6 +28,7 @@ test('un clic affiche la confirmation, « Annuler » ne crée rien', async () =>
     await page.goto(url);
     let asked = null;
     page.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+    await page.locator('#more > summary').click();
     await page.getByRole('button', { name: 'Amélioration UI' }).click();
     await page.waitForTimeout(500);
     assert.equal(asked, 'Lancer une amélioration de l\'interface ?');
@@ -39,6 +40,7 @@ test('après confirmation, une carte « Amélioration UI » est créée et déma
   await withPanel({}, async ({ page, writes, url }) => {
     await page.goto(url);
     page.once('dialog', (d) => d.accept());
+    await page.locator('#more > summary').click();
     await page.getByRole('button', { name: 'Amélioration UI' }).click();
     for (let i = 0; i < 20 && !created(writes).length; i++) await page.waitForTimeout(250);
     const [card] = created(writes);

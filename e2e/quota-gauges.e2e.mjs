@@ -143,7 +143,6 @@ test('sur téléphone, les deux jauges tiennent dans la barre du haut à côté 
         assert.ok(g.x + g.width <= viewport.width - 15, `${name} dans l'écran (${g.x + g.width})`);
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `la page déborde (${viewport.width} px)`);
-      assert.equal(await page.getByRole('link', { name: 'Nouvelle fonctionnalité' }).isVisible(), true);
       assert.equal(await page.locator('#more > summary').isVisible(), true, 'Plus visible');
     });
   }
@@ -334,7 +333,7 @@ async function topWithAndWithout(page) {
     const logout = document.getElementById('logout');
     return {
       top: box(document.querySelector('header.top')), brand: box(document.querySelector('.brand')), gauges: box(document.getElementById('gauges')),
-      logout: visible(logout) ? box(logout) : null, more: box(document.querySelector('#more > summary')), feature: box(document.getElementById('new-feature')),
+      logout: visible(logout) ? box(logout) : null, more: box(document.querySelector('#more > summary')), name: box(document.getElementById('project-switch')),
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     };
   });
@@ -386,14 +385,14 @@ test('sur ordinateur à 1024 px avec la liste des projets, les boutons de droite
   });
 });
 
-test('sur téléphone, la barre garde sa hauteur et Nouvelle fonctionnalité et Plus restent à leur place', async () => {
+test('sur téléphone, la barre garde sa hauteur et le nom du projet et Plus restent à leur place', async () => {
   for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 780 }]) {
     await withPanel({ viewport, device: { hasTouch: true, isMobile: true }, factoryFiles: { 'gauges.json': reading({ readAgo: 20 * MIN }) } }, async ({ page, url }) => {
       await page.goto(url);
       await waitText(page, 'Fable', 'il y a');
       const { withGauges: w, without: b } = await topWithAndWithout(page);
       assert.equal(w.top.h, b.top.h, `hauteur de la barre (${viewport.width} px)`);
-      assert.deepEqual(w.feature, b.feature, `Nouvelle fonctionnalité ne bouge pas (${viewport.width} px)`);
+      assert.deepEqual(w.name, b.name, `le nom du projet ne bouge pas (${viewport.width} px)`);
       assert.deepEqual(w.more, b.more, `Plus ne bouge pas (${viewport.width} px)`);
     });
   }

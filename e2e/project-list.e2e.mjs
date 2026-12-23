@@ -113,7 +113,7 @@ test('sur téléphone, le nom du projet s\'affiche en entier ; un nom trop long 
       return page.evaluate(() => {
         const name = document.getElementById('project-switch-name');
         const button = document.getElementById('project-switch').getBoundingClientRect();
-        const head = document.querySelector('.project-head').getBoundingClientRect();
+        const head = document.querySelector('.head-title').getBoundingClientRect();
         return { scroll: name.scrollWidth, client: name.clientWidth, page: document.documentElement.scrollWidth, buttonRight: button.right, headRight: head.right };
       });
     };
@@ -123,7 +123,7 @@ test('sur téléphone, le nom du projet s\'affiche en entier ; un nom trop long 
     const cut = await open(long);
     assert.ok(cut.page <= 390, `page does not overflow: ${JSON.stringify(cut)}`);
     assert.ok(cut.scroll > cut.client, `long name ends with « … »: ${JSON.stringify(cut)}`);
-    assert.ok(Math.abs(cut.headRight - cut.buttonRight) <= 2, `button reaches the edge of the line: ${JSON.stringify(cut)}`);
+    assert.ok(Math.abs(cut.headRight - cut.buttonRight) <= 2, `button reaches « Plus », the end of its room on the line: ${JSON.stringify(cut)}`);
   });
 });
 

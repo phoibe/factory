@@ -8,7 +8,7 @@ test('la traversée moyenne des dernières demandes livrées s\'affiche avec l\'
   const traversal = { entries: [{ issue: 1, mergedAt: '2026-12-01T10:00:00Z', minutes: 40 }, { issue: 2, mergedAt: '2026-12-02T10:00:00Z', minutes: 44 }] };
   await withPanel({ traversal }, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('#traversal-line', { hasText: 'Traversée moyenne : 42 min · objectif < 30 min' }).waitFor();
+    await page.locator('#traversal-line', { hasText: 'Traversée : 42 min · objectif < 30 min' }).waitFor();
   });
 });
 
@@ -39,7 +39,7 @@ test('sans étape enregistrée, pas de « Détail » sous la traversée', async 
   const traversal = { entries: [{ issue: 1, mergedAt: '2026-12-01T10:00:00Z', minutes: 40 }] };
   await withPanel({ traversal }, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('#traversal-line', { hasText: 'Traversée moyenne' }).waitFor();
+    await page.locator('#traversal-line', { hasText: 'Traversée :' }).waitFor();
     assert.equal(await page.locator('#traversal-detail').isVisible(), false);
   });
 });

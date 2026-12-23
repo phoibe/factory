@@ -60,7 +60,7 @@ const minutes = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(
 export function traversalLine(state) {
   const mean = meanTraversal(state);
   if (mean === null) return null;
-  return { text: `Traversée moyenne : ${minutes(mean)} · objectif < ${TRAVERSAL_GOAL_MIN}\u00a0min`, tone: mean < TRAVERSAL_GOAL_MIN ? 'ok' : 'warn' };
+  return { text: `Traversée : ${minutes(mean)} · objectif < ${TRAVERSAL_GOAL_MIN}\u00a0min`, tone: mean < TRAVERSAL_GOAL_MIN ? 'ok' : 'warn' };
 }
 
 // Issue #903: the board's « Détail », one line per stage with its mean over the entries recorded with their stages,
