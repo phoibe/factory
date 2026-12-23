@@ -3,7 +3,7 @@
 Les contrôles automatiques ont échoué sur la PR.
 
 1. Lis l'échec : `gh run view <checksRun> --log-failed` (`checksRun` du payload ; lien aussi dans le dernier commentaire
-   `factory-checks-failed`, lu avec `node .factory/scripts/thread.mjs <n>`). Second passage « (relance) » rouge : vrai échec, pas instable.
+   `factory-checks-failed`, lu avec `node .factory/scripts/thread.mjs <n>`). Rouge deux fois (2e passage « (relance) ») : vrai échec.
    **Mélange** : les contrôles ont tourné sur le mélange de la PR avec `{{base}}` ; pour reproduire, d'abord
    `git fetch origin {{base}} && git merge origin/{{base}}`. **Preview cassée** (`preview` et `previewProblem` dans le payload) : ouvre-la (skill
    `webapp-testing` s'il est installé) et trouve la cause ; un réglage que seul le propriétaire peut faire chez l'hébergeur : explique
