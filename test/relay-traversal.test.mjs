@@ -72,3 +72,23 @@ test('a failed read leaves the merge and its messages as they were', async () =>
   assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 1));
   assert.ok(gh.calls.some((c) => c[0] === 'comment' && /fusionné/.test(c[2])));
 });
+
+// Issue #903: each entry keeps its four stages; an entry recorded before keeps its traversal and gets its stages from
+// its history when its PR is among the latest merged ones.
+test('the stages of a delivered request are recorded with its traversal', async () => {
+  const gh = world({ state: { entries: [] }, events: { 1: [ev('labeled', L.queued, T(-5)), ev('unlabeled', L.queued, T(0)), ev('labeled', L.building, T(0))],
+    10: [ev('labeled', L.checks, T(40)), ev('unlabeled', L.checks, T(50))] } });
+  await mergeNow(gh);
+  assert.deepEqual(gh.refs.traversal.entries.map((e) => [e.issue, e.minutes, e.stages]), [[1, 65, { queue: 5, build: 40, checks: 10, merge: 10 }]]);
+});
+
+test('an entry recorded before the stages gets them from its history, or keeps its traversal alone', async () => {
+  const closed = [{ number: 20, issue: 2, mergedAt: T(-60) }];
+  const gh = world({ closed, state: { entries: [{ issue: 2, mergedAt: T(-60), minutes: 30 }, { issue: 3, mergedAt: T(-50), minutes: 25 }] },
+    events: { 1: [ev('labeled', L.building, T(0))], 2: [ev('labeled', L.queued, T(-100)), ev('labeled', L.building, T(-90))] } });
+  await mergeNow(gh);
+  const byIssue = Object.fromEntries(gh.refs.traversal.entries.map((e) => [e.issue, e]));
+  assert.deepEqual([byIssue[2].minutes, byIssue[2].stages], [40, { queue: 40, build: 0, checks: 0, merge: 0 }]);
+  assert.deepEqual([byIssue[3].minutes, byIssue[3].stages], [25, undefined]);
+  assert.ok(byIssue[1].stages);
+});
