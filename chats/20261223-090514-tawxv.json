@@ -87,7 +87,8 @@
      "kind": "feature",
      "title": "Contrôles limités à ce qui a changé",
      "body": "Demande du propriétaire : améliorer la rapidité de la factory sans baisser la fiabilité. Une modification de texte ne devrait pas relancer tous les contrôles qu'une modification de code relance.\n\nContexte : une règle existe déjà pour ignorer les fichiers sans effet sur le produit. Il s'agit de l'étendre pour adapter les contrôles à la nature de la modification (texte, documentation, code).\n\nGarde-fou impératif : la suite complète de contrôles reste obligatoire avant toute mise en production. Seuls les contrôles intermédiaires, sur les cartes, sont allégés. Ce point dépend de la mesure du temps par étape (demande n° 903), qui montrera où le gain est réel.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/907"
     },
     {
      "id": "4f2e441e-1",
