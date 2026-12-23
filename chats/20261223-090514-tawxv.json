@@ -95,7 +95,8 @@
      "kind": "feature",
      "title": "Faire le tri dans les décisions écrites",
      "body": "Demande du propriétaire : alléger la factory en retirant ce qui est périmé ou contradictoire.\n\nContexte : il y a plus de 70 décisions écrites, avec des numéros en double (deux fois 0010, 0048, 0051 et 0055). L'agent risque de lire des consignes périmées ou contradictoires, ce qui le ralentit et brouille ses choix.\n\nAttendu : un nettoyage ponctuel. Renuméroter ou fusionner les doublons, marquer clairement les décisions remplacées, et ne rien supprimer qui soit encore appliqué. Le propriétaire doit pouvoir relire la liste des changements avant validation.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/908"
     }
    ]
   }
