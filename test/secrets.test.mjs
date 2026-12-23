@@ -147,6 +147,6 @@ test('an added line starting with « ++ » is content, never a file name', () =>
 });
 
 test('a file name with a space keeps no trailing tab, an escaped template is a placeholder', () => {
-  const text = diff('my file.js', 1, [`+const key = '${AWS}';`, '+const secret = "\\${SECRET_VALUE}";']).replace('+++ b/my file.js', '+++ b/my file.js\t');
+  const text = diff('my file.js', 1, [`+const key = '${AWS}';`, '+const secret = "\\${SECRET_VALUE}";']).replace('+++ b/my file.js', '+++ b/my file.js\t'); // factory-not-a-secret: an escaped template, test data
   assert.deepEqual(findSecrets(text).map(({ file, line }) => ({ file, line })), [{ file: 'my file.js', line: 1 }]);
 });
