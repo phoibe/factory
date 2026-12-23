@@ -31,6 +31,7 @@
     "e2e": true,
     "audit": true,
     "claudeMd": true,
+    "secrets": true,
     "preview": false,
     "liveCheck": false
   },

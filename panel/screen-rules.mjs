@@ -30,7 +30,7 @@ const STAGES = [
 ];
 const CHECKS = [
   ['typecheck', 'Types'], ['lint', 'Style du code'], ['test', 'Tests'], ['build', 'Construction'], ['a11y', 'Accessibilité de base'], ['e2e', 'Parcours rejoués à chaque livraison'],
-  ['claudeMd', 'Consignes de l\'agent courtes (300 lignes au plus)'], ['preview', 'Vérification de l\'aperçu'],
+  ['claudeMd', 'Consignes de l\'agent courtes (300 lignes au plus)'], ['secrets', 'Recherche de secrets dans les lignes ajoutées'], ['preview', 'Vérification de l\'aperçu'],
   ['liveCheck', 'Vérification du site en ligne, avec retour arrière'],
 ];
 // The project's own commands (issue #790): an empty field leaves the npm scripts as they are.

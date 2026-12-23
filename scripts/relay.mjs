@@ -64,6 +64,16 @@ export function readFlaky(value) {
   try { const list = JSON.parse(fromJobOutput(value) || '[]'); return Array.isArray(list) ? list.map((x) => plainField(x).slice(0, 200)) : []; } catch { return []; }
 }
 
+// The secrets search's finds (issue #902, its « leaks » output): written by a job that runs the project's code, so
+// read as fixed-form data only: at most 20 files (plain text) with a positive line number; anything else is dropped.
+export function readSecrets(value) {
+  let list;
+  try { list = JSON.parse(fromJobOutput(value) || '[]'); } catch { return []; }
+  if (!Array.isArray(list)) return [];
+  return list.filter((x) => x && typeof x.file === 'string' && x.file && Number.isInteger(x.line) && x.line > 0)
+    .slice(0, 20).map((x) => ({ file: plainField(x.file).slice(0, 200), line: x.line }));
+}
+
 // The check a dispatch asked for (decide's preview or production output, see lib/job-output.mjs).
 function readCheck() {
   try { return JSON.parse(fromJobOutput(process.env.CHECK) || '{}') || {}; } catch { return {}; }
@@ -120,7 +130,7 @@ async function main() {
     // of the checks job (else now), never after the wait for a runner or for the lock (see report: a cancelled run is a hung test only when it reached the time limit).
     const reportAt = checksEndedAt(await gh.runJobs(process.env.GITHUB_RUN_ID).catch(() => [])) ?? Date.now();
     await withLock(gh.queueLock, () => relay.report({ now: reportAt, result: arg('result'), pr: Number(arg('pr')), runId: process.env.GITHUB_RUN_ID, sha: arg('sha'), started: Number(arg('started')) || null, queued: Number(arg('queued')) || null, transient: ['server', 'denied', 'machine'].includes(arg('transient')) ? arg('transient') : arg('transient') === 'true',
-      flaky: readFlaky(arg('flaky')), timedOut: arg('timed-out') === 'true', base: arg('base') || null, conflict: arg('conflict') === 'true' }));
+      flaky: readFlaky(arg('flaky')), timedOut: arg('timed-out') === 'true', base: arg('base') || null, conflict: arg('conflict') === 'true', secrets: readSecrets(arg('leaks')) }));
     await relay.retrySoon(Number(arg('pr'))); // first retry after an outage, outside the lock
     await relay.relaunchSoon(); // a fix whose launch failed for a passing reason: first relaunch, outside the lock
     await withLock(gh.queueLock, () => relay.notifyWaiting()); // the recette may just have started waiting for the owner

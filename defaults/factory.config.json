@@ -27,6 +27,7 @@
     "a11y": false,
     "e2e": false,
     "claudeMd": true,
+    "secrets": true,
     "preview": false,
     "liveCheck": false
   },
