@@ -65,7 +65,8 @@
      "kind": "feature",
      "title": "Test de mise en ligne à blanc avant la production",
      "body": "Demande du propriétaire : éviter les versions publiées puis retirées.\nConstat : le retour arrière automatique existe, mais il intervient après coup.\nAttendu : avant une vraie mise en production, vérifier que la commande « Déployer » du projet fonctionne, sans rien publier. En cas d'échec, la mise en production est bloquée avec une explication claire. Le retour arrière actuel est conservé comme filet de sécurité.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/906"
     }
    ]
   }
