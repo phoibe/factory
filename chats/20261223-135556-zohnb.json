@@ -23,7 +23,8 @@
      "kind": "feature",
      "title": "Réduire fortement la hauteur de l'en-tête des projets",
      "body": "Demande du propriétaire : « L'en-tête des projets est devenu bien trop gros. Il faut le réduire drastiquement en hauteur, ce sont les cartes qui importent. On peut d'ailleurs commencer par les boutons d'ajout de fonctionnalité et de signalement de bug, que je n'utilise jamais. »\n\nContexte : l'en-tête empile le nom du projet, trois lignes d'état (en ligne, suite complète, temps de traversée avec « Détail »), une ligne de liens (adresse du site, demandes sur GitHub, agents lancés), puis la rangée de boutons (Nouvelle fonctionnalité, Signaler un bug, Review générale, Amélioration UI, Stack technique), avant les onglets. Les cartes ne commencent qu'à mi-écran.\n\nAttendu :\n- Retirer « Nouvelle fonctionnalité » et « Signaler un bug » de l'en-tête. Le chat permet déjà de créer ces demandes.\n- Regrouper les lignes d'état et de liens sur une ou deux lignes compactes.\n- Garder les autres boutons (Review générale, Amélioration UI, Stack technique) sauf avis contraire.\n\nPoints d'attention :\n- Sur téléphone, « Nouvelle fonctionnalité » a une place précise (issue #343, à côté de « Plus » ou dans « Plus »). Il faut décider de ce qu'on garde sur téléphone.\n- Des contrôles de bout en bout vérifient la présence de ces boutons. Ils devront être adaptés.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/924"
     }
    ]
   }
