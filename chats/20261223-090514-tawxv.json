@@ -1,0 +1,36 @@
+{
+ "id": "20261223-090514-tawxv",
+ "title": "Propose moi de nouvelles choses à ajouter/retirer/modifier dans la…",
+ "state": "open",
+ "created": "2026-12-23T09:06:11Z",
+ "updated": "2026-12-23T09:06:11Z",
+ "messages": [
+  {
+   "who": "me",
+   "text": "Propose moi de nouvelles choses à ajouter/retirer/modifier dans la factory pour que son fonctionnement s'améliore avec le temps, ainsi que celui des logiciels qui y sont développés. Ça peut être en termes de rapidité, de fiabilité ou de sécurité. Une amélioration dans un de ces domaines ne doit pas avoir trop d'impact dans un autre.",
+   "images": [],
+   "at": "2026-12-23T09:06:11Z"
+  },
+  {
+   "who": "agent",
+   "text": "Voici mes propositions. La factory est déjà bien équipée : retour arrière automatique si la mise en ligne casse, contrôle relancé une fois s'il est instable, détecteur de carte coincée, chasse aux erreurs répétées tous les 50 demandes livrées. Je n'ai donc retenu que des manques que j'ai pu constater.\n\n**Sécurité, sans ralentir**\n1. **Recherche de secrets sur tous les projets, plus seulement les sensibles.** Aujourd'hui, cette recherche (clés, mots de passe oubliés dans le code) ne tourne que sur les projets marqués sensibles. Un projet qui ne l'est pas peut donc laisser passer une clé. Elle ne coûte que quelques secondes, et je la ferais porter sur les seuls fichiers modifiés pour ne rien ralentir.\n2. **Alerte sur les bibliothèques vulnérables, en tâche de nuit.** Je n'ai trouvé aucune veille de ce genre pour les projets. Lancée la nuit, elle ne retarderait aucune livraison. Elle ouvrirait une demande seulement si la faille est grave, pour ne pas vous noyer.\n\n**Fiabilité, sans coût en vitesse**\n3. **Test de restauration de la factory elle-même.** La factory repose sur des étiquettes, des réglages et des conversations. Je n'ai trouvé aucune sauvegarde ni aucun test de reconstruction si un réglage ou un secret saute. Une copie hebdomadaire des réglages non secrets, vérifiée une fois par mois, serait légère.\n4. **Test de mise en ligne à blanc avant une vraie mise en production.** Le retour arrière existe, mais il intervient après coup. Vérifier avant que la commande « Déployer » du projet fonctionne éviterait des versions publiées puis retirées.\n\n**Rapidité, sans toucher à la qualité**\n5. **Mesurer le temps passé par étape et par carte.** Les jauges de consommation existent, mais je n'ai pas vu de suivi du temps d'attente. Avec ces mesures, on verrait où la factory perd du temps (file d'attente, relectures, contrôles) avant de rien optimiser, et on éviterait de réduire les relectures au hasard.\n6. **Contrôles limités à ce qui a changé.** Une modification de texte ne devrait pas relancer tout ce qu'une modification de code relance. Cette règle existe déjà pour les fichiers sans effet. On pourrait l'étendre, mais seulement si la suite complète reste obligatoire avant la mise en production, pour que la fiabilité ne baisse pas.\n\n**À retirer ou alléger**\n7. **Faire le tri dans les décisions écrites.** Il y en a plus de 70, avec des numéros en double (deux fois 0010, 0048, 0051, 0055). Ce n'est pas grave pour vous, mais ça risque de faire lire à l'agent des consignes contradictoires ou périmées, donc de ralentir et de brouiller ses choix. Un nettoyage ponctuel suffirait.\n\nCertitude : les constats (secrets réservés aux projets sensibles, retour arrière présent, doublons de numéros) sont lus dans le code et la liste des décisions. Les effets attendus sur la rapidité et la fiabilité sont mon estimation. Aucun test ne les prouve.\n\n➡️ Je vous conseille de commencer par les points 1 et 5. Le premier ferme une vraie lacune de sécurité pour un coût minime. Le second dit ensuite lesquelles des autres améliorations valent la peine. Relisez les deux cartes ci-dessous et cliquez si vous êtes d'accord.",
+   "at": "2026-12-23T09:06:11Z",
+   "proposals": [
+    {
+     "id": "b228d7bc-0",
+     "kind": "feature",
+     "title": "Recherche de secrets sur tous les projets",
+     "body": "Demande : améliorer la sécurité des logiciels fabriqués sans ralentir la factory. Aujourd'hui, la recherche de secrets (clés, mots de passe oubliés dans le code) ne tourne que sur les projets marqués « sensibles » (lu dans les règles du contrat de projet). Proposition : la lancer sur tous les projets, seulement sur les fichiers modifiés par la demande, pour rester rapide. Un secret trouvé bloque la demande avec une explication simple. Le comportement des projets sensibles (analyse complète) ne change pas.",
+     "state": "pending"
+    },
+    {
+     "id": "b228d7bc-1",
+     "kind": "feature",
+     "title": "Mesurer le temps passé par étape et par carte",
+     "body": "Demande : améliorer la rapidité de la factory dans la durée sans baisser la fiabilité. Les jauges de consommation du forfait existent, mais je n'ai pas trouvé de suivi du temps passé par étape (attente en file, spec, réalisation, relectures, contrôles, fusion). Proposition : enregistrer ces durées et les montrer dans le panneau de façon calme (par exemple une moyenne par étape sur les dernières demandes), pour décider avec des chiffres où gagner du temps avant de toucher aux relectures ou aux contrôles.",
+     "state": "pending"
+    }
+   ]
+  }
+ ]
+}
