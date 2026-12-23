@@ -20,3 +20,4 @@
 {"t":"2026-12-23T09:55:27.250Z","kind":"test","cmd":"grep -n … e2e/*.mjs a11y/*.mjs test/*.mjs | head; sed -i … ….e2e.mjs && CHROMIUM_PATH=… timeout 300 node --test … 2>&1 | grep -E …","ok":true,"id":"toolu_01WiXFGcaxGXD11hmFnj4Pdo"}
 {"t":"2026-12-23T09:55:54.682Z","kind":"gate","event":"PreToolUse","id":"toolu_01Nurdtws79aBG5jzGS7tGCD"}
 {"t":"2026-12-23T09:55:56.136Z","kind":"skill","name":"writing-plans","id":"toolu_01RqjrfU5x1sovEL65nvDsrs"}
+{"t":"2026-12-23T09:56:55.749Z","kind":"shots","step":"publish","id":"toolu_01A9oQ4CuSZmdQzmzRh425jK"}
