@@ -57,7 +57,8 @@
      "kind": "feature",
      "title": "Sauvegarde et test de restauration de la factory",
      "body": "Demande du propriétaire : rendre la factory plus fiable dans le temps.\nConstat : la factory repose sur des étiquettes, des réglages et des conversations. Aucune sauvegarde ni aucun test de reconstruction n'a été trouvé si un réglage ou un secret saute.\nAttendu : une copie hebdomadaire des réglages non secrets (jamais les secrets eux-mêmes). Une vérification mensuelle prouve qu'on sait reconstruire la factory à partir de cette copie. Le dispositif doit rester léger et ne pas toucher aux livraisons.",
-     "state": "pending"
+     "state": "created",
+     "url": "https://github.com/phoibe/factory/issues/905"
     },
     {
      "id": "b305125c-2",
