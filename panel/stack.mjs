@@ -3,6 +3,9 @@
 export const STACK_SECTIONS = ['Interface', 'Moteur / serveur', 'Autres services', 'Données', 'Bibliothèques', 'Services nécessaires', 'Mise en production'];
 // The section that says whether a merge puts the project in production by itself (read by the relay and the panel).
 export const DELIVERY_SECTION = 'Mise en production';
+// Issue #929: the optional section of what the « Suite complète » cannot play on the checks machine (production
+// credentials…), repeated on each release.
+export const OFF_SUITE_SECTION = 'Hors suite complète';
 export const STACK_FILE = 'STACK.md';
 
 // { intro: [paragraphs before the first section], sections: [{ title, blocks: [{ type: 'p'|'h'|'ul', … }] }] }.
@@ -48,6 +51,12 @@ export function deliveryOf(md) {
   const m = /^\*\*\s*(automatique|manuelle)\b[^*]*\*\*\s*(?:[:—–-]\s*)?(.*)$/i.exec(first.trim());
   if (!m) return null;
   return { mode: m[1].toLowerCase() === 'manuelle' ? 'manual' : 'auto', how: m[2].trim() };
+}
+
+// The items of « ## Hors suite complète », in order; none when the sheet has no such section.
+export function offSuiteOf(md) {
+  const section = parseStack(String(md ?? '')).sections.find((s) => s.title.toLowerCase() === OFF_SUITE_SECTION.toLowerCase());
+  return (section?.blocks || []).filter((b) => b.type === 'ul').flatMap((b) => b.items);
 }
 
 // « **Node.js 22** — moteur » → bold and plain parts, for display without innerHTML.

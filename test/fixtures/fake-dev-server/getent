@@ -5,4 +5,9 @@ if [ "$#" = 1 ] && [ "$1" = passwd ]; then
   for f in "$FAKE"/users/*; do [ -f "$f" ] && printf '%s:x:1001:1001::/nonexistent:/bin/bash\n' "${f##*/}"; done
   exit 0
 fi
+# « getent passwd <name> » of the code account (issue #929): its home in the fake server.
+if [ "$#" = 2 ] && [ "$1" = passwd ] && [ "$2" = "${FAKE_RUNNER_USER:-factory-runner}" ]; then
+  printf '%s:x:1002:1002::%s/home/%s:/bin/bash\n' "$2" "$FAKE" "$2"
+  exit 0
+fi
 exec /usr/bin/getent "$@"

@@ -97,16 +97,28 @@ export function summary(results) {
 // How to get a browser for the accessibility check. `--with-deps` used to install ~20 MB of system fonts from a slow
 // Ubuntu mirror on every run (3 to 4 minutes); the GitHub runner can usually start Chromium without them, so the
 // system packages are installed only when a trial launch fails.
-export function browserSetup(pkg) {
+// Issue #929: the « Suite complète » gets the three engines (Chromium, WebKit, Firefox), so that nothing a release
+// check asks for is skipped there; the PR checks keep Chromium alone.
+export function browserSetup(pkg, { full = false } = {}) {
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
   const lib = deps.playwright ? 'playwright' : deps['@playwright/test'] ? '@playwright/test' : null;
   if (!lib) return null;
-  const launch = `import('${lib}').then((p) => p.chromium.launch()).then((b) => b.close()).catch((e) => { console.error(e.message); process.exit(1); })`;
+  const engines = full ? ['chromium', 'webkit', 'firefox'] : ['chromium'];
+  const launches = engines.map((e) => `.then(() => p.${e}.launch()).then((b) => b.close())`).join('');
+  const launch = `import('${lib}').then((p) => Promise.resolve()${launches}).catch((e) => { console.error(e.message); process.exit(1); })`;
   return {
-    install: ['npx', 'playwright', 'install', 'chromium'],
+    engines,
+    install: ['npx', 'playwright', 'install', ...engines],
     probe: ['node', '--input-type=module', '-e', launch],
-    deps: ['npx', 'playwright', 'install-deps', 'chromium'],
+    deps: ['npx', 'playwright', 'install-deps', ...engines],
   };
+}
+
+// The browsers to set up for a plan: the full suite whenever the project has Playwright (its own full command may
+// use them), the other checks only for an accessibility or journey check that runs.
+export function browserFor(plan, pkg, { full = false } = {}) {
+  if (full) return browserSetup(pkg, { full: true });
+  return plan.some((c) => (c.id === 'a11y' || c.id === 'e2e') && c.run) ? browserSetup(pkg) : null;
 }
 
 // Steps that only download things (dependencies, the browser): when they fail with a clear
@@ -289,12 +301,12 @@ function main() {
     output('light=true');
   }
   const plan = planChecks(config.checks, pkg, { commands: config.commands || {}, full, light });
-  const browser = plan.some((c) => (c.id === 'a11y' || c.id === 'e2e') && c.run) && browserSetup(pkg);
+  const browser = browserFor(plan, pkg, { full });
   if (browser) {
     const got = fetchStep(browser.install);
     if (isOutage('browser', got.status, got.output)) outage('Le téléchargement du navigateur');
     if (run(browser.probe) !== 0) {
-      console.log('Chromium ne démarre pas sans paquets système : installation (plus lente).');
+      console.log(`${browser.engines.length > 1 ? 'Un navigateur' : 'Chromium'} ne démarre pas sans paquets système : installation (plus lente).`);
       run(browser.deps);
     }
   }

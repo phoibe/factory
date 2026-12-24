@@ -102,7 +102,12 @@ jusqu'à la prochaine fois ; un projet qui ne passe pas est nommé à la fin, le
 1. **La première fois seulement**, la commande vous demande de vous connecter à GitHub : elle affiche un code.
    Appuyez sur Entrée, ouvrez https://github.com/login/device sur votre Mac ou votre téléphone, tapez le code,
    validez. Ensuite elle installe les logiciels
-   dont les tâches ont besoin, y compris ceux des contrôles qui ouvrent un navigateur. Cela prend quelques minutes.
+   dont les tâches ont besoin, y compris les trois navigateurs que joue la « Suite complète » : Chromium, WebKit
+   (celui de Safari) et Firefox. Ils sont téléchargés une seule fois, dans le dossier du compte du code que tous ses
+   runners partagent (la commande affiche la place qu'ils prennent). Cela prend quelques minutes. Les contrôles
+   de chaque PR ne jouent toujours que Chromium.
+   **Serveur installé avant l'arrivée de WebKit et Firefox** : relancez une fois la commande d'installation (celle
+   d'un de vos projets privés suffit pour tout le serveur) ; elle installe ce qui manque, puis ne le refait plus.
 2. Elle prépare les comptes du serveur : le compte du code et le compte des clés, plus, pour un projet qui a une
    commande « Déployer », son compte de mise en ligne (`factory-ml-` suivi du numéro du projet chez GitHub). Aucun
    n'a accès à votre connexion GitHub.

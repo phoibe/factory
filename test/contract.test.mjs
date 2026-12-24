@@ -60,3 +60,12 @@ test("la demande de la révision 2 du contrat est une version précédente, et l
   assert.match(contractBody().split('### For the agent')[0], /sans rien publier/);
   assert.match(contractBody().split('### For the agent')[1], /deployCheck/);
 });
+
+// Issue #929: revision 4, the full suite plays everything the release check asks for, browsers included.
+test('la révision 4 demande une suite complète qui ne saute rien, navigateurs compris', () => {
+  assert.equal(CONTRACT_MARKER, '<!-- factory-contract-4 -->');
+  assert.ok(EARLIER_MARKERS.includes('<!-- factory-contract-3 -->'));
+  const [owner, agent] = contractBody().split('### For the agent');
+  for (const word of ['WebKit', 'Firefox', 'fiche du projet']) assert.ok(owner.includes(word), word);
+  for (const word of ['deployCheck', '## Hors suite complète', 'never skips', 'WebKit', 'Firefox']) assert.ok(agent.includes(word), word);
+});

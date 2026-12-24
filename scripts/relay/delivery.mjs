@@ -9,7 +9,7 @@ import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { stillGreen } from '../lib/mix.mjs';
 import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
-import { deliveryOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
+import { deliveryOf, offSuiteOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
 import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink } from '../../panel/lib.mjs';
@@ -174,11 +174,20 @@ export function deliveryPart(ctx) {
 
   // How the project goes to production, read in its stack sheet (STACK.md, « Mise en production »). null when the sheet
   // is missing, says neither, or cannot be read: the factory then keeps its former ways (automatic).
-  async function readDelivery() {
+  async function readSheet() {
     if (!gh.getContent) return null;
     const file = await gh.getContent('STACK.md').catch(() => null);
-    if (!file?.content) return null;
-    return deliveryOf(Buffer.from(file.content, 'base64').toString('utf8'));
+    return file?.content ? Buffer.from(file.content, 'base64').toString('utf8') : null;
+  }
+  async function readDelivery() {
+    const sheet = await readSheet();
+    return sheet === null ? null : deliveryOf(sheet);
+  }
+  // Issue #929: what the sheet says the full suite cannot play, as one plain line of the release card (at most 5 items).
+  async function offSuiteLine() {
+    const items = offSuiteOf(await readSheet()).map((t) => plainField(t).slice(0, 160)).filter(Boolean);
+    if (!items.length) return '';
+    return `\n\nPas joué par la suite complète (fiche du projet) : ${items.slice(0, 5).join(' ; ')}${items.length > 5 ? ' ; …' : ''}.`;
   }
 
   // A merge made with the workflow's own token starts no workflow, so the panel deploy (GitHub Pages) and the
@@ -396,7 +405,8 @@ export function deliveryPart(ctx) {
       ctx.outputs.deploy = JSON.stringify({ version, sha: head, ...(green ? { tested: head } : { untested }), release });
       const tests = shortcut({ tested: green ? head : null, untested, sha: head, head, dirty: false }).line;
       const tried = config.commands?.deployCheck ? " Elle est d'abord essayée sans rien publier." : '';
-      if (issueNumber) await gh.comment(issueNumber, say(`Je lance votre commande de déploiement pour la version ${version}.${tried} ${tests} Je vous dis ici quand elle a fini.${tagged ? `\n\n${tagged}` : ''}`));
+      const off = issueNumber ? await offSuiteLine() : '';
+      if (issueNumber) await gh.comment(issueNumber, say(`Je lance votre commande de déploiement pour la version ${version}.${tried} ${tests} Je vous dis ici quand elle a fini.${off}${tagged ? `\n\n${tagged}` : ''}`));
       return;
     }
     const firstTime = created ? `\n\nLa branche « production » vient d'être créée : réglez votre hébergeur pour qu'il publie cette branche (et non plus « ${plainField(ref)} »), sinon chaque fusion part en ligne sans votre accord.` : '';
@@ -878,5 +888,5 @@ export function deliveryPart(ctx) {
     await handle({ kind: 'issue', event: 'issues', action: 'opened', number: card.number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
   }
 
-  return { mergeDocsPr, mergePr, readDelivery, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, onlyChangelogCut, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
+  return { mergeDocsPr, mergePr, readSheet, readDelivery, offSuiteLine, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, onlyChangelogCut, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
 }

@@ -383,8 +383,8 @@ export async function withPanel({ root = null, issues = [], token = true, files 
       // Issue #801: the traversals the relay keeps in refs/factory/state-traversal (commit message = JSON).
       if (path === '/repos/o/r/git/ref/factory/state-traversal') return traversal ? json({ object: { sha: 'traversal-state' } }) : json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/git/commits/traversal-state') return json({ message: JSON.stringify(traversal) });
-      // Issue #794: the contract card the relay remembers in refs/factory/state-contract-3 (commit message = JSON).
-      if (path === '/repos/o/r/git/ref/factory/state-contract-3') return contract ? json({ object: { sha: 'contract-state' } }) : json({ message: 'Not Found' }, 404);
+      // Issue #794: the contract card the relay remembers in refs/factory/state-contract-4 (commit message = JSON).
+      if (path === '/repos/o/r/git/ref/factory/state-contract-4') return contract ? json({ object: { sha: 'contract-state' } }) : json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/git/commits/contract-state') return json({ message: JSON.stringify(contract) });
       // Issue #792: the stuck-card detector's clocks, in refs/factory/state-stuck (commit message = JSON).
       if (path === '/repos/o/r/git/ref/factory/state-stuck') return stuck ? json({ object: { sha: 'stuck-state' } }) : json({ message: 'Not Found' }, 404);

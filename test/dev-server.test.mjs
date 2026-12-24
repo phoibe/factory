@@ -563,7 +563,28 @@ describe('dev-server.sh', { concurrency: true }, () => {
   test('the first time it installs the software of the browser checks', async () => {
     const r = await run(['phoibe/prive']);
     assert.match(r.log, /apt-get install -y/);
-    assert.match(r.log, /npx -y playwright@1\.56\.1 install-deps chromium/);
+    assert.match(r.log, /npx -y playwright@1\.56\.1 install-deps chromium webkit firefox$/m);
+  });
+
+  // Issue #929: the « Suite complète » plays Chromium, WebKit and Firefox. Their browsers are downloaded once, by the code
+  // account itself, into its own cache that all its runners share (never one copy per runner, never by root).
+  test('the browsers of the three engines are downloaded once, by the code account, into its shared cache', async () => {
+    const r = await run(['phoibe/prive']);
+    const downloads = r.log.split('\n').filter((l) => /(^| )npx -y playwright@1\.56\.1 install chromium webkit firefox$/.test(l));
+    assert.ok(downloads.some((l) => /^(sudo -u|runuser -u) factory-runner .*PLAYWRIGHT_BROWSERS_PATH=\S*\/home\/factory-runner\/\.cache\/ms-playwright /.test(l)), r.log);
+    assert.ok(!downloads.some((l) => /^sudo --preserve-env/.test(l)), 'never through root');
+    assert.equal(downloads.filter((l) => l.startsWith('npx ')).length, 1, 'once for every runner');
+    assert.match(r.out, /Chromium, WebKit et Firefox/);
+  });
+
+  test('a server installed with the software of the first version installs it again', async () => {
+    const first = await run(['phoibe/prive']);
+    rmSync(join(first.fake, 'runners', '.factory-software-2'), { force: true });
+    writeFileSync(join(first.fake, 'runners', '.factory-software-1'), '');
+    const r = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.log, /install chromium webkit firefox$/m);
+    assert.doesNotMatch(r.out, /Logiciels du serveur déjà installés/);
   });
 
   test('a project that already has a runner on this server keeps it as its code runner, gets the label, and no other', async () => {

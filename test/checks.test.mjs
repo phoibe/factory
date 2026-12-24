@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planChecks, summary, browserSetup } from '../scripts/checks.mjs';
+import { planChecks, summary, browserSetup, browserFor } from '../scripts/checks.mjs';
 
 const all = { typecheck: true, lint: true, test: true, build: true, a11y: true, audit: true };
 
@@ -141,4 +141,23 @@ test('CLAUDE.md: 300 lines pass, 301 fail, no file passes', () => {
   const red = claudeMdResult(dir);
   assert.equal(red.status, 'fail');
   assert.match(red.note, /301/);
+});
+
+// Issue #929: the « Suite complète » plays every engine a release check may ask for: Chromium, WebKit and Firefox.
+test('the full suite gets the three browser engines; the PR checks keep Chromium alone', () => {
+  const pkg = { devDependencies: { '@playwright/test': '1.56.1' } };
+  const full = browserSetup(pkg, { full: true });
+  assert.deepEqual(full.install, ['npx', 'playwright', 'install', 'chromium', 'webkit', 'firefox']);
+  assert.deepEqual(full.deps, ['npx', 'playwright', 'install-deps', 'chromium', 'webkit', 'firefox']);
+  for (const engine of ['chromium', 'webkit', 'firefox']) assert.match(full.probe.join(' '), new RegExp(`p\\.${engine}\\.launch\\(\\)`));
+  assert.deepEqual(browserSetup(pkg).install, ['npx', 'playwright', 'install', 'chromium']);
+  assert.doesNotMatch(browserSetup(pkg).probe.join(' '), /webkit|firefox/);
+});
+
+test('the full suite sets the browsers up even when the project\'s own full command replaces the checks', () => {
+  const pkg = { devDependencies: { playwright: '1.56.1' } };
+  const own = planChecks({ test: true }, pkg, { commands: { full: 'npm run all' }, full: true });
+  assert.deepEqual(browserFor(own, pkg, { full: true }).engines, ['chromium', 'webkit', 'firefox']);
+  assert.equal(browserFor(planChecks({ test: true }, { scripts: { test: 't' } }), pkg), null);
+  assert.equal(browserFor(own, { dependencies: {} }, { full: true }), null);
 });
