@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readCleanup, diskStep, diskAlerts, decideDeploy, DEPLOY_LABEL, DEPLOY_VAR, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readDiskWhere, readCleanup, diskStep, diskAlerts, decideDeploy, DEPLOY_LABEL, DEPLOY_VAR, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
@@ -186,22 +186,22 @@ test('low under 15 %, full under 5 % until back above 10 %', () => {
   let prev;
   for (const [free, low, full] of seq) {
     const next = diskStep(prev, free);
-    assert.deepEqual(next, { free, low, full }, `at ${free} %`);
+    assert.deepEqual(next, { free, low, full, where: 'disk' }, `at ${free} %`);
     prev = next;
   }
 });
 
 test('an unknown reading keeps the last decision, in either direction', () => {
-  assert.deepEqual(diskStep({ free: 4, low: true, full: true }, null), { free: null, low: true, full: true });
-  assert.deepEqual(diskStep(undefined, null), { free: null, low: false, full: false });
-  assert.deepEqual(diskStep({ free: 22, low: false, full: false }, null), { free: null, low: false, full: false });
+  assert.deepEqual(diskStep({ free: 4, low: true, full: true, where: 'tmp' }, null), { free: null, low: true, full: true, where: 'tmp' });
+  assert.deepEqual(diskStep(undefined, null), { free: null, low: false, full: false, where: 'disk' });
+  assert.deepEqual(diskStep({ free: 22, low: false, full: false }, null), { free: null, low: false, full: false, where: 'disk' });
 });
 
 test('one space alert per crossing, with the owner\'s wording', () => {
   const d = (free, prev) => diskStep(prev, free);
   const step = (a, b) => { const p = d(a); return diskAlerts(p, d(b, p)); };
-  const fullAlert = 'Serveur de dev presque plein (4 % de place libre) : les tâches passent sur les machines GitHub.';
-  assert.deepEqual(step(22, 12), ['Serveur de dev : il reste 12 % de place libre.']);
+  const fullAlert = 'Serveur de dev presque plein (4 % de place libre sur le disque) : les tâches passent sur les machines GitHub.';
+  assert.deepEqual(step(22, 12), ['Serveur de dev : il reste 12 % de place libre sur le disque.']);
   assert.deepEqual(step(22, 4), [fullAlert]);
   assert.deepEqual(step(12, 4), [fullAlert]);
   const full = d(4);
@@ -215,6 +215,25 @@ test('one space alert per crossing, with the owner\'s wording', () => {
   const lowUnknown = d(null, d(12));
   assert.deepEqual(diskAlerts(lowUnknown, d(12, lowUnknown)), []);
   assert.deepEqual(diskAlerts(undefined, d(22)), []);
+});
+
+// Issue #931: the reading says which is low, the disk of the runners or a /tmp of its own; an older reading is the disk.
+test('the reading says whether /tmp or the disk is low, and the alert names it', () => {
+  const raw = (where) => JSON.stringify({ free: 12, at: NOW_DISK / 1000, ...(where === undefined ? {} : { where }) });
+  assert.equal(readDiskWhere(raw('tmp')), 'tmp');
+  for (const w of ['disk', undefined, 'TMP', 3, '/tmp']) assert.equal(readDiskWhere(raw(w)), 'disk', String(w));
+  for (const bad of ['', undefined, '{', 'null']) assert.equal(readDiskWhere(bad), 'disk', String(bad));
+  const tmp = (free, prev) => diskStep(prev, free, 'tmp');
+  assert.equal(tmp(12).where, 'tmp');
+  const [low] = diskAlerts(tmp(22), tmp(12, tmp(22)));
+  assert.match(low, /12 %/);
+  assert.match(low, /\/tmp/);
+  assert.doesNotMatch(low, /disque/);
+  const [full] = diskAlerts(tmp(22), tmp(4, tmp(22)));
+  assert.match(full, /\/tmp/);
+  const [disk] = diskAlerts(diskStep(undefined, 22), diskStep(diskStep(undefined, 22), 12));
+  assert.match(disk, /disque/);
+  assert.doesNotMatch(disk, /\/tmp/);
 });
 
 test('a full server sends a private project to GitHub, but offline wins', () => {

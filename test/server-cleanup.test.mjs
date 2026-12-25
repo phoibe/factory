@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import {
-  LIST_VERSION, LOCATIONS, TEMP_QUIET_MS, TOOL_IDLE_DAYS, CACHE_IDLE_DAYS,
+  LIST_VERSION, LOCATIONS, TEMP_QUIET_MS, TMP_QUIET_MS, TOOL_IDLE_DAYS, CACHE_IDLE_DAYS,
   measure, inventory, plan, removeAll, ownerDuplicates,
   CLEANUP_LOW, NIGHT_END_HOUR, freePercent, decideRun, busyRunners, machineHeld, noatimeMounts, mountPaths, main,
 } from '../scripts/server-cleanup.mjs';
@@ -54,10 +54,11 @@ const plain = { busy: new Set(), accountBusy: false, noatime: [], approved: 1, n
 const scan = (conf) => inventory(conf, { fs: realFs, uid });
 const removePaths = (conf, extra = {}) => plan({ ...plain, ...extra, candidates: scan(conf).candidates }).remove.map((c) => c.path).sort();
 
-test('the closed list is version 1 with five places', () => {
-  assert.deepEqual(LOCATIONS.map((l) => `${l.id}@${l.since}`), ['temp@1', 'tools@1', 'gone@1', 'browsers@1', 'grype@1']);
+test('the closed list is version 2 with six places, the leftovers of /tmp new in 2', () => {
+  assert.deepEqual(LOCATIONS.map((l) => `${l.id}@${l.since}`), ['temp@1', 'tools@1', 'gone@1', 'browsers@1', 'grype@1', 'tmp@2']);
   assert.equal(Math.max(...LOCATIONS.map((l) => l.since)), LIST_VERSION);
-  assert.equal(LIST_VERSION, 1);
+  assert.equal(LIST_VERSION, 2);
+  assert.equal(TMP_QUIET_MS, DAY);
   for (const l of LOCATIONS) assert.ok(typeof l.label === 'string' && l.label.length > 0);
   assert.equal(TEMP_QUIET_MS, 3_600_000);
   assert.equal(TOOL_IDLE_DAYS, 7);
@@ -362,6 +363,71 @@ test('a candidate whose parent became a link is not removed', () => {
   assert.deepEqual(out.removed, []);
   assert.equal(out.errors.length, 1);
   assert.ok(existsSync(join(copy, '1.0.0/bin/node')));
+});
+
+// A /tmp of its own for the cleanup of an account: the conf's tmpDir.
+function withTmp() {
+  const s = server();
+  const tmp = join(s.base, 'tmp');
+  mkdirSync(tmp);
+  return { ...s, tmp, conf: { ...s.conf, tmpDir: tmp } };
+}
+const tmpPlain = { ...plain, approved: 2 };
+
+test('the leftovers of tests in /tmp go once unchanged for 24 h, only the closed list', () => {
+  const { tmp, conf } = withTmp();
+  const old = { mtime: NOW - 25 * DAY / 24, atime: NOW - 25 * DAY / 24 };
+  const young = { mtime: NOW - 23 * DAY / 24, atime: NOW - 23 * DAY / 24 };
+  const gone = ['playwright_chromiumdev_profile-a1', 'playwright-artifacts-b2', 'pip-unpack-c3', 'tmpd4'];
+  for (const n of gone) { put(join(tmp, n, 'f'), old); touchDir(join(tmp, n), old.mtime); }
+  put(join(tmp, 'pytest-of-runner/pytest-12/f'), old);
+  touchDir(join(tmp, 'pytest-of-runner/pytest-12'), old.mtime);
+  put(join(tmp, 'pytest-of-runner/notpytest/f'), old);
+  put(join(tmp, 'playwright-artifacts-young/f'), young);
+  put(join(tmp, 'foo/f'), old);
+  put(join(tmp, 'tmpfile.txt'), old);
+  put(join(tmp, '.X11-unix/f'), old);
+  const expected = [...gone.map((n) => join(tmp, n)), join(tmp, 'pytest-of-runner/pytest-12'), join(tmp, 'tmpfile.txt')].sort();
+  assert.deepEqual(removePaths(conf, tmpPlain), expected);
+  // Before the owner approved version 2, /tmp is only watched.
+  assert.deepEqual(removePaths(conf, plain), []);
+});
+
+test('a busy runner does not keep the leftovers of /tmp, an open file does', () => {
+  const { base, runner, tmp, conf } = withTmp();
+  const old = { mtime: NOW - 2 * DAY, atime: NOW - 2 * DAY };
+  put(join(tmp, 'tmpaa/f'), old);
+  const held = put(join(tmp, 'tmpbb/f'), old);
+  for (const n of ['tmpaa', 'tmpbb']) touchDir(join(tmp, n), old.mtime);
+  const list = plan({ ...tmpPlain, busy: new Set([runner]), accountBusy: true, candidates: scan(conf).candidates }).remove;
+  assert.deepEqual(list.map((c) => c.path).sort(), [join(tmp, 'tmpaa'), join(tmp, 'tmpbb')]);
+  const procDir = fakeProc(base, { 30: { exe: '/usr/bin/node', cwd: '/' } });
+  mkdirSync(join(procDir, '30', 'fd'));
+  symlinkSync(held, join(procDir, '30', 'fd', '7'));
+  const out = removeAll(list, { fs: realFs, uid, isBusy: () => true, isAccountBusy: () => true, mountPoints: [], procDir });
+  assert.deepEqual(out.removed.map((r) => r.path), [join(tmp, 'tmpaa')]);
+  assert.ok(existsSync(held));
+  assert.ok(out.errors.some((e) => e.path === join(tmp, 'tmpbb') && e.code === 'EBUSY'));
+});
+
+test("another account's files, links and other disks in /tmp are never listed", () => {
+  const { base, tmp, conf } = withTmp();
+  const old = { mtime: NOW - 2 * DAY, atime: NOW - 2 * DAY };
+  const outside = put(join(base, 'elsewhere/tmpzz/f'), old);
+  symlinkSync(dirname(outside), join(tmp, 'tmplink'));
+  put(join(tmp, 'tmpmine/f'), old);
+  touchDir(join(tmp, 'tmpmine'), old.mtime);
+  const other = {
+    ...realFs,
+    lstatSync: (p, o) => {
+      const st = realFs.lstatSync(p, o);
+      if (p === join(tmp, 'tmpmine')) return Object.assign(Object.create(Object.getPrototypeOf(st)), st, { uid: uid + 1 });
+      return st;
+    },
+  };
+  assert.deepEqual(inventory(conf, { fs: other, uid }).candidates.filter((c) => c.id === 'tmp'), []);
+  assert.deepEqual(scan(conf).candidates.filter((c) => c.id === 'tmp').map((c) => c.path), [join(tmp, 'tmpmine')]);
+  assert.ok(existsSync(outside));
 });
 
 test('a runner that takes a job after the plan keeps its files', () => {
@@ -952,6 +1018,46 @@ describe('tick', () => {
     assert.equal(lines(b.traceDir).at(-1).kind, 'low');
     assert.equal(await main(['tick', b.confPath], b.deps({ hour: 1, statfs })), 0);
     assert.equal(lines(b.traceDir).length, 1);
+  });
+
+  test('a /tmp on its own disk counts: the lower free room starts a low pass', async () => {
+    const b = bench({ approved: 2 });
+    const tmp = join(b.base, 'tmp');
+    put(join(tmp, 'tmpold/f'), { mtime: NOW - 2 * DAY, atime: NOW - 2 * DAY });
+    touchDir(join(tmp, 'tmpold'), NOW - 2 * DAY);
+    realFs.writeFileSync(b.confPath, JSON.stringify({ ...b.conf, approved: 2, tmpDir: tmp }));
+    own(b.base);
+    const statfs = (p) => (p === tmp ? { blocks: 1000, bfree: 10, bavail: 10 } : { blocks: 1000, bfree: 500, bavail: 500 });
+    const realStat = realFs.statSync;
+    const fs = { ...realFs, statSync: (p, o) => { const st = realStat(p, o); return p === tmp ? Object.assign(Object.create(Object.getPrototypeOf(st)), st, { dev: st.dev + 1 }) : st; } };
+    assert.equal(await main(['tick', b.confPath], b.deps({ hour: 12, statfs, fs })), 0);
+    assert.equal(lines(b.traceDir).at(-1).kind, 'low');
+    assert.ok(!existsSync(join(tmp, 'tmpold')));
+  });
+
+  test('a /tmp on the disk of the runners is read once: its figure alone never starts a pass', async () => {
+    const b = bench({ approved: 2 });
+    const tmp = join(b.base, 'tmp');
+    mkdirSync(tmp);
+    realFs.writeFileSync(b.confPath, JSON.stringify({ ...b.conf, approved: 2, tmpDir: tmp }));
+    own(b.base);
+    const statfs = (p) => (p === tmp ? { blocks: 1000, bfree: 10, bavail: 10 } : { blocks: 1000, bfree: 500, bavail: 500 });
+    assert.equal(await main(['tick', b.confPath], b.deps({ hour: 12, statfs })), 0);
+    assert.ok(!existsSync(join(b.traceDir, 'trace.jsonl')));
+  });
+
+  test('the dry run lists the leftovers of /tmp, new in version 2', async () => {
+    const b = bench({ approved: 1 });
+    const tmp = join(b.base, 'tmp');
+    put(join(tmp, 'playwright-artifacts-x/f'), { mtime: NOW - 2 * DAY, atime: NOW - 2 * DAY });
+    touchDir(join(tmp, 'playwright-artifacts-x'), NOW - 2 * DAY);
+    realFs.writeFileSync(b.confPath, JSON.stringify({ ...b.conf, tmpDir: tmp }));
+    own(b.base);
+    assert.equal(await main(['dry-run', b.confPath], b.deps()), 0);
+    const by = Object.fromEntries(JSON.parse(b.out.join('')).locations.map((l) => [l.id, l]));
+    assert.equal(by.tmp.count, 1);
+    assert.equal(by.tmp.since, 2);
+    assert.ok(by.tmp.bytes > 0);
   });
 
   test('the dry run removes nothing and lists by place', async () => {
