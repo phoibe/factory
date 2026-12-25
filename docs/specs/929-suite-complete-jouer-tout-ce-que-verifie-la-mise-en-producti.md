@@ -7,6 +7,7 @@
 ### Ce que j'ai décidé pour vous
 
 - Les contrôles de chaque PR ne changent pas : les deux navigateurs de plus ne tournent que dans la suite complète, comme vous l'avez choisi.
+- La suite complète ne joue WebKit et Firefox que si un fichier d'interface a changé depuis le dernier passage où ils ont été joués au vert ; sinon Chromium seul. Les fichiers d'interface sont ceux que la fiche du projet liste (partie « Fichiers d'interface ») ; sans cette liste, les trois navigateurs tournent toujours.
 - Les navigateurs sont installés une seule fois sur le serveur de dev, dans une place partagée par tous ses projets (jamais une copie par projet), pour ne pas remplir le disque.
 - Un serveur déjà installé les reçoit au prochain passage de son script d'installation ; le message de la PR vous dit s'il faut le relancer, et comment.
 - Sur les machines de GitHub (projets publics), la suite complète installe elle-même ce qui lui manque.

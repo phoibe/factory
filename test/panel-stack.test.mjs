@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStack, stackDate, inlineParts, STACK_SECTIONS, offSuiteOf } from '../panel/stack.mjs';
+import { parseStack, stackDate, inlineParts, STACK_SECTIONS, offSuiteOf, uiPathsOf } from '../panel/stack.mjs';
 
 const SHEET = `# Stack technique
 
@@ -130,4 +130,11 @@ test('offSuiteOf lists the items of « Hors suite complète », none when absent
   assert.deepEqual(offSuiteOf(sheet), ['**Paiement réel** — clés de production', '**Envoi de SMS** — service payant']);
   assert.deepEqual(offSuiteOf('# Stack technique\n\n## Interface\n- a'), []);
   assert.deepEqual(offSuiteOf(null), []);
+});
+
+test("uiPathsOf lists the interface files the project declares, none when absent", () => {
+  const sheet = ['# Stack technique', '', "## Fichiers d'interface", '- `src/ui/` — les écrans', '- `e2e`', '- public/', '', '## Mise en production', '- **Manuelle** — x'].join('\n');
+  assert.deepEqual(uiPathsOf(sheet), ['src/ui/', 'e2e', 'public/']);
+  assert.deepEqual(uiPathsOf('# Stack technique\n\n## Interface\n- a'), []);
+  assert.deepEqual(uiPathsOf(null), []);
 });

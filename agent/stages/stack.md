@@ -7,8 +7,8 @@
 2. **Lis le projet** : `PRODUCT.md`, les dépendances de tous les dossiers, l'hébergement et le déploiement (`.github/workflows/`, configuration
    de l'hébergeur, `Dockerfile`…), `.env.example`, le code qui appelle un service externe. N'écris rien que tu n'as pas vu.
 3. **Écris `STACK.md`** au modèle ci-dessous, en français, vouvoiement, sans jargon, titres `##` fixes dans cet ordre, puis au besoin `## Hors suite complète`
-   (ce que les contrôles ne peuvent jouer, jamais un navigateur). Chaque nom suivi de sa **version principale** (« Node.js 22 », ou « version non indiquée ») ;
-   une partie absente : « Aucun » sous son titre ; **Bibliothèques** : toutes (une famille nombreuse sur une ligne) ; **Services nécessaires** : la limite
+   et `## Fichiers d'interface` (voir le contrat de la factory). Chaque nom suivi de sa **version principale** (« Node.js 22 », ou « version non indiquée ») ;
+   une partie absente : « Aucun » sous son titre ; **Bibliothèques** : toutes (une famille nombreuse en une ligne) ; **Services nécessaires** : la limite
    gratuite qui compte, vérifiée sur son site (WebFetch), sinon « limite à vérifier ». **Mise en production** : la **première ligne** suit exactement l'une de
    ces formes, que la factory lit, et rien d'autre ne commence par ces mots en gras ; puis ce qui aide (étapes, retour arrière) ; dans le doute, **Manuelle** :
    - `- **Automatique** — <qui publie et quand>` : un merge sur la branche principale met le projet en ligne **tout seul** (hébergeur relié au

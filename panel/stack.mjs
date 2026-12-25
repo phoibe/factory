@@ -6,6 +6,9 @@ export const DELIVERY_SECTION = 'Mise en production';
 // Issue #929: the optional section of what the « Suite complète » cannot play on the checks machine (production
 // credentials…), repeated on each release.
 export const OFF_SUITE_SECTION = 'Hors suite complète';
+// Issue #929: the optional section of the project's interface files (folders or files, one per line); the full suite
+// plays WebKit and Firefox only when one of them changed since their last green pass.
+export const UI_SECTION = "Fichiers d'interface";
 export const STACK_FILE = 'STACK.md';
 
 // { intro: [paragraphs before the first section], sections: [{ title, blocks: [{ type: 'p'|'h'|'ul', … }] }] }.
@@ -54,10 +57,14 @@ export function deliveryOf(md) {
 }
 
 // The items of « ## Hors suite complète », in order; none when the sheet has no such section.
-export function offSuiteOf(md) {
-  const section = parseStack(String(md ?? '')).sections.find((s) => s.title.toLowerCase() === OFF_SUITE_SECTION.toLowerCase());
+const itemsOf = (md, title) => {
+  const section = parseStack(String(md ?? '')).sections.find((s) => s.title.toLowerCase() === title.toLowerCase());
   return (section?.blocks || []).filter((b) => b.type === 'ul').flatMap((b) => b.items);
-}
+};
+export const offSuiteOf = (md) => itemsOf(md, OFF_SUITE_SECTION);
+
+// The paths of « ## Fichiers d'interface »: the text between backticks, else the first word of each line.
+export const uiPathsOf = (md) => itemsOf(md, UI_SECTION).map((t) => (t.match(/`([^`]+)`/)?.[1] ?? t.split(/\s/)[0]).trim()).filter(Boolean);
 
 // « **Node.js 22** — moteur » → bold and plain parts, for display without innerHTML.
 export function inlineParts(text) {
