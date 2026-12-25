@@ -141,3 +141,26 @@ test("issue #806: the relay itself starts the suite when the panel's button is p
   assert.equal(res.outputs.suite, head);
   assert.equal(states.suite?.state, 'running');
 });
+
+// Issue #929: the last commit where WebKit and Firefox were played green, given to the next pass to compare with.
+test('a green pass of the three browsers is remembered and given to the next pass; a Chromium only pass keeps it', async () => {
+  const a = 'a'.repeat(40), b = 'b'.repeat(40), c = 'c'.repeat(40);
+  const w = world({ head: a });
+  await w.ctx.startSuite();
+  assert.equal(w.ctx.outputs.suiteBrowsersBase, undefined);
+  await w.ctx.suiteReport({ sha: a, result: 'success', browsers: 'all' });
+  assert.equal(w.states.suite.browsersAt, a);
+  world.head = b;
+  await w.ctx.startSuite();
+  assert.equal(w.ctx.outputs.suiteBrowsersBase, a);
+  await w.ctx.suiteReport({ sha: b, result: 'success', browsers: 'chromium' });
+  assert.equal(w.states.suite.browsersAt, a);
+  world.head = c;
+  await w.ctx.startSuite();
+  await w.ctx.suiteReport({ sha: c, result: 'failure', browsers: 'all' });
+  assert.equal(w.states.suite.browsersAt, a);
+  // Only the fixed word counts: anything else the tested code may have written leaves the remembered commit alone.
+  await w.ctx.startSuite();
+  await w.ctx.suiteReport({ sha: c, result: 'success', browsers: 'all\nbrowsersAt=x' });
+  assert.equal(w.states.suite.browsersAt, a);
+});

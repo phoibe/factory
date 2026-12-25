@@ -21,7 +21,7 @@ import { isManifest, stackVerdict, STACK_FILE } from './lib/stack.mjs';
 import { findSecrets, NOT_A_SECRET } from './lib/secrets.mjs';
 import { effectiveProduction } from './lib/config-core.mjs';
 import { textOnly, LIGHT_LINE } from './lib/mix.mjs';
-import { deliveryOf } from '../panel/stack.mjs';
+import { deliveryOf, uiPathsOf } from '../panel/stack.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CHECKS = [
@@ -99,11 +99,11 @@ export function summary(results) {
 // system packages are installed only when a trial launch fails.
 // Issue #929: the « Suite complète » gets the three engines (Chromium, WebKit, Firefox), so that nothing a release
 // check asks for is skipped there; the PR checks keep Chromium alone.
-export function browserSetup(pkg, { full = false } = {}) {
+export const ALL_ENGINES = ['chromium', 'webkit', 'firefox'];
+export function browserSetup(pkg, { full = false, engines = full ? ALL_ENGINES : ['chromium'] } = {}) {
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
   const lib = deps.playwright ? 'playwright' : deps['@playwright/test'] ? '@playwright/test' : null;
   if (!lib) return null;
-  const engines = full ? ['chromium', 'webkit', 'firefox'] : ['chromium'];
   const launches = engines.map((e) => `.then(() => p.${e}.launch()).then((b) => b.close())`).join('');
   const launch = `import('${lib}').then((p) => Promise.resolve()${launches}).catch((e) => { console.error(e.message); process.exit(1); })`;
   return {
@@ -116,9 +116,18 @@ export function browserSetup(pkg, { full = false } = {}) {
 
 // The browsers to set up for a plan: the full suite whenever the project has Playwright (its own full command may
 // use them), the other checks only for an accessibility or journey check that runs.
-export function browserFor(plan, pkg, { full = false } = {}) {
-  if (full) return browserSetup(pkg, { full: true });
+export function browserFor(plan, pkg, { full = false, engines = ALL_ENGINES } = {}) {
+  if (full) return browserSetup(pkg, { engines });
   return plan.some((c) => (c.id === 'a11y' || c.id === 'e2e') && c.run) ? browserSetup(pkg) : null;
+}
+
+// The engines of a full suite (issue #929, the owner's choice): WebKit and Firefox only when one of the interface files
+// the project declares (STACK.md, « Fichiers d'interface ») changed since the last commit where they were played green.
+// Nothing declared, no such commit, or a comparison that failed: the three engines.
+export function suiteEngines({ uiPaths = [], changed = null }) {
+  if (!uiPaths.length || !changed) return ALL_ENGINES;
+  const under = (f, p) => { const d = p.replace(/^\.\//, '').replace(/\/+$/, ''); return f === d || f.startsWith(`${d}/`); };
+  return changed.some((f) => uiPaths.some((p) => under(f, p))) ? ALL_ENGINES : ['chromium'];
 }
 
 // Steps that only download things (dependencies, the browser): when they fail with a clear
@@ -196,7 +205,7 @@ export function stackMessage(v) {
 
 function main() {
   const args = process.argv.slice(2);
-  const VALUED = ['--config', '--base', '--head', '--results', '--retry'];
+  const VALUED = ['--config', '--base', '--head', '--results', '--retry', '--browsers-base'];
   const full = args.includes('--full');
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
   const projectDir = resolve(args.find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1])) || '.');
@@ -293,7 +302,8 @@ function main() {
   }
   // The checkout's stack sheet is the target branch's: a text only change cannot change it (lib/mix.mjs isTextFile).
   let delivery = null;
-  try { delivery = deliveryOf(readFileSync(join(projectDir, 'STACK.md'), 'utf8')); } catch { /* no sheet: automatic */ }
+  let sheet = '';
+  try { sheet = readFileSync(join(projectDir, 'STACK.md'), 'utf8'); delivery = deliveryOf(sheet); } catch { /* no sheet: automatic */ }
   const light = lightChecks({ full, config, delivery, changed: changedFiles(projectDir, opt('--base'), opt('--head') || 'HEAD') });
   if (light) {
     console.log(`::notice::${LIGHT_LINE}`);
@@ -301,7 +311,16 @@ function main() {
     output('light=true');
   }
   const plan = planChecks(config.checks, pkg, { commands: config.commands || {}, full, light });
-  const browser = browserFor(plan, pkg, { full });
+  // The browsers-base is a commit the factory remembered (relay state), never one the tested code chose.
+  const since = /^[0-9a-f]{40}$/.test(opt('--browsers-base') || '') ? opt('--browsers-base') : null;
+  const engines = full ? suiteEngines({ uiPaths: uiPathsOf(sheet), changed: changedFiles(projectDir, since) }) : ['chromium'];
+  if (full) {
+    // Said before any code of the project runs; the project's full command plays only these engines.
+    output(`browsers=${engines.length > 1 ? 'all' : 'chromium'}`);
+    env.FACTORY_BROWSERS = engines.join(' ');
+    console.log(engines.length > 1 ? '::notice::Suite complète sur Chromium, WebKit et Firefox.' : "::notice::Suite complète sur Chromium seul : aucun fichier d'interface n'a changé depuis le dernier passage vert de WebKit et Firefox.");
+  }
+  const browser = browserFor(plan, pkg, { full, engines });
   if (browser) {
     const got = fetchStep(browser.install);
     if (isOutage('browser', got.status, got.output)) outage('Le téléchargement du navigateur');

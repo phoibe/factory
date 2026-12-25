@@ -50,6 +50,8 @@ jobs:
       releaseIssue: ${{ steps.relay.outputs.releaseIssue }}
       # Issue #790: the commit the « Suite complète » runs on, and the version a project's « Déployer » command gets.
       suite: ${{ steps.relay.outputs.suite }}
+      # Issue #929: the last commit where the suite played WebKit and Firefox green (a factory state, never the tested code's).
+      suiteBrowsersBase: ${{ steps.relay.outputs.suiteBrowsersBase }}
       deploy: ${{ steps.relay.outputs.deploy }}
       checksMinutes: ${{ steps.relay.outputs.checksMinutes }}
       checksJobMinutes: ${{ steps.relay.outputs.checksJobMinutes }}
@@ -605,10 +607,13 @@ jobs:
       contents: read
     outputs:
       transient: ${{ steps.run.outcome == 'skipped' && 'true' || steps.run.outputs.transient }}
+      browsers: ${{ steps.run.outputs.browsers }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.decide.outputs.suite }}
+          # The history, to compare with the last commit where WebKit and Firefox were played green (issue #929).
+          fetch-depth: 0
           persist-credentials: false
       - name: Rules from the default branch
         env:
@@ -639,7 +644,9 @@ jobs:
           node .factory-src/agent/scripts/machine-turn.mjs reserve --kind deploy --label "suite complète de ${GITHUB_REPOSITORY#*/}" --hold-min "$HOLD"
       - id: run
         timeout-minutes: ${{ fromJSON(needs.decide.outputs.checksMinutes || '30') }}
-        run: node .factory-src/scripts/checks.mjs . --full --config "$RUNNER_TEMP/factory.config.json"
+        run: node .factory-src/scripts/checks.mjs . --full --config "$RUNNER_TEMP/factory.config.json" --browsers-base "$BROWSERS_BASE"
+        env:
+          BROWSERS_BASE: ${{ needs.decide.outputs.suiteBrowsersBase }}
       - name: Give the machine back
         if: always() && steps.turn.outputs.reserved == 'true'
         run: node .factory-src/agent/scripts/machine-turn.mjs release
@@ -668,11 +675,12 @@ jobs:
         with:
           node-version: 22
       - id: report
-        run: node .factory-src/scripts/relay.mjs suite-report --sha "$SHA" --result "$RESULT" --transient "$TRANSIENT"
+        run: node .factory-src/scripts/relay.mjs suite-report --sha "$SHA" --result "$RESULT" --transient "$TRANSIENT" --browsers "$BROWSERS"
         env:
           SHA: ${{ needs.decide.outputs.suite }}
           RESULT: ${{ needs.suite.result }}
           TRANSIENT: ${{ needs.suite.outputs.transient }}
+          BROWSERS: ${{ needs.suite.outputs.browsers }}
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
