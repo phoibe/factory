@@ -74,6 +74,12 @@ export function readDisk(raw, now) {
   return free;
 }
 
+// Which is low in a reading (issue #931): `tmp` when the server said its /tmp, on a disk of its own, is the fuller;
+// anything else (an older reading without `where`, a broken one) is the disk of the runners.
+export function readDiskWhere(raw) {
+  try { return JSON.parse(raw)?.where === 'tmp' ? 'tmp' : 'disk'; } catch { return 'disk'; }
+}
+
 // The last cleanup of the dev server (#749), which the same reading carries as `"cleanup":{"at":<epoch s>,"freed":
 // <bytes>}`: `{ at: <ms>, freed }`, else null. Its age does not matter (a cleanup runs once a night at most), only a
 // date ahead of the clock is refused; numbers only, so nothing else of the server reaches the public status.
@@ -90,18 +96,21 @@ export function readCleanup(raw, now) {
 }
 
 // status.json.disk after a reading. Unknown keeps the last decision, so nothing switches on a lost reading.
-export function diskStep(prev, free) {
+// `where`: which is low (readDiskWhere); an unknown reading keeps the last one.
+export function diskStep(prev, free, where = 'disk') {
   const low = Boolean(prev?.low);
   const full = Boolean(prev?.full);
-  if (free === null || free === undefined) return { free: null, low, full };
-  return { free, low: free < DISK_LOW, full: free < DISK_FULL || (full && free <= DISK_BACK) };
+  if (free === null || free === undefined) return { free: null, low, full, where: prev?.where === 'tmp' ? 'tmp' : 'disk' };
+  return { free, low: free < DISK_LOW, full: free < DISK_FULL || (full && free <= DISK_BACK), where: where === 'tmp' ? 'tmp' : 'disk' };
 }
+
+const onWhat = (where) => (where === 'tmp' ? 'dans /tmp' : 'sur le disque');
 
 // The space alerts between two checks (owner-fixed wordings): almost full wins over low; one per crossing.
 export function diskAlerts(prev, next) {
   if (next.free === null) return [];
-  if (next.full && !prev?.full) return [`Serveur de dev presque plein (${next.free} % de place libre) : les tâches passent sur les machines GitHub.`];
-  if (next.low && !prev?.low) return [`Serveur de dev : il reste ${next.free} % de place libre.`];
+  if (next.full && !prev?.full) return [`Serveur de dev presque plein (${next.free} % de place libre ${onWhat(next.where)}) : les tâches passent sur les machines GitHub.`];
+  if (next.low && !prev?.low) return [`Serveur de dev : il reste ${next.free} % de place libre ${onWhat(next.where)}.`];
   if (!next.low && prev?.low) return [`Serveur de dev : la place est revenue (${next.free} % de place libre).`];
   return [];
 }

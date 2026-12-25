@@ -2,9 +2,9 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nextInLine, suiteKey, inheritedRank, newerRun, withOrder, passKey } from '../agent/scripts/machine-turn.mjs';
 import { createHash } from 'node:crypto';
@@ -460,4 +460,70 @@ test('an order that cannot be read leaves the line in arrival order', NEEDS_FLOC
     await m.release(ra);
     await m.release(await b.done);
   } finally { s.close(); }
+});
+
+// Issue #931: on the dev server each pass writes its temporary files in a folder of its own, under the runner's temp
+// folder (on the disk of the runners, not in /tmp), removed when the pass gives the machine back.
+const passTmp = (envText) => ({ tmpdir: /^TMPDIR=(.+)$/m.exec(envText)?.[1], own: /^FACTORY_PASS_TMP=(.+)$/m.exec(envText)?.[1] });
+
+test('a pass on the dev server gets a temporary folder of its own, removed at release', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const runnerTemp = mkdtempSync(join(tmpdir(), 'machine-turn-rt-'));
+  const r = await m.reserve('PR 1', 'pr', { RUNNER_TEMP: runnerTemp }).done;
+  assert.equal(r.code, 0);
+  const { tmpdir: dir, own } = passTmp(r.env);
+  assert.ok(dir, r.env);
+  assert.equal(own, dir);
+  assert.equal(join(dir, '..'), runnerTemp);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  writeFileSync(join(dir, 'left-by-a-test'), 'x');
+  const res = await m.start(['release'], { FACTORY_MACHINE_HOLDER: r.holder || '', FACTORY_PASS_TMP: own, RUNNER_TEMP: runnerTemp }).done;
+  assert.equal(res.code, 0);
+  assert.equal(existsSync(dir), false);
+  assert.ok(existsSync(runnerTemp));
+});
+
+test('a pass that goes on unreserved still gets its folder; GitHub\'s machines and a second reserve get none', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const runnerTemp = mkdtempSync(join(tmpdir(), 'machine-turn-rt-'));
+  const empty = mkdtempSync(join(tmpdir(), 'machine-turn-path-'));
+  const noFlock = await m.reserve('x', 'pr', { PATH: empty, RUNNER_TEMP: runnerTemp }).done;
+  assert.ok(passTmp(noFlock.env).tmpdir, noFlock.env);
+  const hosted = await m.reserve('x', 'pr', { RUNNER_ENVIRONMENT: 'github-hosted', RUNNER_TEMP: runnerTemp }).done;
+  assert.equal(passTmp(hosted.env).tmpdir, undefined);
+  const again = await m.reserve('x', 'pr', { FACTORY_PASS_TMP: join(runnerTemp, 'earlier'), FACTORY_MACHINE_RESERVED: '1', RUNNER_TEMP: runnerTemp }).done;
+  assert.equal(passTmp(again.env).tmpdir, undefined);
+  // Without a runner temp folder, nothing is made: the pass keeps the usual temporary folder.
+  const none = await m.reserve('x', 'pr', { PATH: empty, RUNNER_TEMP: '' }).done;
+  assert.equal(none.code, 0);
+  assert.equal(passTmp(none.env).tmpdir, undefined);
+});
+
+test('release removes only a real folder right under the runner temp folder, never through a link', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const runnerTemp = mkdtempSync(join(tmpdir(), 'machine-turn-rt-'));
+  const outside = mkdtempSync(join(tmpdir(), 'machine-turn-out-'));
+  writeFileSync(join(outside, 'keep'), 'x');
+  const link = join(runnerTemp, 'pass-link');
+  symlinkSync(outside, link);
+  const deep = join(runnerTemp, 'a', 'b');
+  mkdirSync(deep, { recursive: true });
+  for (const target of [outside, link, deep, `${runnerTemp}/../${basename(outside)}`]) {
+    const res = await m.start(['release'], { FACTORY_MACHINE_HOLDER: '', FACTORY_PASS_TMP: target, RUNNER_TEMP: runnerTemp }).done;
+    assert.equal(res.code, 0, target);
+  }
+  assert.ok(existsSync(join(outside, 'keep')));
+  assert.ok(existsSync(deep));
+  assert.ok(lstatSync(link).isSymbolicLink());
+});
+
+test('a project that does not reserve the machine still gets the folder of its pass, with nothing reserved', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const runnerTemp = mkdtempSync(join(tmpdir(), 'machine-turn-rt-'));
+  const r = await m.start(['tmp'], { RUNNER_TEMP: runnerTemp }).done;
+  assert.equal(r.code, 0);
+  const { tmpdir: dir } = passTmp(r.env);
+  assert.equal(join(dir, '..'), runnerTemp);
+  assert.doesNotMatch(r.env, /FACTORY_MACHINE_RESERVED/);
+  assert.equal(existsSync(m.lock), false);
 });
