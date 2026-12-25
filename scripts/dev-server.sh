@@ -348,7 +348,8 @@ install_software() {
   home=$(getent passwd "$RUNNER_USER" 2>/dev/null | cut -d: -f6 || true)
   if [ -n "$home" ]; then
     cache="$home/.cache/ms-playwright"
-    as_user "$RUNNER_USER" env HOME="$home" PLAYWRIGHT_BROWSERS_PATH="$cache" npx -y "playwright@$PLAYWRIGHT_VERSION" install chromium webkit firefox
+    # From the account's home: the folder this command was started from (/root, the owner's home) is closed to it.
+    in_dir_as "$RUNNER_USER" "$home" env HOME="$home" PLAYWRIGHT_BROWSERS_PATH="$cache" npx -y "playwright@$PLAYWRIGHT_VERSION" install chromium webkit firefox
     size=$(root du -sh "$cache" 2>/dev/null | cut -f1 || true)
   else
     # No home known: the first « Suite complète » downloads them into the account's cache itself (scripts/checks.mjs).

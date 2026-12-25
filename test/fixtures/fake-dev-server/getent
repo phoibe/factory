@@ -7,6 +7,7 @@ if [ "$#" = 1 ] && [ "$1" = passwd ]; then
 fi
 # « getent passwd <name> » of the code account (issue #929): its home in the fake server.
 if [ "$#" = 2 ] && [ "$1" = passwd ] && [ "$2" = "${FAKE_RUNNER_USER:-factory-runner}" ]; then
+  mkdir -p "$FAKE/home/$2"
   printf '%s:x:1002:1002::%s/home/%s:/bin/bash\n' "$2" "$FAKE" "$2"
   exit 0
 fi

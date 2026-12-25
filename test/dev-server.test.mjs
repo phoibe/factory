@@ -572,6 +572,8 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const r = await run(['phoibe/prive']);
     const downloads = r.log.split('\n').filter((l) => /(^| )npx -y playwright@1\.56\.1 install chromium webkit firefox$/.test(l));
     assert.ok(downloads.some((l) => /^(sudo -u|runuser -u) factory-runner .*PLAYWRIGHT_BROWSERS_PATH=\S*\/home\/factory-runner\/\.cache\/ms-playwright /.test(l)), r.log);
+    // Started from the account's own home: the folder the command was run from (/root, the owner's) is closed to it.
+    assert.ok(downloads.some((l) => /cd "\$1" .* _ \S*\/home\/factory-runner env HOME=/.test(l)), r.log);
     assert.ok(!downloads.some((l) => /^sudo --preserve-env/.test(l)), 'never through root');
     assert.equal(downloads.filter((l) => l.startsWith('npx ')).length, 1, 'once for every runner');
     assert.match(r.out, /Chromium, WebKit et Firefox/);
