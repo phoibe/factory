@@ -21,10 +21,11 @@ test('un projet dont la suite n\'a jamais tourné le dit ; « Lancer » la deman
 });
 
 test('une suite verte, puis rouge, s\'affiche avec la version et l\'heure', async () => {
-  const at = Date.now() - 2 * 3_600_000;
+  // Half an hour ago: « il y a … min » whatever the time of day (two hours ago reads « hier » just after midnight).
+  const at = Date.now() - 30 * 60_000;
   await withPanel({ suite: { state: 'pass', sha: 'abcdef1234567890', at } }, async ({ page, url }) => {
     await page.goto(url);
-    await page.locator('#suite-state', { hasText: /verte · il y a 2 h/ }).waitFor();
+    await page.locator('#suite-state', { hasText: /verte · .*il y a \d+ min/ }).waitFor();
   });
   await withPanel({ suite: { state: 'fail', sha: 'abcdef1234567890', at, runId: '77' } }, async ({ page, url }) => {
     await page.goto(url);
