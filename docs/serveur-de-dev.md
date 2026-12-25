@@ -224,7 +224,7 @@ la place ne file pas. Il ne s'occupe que de ce que les runners ont laissé, et s
   (ajouté par la version 2 de la liste : il demande votre nouveau « oui »). Ce que d'autres comptes (le vôtre
   compris) ont mis dans `/tmp` n'est jamais touché, même quand `/tmp` est presque plein.
 
-Depuis la version 2, chaque passage de contrôles lancé sur le serveur écrit ses fichiers temporaires dans un dossier à
+Par ailleurs (sans attendre votre « oui »), chaque passage de contrôles lancé sur le serveur écrit ses fichiers temporaires dans un dossier à
 lui, sur le disque des runners (plus dans `/tmp`), effacé à la fin du passage, réussi ou non : le ménage de `/tmp`
 n'est plus qu'un filet de sécurité.
 
@@ -504,7 +504,8 @@ même commande.
   travail. Le service n'a plus `PrivateTmp=yes` (il cacherait le vrai `/tmp`) et reçoit `ReadWritePaths=-/tmp`. La
   place libre qui décide d'un passage sous 15 % est la plus basse du disque et de `/tmp` quand ils sont distincts.
 - Dossier temporaire de chaque passage (issue #931) : sur un runner du serveur, `machine-turn.mjs reserve` crée
-  `$RUNNER_TEMP/pass-XXXXXX` (`700`) et pose `TMPDIR` et `FACTORY_PASS_TMP` pour les étapes suivantes ;
+  `$RUNNER_TEMP/pass-XXXXXX` (`700`) et pose `TMPDIR` et `FACTORY_PASS_TMP` pour les étapes suivantes (un projet qui
+  ne réserve pas la machine passe par `machine-turn.mjs tmp`, qui ne fait que cela) ;
   `machine-turn.mjs release` l'efface (seulement un vrai dossier juste sous `RUNNER_TEMP`, jamais un lien), et le
   runner vide de toute façon `RUNNER_TEMP` à la fin de chaque tâche.
 - La trace du ménage est dans `/var/lib/factory-dev-cleanup/code/` et `/var/lib/factory-dev-cleanup/keys/` :

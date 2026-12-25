@@ -516,3 +516,14 @@ test('release removes only a real folder right under the runner temp folder, nev
   assert.ok(existsSync(deep));
   assert.ok(lstatSync(link).isSymbolicLink());
 });
+
+test('a project that does not reserve the machine still gets the folder of its pass, with nothing reserved', NEEDS_FLOCK, async () => {
+  const m = machine();
+  const runnerTemp = mkdtempSync(join(tmpdir(), 'machine-turn-rt-'));
+  const r = await m.start(['tmp'], { RUNNER_TEMP: runnerTemp }).done;
+  assert.equal(r.code, 0);
+  const { tmpdir: dir } = passTmp(r.env);
+  assert.equal(join(dir, '..'), runnerTemp);
+  assert.doesNotMatch(r.env, /FACTORY_MACHINE_RESERVED/);
+  assert.equal(existsSync(m.lock), false);
+});

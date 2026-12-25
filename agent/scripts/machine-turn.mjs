@@ -6,6 +6,7 @@
 //                                                              wait for the machine (in line), then keep it
 //   release                                                    give back the machine this job holds
 //   status                                                     print { holder, queue } as JSON
+//   tmp                                                        only the pass's own TMPDIR (a project that reserves nothing)
 //   hold                                                       (internal) the detached process that keeps the machine
 //
 // Node has no flock: an open descriptor is locked by handing it to flock(1), and the lock belongs to the open file, so
@@ -658,8 +659,9 @@ function status() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2);
   const opts = args(rest);
-  const run = { reserve, release, status, hold }[command];
-  if (!run) { console.error('Usage: machine-turn.mjs reserve|release|status'); process.exit(2); }
+  const tmp = () => { if (process.env.RUNNER_ENVIRONMENT === 'self-hosted') passTmp(); return 0; };
+  const run = { reserve, release, status, hold, tmp }[command];
+  if (!run) { console.error('Usage: machine-turn.mjs reserve|release|status|tmp'); process.exit(2); }
   Promise.resolve(run(opts)).then((code) => { process.exitCode = code; }, () => {
     // Never a red check because of the machine's turn.
     warn('The machine\'s turn failed: the checks run without reserving it.');
