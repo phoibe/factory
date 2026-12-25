@@ -57,7 +57,7 @@ Un projet privé installé sur le serveur de dev qui n'a pas encore ses runners 
 _À éviter_ : projet non migré, projet à risque
 
 **Place libre du serveur de dev** :
-La part encore vide du disque où sont installés les runners, relevée par le serveur de dev lui-même. Sans relevé récent, elle est « inconnue ».
+La part encore vide du disque où sont installés les runners, ou de `/tmp` quand il est à part (gardé en mémoire vive) : le relevé fait par le serveur de dev lui-même donne la plus basse des deux et dit laquelle (« disque » ou « /tmp »). Sans relevé récent, elle est « inconnue ».
 _À éviter_ : espace disque, stockage restant
 
 **Alerte de place** :
@@ -73,7 +73,7 @@ L'unique installation du logiciel des runners d'un serveur de dev, dont tous ses
 _À éviter_ : installation commune, lien, copie légère
 
 **Ménage du serveur de dev** :
-Le retrait automatique, dans le compte du code et le compte des clés seulement, de ce qui ne sert plus parmi une courte liste d'endroits connus ; rien d'autre n'est touché sur le serveur.
+Le retrait automatique, dans le compte du code et le compte des clés seulement, de ce qui ne sert plus parmi une courte liste d'endroits connus, dont les restes de tests de ces comptes dans `/tmp` vieux de plus de 24 h ; rien d'autre n'est touché sur le serveur.
 _À éviter_ : nettoyage, purge, grand nettoyage
 
 **Passage à blanc** :
