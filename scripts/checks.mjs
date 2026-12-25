@@ -124,8 +124,11 @@ export function browserFor(plan, pkg, { full = false, engines = ALL_ENGINES } = 
 // The engines of a full suite (issue #929, the owner's choice): WebKit and Firefox only when one of the interface files
 // the project declares (STACK.md, « Fichiers d'interface ») changed since the last commit where they were played green.
 // Nothing declared, no such commit, or a comparison that failed: the three engines.
-export function suiteEngines({ uiPaths = [], changed = null }) {
+// An entry the factory cannot read as a folder or file of the checkout (« /web/ », a glob, « . », a word) also plays
+// the three engines: a doubt never skips them.
+export function suiteEngines({ uiPaths = [], changed = null, exists = () => true }) {
   if (!uiPaths.length || !changed) return ALL_ENGINES;
+  if (uiPaths.some((p) => /^\/|[*?[\]{}]/.test(p) || /^\.\/?$/.test(p) || !exists(p))) return ALL_ENGINES;
   const under = (f, p) => { const d = p.replace(/^\.\//, '').replace(/\/+$/, ''); return f === d || f.startsWith(`${d}/`); };
   return changed.some((f) => uiPaths.some((p) => under(f, p))) ? ALL_ENGINES : ['chromium'];
 }
@@ -313,7 +316,7 @@ function main() {
   const plan = planChecks(config.checks, pkg, { commands: config.commands || {}, full, light });
   // The browsers-base is a commit the factory remembered (relay state), never one the tested code chose.
   const since = /^[0-9a-f]{40}$/.test(opt('--browsers-base') || '') ? opt('--browsers-base') : null;
-  const engines = full ? suiteEngines({ uiPaths: uiPathsOf(sheet), changed: changedFiles(projectDir, since) }) : ['chromium'];
+  const engines = full ? suiteEngines({ uiPaths: uiPathsOf(sheet), changed: changedFiles(projectDir, since), exists: (p) => existsSync(join(projectDir, p)) }) : ['chromium'];
   if (full) {
     // Said before any code of the project runs; the project's full command plays only these engines.
     output(`browsers=${engines.length > 1 ? 'all' : 'chromium'}`);

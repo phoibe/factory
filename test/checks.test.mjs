@@ -175,6 +175,11 @@ test('the full suite plays WebKit and Firefox only when an interface file change
   // Nothing declared, no earlier green pass or a comparison that failed: the three engines.
   assert.deepEqual(suiteEngines({ uiPaths: [], changed: ['scripts/db.mjs'] }), ALL_ENGINES);
   assert.deepEqual(suiteEngines({ uiPaths: ui, changed: null }), ALL_ENGINES);
+  // An entry that is not a folder or file of the checkout never skips the two engines.
+  for (const bad of ['/web/', 'src/**/*.tsx', '.', './', 'Tout', 'Aucun']) {
+    assert.deepEqual(suiteEngines({ uiPaths: [bad], changed: ['scripts/db.mjs'], exists: (p) => p === 'Tout' ? false : p === 'Aucun' ? false : true }), ALL_ENGINES, bad);
+  }
+  assert.deepEqual(suiteEngines({ uiPaths: ['web'], changed: ['scripts/db.mjs'], exists: (p) => p === 'web' }), ['chromium']);
   const pkg = { devDependencies: { playwright: '1.56.1' } };
   const own = planChecks({ test: true }, pkg, { commands: { full: 'npm run all' }, full: true });
   assert.deepEqual(browserFor(own, pkg, { full: true, engines: ['chromium'] }).install, ['npx', 'playwright', 'install', 'chromium']);
