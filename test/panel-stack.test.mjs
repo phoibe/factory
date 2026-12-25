@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStack, stackDate, inlineParts, STACK_SECTIONS } from '../panel/stack.mjs';
+import { parseStack, stackDate, inlineParts, STACK_SECTIONS, offSuiteOf, uiPathsOf } from '../panel/stack.mjs';
 
 const SHEET = `# Stack technique
 
@@ -122,4 +122,19 @@ test('the stack stage gives the two exact forms the factory reads', async () => 
     assert.ok(stage.includes(form), form);
     assert.ok(deliveryOf(`## Mise en production\n${form.slice(1, -1)}\n`), `${form} is read by deliveryOf`);
   }
+});
+
+// Issue #929: the optional section of what the full suite cannot play on the checks machine.
+test('offSuiteOf lists the items of « Hors suite complète », none when absent', () => {
+  const sheet = ['# Stack technique', '', '## Mise en production', '- **Manuelle** — x', '', '## hors suite complète', '- **Paiement réel** — clés de production', '- **Envoi de SMS** — service payant'].join('\n');
+  assert.deepEqual(offSuiteOf(sheet), ['**Paiement réel** — clés de production', '**Envoi de SMS** — service payant']);
+  assert.deepEqual(offSuiteOf('# Stack technique\n\n## Interface\n- a'), []);
+  assert.deepEqual(offSuiteOf(null), []);
+});
+
+test("uiPathsOf lists the interface files the project declares, none when absent", () => {
+  const sheet = ['# Stack technique', '', "## Fichiers d'interface", '- `src/ui/` — les écrans', '- `e2e`', '- public/', '', '## Mise en production', '- **Manuelle** — x'].join('\n');
+  assert.deepEqual(uiPathsOf(sheet), ['src/ui/', 'e2e', 'public/']);
+  assert.deepEqual(uiPathsOf('# Stack technique\n\n## Interface\n- a'), []);
+  assert.deepEqual(uiPathsOf(null), []);
 });

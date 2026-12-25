@@ -134,6 +134,26 @@ test('un projet déjà au contrat qui se déploie lui-même reçoit une seule no
   assert.match(w.created()[0][2], /deployCheck/);
 });
 
+// Issue #929: revision 4 asks that the full suite plays everything the deploy check requires. Like revision 3, it
+// only concerns a project that deploys itself.
+test('un projet au contrat 3 qui ne se déploie pas lui-même ne reçoit pas la révision 4', async () => {
+  const old = card(7, { open: false, body: `${AGENT_MARKER}\n<!-- factory-contract-3 -->\ncontrat précédent` });
+  const w = world({ issues: [old] });
+  await w.tick();
+  await w.tick();
+  assert.equal(w.created().length, 0);
+  assert.equal(w.states[CONTRACT_STATE]?.card, 7);
+});
+
+test('un projet au contrat 3 qui se déploie lui-même reçoit une seule demande, qui demande une suite complète sans rien sauter', async () => {
+  const old = card(7, { open: false, body: `${AGENT_MARKER}\n<!-- factory-contract-3 -->\ncontrat précédent` });
+  const w = world({ issues: [old], commands: { deploy: './deploy.sh' } });
+  await w.tick();
+  await w.tick();
+  assert.equal(w.created().length, 1);
+  assert.match(w.created()[0][2], /## Hors suite complète/);
+});
+
 test('une demande de la révision 2 encore en cours fait attendre la nouvelle', async () => {
   const old = card(7, { body: `${AGENT_MARKER}\n<!-- factory-contract-2 -->\ncontrat précédent` });
   const w = world({ issues: [old], commands: { deploy: './deploy.sh' } });

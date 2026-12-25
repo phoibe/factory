@@ -67,7 +67,7 @@ CLEANUP_URL=${DEV_SERVER_CLEANUP_URL:-https://raw.githubusercontent.com/phoibe/f
 CLEANUP_SHA256=eecbbeb9a91b7fdeac719afbbf986c1664ed82d39860d4b3358eb9c1a12d4298
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
-SOFTWARE_VERSION=1
+SOFTWARE_VERSION=2
 DEDICATED_USER=factory-runner
 
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
@@ -330,7 +330,7 @@ deploy_account_ok() {
 }
 
 install_software() {
-  local marker="$RUNNER_HOME/.factory-software-$SOFTWARE_VERSION" major
+  local marker="$RUNNER_HOME/.factory-software-$SOFTWARE_VERSION" major home cache size
   if exists "$marker"; then ok "Logiciels du serveur déjà installés"; return; fi
   say "Installation des logiciels du serveur (une seule fois, quelques minutes)"
   root apt-get update -qq
@@ -341,10 +341,22 @@ install_software() {
     curl -fsSL "https://deb.nodesource.com/setup_$NODE_MAJOR.x" | root bash >/dev/null
     root apt-get install -y -qq nodejs >/dev/null
   fi
-  # System libraries Chromium needs for the browser checks (accessibility and journey tests).
-  root npx -y "playwright@$PLAYWRIGHT_VERSION" install-deps chromium
+  # System libraries of the three browser engines (issue #929): the « Suite complète » plays Chromium, WebKit and Firefox.
+  root npx -y "playwright@$PLAYWRIGHT_VERSION" install-deps chromium webkit firefox
+  # Their browsers, downloaded once by the code account itself into its own cache, that every one of its runners shares
+  # (never one copy per runner: the disk has been full before), never by root.
+  home=$(getent passwd "$RUNNER_USER" 2>/dev/null | cut -d: -f6 || true)
+  if [ -n "$home" ]; then
+    cache="$home/.cache/ms-playwright"
+    # From the account's home: the folder this command was started from (/root, the owner's home) is closed to it.
+    in_dir_as "$RUNNER_USER" "$home" env HOME="$home" PLAYWRIGHT_BROWSERS_PATH="$cache" npx -y "playwright@$PLAYWRIGHT_VERSION" install chromium webkit firefox
+    size=$(root du -sh "$cache" 2>/dev/null | cut -f1 || true)
+  else
+    # No home known: the first « Suite complète » downloads them into the account's cache itself (scripts/checks.mjs).
+    warn "Dossier du compte $RUNNER_USER introuvable : les navigateurs seront téléchargés par la première suite complète."
+  fi
   as_user "$RUNNER_USER" touch "$marker"
-  ok "Logiciels installés (Node.js $NODE_MAJOR, Git, bibliothèques du navigateur des contrôles)"
+  ok "Logiciels installés (Node.js $NODE_MAJOR, Git, navigateurs des contrôles : Chromium, WebKit et Firefox, ${size:-taille inconnue})"
 }
 
 # ---- Runners ------------------------------------------------------------------------------------

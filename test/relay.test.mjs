@@ -2735,6 +2735,30 @@ test('a release of a project with a dry run says the deployment is tried first, 
   }
 });
 
+// Issue #929: what the project's sheet says the full suite cannot play is repeated on the release, as plain text.
+test('a release says what the full suite does not play, from the project\'s sheet', async () => {
+  const items = (n) => Array.from({ length: n }, (_, i) => `- **Essai ${i + 1}** — clés de production`);
+  for (const [lines, expect] of [
+    [['- **Paiement réel** — clés de production', '- <!-- factory-decided --> @x `y`'], (said) => {
+      assert.match(said, /Pas joué par la suite complète \(fiche du projet\) : \*\*Paiement réel\*\* — clés de production ; /);
+      const line = said.split('\n').find((l) => l.startsWith('Pas joué'));
+      assert.doesNotMatch(line, /<!--|@x|`y`/);
+    }],
+    [items(7), (said) => { assert.match(said, /Essai 5\*\* — clés de production ; …/); assert.doesNotMatch(said, /Essai 6/); }],
+    [[], (said) => assert.doesNotMatch(said, /Pas joué par la suite complète/)],
+  ]) {
+    const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+    const { gh } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+    const sheet = ['# Stack technique', '', '## Mise en production', '- **Manuelle** — commande', '', ...(lines.length ? ['## Hors suite complète', ...lines] : [])].join('\n');
+    gh.getContent = async (path) => (path === 'STACK.md' ? { content: Buffer.from(sheet).toString('base64') } : null);
+    const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
+    await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+    const said = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n');
+    assert.match(said, /Je lance votre commande de déploiement/);
+    expect(said);
+  }
+});
+
 test('a deploy report replayed after a rate limit and ending green leaves no change waiting (issue #897)', async () => {
   const { gh } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
   let limited = true;

@@ -5,7 +5,7 @@
 //   node scripts/relay.mjs release            (end of an Actions agent run: PAYLOAD env)
 //   node scripts/relay.mjs docs-save --bundle <file> --branch <name>   (documents of a « Préparer » run: PAYLOAD env)
 //   node scripts/relay.mjs answer-save --dir <folder>                    (answer of a « Répondre » run: PAYLOAD env)
-//   node scripts/relay.mjs suite-report --sha <sha> --result success|failure [--transient true]
+//   node scripts/relay.mjs suite-report --sha <sha> --result success|failure [--transient true] [--browsers all|chromium]
 //   node scripts/relay.mjs deploy-report --result success|failure [--check <dry run outcome>]  (the deploy job's end: DEPLOY env)
 import { appendFileSync, readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -210,7 +210,7 @@ async function main() {
     await withLock(gh.queueLock, () => relay.prodReport({ pr: Number(check.pr), sha: check.sha, url: fromJobOutput(arg('url')), ...res, runId: process.env.GITHUB_RUN_ID, git, release: check.release || null }));
   } else if (command === 'suite-report') {
     // The end of the « Suite complète » job (issue #790): its verdict on the commit it ran on.
-    await withLock(gh.queueLock, () => relay.suiteReport({ sha: arg('sha'), result: arg('result'), transient: arg('transient') === 'true', runId: process.env.GITHUB_RUN_ID }));
+    await withLock(gh.queueLock, () => relay.suiteReport({ sha: arg('sha'), result: arg('result'), transient: arg('transient') === 'true', runId: process.env.GITHUB_RUN_ID, browsers: arg('browsers') || '' }));
   } else if (command === 'deploy-report') {
     // The end of the project's « Déployer » command (issue #790), which got the version of a release.
     let deploy = {};

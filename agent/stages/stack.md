@@ -6,11 +6,11 @@
    production », il n'est pas complet : « Compléter la fiche stack : la mise en production » ne change que cette partie (et ce qui est faux).
 2. **Lis le projet** : `PRODUCT.md`, les dépendances de tous les dossiers, l'hébergement et le déploiement (`.github/workflows/`, configuration
    de l'hébergeur, `Dockerfile`…), `.env.example`, le code qui appelle un service externe. N'écris rien que tu n'as pas vu.
-3. **Écris `STACK.md`** au modèle ci-dessous, en français, vouvoiement, sans jargon, titres `##` fixes dans cet ordre. Chaque nom suivi de sa
-   **version principale** (« Playwright 1.49 », « Node.js 22 », ou « version non indiquée ») ; une partie absente : « Aucun » sous son titre ;
-   **Bibliothèques** : toutes (une famille nombreuse en une ligne) ; **Services nécessaires** : la limite gratuite qui compte, vérifiée sur son
-   site (WebFetch), sinon « limite à vérifier ». **Mise en production** : la **première ligne** suit exactement l'une de ces formes, que la
-   factory lit, et rien d'autre ne commence par ces mots en gras ; puis ce qui aide (étapes, retour arrière) ; dans le doute, **Manuelle** :
+3. **Écris `STACK.md`** au modèle ci-dessous, en français, vouvoiement, sans jargon, titres `##` fixes dans cet ordre, puis au besoin `## Hors suite complète`
+   et `## Fichiers d'interface` (voir le contrat de la factory). Chaque nom suivi de sa **version principale** (« Node.js 22 », ou « version non indiquée ») ;
+   une partie absente : « Aucun » sous son titre ; **Bibliothèques** : toutes (une famille nombreuse en une ligne) ; **Services nécessaires** : la limite
+   gratuite qui compte, vérifiée sur son site (WebFetch), sinon « limite à vérifier ». **Mise en production** : la **première ligne** suit exactement l'une de
+   ces formes, que la factory lit, et rien d'autre ne commence par ces mots en gras ; puis ce qui aide (étapes, retour arrière) ; dans le doute, **Manuelle** :
    - `- **Automatique** — <qui publie et quand>` : un merge sur la branche principale met le projet en ligne **tout seul** (hébergeur relié au
      dépôt, workflow sur le push) ; cite la preuve (configuration, workflow, bot d'hébergeur lu avec `node .factory/scripts/thread.mjs <numéro de PR>`).
    - `- **Manuelle** — <le geste, en une phrase>` : un merge ne déploie rien (commande à la main, workflow manuel ou sur un tag, procédure

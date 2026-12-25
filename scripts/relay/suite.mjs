@@ -35,8 +35,11 @@ export function suitePart(ctx) {
       log(`suite: already running on ${sha.slice(0, 7)}`);
       return null;
     }
-    await gh.setState(SUITE_STATE, { sha, state: 'running', at: now(), ...(release ? { release } : {}) });
+    // Issue #929: the last commit where WebKit and Firefox were played green goes on from pass to pass.
+    const browsersAt = /^[0-9a-f]{40}$/.test(cur?.browsersAt || '') ? cur.browsersAt : null;
+    await gh.setState(SUITE_STATE, { sha, state: 'running', at: now(), ...(release ? { release } : {}), ...(browsersAt ? { browsersAt } : {}) });
     outputs.suite = sha;
+    if (browsersAt) outputs.suiteBrowsersBase = browsersAt;
     log(`suite: started on ${sha.slice(0, 7)}${release ? ` for the release #${release}` : ''}`);
     return { sha };
   }
@@ -58,7 +61,7 @@ export function suitePart(ctx) {
 
   // The suite job's end (suite-report). An outage or a cancelled job leaves no verdict: the state goes, the button can
   // start it again. Green with a release waiting: the release goes on. Red: the urgent request, and the release ends.
-  async function suiteReport({ sha, result, transient = false, runId = null }) {
+  async function suiteReport({ sha, result, transient = false, runId = null, browsers = '' }) {
     const cur = await gh.getState(SUITE_STATE).catch(stopOnOutage);
     if (!sha || (cur && cur.sha !== sha && cur.state === 'running')) { log(`suite: report for ${sha} ignored (another pass is running)`); return; }
     const release = cur?.sha === sha ? cur.release || null : null;
@@ -69,8 +72,10 @@ export function suitePart(ctx) {
       return;
     }
     const state = result === 'success' ? 'pass' : 'fail';
+    // Only the fixed word « all » of a green pass moves the commit where the three browsers were last played green.
+    const browsersAt = state === 'pass' && browsers === 'all' ? sha : /^[0-9a-f]{40}$/.test(cur?.browsersAt || '') ? cur.browsersAt : null;
     // The waiting release stays in the verdict: a report stopped by GitHub after this write goes on with it on its replay.
-    await gh.setState(SUITE_STATE, { sha, state, at: now(), ...(runId ? { runId: String(runId) } : {}), ...(release ? { release } : {}) });
+    await gh.setState(SUITE_STATE, { sha, state, at: now(), ...(runId ? { runId: String(runId) } : {}), ...(release ? { release } : {}), ...(browsersAt ? { browsersAt } : {}) });
     log(`suite: ${state} on ${String(sha).slice(0, 7)}`);
     // The verdict is written: what follows is finished in place, never replayed (a replay would start nothing).
     if (state === 'fail') {
@@ -86,6 +91,7 @@ export function suitePart(ctx) {
     const issue = await gh.getIssue(release).catch(() => null);
     if (!issue || issue.state !== 'open' || !names(issue.labels).includes(L.production)) return log(`suite: #${release} is not an open release, nothing goes on`);
     delete outputs.suite;
+    delete outputs.suiteBrowsersBase;
     // Not retried in place: releaseToProduction ends its request itself when it fails, and a replay of this report
     // finds the request closed (above) instead of telling the owner twice.
     await ctx.releaseToProduction(release);
@@ -93,6 +99,7 @@ export function suitePart(ctx) {
     // it, so the factory's workflow is dispatched to run it.
     if (outputs.suite) {
       delete outputs.suite;
+      delete outputs.suiteBrowsersBase;
       const def = (await gh.getRepo())?.default_branch || 'main';
       await inPlace(ctx, 'suite again', async () => {
         await gh.setState(SUITE_STATE, null);

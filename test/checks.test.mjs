@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planChecks, summary, browserSetup } from '../scripts/checks.mjs';
+import { planChecks, summary, browserSetup, browserFor, suiteEngines, ALL_ENGINES } from '../scripts/checks.mjs';
 
 const all = { typecheck: true, lint: true, test: true, build: true, a11y: true, audit: true };
 
@@ -141,4 +141,46 @@ test('CLAUDE.md: 300 lines pass, 301 fail, no file passes', () => {
   const red = claudeMdResult(dir);
   assert.equal(red.status, 'fail');
   assert.match(red.note, /301/);
+});
+
+// Issue #929: the « Suite complète » plays every engine a release check may ask for: Chromium, WebKit and Firefox.
+test('the full suite gets the three browser engines; the PR checks keep Chromium alone', () => {
+  const pkg = { devDependencies: { '@playwright/test': '1.56.1' } };
+  const full = browserSetup(pkg, { full: true });
+  assert.deepEqual(full.install, ['npx', 'playwright', 'install', 'chromium', 'webkit', 'firefox']);
+  assert.deepEqual(full.deps, ['npx', 'playwright', 'install-deps', 'chromium', 'webkit', 'firefox']);
+  for (const engine of ['chromium', 'webkit', 'firefox']) assert.match(full.probe.join(' '), new RegExp(`p\\.${engine}\\.launch\\(\\)`));
+  assert.deepEqual(browserSetup(pkg).install, ['npx', 'playwright', 'install', 'chromium']);
+  assert.doesNotMatch(browserSetup(pkg).probe.join(' '), /webkit|firefox/);
+});
+
+test('the full suite sets the browsers up even when the project\'s own full command replaces the checks', () => {
+  const pkg = { devDependencies: { playwright: '1.56.1' } };
+  const own = planChecks({ test: true }, pkg, { commands: { full: 'npm run all' }, full: true });
+  assert.deepEqual(browserFor(own, pkg, { full: true }).engines, ['chromium', 'webkit', 'firefox']);
+  assert.equal(browserFor(planChecks({ test: true }, { scripts: { test: 't' } }), pkg), null);
+  assert.equal(browserFor(own, { dependencies: {} }, { full: true }), null);
+});
+
+// Issue #929, the owner's addition: WebKit and Firefox only when an interface file changed since their last green pass.
+test('the full suite plays WebKit and Firefox only when an interface file changed since their last green pass', () => {
+  assert.deepEqual(ALL_ENGINES, ['chromium', 'webkit', 'firefox']);
+  const ui = ['src/ui/', 'e2e'];
+  assert.deepEqual(suiteEngines({ uiPaths: ui, changed: ['scripts/db.mjs', 'README.md'] }), ['chromium']);
+  assert.deepEqual(suiteEngines({ uiPaths: ui, changed: ['src/ui/page.mjs'] }), ALL_ENGINES);
+  assert.deepEqual(suiteEngines({ uiPaths: ui, changed: ['e2e/home.e2e.mjs'] }), ALL_ENGINES);
+  assert.deepEqual(suiteEngines({ uiPaths: ui, changed: ['e2e'] }), ALL_ENGINES);
+  // « e2e » names a folder or a file, never a prefix of another name.
+  assert.deepEqual(suiteEngines({ uiPaths: ui, changed: ['e2e-notes.md'] }), ['chromium']);
+  // Nothing declared, no earlier green pass or a comparison that failed: the three engines.
+  assert.deepEqual(suiteEngines({ uiPaths: [], changed: ['scripts/db.mjs'] }), ALL_ENGINES);
+  assert.deepEqual(suiteEngines({ uiPaths: ui, changed: null }), ALL_ENGINES);
+  // An entry that is not a folder or file of the checkout never skips the two engines.
+  for (const bad of ['/web/', 'src/**/*.tsx', '.', './', 'Tout', 'Aucun']) {
+    assert.deepEqual(suiteEngines({ uiPaths: [bad], changed: ['scripts/db.mjs'], exists: (p) => p === 'Tout' ? false : p === 'Aucun' ? false : true }), ALL_ENGINES, bad);
+  }
+  assert.deepEqual(suiteEngines({ uiPaths: ['web'], changed: ['scripts/db.mjs'], exists: (p) => p === 'web' }), ['chromium']);
+  const pkg = { devDependencies: { playwright: '1.56.1' } };
+  const own = planChecks({ test: true }, pkg, { commands: { full: 'npm run all' }, full: true });
+  assert.deepEqual(browserFor(own, pkg, { full: true, engines: ['chromium'] }).install, ['npx', 'playwright', 'install', 'chromium']);
 });
