@@ -14,3 +14,6 @@
 {"t":"2026-12-26T13:31:26.978Z","kind":"agent","model":"opus","effort":null,"role":"think","task":"final-review","label":"Relecture finale","id":"toolu_01Epu19vo2QBJ1jQznoHuF1X"}
 {"t":"2026-12-26T13:31:54.581Z","kind":"test","cmd":"cd /home/user/factory; node --test … 2>&1 | tail -5; mkdir -p … cat > ….mjs <<'EOF'\nimport { chromium } from 'playwright';\nconst b = await chromium.launch();\nfor (const scheme of ['light','dark']) for","ok":true,"id":"toolu_01DrY7wBpPatRd7MatSZ5deD"}
 {"t":"2026-12-26T13:32:35.521Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\ns=…  assert.doesNotMatch(pressed, /inset/);\",\"  assert.doesNotMatch(pressed, /inset/);\\n  assert.ok(value(pressed, 'text-shadow'), 'a bolder label that keeps its width');\")\n","ok":true,"id":"toolu_01TqnytDiRYXGEqzLWg2KwsN"}
+{"t":"2026-12-26T13:44:14.423Z","kind":"gate","event":"PreToolUse","id":"toolu_01RxFDRCKX4A8Cpe9SYzoqvu"}
+{"t":"2026-12-26T13:44:19.613Z","kind":"skill","name":"test-driven-development","id":"toolu_01Sfu48sqbHYDVys7noCJkAs"}
+{"t":"2026-12-26T13:44:22.947Z","kind":"test","cmd":"git show origin/main:panel/style.css > panel/style.css && node --test … 2>&1 | grep -E …; git checkout panel/style.css && node --test … 2>&1 | grep -E …; git status --short","ok":false,"id":"toolu_01PHiU2BXbqVNvCaQpJwkzaa"}
