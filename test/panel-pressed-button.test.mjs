@@ -18,6 +18,7 @@ test('the open page button looks like the chosen project, without ink frame nor 
   assert.equal(value(pressed, 'background'), value(current, 'background'));
   assert.equal(value(pressed, 'border-color'), value(current, 'border-color'));
   assert.doesNotMatch(pressed, /inset/);
+  assert.ok(value(pressed, 'text-shadow'), 'a bolder label that keeps its width');
   assert.notEqual(value(pressed, 'border-color'), 'var(--text)');
   assert.equal(css.match(/#general-open\[aria-pressed="true"\]/g).length, 1, 'one rule only');
 });
