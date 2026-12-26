@@ -11,10 +11,9 @@ La spec est validée (dernier commentaire `<!-- factory-spec -->`) ou partie seu
 1. **Branche** `claude/issue-<n>-<mot-clé>` depuis `{{base}}` (à jour : `origin/{{base}}`).
 2. **Projet vide ?** Crée l'appli selon la stack de `PRODUCT.md` (sans fiche produit : critères de `.factory/stages/framing.md`),
    avec les scripts npm `typecheck`, `lint`, `test`, `build` et `test:a11y` (Playwright + axe-core), que lancent les contrôles.
-3. **Plan**, pour une grosse demande (si l'étape plan est active) : un sous-agent `[role:think] [kind:plan] Plan` l'écrit, court,
-   avec le skill `writing-plans`, dans `docs/plans/issue-<n>.md`. Puis tu codes toi-même d'après ce plan, d'une traite. Petite
-   demande : pas de plan. Une petite qui touche finalement plus de 3 fichiers de code devient grosse : plan écrit avant la PR
-   (le verrou le demande) et nouvelle estimation `size=large`, sans déranger le propriétaire.
+3. **Plan**, pour une grosse demande (si l'étape plan est active) : un sous-agent `[role:think] [kind:plan] Plan` l'écrit, court, avec le skill
+   `writing-plans`, dans `docs/plans/issue-<n>.md`. Puis tu codes toi-même d'après ce plan, d'une traite. Petite demande : pas de plan. Une petite qui touche
+   plus de 3 fichiers de code devient grosse : plan écrit avant la PR et nouvelle estimation `size=large`, sans déranger le propriétaire.
 4. **Code en TDD** (si l'étape tdd est active) : charge le skill `test-driven-development`, lance le test qui échoue avec la commande de test du projet
    et vois-le échouer avant d'écrire le code (c'est la preuve TDD). **« Tests robustes »** : un test vérifie ce qui compte (l'action a été refusée,
    l'état final est le bon), jamais un message mot pour mot (sauf un texte que la spec fixe lui-même), ni une durée fixe : il attend que la chose
@@ -33,8 +32,8 @@ La spec est validée (dernier commentaire `<!-- factory-spec -->`) ou partie seu
    puis `node .factory/scripts/specs.mjs index`) ; pour chaque spec rangée qu'elle modifie : `specs.mjs modified <ancienne> <n>`.
    **Journal des changements** : « Entrée du CHANGELOG » de AGENT.md. Un nouvel écran principal sans connexion va dans
    `e2e/smoke-routes.txt` (un chemin par ligne), que la factory ouvre sur la preview puis en ligne. L'écran suit la maquette choisie.
-7. **Vérifie** (skill `verification-before-completion`), jamais de rouge : grosse demande, `npm run typecheck`, `lint`, `test`, `build`, `test:a11y`, `test:e2e`
-   s'ils existent ; petite, `typecheck`, `lint`, `build`, puis seulement les tests des fichiers touchés (a11y, e2e : écrans touchés), ciblés : la PR rejoue tout.
+7. **Vérifie** (skill `verification-before-completion`), jamais de rouge : grosse demande, `npm run typecheck`, `lint`, `test`, `build`, `test:a11y`,
+   `test:e2e` s'ils existent ; petite, `typecheck`, `lint`, `build` puis seulement les tests des fichiers touchés (a11y, e2e : écrans touchés), ciblés.
 8. **PR** (API REST) : résumé en français pour le propriétaire (ce qui change pour lui, la phrase du glossaire ou des décisions),
    `Closes #<n>`, partie technique en anglais avec la section `Code review` décrite dans `code-review.md`. Rien ne change à l'écran
    ni dans l'usage : `<!-- factory-nothing-to-test -->` sur une ligne et « Rien ne change pour vous » (mise en ligne sans recette).
