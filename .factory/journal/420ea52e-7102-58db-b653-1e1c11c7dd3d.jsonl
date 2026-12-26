@@ -1,0 +1,6 @@
+{"t":"2026-12-26T12:33:15.712Z","kind":"run","stage":"build","issue":935,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-26T12:33:26.671Z","kind":"design","scope":"retouche","id":"toolu_011bUkJEKvzz8vbiEDad81kx"}
+{"t":"2026-12-26T12:35:51.901Z","kind":"test","cmd":"cat > test/panel-pressed-button.test.mjs <<'EOF'\nimport { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { readFileSync } from 'node:fs';\n\n// Issue #935: the open page's butt","ok":true,"id":"toolu_01R1tDMTjDhhHn2QSiabNs3N"}
+{"t":"2026-12-26T13:04:42.823Z","kind":"test","cmd":"kill 9022 9021 2>/dev/null; grep -n … agent/scripts/journal.mjs | head -20","ok":true,"id":"toolu_01GCGvXjMAXdFKK2pTZT34EU"}
+{"t":"2026-12-26T13:04:46.776Z","kind":"test","cmd":"pkill -f … ; pkill -f … node --test … 2>&1 | grep -E … | head","ok":false,"id":"toolu_019SoTUQmJmbwtbKrz3Xmsks"}
+{"t":"2026-12-26T13:04:52.528Z","kind":"test","cmd":"python3 - <<'EOF'\np=…; s=…\nold=…'/* The page that is open: « Réglages généraux » looks pressed while its page shows. Colour and an inner line only: a\n   bolder label would widen the button and move th","ok":true,"id":"toolu_01E9xtk1jqN71d1M9C5qp1VH"}
