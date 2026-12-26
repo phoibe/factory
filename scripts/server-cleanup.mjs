@@ -10,7 +10,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Version of the closed list. A place is removed only once the owner approved a version >= its `since`.
-export const LIST_VERSION = 1;
+export const LIST_VERSION = 2;
 
 export const LOCATIONS = [
   { id: 'temp', since: 1, label: 'Fichiers temporaires des runners' },
@@ -18,9 +18,14 @@ export const LOCATIONS = [
   { id: 'gone', since: 1, label: 'Dossiers de travail de projets retirés du serveur' },
   { id: 'browsers', since: 1, label: 'Anciennes versions des navigateurs de test' },
   { id: 'grype', since: 1, label: 'Anciennes bases de vulnérabilités' },
+  { id: 'tmp', since: 2, label: 'Restes de tests dans /tmp' },
 ];
 
 export const TEMP_QUIET_MS = 3_600_000;
+// A leftover of tests in /tmp (issue #931) goes only once unchanged for this long, whatever the free room.
+export const TMP_QUIET_MS = 86_400_000;
+// The closed list of /tmp: top-level names, and the numbered folders of pytest under `pytest-of-<account>`.
+const TMP_NAMES = /^(playwright_|playwright-artifacts-|pip-|tmp)/;
 export const TOOL_IDLE_DAYS = 7;
 export const CACHE_IDLE_DAYS = 30;
 // A work folder of a project no longer installed goes only once unchanged for this long (a renamed project in use).
@@ -139,6 +144,36 @@ function cacheUnits(fs, home, uid) {
   return out;
 }
 
+// The /tmp root wrote in the settings file; none (an older settings file): /tmp is neither read nor cleaned.
+const tmpDirOf = (conf) => (typeof conf?.tmpDir === 'string' && isAbsolute(conf.tmpDir) ? conf.tmpDir : null);
+
+// The leftovers of tests of the account in /tmp (issue #931): only the closed list, only entries the account owns, on
+// the device of /tmp, never a link. /tmp itself belongs to root (any owner accepted for it, never for what is inside).
+function tmpUnits(fs, tmpDir, uid) {
+  const out = [];
+  const t = tmpDir && anchored(fs, tmpDir);
+  const tst = t && realDir(fs, t, null);
+  if (!tst) return out;
+  const base = { id: 'tmp', root: t, runner: false, uid };
+  for (const name of list(fs, t)) {
+    if (TMP_NAMES.test(name)) {
+      const c = unit(fs, { ...base, path: join(t, name), parentDev: tst.dev, name, dirOnly: false });
+      if (c) out.push(c);
+      continue;
+    }
+    if (!name.startsWith('pytest-of-')) continue;
+    const of = join(t, name);
+    const ost = realDir(fs, of, uid, tst.dev);
+    if (!ost) continue;
+    for (const n of list(fs, of)) {
+      if (!/^pytest-\d+$/.test(n)) continue;
+      const c = unit(fs, { ...base, path: join(of, n), parentDev: ost.dev, name: `${name}/${n}` });
+      if (c) out.push(c);
+    }
+  }
+  return out;
+}
+
 // Everything of the closed list found for one account (conf.runners[].dir, conf.home), owned by `uid`.
 // `gone` is skipped for a runner (reason `conf`) when installedRepos is empty or misses the runner's own repo (none for
 // a runner of an organisation), and for every runner when root marked the list incomplete (installedReposComplete
@@ -196,6 +231,7 @@ export function inventory(conf, { fs = nodeFs, uid = process.getuid() } = {}) {
     }
   }
   candidates.push(...cacheUnits(fs, conf.home, uid));
+  candidates.push(...tmpUnits(fs, tmpDirOf(conf), uid));
   return { candidates, skipped };
 }
 
@@ -215,10 +251,12 @@ export function plan({ candidates, now, approved, busy = new Set(), accountBusy 
   const since = new Map(LOCATIONS.map((l) => [l.id, l.since]));
   for (const c of candidates) {
     if (!since.has(c.id) || !Number.isInteger(approved) || approved < since.get(c.id)) { skip(c.root, 'not-approved'); continue; }
-    if (c.runner ? busy.has(c.root) : accountBusy) { skip(c.root, 'busy'); continue; }
+    // A leftover of /tmp is not kept by a busy runner: removeAll leaves it when a process of the account holds it.
+    if (c.id !== 'tmp' && (c.runner ? busy.has(c.root) : accountBusy)) { skip(c.root, 'busy'); continue; }
     if (AGE_BASED.has(c.id) && noatime.some((m) => under(c.path, m))) { skip(c.root, 'noatime'); continue; }
     const go = {
       temp: () => now - c.lastChange >= TEMP_QUIET_MS,
+      tmp: () => now - c.lastChange >= TMP_QUIET_MS,
       tools: () => now - c.lastUse >= TOOL_IDLE_DAYS * DAY_MS,
       gone: () => now - c.lastChange >= GONE_QUIET_DAYS * DAY_MS,
       browsers: () => c.rank < highest.get(c.group) && now - c.lastUse >= CACHE_IDLE_DAYS * DAY_MS,
@@ -231,7 +269,7 @@ export function plan({ candidates, now, approved, busy = new Set(), accountBusy 
 
 // Why a planned path may no longer be removed (a job may have swapped it, or a folder above it, for a link), or null.
 function recheck(fs, c, uid) {
-  if (!RUNNER_IDS.has(c.id) && !AGE_BASED.has(c.id)) return 'EPATH';
+  if (!RUNNER_IDS.has(c.id) && !AGE_BASED.has(c.id) && c.id !== 'tmp') return 'EPATH';
   if (typeof c.path !== 'string' || typeof c.root !== 'string' || !isAbsolute(c.path) || !c.path.startsWith(`${c.root}/`)) return 'EPATH';
   const st = fs.lstatSync(c.path);
   if (st.isSymbolicLink()) return 'ELINK';
@@ -243,7 +281,8 @@ function recheck(fs, c, uid) {
 
 const codeOf = (err) => (typeof err?.code === 'string' ? err.code : 'EUNKNOWN');
 
-// The programs and working folders of the running account's processes (/proc/<pid>/exe and cwd, ` (deleted)` cut),
+// The programs, working folders and open files of the running account's processes (/proc/<pid>/exe, cwd and fd/*,
+// ` (deleted)` cut),
 // or null when the list of processes cannot be read. Another account's processes are passed over, and so is a link
 // that cannot be read (the process gone, or one of another namespace the system hides even from its own account).
 function liveFolders(fs, procDir, uid) {
@@ -255,7 +294,9 @@ function liveFolders(fs, procDir, uid) {
     let mine;
     try { mine = fs.lstatSync(join(procDir, pid)).uid === uid; } catch { continue; }
     if (!mine) continue;
-    for (const link of ['exe', 'cwd']) {
+    let fds = [];
+    try { fds = fs.readdirSync(join(procDir, pid, 'fd')).map((n) => join('fd', n)); } catch { /* see above */ }
+    for (const link of ['exe', 'cwd', ...fds]) {
       try { out.push(fs.readlinkSync(join(procDir, pid, link)).replace(/ \(deleted\)$/, '')); } catch { /* see above */ }
     }
   }
@@ -316,7 +357,7 @@ export function removeAll(items, { fs = nodeFs, uid = process.getuid(), isBusy =
   const noted = new Set();
   let live;
   for (const c of items) {
-    const busy = c.runner ? ask(`runner:${c.root}`, isBusy, c.root) : ask('account', isAccountBusy);
+    const busy = c.id === 'tmp' ? false : c.runner ? ask(`runner:${c.root}`, isBusy, c.root) : ask('account', isAccountBusy);
     if (busy) {
       if (!noted.has(c.root)) { noted.add(c.root); skipped.push({ root: c.root, reason: 'busy' }); }
       continue;
@@ -552,6 +593,15 @@ function tick(conf, { fs, uid, now, hour, today, spawnSync, statfs }) {
   const old = readOwn(fs, join(dir, 'state.json')) ?? {};
   let free = null;
   try { free = freePercent(statfs(conf.disk)); } catch { free = null; }
+  // /tmp on a disk of its own (a tmpfs, issue #931): the lower free room of the two decides.
+  const tmpDir = tmpDirOf(conf);
+  let apart = false;
+  try { apart = tmpDir !== null && fs.statSync(tmpDir).dev !== fs.statSync(conf.disk).dev; } catch { apart = false; }
+  if (apart) {
+    let tmpFree = null;
+    try { tmpFree = freePercent(statfs(tmpDir)); } catch { tmpFree = null; }
+    if (tmpFree !== null && (free === null || tmpFree < free)) free = tmpFree;
+  }
   const d = decideRun({ now, hour, today, state: old, free, approved: conf.approved });
   const at = Math.floor(now / 1000);
   let deferredOn = typeof old.deferredOn === 'string' ? old.deferredOn : null;

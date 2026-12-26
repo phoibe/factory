@@ -64,7 +64,7 @@ DISK_VAR=FACTORY_DEV_DISK
 # The cleanup of the server (issue #749): one module of the factory, taken from its stable branch and installed by root
 # only when its bytes have this hash (a module that moved on stable waits for the dev-server.sh of the same commit).
 CLEANUP_URL=${DEV_SERVER_CLEANUP_URL:-https://raw.githubusercontent.com/phoibe/factory/stable/scripts/server-cleanup.mjs}
-CLEANUP_SHA256=eecbbeb9a91b7fdeac719afbbf986c1664ed82d39860d4b3358eb9c1a12d4298
+CLEANUP_SHA256=42ee1f8096535b9a8c6712f646563e611158c6ac2dcb8f5bdd805d871b3a21e9
 PLAYWRIGHT_VERSION=1.56.1
 NODE_MAJOR=22
 SOFTWARE_VERSION=2
@@ -136,6 +136,8 @@ check_machine() {
   ONLINE_WAIT=${DEV_SERVER_ONLINE_WAIT_SECONDS:-180}
   # The process table, where a job running on this server is seen.
   PROC_DIR=${DEV_SERVER_PROC:-/proc}
+  # /tmp, read by the free-space reading and cleaned of the runners' leftovers of tests (issue #931).
+  TMP_DIR=${DEV_SERVER_TMP:-/tmp}
   # The cleanup (issue #749): root's parent of each account's trace folder, the machine reservation of the check passes
   # (issue #740), and the system's node, that the cleanup's timers run.
   TRACE_DIR=${DEV_SERVER_CLEANUP_TRACE:-/var/lib/factory-dev-cleanup}
@@ -1092,27 +1094,37 @@ check_space() {
 }
 
 # ---- Relevé de la place libre (issue #745) -----------------------------------------------------
-# The reporter the timer runs: the free space of the disk that holds the runners, and nothing else, sent to the
-# factory. Quoted heredoc: written as is, nothing of this run goes into it.
+# The reporter the timer runs: the free space of the disk that holds the runners and of /tmp when it is a disk of its own
+# (a tmpfs, issue #931), the lower of the two and which one, and nothing else, sent to the factory. Quoted heredoc: written as is, nothing of this run goes into it.
 disk_reporter() {
   cat <<'REPORTER'
 #!/usr/bin/env bash
 # Written by dev-server.sh of the software factory (issue #745). Sends the free space of the disk that holds the
-# runners to the factory, as {"free":<percent>,"at":<epoch seconds>}, plus "cleanup":{"at":<epoch s>,"freed":<bytes>}
+# runners, or of /tmp when it is on a disk of its own and fuller (issue #931), to the factory, as
+# {"free":<percent>,"at":<epoch seconds>,"where":"disk"|"tmp"}, plus "cleanup":{"at":<epoch s>,"freed":<bytes>}
 # when the automatic cleanup (issue #749) has run: numbers only, nothing else leaves the server.
 # Run every 5 minutes by factory-dev-disk.timer, under the account logged in with gh. Takes no argument.
 set -euo pipefail
-MOUNT=""; REPO=""; VAR=""; TRACE=""
+MOUNT=""; REPO=""; VAR=""; TRACE=""; TMP=""
 # The settings are read line by line, never run.
 while IFS='=' read -r key value; do
-  case "$key" in MOUNT) MOUNT=$value ;; REPO) REPO=$value ;; VAR) VAR=$value ;; TRACE) TRACE=$value ;; esac
+  case "$key" in MOUNT) MOUNT=$value ;; REPO) REPO=$value ;; VAR) VAR=$value ;; TRACE) TRACE=$value ;; TMP) TMP=$value ;; esac
 done < "$(dirname "$0")/disk-report.conf"
 used=$(df -Pk "$MOUNT" 2>/dev/null | awk 'NR==2 { sub(/%$/, "", $5); print $5 }') || used=""
 case "$used" in ''|*[!0-9]*) exit 1 ;; esac
 used=$((10#$used))
 [ "$used" -le 100 ] || exit 1
-free=$((100 - used)); now=$(date +%s)
-body="{\"free\":$free,\"at\":$now}"
+free=$((100 - used)); now=$(date +%s); where=disk
+# /tmp counts only on a disk of its own (another mount than the runners'); unreadable, the disk's figure goes alone.
+if [ -n "$TMP" ]; then
+  tmp_df=$(df -Pk "$TMP" 2>/dev/null | awk 'NR==2 { u = $5; sub(/%$/, "", u); m = $6; for (i = 7; i <= NF; i++) m = m " " $i; print u " " m }') || tmp_df=""
+  tmp_used=${tmp_df%% *}; tmp_mount=${tmp_df#* }
+  case "$tmp_used" in ''|*[!0-9]*) tmp_used="" ;; esac
+  if [ -n "$tmp_used" ] && [ "$tmp_mount" != "$MOUNT" ] && [ "$((10#$tmp_used))" -le 100 ] && [ $((100 - 10#$tmp_used)) -lt "$free" ]; then
+    free=$((100 - 10#$tmp_used)); where=tmp
+  fi
+fi
+body="{\"free\":$free,\"at\":$now,\"where\":\"$where\"}"
 # The last cleanup: the latest pass of the two accounts, with what every pass of the hour before it freed. A missing
 # or broken trace only leaves it out: the free space is sent all the same. The trace folders are the accounts' own:
 # only a plain file is read, a few KB at most and for a few seconds (never a pipe, a link or a huge file a job left).
@@ -1129,7 +1141,7 @@ last_cleanup() {
     | {at: $m, freed: (map(select(.at >= $m - 3600) | .freed) | add)} end' 2>/dev/null
 }
 if [ -n "$TRACE" ] && cleanup=$(last_cleanup) \
-  && full=$(jq -nc --argjson free "$free" --argjson at "$now" --argjson cleanup "$cleanup" '{free: $free, at: $at, cleanup: $cleanup}' 2>/dev/null); then
+  && full=$(jq -nc --argjson free "$free" --argjson at "$now" --arg where "$where" --argjson cleanup "$cleanup" '{free: $free, at: $at, where: $where, cleanup: $cleanup}' 2>/dev/null); then
   body=$full
 fi
 gh variable set "$VAR" --repo "$REPO" --body "$body" >/dev/null
@@ -1147,7 +1159,7 @@ install_disk_report() {
   case "$mount" in /*) ;; *) warn "Je n'arrive pas à trouver le disque des runners : le panneau affichera « place libre inconnue »."; return 0 ;; esac
   if ! { root mkdir -p "$LIB_DIR" && root chown root:root "$LIB_DIR" && root chmod 755 "$LIB_DIR" \
     && disk_reporter | root tee "$LIB_DIR/disk-report.sh" >/dev/null && root chmod 755 "$LIB_DIR/disk-report.sh" \
-    && printf 'MOUNT=%s\nREPO=%s\nVAR=%s\nTRACE=%s\n' "$mount" "$FACTORY_REPO" "$DISK_VAR" "$TRACE_DIR" | root tee "$LIB_DIR/disk-report.conf" >/dev/null \
+    && printf 'MOUNT=%s\nREPO=%s\nVAR=%s\nTRACE=%s\nTMP=%s\n' "$mount" "$FACTORY_REPO" "$DISK_VAR" "$TRACE_DIR" "$TMP_DIR" | root tee "$LIB_DIR/disk-report.conf" >/dev/null \
     && root chmod 644 "$LIB_DIR/disk-report.conf" \
     && printf '[Unit]\nDescription=Software factory: free space of the dev server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nTimeoutStartSec=2min\nUser=%s\nExecStart="%s/disk-report.sh"\n' \
       "$me" "$LIB_DIR" | root tee "$SYSTEMD_DIR/$service.service" >/dev/null \
@@ -1332,20 +1344,20 @@ write_cleanup_confs() {
       '[inputs | split("\t") | select(length == 3 and .[1] == $acct) | { dir: .[0], repo: (if .[2] == "" then null else .[2] end) }] | unique_by(.dir)') || return 1
     json=$(jq -n --arg account "$acct" --argjson approved "$1" --arg home "$home" --argjson runners "$runners" \
       --argjson installedRepos "$repos" --argjson installedReposComplete "${CLEANUP_REPOS_COMPLETE:-false}" --arg traceDir "$TRACE_DIR/$sub" --arg disk "$disk" --arg machineLock "$MACHINE_LOCK" \
-      --arg procDir "$PROC_DIR" \
-      '{ $account, $approved, $home, $runners, $installedRepos, $installedReposComplete, $traceDir, $disk, $machineLock, $procDir, mounts: "/proc/self/mounts" }') || return 1
+      --arg procDir "$PROC_DIR" --arg tmpDir "$TMP_DIR" \
+      '{ $account, $approved, $home, $runners, $installedRepos, $installedReposComplete, $traceDir, $disk, $machineLock, $procDir, $tmpDir, mounts: "/proc/self/mounts" }') || return 1
     f="$LIB_DIR/cleanup-$sub.json"
     printf '%s\n' "$json" | write_conf_file "$f" "$group" || return 1
   done
 }
 
-# The folders the cleanup of account $1 (« $2 »: code or keys) may write in: its home, its trace folder and its runner
-# folders outside its home, one « ReadWritePaths=-<path> » line each (« - »: a folder gone since is no error). A path
+# The folders the cleanup of account $1 (« $2 »: code or keys) may write in: its home, its trace folder, /tmp (its
+# leftovers of tests, issue #931) and its runner folders outside its home, one « ReadWritePaths=-<path> » line each (« - »: a folder gone since is no error). A path
 # systemd would read otherwise (spaces, quotes, « % ») is left read-only: the cleanup then only notes errors there.
 cleanup_writable() {
   local home p
   home=$(cleanup_home "$1")
-  { printf '%s\n%s\n' "$home" "$TRACE_DIR/$2"; cleanup_runner_dirs "$1" | awk -v h="$home/" 'index($0, h) != 1'; } \
+  { printf '%s\n%s\n%s\n' "$home" "$TRACE_DIR/$2" "$TMP_DIR"; cleanup_runner_dirs "$1" | awk -v h="$home/" 'index($0, h) != 1'; } \
     | while IFS= read -r p; do
       if [[ "$p" =~ ^/[A-Za-z0-9._/@+-]+$ ]]; then printf 'ReadWritePaths=-%s\n' "$p"; fi
     done
@@ -1353,7 +1365,8 @@ cleanup_writable() {
 
 # The two units of each account in CLEANUP_SUBS: a oneshot service that runs one tick of the module as that account
 # (never root), sandboxed by the system (read-only everywhere but the account's own folders, no right to gain, no
-# capability), and its timer, every 15 minutes. No ProtectProc=invisible: the module reads /proc for its own jobs.
+# capability), and its timer, every 15 minutes. No ProtectProc=invisible: the module reads /proc for its own jobs. No
+# PrivateTmp: it would hide the real /tmp, whose leftovers the module removes (issue #931).
 cleanup_units() {
   local sub acct writable
   for sub in $CLEANUP_SUBS; do
@@ -1361,7 +1374,7 @@ cleanup_units() {
     writable=$(cleanup_writable "$acct" "$sub") || return 1
     { printf '[Unit]\nDescription=Software factory: cleanup of the dev server (%s)\n\n[Service]\nType=oneshot\nUser=%s\nExecStart="%s" "%s/server-cleanup.mjs" tick "%s/cleanup-%s.json"\nTimeoutStartSec=2h\nNice=19\nIOSchedulingClass=idle\nNoNewPrivileges=yes\n' \
         "$sub" "$acct" "$NODE_BIN" "$LIB_DIR" "$LIB_DIR" "$sub"
-      printf 'ProtectSystem=strict\nProtectHome=read-only\nPrivateTmp=yes\nCapabilityBoundingSet=\nRestrictSUIDSGID=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\nLockPersonality=yes\n'
+      printf 'ProtectSystem=strict\nProtectHome=read-only\nCapabilityBoundingSet=\nRestrictSUIDSGID=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\nLockPersonality=yes\n'
       printf '%s\n' "$writable"
     } | root tee "$SYSTEMD_DIR/factory-dev-cleanup-$sub.service" >/dev/null || return 1
     printf '[Unit]\nDescription=Software factory: cleanup of the dev server (%s), every 15 minutes\n\n[Timer]\nOnBootSec=5min\nOnUnitActiveSec=15min\n\n[Install]\nWantedBy=timers.target\n' \

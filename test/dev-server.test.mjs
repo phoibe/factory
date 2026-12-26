@@ -47,7 +47,7 @@ function runScript(args, { runners = '', fake, answers = [], env = {} } = {}) {
   fake ??= mkdtempSync(join(tmpdir(), 'dev-server-'));
   if (!existsSync(join(fake, 'runners.txt'))) writeFileSync(join(fake, 'runners.txt'), runners);
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), DEV_SERVER_NODE: join(STUBS, 'node'), DEV_SERVER_CLEANUP_TRACE: join(fake, 'trace'), DEV_SERVER_MACHINE_LOCK: join(fake, 'machine.lock'), ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), DEV_SERVER_TMP: join(fake, 'tmp'), DEV_SERVER_NODE: join(STUBS, 'node'), DEV_SERVER_CLEANUP_TRACE: join(fake, 'trace'), DEV_SERVER_MACHINE_LOCK: join(fake, 'machine.lock'), ...env };
   mkdirSync(join(fake, 'systemd'), { recursive: true });
   return new Promise((done) => {
     const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 240_000 }, (err, out, stderr) => {
@@ -1317,8 +1317,33 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(r.code, 0, r.out);
     const body = reported(r.log);
     assert.equal(body.free, 12);
-    assert.deepEqual(Object.keys(body).sort(), ['at', 'free']);
+    assert.deepEqual(Object.keys(body).sort(), ['at', 'free', 'where']);
+    assert.equal(body.where, 'disk');
     assert.ok(Number.isInteger(body.at));
+  });
+
+  // /tmp on a disk of its own (a tmpfs, issue #931): $FAKE/df-tmp is « <total_kb> <avail_kb> <mount> ».
+  async function withTmp(tmpLine, diskAvail = 12) {
+    const first = await run(['phoibe/prive']);
+    disk(100 * GB, diskAvail * GB, first.fake);
+    if (tmpLine !== null) writeFileSync(join(first.fake, 'df-tmp'), tmpLine);
+    return runReporter(first.fake);
+  }
+
+  test('the reporter sends the lower free room of the disk and of a /tmp of its own, and says which', async () => {
+    let r = await withTmp(`${10 * GB} ${GB} /tmp\n`);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual([reported(r.log).free, reported(r.log).where], [10, 'tmp']);
+    r = await withTmp(`${4 * GB} ${2 * GB} /tmp\n`);
+    assert.deepEqual([reported(r.log).free, reported(r.log).where], [12, 'disk']);
+  });
+
+  test('a /tmp on the disk of the runners, or unreadable, gives the disk\'s figure alone', async () => {
+    for (const line of [null, `${4 * GB} ${Math.round(0.04 * GB)} /\n`, 'abc 1x /tmp\n']) {
+      const r = await withTmp(line);
+      assert.equal(r.code, 0, r.out);
+      assert.deepEqual([reported(r.log).free, reported(r.log).where], [12, 'disk'], String(line));
+    }
   });
 
   // A server whose reporter finds the given last.json texts in the trace folders (null: no file).
@@ -1339,7 +1364,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(r.code, 0, r.out);
     const body = reported(r.log);
     assert.deepEqual(body.cleanup, { at: A, freed: 1024 });
-    assert.deepEqual(Object.keys(body).sort(), ['at', 'cleanup', 'free']);
+    assert.deepEqual(Object.keys(body).sort(), ['at', 'cleanup', 'free', 'where']);
     assert.equal(body.free, 12);
   });
 
@@ -1354,7 +1379,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
       const r = await traced(code, keys);
       assert.equal(r.code, 0, r.out);
       const body = reported(r.log);
-      assert.deepEqual(Object.keys(body).sort(), ['at', 'free'], JSON.stringify([code, keys]));
+      assert.deepEqual(Object.keys(body).sort(), ['at', 'free', 'where'], JSON.stringify([code, keys]));
       assert.equal(body.free, 12);
     }
   });
@@ -1370,7 +1395,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
       if (link) symlinkSync(pipe, join(dir, 'last.json'));
       const r = await runReporter(first.fake);
       assert.equal(r.code, 0, r.out);
-      assert.deepEqual(Object.keys(reported(r.log)).sort(), ['at', 'free'], String(link));
+      assert.deepEqual(Object.keys(reported(r.log)).sort(), ['at', 'free', 'where'], String(link));
     }
   });
 
@@ -2448,13 +2473,16 @@ describe('cleanup (#749)', { concurrency: true }, () => {
       assert.match(service, /^NoNewPrivileges=yes$/m);
       assert.match(service, /^ExecStart=.*server-cleanup\.mjs" tick ".*cleanup-(code|keys)\.json"$/m);
       // Sandboxed by the system: read-only everywhere but the account's own folders, no rights to gain.
-      for (const line of ['ProtectSystem=strict', 'ProtectHome=read-only', 'PrivateTmp=yes', 'CapabilityBoundingSet=', 'RestrictSUIDSGID=yes', 'ProtectKernelTunables=yes', 'ProtectKernelModules=yes', 'LockPersonality=yes']) {
+      // No PrivateTmp: it would hide the real /tmp, whose leftovers of tests the cleanup removes (issue #931).
+      assert.doesNotMatch(service, /^PrivateTmp=/m);
+      for (const line of ['ProtectSystem=strict', 'ProtectHome=read-only', 'CapabilityBoundingSet=', 'RestrictSUIDSGID=yes', 'ProtectKernelTunables=yes', 'ProtectKernelModules=yes', 'LockPersonality=yes']) {
         assert.ok(service.split('\n').includes(line), `${line}\n${service}`);
       }
       assert.doesNotMatch(service, /ProtectProc=invisible/);
       const writable = service.split('\n').filter((l) => l.startsWith('ReadWritePaths=')).flatMap((l) => l.slice('ReadWritePaths='.length).split(' ')).map((w) => w.replace(/^-/, ''));
       const conf = JSON.parse(readFileSync(join(fake, 'lib', `cleanup-${a}.json`), 'utf8'));
-      for (const dir of [conf.home, join(fake, 'trace', a), ...conf.runners.map((x) => x.dir)]) assert.ok(writable.includes(dir), `${dir}\n${service}`);
+      assert.equal(conf.tmpDir, join(fake, 'tmp'));
+      for (const dir of [conf.home, join(fake, 'trace', a), conf.tmpDir, ...conf.runners.map((x) => x.dir)]) assert.ok(writable.includes(dir), `${dir}\n${service}`);
       assert.ok(!writable.includes(join(fake, 'trace', a === 'code' ? 'keys' : 'code')), service);
       const timer = readFileSync(join(fake, 'systemd', `factory-dev-cleanup-${a}.timer`), 'utf8');
       assert.match(timer, /^OnUnitActiveSec=15min$/m);

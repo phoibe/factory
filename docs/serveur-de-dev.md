@@ -193,6 +193,11 @@ Ensuite :
 - **Retour au-dessus de 15 %** : le bandeau disparaît et vous recevez « Serveur de dev : la place est revenue (22 %
   de place libre). »
 
+**`/tmp` aussi.** Sur beaucoup de serveurs, `/tmp` est gardé en mémoire vive, à part du disque des runners, et bien
+plus petit. Le relevé regarde donc les deux et envoie le plus bas ; la notification dit lequel manque de place
+(« … de place libre dans /tmp » ou « … sur le disque »). Si `/tmp` est sur le disque des runners, un seul chiffre est
+envoyé, celui du disque.
+
 Trois notifications au plus, jamais répétées tant que la place reste du même côté. Si la place tombe d'un coup
 sous 5 %, vous ne recevez que celle des 5 %. En dehors du ménage automatique ci-dessous (et seulement si vous l'avez
 accepté), la factory n'efface rien pour faire de la place.
@@ -213,7 +218,15 @@ la place ne file pas. Il ne s'occupe que de ce que les runners ont laissé, et s
   tant qu'un runner de toute une organisation est sur le serveur) ;
 - les anciennes versions des navigateurs de test, quand une plus récente est là et que l'ancienne n'a pas servi
   depuis 30 jours ;
-- les anciennes bases de vulnérabilités, dans les mêmes conditions (une plus récente est là, 30 jours sans servir).
+- les anciennes bases de vulnérabilités, dans les mêmes conditions (une plus récente est là, 30 jours sans servir) ;
+- dans `/tmp`, les restes de tests des comptes des runners qui n'ont pas changé depuis 24 h et qu'aucun programme n'a
+  ouverts, et seulement ceux-ci : `playwright_*`, `playwright-artifacts-*`, `pytest-of-*/pytest-*`, `pip-*`, `tmp*`
+  (ajouté par la version 2 de la liste : il demande votre nouveau « oui »). Ce que d'autres comptes (le vôtre
+  compris) ont mis dans `/tmp` n'est jamais touché, même quand `/tmp` est presque plein.
+
+Par ailleurs (sans attendre votre « oui »), chaque passage de contrôles lancé sur le serveur écrit ses fichiers temporaires dans un dossier à
+lui, sur le disque des runners (plus dans `/tmp`), effacé à la fin du passage, réussi ou non : le ménage de `/tmp`
+n'est plus qu'un filet de sécurité.
 
 **Ce qu'il ne touche jamais** : votre propre compte (celui avec lequel vous lancez la commande), vos propres
 applications, qui tournent sous votre compte, les dossiers de travail des projets installés sur le serveur, ce qu'un
@@ -466,12 +479,13 @@ même commande.
 - La règle (une tâche à clés ne tourne jamais sur un runner du code, une tâche du code ne porte jamais de clé) est
   dans « Pièges connus » de `CLAUDE.md`, et tenue par le test `test/job-families.test.mjs`.
 - La place libre : le serveur écrit la variable Actions `FACTORY_DEV_DISK` de la factory (`phoibe/factory`),
-  `{"free":12,"at":1796846400}` (`free` = 100 − le `Use%` de `df -P` du disque des runners, `at` = `date +%s`), avec
+  `{"free":12,"at":1796846400,"where":"disk"}` (`free` = 100 − le `Use%` de `df -P` du disque des runners, ou de
+  `/tmp` quand il est sur un autre point de montage et plus plein, `where` vaut alors `"tmp"` ; `at` = `date +%s`), avec
   la connexion `gh` du compte qui a lancé la commande. Le script `disk-report.sh` et son réglage `disk-report.conf`
   sont dans `/usr/local/lib/factory-dev-server` (propriété de root, réécrits à chaque relance) ; le service
   `factory-dev-disk.service` (oneshot, `TimeoutStartSec=2min`) est lancé toutes les 5 minutes par
-  `factory-dev-disk.timer`, et une première fois par la commande elle-même. Le script n'envoie que ces deux nombres
-  et n'efface rien.
+  `factory-dev-disk.timer`, et une première fois par la commande elle-même. Le script n'envoie que ces nombres et
+  le mot `where`, et n'efface rien. Le chemin de `/tmp` est sa ligne `TMP=` (issue #931).
 - Ménage automatique (issue #749) : le programme `server-cleanup.mjs` (dans `/usr/local/lib/factory-dev-server`,
   propriété de root, son empreinte sha256 épinglée dans `dev-server.sh` par `CLEANUP_SHA256`) est lancé toutes les
   15 minutes par `factory-dev-cleanup-code.timer` et `factory-dev-cleanup-keys.timer`, sous le compte du code et
@@ -482,6 +496,18 @@ même commande.
   le numéro de version de la liste acceptée ; `0` ou absent : rien n'est enlevé). Le dernier usage d'un outil, d'un
   navigateur ou d'une base est la date de dernière lecture de ses fichiers : sur un disque monté `noatime`, ces lieux
   sont sautés.
+- `/tmp` (issue #931, liste version 2) : le chemin est `tmpDir` des réglages de chaque compte. Seules les entrées du
+  haut de `/tmp` qui appartiennent au compte, sur le même disque que `/tmp`, jamais un lien, et dont le nom commence
+  par `playwright_`, `playwright-artifacts-`, `pip-` ou `tmp`, plus les `pytest-<n>` d'un `pytest-of-*` du compte.
+  Une entrée part quand rien n'y a changé depuis 24 h (date de modification), même si un runner travaille, mais
+  jamais si un programme du compte y a un fichier ouvert (`/proc/<pid>/fd`), son programme ou son dossier de
+  travail. Le service n'a plus `PrivateTmp=yes` (il cacherait le vrai `/tmp`) et reçoit `ReadWritePaths=-/tmp`. La
+  place libre qui décide d'un passage sous 15 % est la plus basse du disque et de `/tmp` quand ils sont distincts.
+- Dossier temporaire de chaque passage (issue #931) : sur un runner du serveur, `machine-turn.mjs reserve` crée
+  `$RUNNER_TEMP/pass-XXXXXX` (`700`) et pose `TMPDIR` et `FACTORY_PASS_TMP` pour les étapes suivantes (un projet qui
+  ne réserve pas la machine passe par `machine-turn.mjs tmp`, qui ne fait que cela) ;
+  `machine-turn.mjs release` l'efface (seulement un vrai dossier juste sous `RUNNER_TEMP`, jamais un lien), et le
+  runner vide de toute façon `RUNNER_TEMP` à la fin de chaque tâche.
 - La trace du ménage est dans `/var/lib/factory-dev-cleanup/code/` et `/var/lib/factory-dev-cleanup/keys/` :
   `trace.jsonl` (une ligne par passage, à blanc compris, avec chaque dossier enlevé, sa taille, les erreurs et ce qui
   a été sauté ; lisible par son seul compte : `sudo cat /var/lib/factory-dev-cleanup/code/trace.jsonl`),

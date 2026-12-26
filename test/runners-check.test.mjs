@@ -495,7 +495,7 @@ test('the status branch unreadable for a moment stops the check instead of readi
 
 // The free space of the dev server (#745): FACTORY_DEV_DISK, read by the check as an env value.
 const disk = (free, ageMs = 0) => JSON.stringify({ free, at: (NOW - ageMs) / 1000 });
-const FULL_ALERT = /presque plein \(4 % de place libre\)/;
+const FULL_ALERT = /presque plein \(4 % de place libre sur le disque\)/;
 const alertsOf = (sent) => async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; };
 const switchCalls = (a) => a.calls.filter(([m, p]) => m === 'POST' && /\/runs\/\d+\/(cancel|force-cancel|rerun-failed-jobs)$/.test(p));
 // Tests written before the key runners (#734): their projects have code runners only, so the stable branch is said
@@ -508,7 +508,7 @@ test('without a reading the space is unknown, nothing moves and nothing is said'
   const prev = { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } };
   const sent = [];
   const res = await runDisk({ keyApi: a.keyApi, store: store({ 'status.json': prev }), fetchImpl: alertsOf(sent) });
-  assert.deepEqual(res.status.disk, { free: null, low: false, full: false, cleanup: null });
+  assert.deepEqual(res.status.disk, { free: null, low: false, full: false, where: 'disk', cleanup: null });
   assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['dev-server', 'online']);
   assert.deepEqual(sent, []);
   assert.deepEqual(a.calls, []);
@@ -520,7 +520,7 @@ test('low space: one alert, the projects stay on the server, and no repeat while
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
   const sent = [];
   const first = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
-  assert.deepEqual(sent.map((m) => m.message), ['Serveur de dev : il reste 12 % de place libre.']);
+  assert.deepEqual(sent.map((m) => m.message), ['Serveur de dev : il reste 12 % de place libre sur le disque.']);
   assert.equal(first.status.projects[key].machine, 'dev-server');
   assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
   await runDisk({ keyApi: a.keyApi, store: s, disk: disk(13), fetchImpl: alertsOf(sent) });
@@ -545,7 +545,7 @@ test('almost full: new jobs go to GitHub, nothing running or queued on the serve
   assert.equal(res.status.projects[key].rerun, undefined);
   assert.equal(sent.length, 1);
   assert.match(sent[0].message, FULL_ALERT);
-  assert.deepEqual(res.status.disk, { free: 4, low: true, full: true, cleanup: null });
+  assert.deepEqual(res.status.disk, { free: 4, low: true, full: true, where: 'disk', cleanup: null });
 });
 
 // The last cleanup (#749): carried from FACTORY_DEV_DISK into status.json, kept when a reading has none.

@@ -6,6 +6,7 @@
 //                                                              wait for the machine (in line), then keep it
 //   release                                                    give back the machine this job holds
 //   status                                                     print { holder, queue } as JSON
+//   tmp                                                        only the pass's own TMPDIR (a project that reserves nothing)
 //   hold                                                       (internal) the detached process that keeps the machine
 //
 // Node has no flock: an open descriptor is locked by handing it to flock(1), and the lock belongs to the open file, so
@@ -30,14 +31,17 @@
 // (every 2 min without a token), keeps it in the state folder for the others, and serves the listed passes first, in that
 // order; the others follow in arrival order. It only decides who takes the machine next: the holder is never touched.
 // Unreadable, missing or late, the order is the last one read, or none (arrival order): it never stops a pass.
+// #931: on the dev server each pass writes its temporary files (TMPDIR) in a folder of its own under the runner's temp
+// folder, on the disk of the runners rather than in /tmp (a small tmpfs shared by every project), removed by `release`
+// (and, whatever happens, by the runner, which empties its temp folder after each job).
 // Only `node:` modules: this file is copied alone into the projects.
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  appendFileSync, chmodSync, closeSync, fchmodSync, fstatSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync,
+  appendFileSync, chmodSync, closeSync, lstatSync, mkdtempSync, rmSync, fchmodSync, fstatSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync,
   statSync, unlinkSync, writeSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -403,10 +407,36 @@ function args(argv) {
   return out;
 }
 
+// The pass's own temporary folder (#931), made once per job right under RUNNER_TEMP, closed to other accounts. Any
+// failure leaves the usual temporary folder: it never stops the checks.
+function passTmp() {
+  const base = process.env.RUNNER_TEMP;
+  if (process.env.FACTORY_PASS_TMP || !base || !base.startsWith('/')) return;
+  try {
+    const dir = mkdtempSync(join(base, 'pass-'));
+    chmodSync(dir, 0o700);
+    githubFile('GITHUB_ENV', [`TMPDIR=${dir}`, `FACTORY_PASS_TMP=${dir}`]);
+  } catch { warn('No temporary folder of its own for this pass: the usual one is used.'); }
+}
+
+// Removes the pass's folder: only a real folder (never a link) whose parent is RUNNER_TEMP itself.
+function dropPassTmp() {
+  const dir = process.env.FACTORY_PASS_TMP;
+  const base = process.env.RUNNER_TEMP;
+  if (!dir || !base || !dir.startsWith('/') || !base.startsWith('/')) return;
+  try {
+    if (resolve(dir) !== dir || dirname(dir) !== resolve(base) || !basename(dir).startsWith('pass-')) return;
+    const st = lstatSync(dir);
+    if (st.isSymbolicLink() || !st.isDirectory()) return;
+    rmSync(dir, { recursive: true, force: true });
+  } catch { /* the runner empties its temp folder after the job */ }
+}
+
 async function reserve(opts) {
   const kind = opts.kind;
   if (!KINDS.has(kind)) { console.error('Usage: machine-turn.mjs reserve --kind pr|branch|deploy --label <text> [--hold-min <n>] [--config <path>]'); return 2; }
   if (process.env.RUNNER_ENVIRONMENT !== 'self-hosted') { say('Not on the dev server: nothing to reserve.'); return goOn(); }
+  passTmp();
   if (process.env.FACTORY_MACHINE_RESERVED === '1') { say('The machine is already reserved for this pass.'); return goOn(); }
   if (kind !== 'pr') { const why = noTurn(opts); if (why) { say(why); return goOn(); } }
   if (!hasFlock()) { warn('flock is missing: the checks run without reserving the machine.'); return goOn(); }
@@ -594,6 +624,7 @@ async function hold(opts) {
 }
 
 async function release() {
+  dropPassTmp();
   const pid = Number(process.env.FACTORY_MACHINE_HOLDER);
   if (!Number.isInteger(pid) || pid <= 0) { say('No machine reserved by this job.'); return 0; }
   const p = paths(process.env.FACTORY_MACHINE_LOCK || DEFAULT_LOCK);
@@ -628,8 +659,9 @@ function status() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2);
   const opts = args(rest);
-  const run = { reserve, release, status, hold }[command];
-  if (!run) { console.error('Usage: machine-turn.mjs reserve|release|status'); process.exit(2); }
+  const tmp = () => { if (process.env.RUNNER_ENVIRONMENT === 'self-hosted') passTmp(); return 0; };
+  const run = { reserve, release, status, hold, tmp }[command];
+  if (!run) { console.error('Usage: machine-turn.mjs reserve|release|status|tmp'); process.exit(2); }
   Promise.resolve(run(opts)).then((code) => { process.exitCode = code; }, () => {
     // Never a red check because of the machine's turn.
     warn('The machine\'s turn failed: the checks run without reserving it.');
