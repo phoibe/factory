@@ -1,8 +1,6 @@
 {
   "machine": "dev-server",
-  "models": {
-    "think": "opus"
-  },
+  "models": {},
   "quota": {
     "reset": {
       "all": {
@@ -52,5 +50,7 @@
       "previous": null
     }
   },
-  "efforts": {}
+  "efforts": {
+    "think": "medium"
+  }
 }
