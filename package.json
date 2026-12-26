@@ -7,10 +7,10 @@
   "scripts": {
     "typecheck": "node tools/project-checks.mjs typecheck",
     "lint": "node tools/project-checks.mjs lint",
-    "test": "node --test \"test/*.test.mjs\"",
+    "test": "node tools/run-tests.mjs \"test/*.test.mjs\"",
     "build": "node tools/project-checks.mjs build",
-    "test:a11y": "node --test \"a11y/*.a11y.mjs\"",
-    "test:e2e": "node --test \"e2e/*.e2e.mjs\""
+    "test:a11y": "node tools/run-tests.mjs \"a11y/*.a11y.mjs\"",
+    "test:e2e": "node tools/run-tests.mjs \"e2e/*.e2e.mjs\""
   },
   "devDependencies": {
     "axe-core": "4.10.3",

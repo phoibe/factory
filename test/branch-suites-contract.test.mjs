@@ -18,7 +18,10 @@ const NEEDS_FLOCK = { skip: !HAS_FLOCK && process.platform !== 'linux' ? 'flock(
 const children = new Set();
 const holders = new Set();
 const servers = new Set();
+const groups = new Set();
 after(() => {
+  // #937: a keeper's group goes whole (flock and its sleep), or the sleep outlives the tests.
+  for (const pid of groups) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
   for (const pid of holders) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
   for (const s of servers) s.close();
@@ -54,8 +57,13 @@ async function fakeGitHub() {
   const calls = [];
   const runs = new Map();
   const processes = new Map();
-  const g = { calls, runs, processes, cancel: 'kill' };
+  const g = { calls, runs, processes, cancel: 'kill', orderDelay: 0 };
   const server = createServer((req, res) => {
+    // The owner's order (#834), never read from GitHub itself: none, after `orderDelay` ms (a slow network).
+    if (req.url === '/turn-order.json') {
+      setTimeout(() => { res.writeHead(404); res.end('{"message":"Not Found"}'); }, g.orderDelay);
+      return undefined;
+    }
     calls.push({ method: req.method, path: req.url, auth: req.headers.authorization });
     const get = /^\/repos\/o\/r\/actions\/runs\/(\d+)$/.exec(req.url);
     const cancel = /^\/repos\/o\/r\/actions\/runs\/(\d+)\/cancel$/.exec(req.url);
@@ -95,6 +103,7 @@ async function machine() {
     FACTORY_MACHINE_LOCK: join(dir, 'machine.lock'),
     FACTORY_MACHINE_POLL_MS: '50',
     GITHUB_API_URL: gh.url,
+    FACTORY_MACHINE_ORDER_URL: `${gh.url}/turn-order.json`,
     RUNNER_ENVIRONMENT: 'self-hosted',
   };
   for (const k of ['FACTORY_MACHINE_RESERVED', 'FACTORY_MACHINE_HOLDER', 'FACTORY_MACHINE_MAX_WAIT_MS', 'FACTORY_MACHINE_WAITED_MS', 'GITHUB_EVENT_PATH',
@@ -264,8 +273,9 @@ function forgedTicket(m, data) {
   const file = join(`${m.lock}.d`, 'queue', `${data.id}.json`);
   const tmp = join(`${m.lock}.d`, 'queue', `.${data.id}.json`);
   writeFileSync(tmp, JSON.stringify(data));
-  const keeper = spawn('flock', ['-n', tmp, 'sh', '-c', 'mv "$0" "$1" && exec sleep 600', tmp, file], { stdio: 'ignore' });
-  children.add(keeper);
+  const keeper = spawn('flock', ['-n', tmp, 'sh', '-c', 'mv "$0" "$1" && exec sleep 600', tmp, file], { stdio: 'ignore', detached: true });
+  groups.add(keeper.pid);
+  keeper.kill = (signal) => { try { process.kill(-keeper.pid, signal); } catch { /* gone */ } return true; };
   return keeper;
 }
 
@@ -387,8 +397,9 @@ test('le gardien de la machine ne garde aucun jeton de la tâche', NEEDS_FLOCK, 
 
 // Several jobs of one run (matrix legs, or other jobs of the same workflow) each wait their turn: cancelling the run
 // stops them all, so a run that already tests is never cancelled; its waiting job tests before the newer run.
-async function ownRunTests({ holderJob, waiterJob, released }) {
+async function ownRunTests({ holderJob, waiterJob, released, orderDelay = 0 }) {
   const m = await machine();
+  m.gh.orderDelay = orderDelay;
   const start = (run, job, label) => {
     const r = m.reserve('branch', label, suiteEnv(run, { GITHUB_JOB: job }));
     m.gh.processes.set(run, r.child);
@@ -411,7 +422,7 @@ async function ownRunTests({ holderJob, waiterJob, released }) {
   assert.equal(b.ended(), false, 'the job of the run that tests still waits');
   assert.ok(m.gh.calls.some((c) => c.path === '/repos/o/r/actions/runs/11'), 'the newer run was looked at');
   await m.release(released ? first : a);
-  const rb = await b.done;
+  const rb = await within(b.done, 60_000, 'the waiting job of the run that tests');
   assert.equal(rb.code, 0);
   assert.ok(reserved(rb), 'tests before the newer run');
   assert.doesNotMatch(rb.output, /superseded=true/);
@@ -433,6 +444,12 @@ test('une suite qui teste n\'est jamais arrêtée par l\'annulation d\'une autre
 
 test('un lancement dont une tâche a déjà testé n\'est jamais annulé', NEEDS_FLOCK, async () => {
   await ownRunTests({ holderJob: 'e2e', waiterJob: 'unit', released: true });
+});
+
+// #937: the owner's order read slowly (a cloud container's network): the newer run decided on the line read before it,
+// and took the machine from the waiting job of the run that tests, which then waited for ever.
+test('un ordre lu lentement ne fait jamais passer le lancement le plus récent avant celui qui teste', NEEDS_FLOCK, async () => {
+  await ownRunTests({ holderJob: 'test', waiterJob: 'test', orderDelay: 1500 });
 });
 
 test('deux tâches du même lancement qui attendent ne demandent rien à GitHub l\'une sur l\'autre', NEEDS_FLOCK, async () => {

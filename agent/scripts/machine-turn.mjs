@@ -63,8 +63,7 @@ const place = (t) => (Number.isFinite(t.rank) ? t.rank : t.at);
 const byArrival = (a, b) => (place(a) - place(b)) || (a.at - b.at) || String(a.id).localeCompare(String(b.id));
 
 // Whose turn it is: the first by place, whatever its kind (issue #792). A superseded ticket never counts. Of the runs
-// of the same suite at the first
-// place, the newest goes first (the older ones are on their way out, or test after it), unless older ones stay
+// of the same suite at the first place, the newest goes first (the older ones are on their way out, or test after it), unless older ones stay
 // (their run already tests, so it is never cancelled): then the oldest that stays.
 export function nextInLine(tickets) {
   const line = [...(tickets || [])].filter((t) => !t.superseded).sort(byArrival);
@@ -508,14 +507,14 @@ async function reserve(opts) {
       githubFile('GITHUB_OUTPUT', ['superseded=false']);
       say('This run was not stopped: it goes back in line and tests later.');
     }
-    // Back in line, or this ticket's file was removed (a clean-up that raced a rewrite): put it back, same place.
-    // Not rewritten: tried again at the next poll.
+    // Back in line, or its file removed (a clean-up that raced a rewrite): put back, same place; else at the next poll.
     let missing = !line.some((t) => t.id === id);
     if (ticket.data.superseded || missing) {
       try { mark(false); line = tickets(p); missing = !line.some((t) => t.id === id); } catch { /* next poll */ }
     }
     // The order only matters when two passes or more wait.
     const order = line.length < 2 ? null : await readOrder(p.state, { token: process.env.GITHUB_TOKEN || null, url: process.env.FACTORY_MACHINE_ORDER_URL || ORDER_URL, ...(orderEvery ? { every: orderEvery } : {}) });
+    if (order) { line = tickets(p); missing = !line.some((t) => t.id === id); } // #937: the line as it is once the order is read
     if (!missing && nextInLine(withOrder(line, order)) === id && !ticket.data.superseded && tryLock(lockFd)) {
       // Marked first, checked after: a job of this run that is cancelling it sees the mark and does not cancel, or
       // this job sees its mark and lets the machine go (it will be stopped with its run, or tests once it is not).
