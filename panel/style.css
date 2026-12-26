@@ -587,9 +587,9 @@ a.button span { display: contents; }
 .ticket .session, #site { color: var(--text); }
 button:focus-visible, .button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline-color: var(--text); }
 summary:not(.button):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
-/* The page that is open: « Réglages généraux » looks pressed while its page shows. Colour and an inner line only: a
-   bolder label would widen the button and move the top bar. */
-#general-open[aria-pressed="true"], #pile-open[aria-pressed="true"] { background: var(--surface); border-color: var(--text); color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
+/* The page that is open (issue #935): its button wears the chosen project's quiet mark (lighter background, faint edge,
+   ink label). The bolder label is drawn with a thin text shadow: a real heavier weight would widen the button and move the top bar. */
+#general-open[aria-pressed="true"], #pile-open[aria-pressed="true"] { background: var(--list-current); border-color: color-mix(in srgb, var(--text) 22%, var(--line)); color: var(--text); text-shadow: .3px 0 0 currentColor, -.3px 0 0 currentColor; }
 a:not(.main):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 #chat-input:focus-visible, .tabs button:focus-visible, .conv:focus-visible { outline-color: var(--text); }
 #chat-send { background: var(--text); border-color: var(--text); color: var(--bg); }
