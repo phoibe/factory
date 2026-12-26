@@ -1,0 +1,21 @@
+{
+  "files": [
+    "controles--desktop--sombre.png",
+    "controles--desktop.png",
+    "reglages-generaux--desktop--sombre.png",
+    "reglages-generaux--desktop.png"
+  ],
+  "unchanged": [
+    "controles--mobile--sombre.png",
+    "controles--mobile.png",
+    "reglages-generaux--mobile--sombre.png",
+    "reglages-generaux--mobile.png"
+  ],
+  "framed": [
+    "controles--desktop--sombre.png",
+    "controles--desktop.png",
+    "reglages-generaux--desktop--sombre.png",
+    "reglages-generaux--desktop.png"
+  ],
+  "also": "Consommation"
+}
