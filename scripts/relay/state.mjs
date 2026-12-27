@@ -49,17 +49,19 @@ export function statePart(ctx) {
   }
 
   // `self`: the card an event is about; its own waiting launch must not count against it (a second « go »).
-  async function inFlight(freed = null, self = null) {
+  // The numbers of the cards that hold a place (named in the log, #955); `inFlight`: how many.
+  async function placeHolders(freed = null, self = null) {
     const open = await gh.listIssues({ labels: L.building });
     const withPr = new Set(((await gh.listPulls?.().catch(() => null)) || []).filter((p) => !fromFork(p)).map(prIssue).filter(Boolean));
     // A card woken by this run counts even when GitHub's list still shows it blocked, and so does a build set aside for
     // the plan limit (issue #633): it keeps its place for the end of the pause.
     const keepsPlace = (i) => { const s = readRelaunch(i.body); return Boolean(s?.planLimit && (s.place || s.planLimit.place)); };
-    const building = (open || []).filter((i) => !i.pull_request && i.number !== freed && !withPr.has(i.number) && (woken.has(i.number) || !names(i.labels).includes(L.blocked) || keepsPlace(i))).length;
+    const building = (open || []).filter((i) => !i.pull_request && i.number !== freed && !withPr.has(i.number) && (woken.has(i.number) || !names(i.labels).includes(L.blocked) || keepsPlace(i)));
     // A « go » whose launch waits for its relaunch (issue #383) holds its place too.
-    const waiting = (await waitingLaunches()).filter(({ item, saved }) => ![freed, self].includes(item.number) && takesPlace(saved) && !names(item.labels).includes(L.building)).length;
-    return building + waiting;
+    const waiting = (await waitingLaunches()).filter(({ item, saved }) => ![freed, self].includes(item.number) && takesPlace(saved) && !names(item.labels).includes(L.building));
+    return [...building, ...waiting.map(({ item }) => item)].map((i) => i.number);
   }
+  const inFlight = async (...a) => (await placeHolders(...a)).length;
 
   async function lockStart(number) {
     const events = (await gh.listEvents(number)) || [];
@@ -178,5 +180,5 @@ export function statePart(ctx) {
     return false;
   }
 
-  return { outputs, liveLabels, postedCaptures, fromFork, woken, commentCache, cardComments, inFlight, lockedNow, lockStart, lockFresh, signOfLife, handedOver, lastAlive, lastReply, prHandedOver, issueHandedOver };
+  return { outputs, liveLabels, postedCaptures, fromFork, woken, commentCache, cardComments, placeHolders, inFlight, lockedNow, lockStart, lockFresh, signOfLife, handedOver, lastAlive, lastReply, prHandedOver, issueHandedOver };
 }
