@@ -50,7 +50,7 @@ test('sur téléphone, « Terminer » affiche « Conversation rangée dans « Te
     await openConversation(page, url);
     await page.locator('#chat-close').click();
     const t = await shownToast(page);
-    assert.equal(t.text, 'Conversation rangée dans « Terminées »');
+    assert.equal(t.text, 'Conversation rangée dans «\u00a0Terminées\u00a0»Annuler'); // its button (issue #944)
     assert.ok(t.shown && t.onTop, `petit message caché : ${JSON.stringify(t)}`);
   });
 });

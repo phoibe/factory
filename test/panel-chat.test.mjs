@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seenKey, seenOf, markSeenIn, isUnread, unreadCount, unreadLabel, hasLiveMarks, questionIssues, openRequests, cleanBody, chatMessages, chatStatus, titleFrom, markdown, conversations, unread, serverUnread, ASK, safeGithubUrl } from '../panel/chat.mjs';
+import { readFileSync } from 'node:fs';
+import { endedBy, endedComment, createdMarks, decisionComment, seenKey, seenOf, markSeenIn, isUnread, unreadCount, unreadLabel, hasLiveMarks, questionIssues, openRequests, cleanBody, chatMessages, chatStatus, titleFrom, markdown, conversations, unread, serverUnread, ASK, safeGithubUrl } from '../panel/chat.mjs';
 
 const AGENT = '<!-- factory-agent -->';
 const FOOT = '\n\n---\n_Généré par [Claude Code](https://claude.ai/code) · software factory_';
@@ -514,4 +515,54 @@ test('issue #870: the Agent tab of a public project says its conversations and i
   assert.match(publicNotice({ private: false }), /public/i);
   assert.match(publicNotice({}), /public/i, 'a visibility unknown is told as public');
   assert.equal(publicNotice({ private: true }), null);
+});
+
+// Issue #944: a finished conversation says why it ended.
+const endedMark = (at) => ({ id: at, body: endedComment(), user: { login: 'o' }, author_association: 'OWNER', created_at: at });
+const createdMark = (at) => ({ id: at, body: decisionComment('71-0', 'created', 'https://github.com/o/r/issues/9'), user: { login: 'o' }, author_association: 'OWNER', created_at: at });
+const T = (h) => `2026-12-27T${h}:00:00Z`;
+const closedAt = (h) => ({ state: 'closed', closed_at: T(h) });
+
+test('issue #944: a slow conversation ended by the owner, or by a request, says so', () => {
+  assert.equal(endedBy(closedAt('12'), [endedMark(T('12'))]), 'owner');
+  assert.equal(endedBy(closedAt('12'), [createdMark(T('12'))]), 'created');
+  assert.equal(endedBy(closedAt('12'), []), null); // ended before the reason was kept
+});
+
+test('issue #944: the last cause before the end counts, whatever came earlier or later', () => {
+  assert.equal(endedBy(closedAt('12'), [createdMark(T('10')), endedMark(T('12'))]), 'owner');
+  assert.equal(endedBy(closedAt('12'), [endedMark(T('10')), createdMark(T('12'))]), 'created');
+  // A request created from a card of a conversation already ended does not change why it ended.
+  assert.equal(endedBy(closedAt('12'), [endedMark(T('12')), createdMark(T('14'))]), 'owner');
+});
+
+test('issue #944: a stranger\'s comment never says why a conversation ended, and the note is no message', () => {
+  const theirs = { ...endedMark(T('11')), user: { login: 'x' }, author_association: 'NONE' };
+  assert.equal(endedBy(closedAt('12'), [theirs]), null);
+  assert.equal(chatMessages({ body: 'Bonjour', created_at: T('09') }, [endedMark(T('12'))]).length, 1);
+});
+
+test('issue #944: a request waiting for its record no longer ends its conversation once reopened, and is still recorded', () => {
+  const mem = new Map();
+  const store = { get: (k) => mem.get(k) ?? null, set: (k, v) => mem.set(k, v), del: (k) => mem.delete(k) };
+  const marks = createdMarks(store, 'o/r');
+  marks.set('7:71-0', 'https://github.com/o/r/issues/9');
+  marks.set('8:81-0', 'https://github.com/o/r/issues/10');
+  marks.reopened(7);
+  const pending = () => new Map(createdMarks(store, 'o/r').pending());
+  assert.deepEqual([...pending().keys()], ['7:71-0', '8:81-0']);
+  assert.equal(pending().get('7:71-0').reopened, true);
+  assert.equal(pending().get('8:81-0').reopened, undefined);
+  assert.equal(pending().get('7:71-0').url, 'https://github.com/o/r/issues/9');
+});
+
+// The guarantee of issue #944: one place of the panel ends a conversation, reached only by « Terminer » and by a request
+// created from a card (at once, or once the agent's turn is over).
+test('issue #944: only « Terminer » and a request created end a conversation', () => {
+  const src = readFileSync(new URL('../panel/screen-chat.mjs', import.meta.url), 'utf8');
+  const writers = src.split(/^(?=(?:export )?(?:async )?function |const \w+ = )/m).filter((f) => /state: 'closed'/.test(f)).map((f) => /(?:function|const) (\w+)/.exec(f)[1]);
+  assert.deepEqual(writers, ['closeConversation']);
+  const calls = [...src.matchAll(/(?<!function )closeConversation\(([^\n]*)/g)].map((m) => /by: '(\w+)'/.exec(m[1])?.[1]);
+  assert.deepEqual(calls.sort(), ['created', 'created', 'owner']);
+  assert.match(src, /\$\('chat-close'\)\.addEventListener\('click'[^\n]*by: 'owner'/);
 });
