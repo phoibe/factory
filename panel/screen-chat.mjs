@@ -1,5 +1,5 @@
 import { toBase64 } from './lib.mjs';
-import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenOf, markSeenIn, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, CONTINUE_SAID, publicNotice, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, readTokenUrl, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, endedComment, endedBy, endedSaid, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
+import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenOf, markSeenIn, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, publicNotice, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, readTokenUrl, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, endedComment, endedBy, endedSaid, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
 import { httpError, errorText, saidError } from './errors.mjs';
 import { $, store, app, isPhone, el, toast, copyButton, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide, showRefusal, FACTORY_REPO } from './common.mjs';
@@ -9,7 +9,7 @@ import { API, guardRead, api, branchJson, contentsJson } from './github.mjs';
 // while it is missing, the message box otherwise. Never on a phone: the keyboard would hide half the screen.
 function focusChat() {
   if (!matchMedia('(pointer: fine)').matches) return;
-  const field = $(needsReadToken() ? 'read-token' : readOnly() ? 'chat-continue-new' : 'chat-input');
+  const field = $(needsReadToken() ? 'read-token' : 'chat-input');
   field.focus({ preventScroll: true }); // the browser would centre it, pushing the tabs off a short screen
   // A laptop screen can leave the box just below the fold: show it whole, with its focus ring.
   (field.closest('.composer') || field).scrollIntoView({ block: 'nearest' });
@@ -54,7 +54,7 @@ if ('ResizeObserver' in window) {
 // - the slow path (chemin lent): a `factory:question` issue (its number) that wakes the agent's routine (a minute or
 //   more). It is the live chat's automatic fallback when the chat server does not answer, and the whole tab without
 //   a chat server. While an answer is awaited it is checked every 4 s, otherwise every 15 s, with ETags.
-// The list mixes both by date. While the live chat exists a slow conversation is read-only: a new one continues it.
+// The list mixes both by date. A slow conversation carries on by the slow path (issue #949); a new one is live.
 // Either way the owner only ever sees the chat.
 const EXAMPLES = [
   'Que se passe-t-il si je ferme l\'appli au milieu d\'une saisie ?',
@@ -161,9 +161,6 @@ const threadShown = () => !chatAway() && (!matchMedia('(max-width: 700px)').matc
 
 // A slow conversation (an issue) has a number for key; a live one a string id.
 const slowKey = (key) => typeof key === 'number';
-// A slow conversation cannot be continued while the live chat exists: it is read-only (issue #642), from the moment a
-// message falls back to it (its issue not created yet).
-const readOnly = () => liveChat() && (slowKey(chat.open) || Boolean(chat.pending?.fellBack));
 
 // A slow conversation's messages, every page until an empty one (never from the count GitHub announced, review #865).
 async function allComments(repo, n) {
@@ -914,7 +911,6 @@ function drawThread() {
   fitChat();
   drawChatList();
   const isNew = (chat.open === 'new' || chat.open == null) && !chat.live;
-  drawComposer();
   const fell = chat.pending?.fellBack; // a message on its way by the slow path, its issue not created yet (issue #642)
   if (liveChat() && !slowKey(chat.open) && !fell) { drawServerChat(isNew); return endThread(); }
   $('chat-title').textContent = fell ? chat.pending.title : isNew ? 'Nouvelle conversation' : chat.issue?.title || chat.list?.find((c) => c.key === chat.open)?.title || '';
@@ -940,17 +936,16 @@ function drawThread() {
     if (chat.pending) messages.push({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: null });
     const status = chat.pending ? 'thinking' : chatStatus(chat.issue, messages);
     // A message gone by the slow path keeps its own start, and the line saying why, while its answer is awaited.
-    const fellAt = messages.at(-1)?.who === 'me' ? chat.fellBack.get(chat.issue.number) : null;
+    const fellAt = !chat.pending && messages.at(-1)?.who === 'me' ? chat.fellBack.get(chat.issue.number) : null;
     const tail = status === 'thinking'
       ? [...(fellAt ? [fallbackNotice()] : []), thinkingBubble(chat.pending?.since || fellAt || waitingSince(messages) || messages.findLast((m) => m.who === 'me')?.at, chat.pending ? SLOW_STEP.sent : slowStep(chat.issue))]
       : status === 'closed' ? endedNotice()
-        // With the live chat, a slow conversation is continued in a new one, offered in the composer's place (issue #642).
-        : status === 'late' && !readOnly() ? el('li', { class: 'notice' }, 'Pas encore de réponse. Renvoyez votre message un peu plus tard.') : null;
+        : status === 'late' ? el('li', { class: 'notice' }, 'Pas encore de réponse. Renvoyez votre message un peu plus tard.') : null;
     // The exchange a fallback carries comes first, read-only, never counted as an answer.
     list.replaceChildren(...contextMessages(chat.issue.body).map((m) => bubble(m)), ...messages.map((m) => bubble(m)), ...waiting, ...[tail || []].flat());
     announceAnswers(chat.issue.number, messages);
     // Nothing to end while a fallback's answer is awaited, as on the live path.
-    drawCloseButton(readOnly() && status === 'thinking');
+    drawCloseButton(liveChat() && status === 'thinking');
   } else {
     list.replaceChildren(el('li', { class: 'muted chat-empty' }, 'Chargement…'), ...waiting);
   }
@@ -974,24 +969,6 @@ function endThread() {
   // The wait is over: the next one says its first step again.
   if (!$('chat-messages').querySelector('.thinking-meta')) stepSaid = null;
   replaceToast();
-}
-
-// In a read-only conversation (issue #642) the composer and the buttons that send a message give way, in the same place,
-// to « Pour continuer, démarrez une nouvelle conversation. » and its button. The keyboard that was in the composer (a
-// message that just fell back) goes to that button.
-$('chat-continue-said').textContent = CONTINUE_SAID;
-$('chat-continue-new').addEventListener('click', () => selectConversation('new'));
-function drawComposer() {
-  const off = readOnly();
-  const was = $('chat-form').hidden;
-  // The send button is disabled while sending: the focus it had is then on the page itself.
-  const typing = $('chat-form').contains(document.activeElement) || (!was && document.activeElement === document.body && threadShown());
-  $('chat-continue').hidden = !off;
-  $('chat-form').hidden = off;
-  if (off && typing) $('chat-continue-new').focus({ preventScroll: true });
-  $('chat-pending').hidden = off || !chat.files.length;
-  $('chat-feature').hidden = off;
-  $('chat-bug').hidden = off;
 }
 
 const fallbackNotice = () => el('li', { class: 'notice fallback' }, FALLBACK_SAID);
@@ -1062,9 +1039,7 @@ function selectConversation(n) {
   const list = $('chat-messages');
   list.scrollTop = list.scrollHeight;
   if (n !== 'new') { clearTimeout(chat.timer); refreshChat(); }
-  // A read-only conversation: the keyboard goes to « Nouvelle conversation », in the composer's place (issue #642).
-  if (readOnly()) $('chat-continue-new').focus({ preventScroll: true });
-  else if (n === 'new' || matchMedia('(pointer: fine)').matches) $('chat-input').focus();
+  if (n === 'new' || matchMedia('(pointer: fine)').matches) $('chat-input').focus();
 }
 
 // The attachments branch holds images only (never merged); it is created on the first image.
@@ -1123,7 +1098,7 @@ function addImages(files) {
 
 function drawPendingImages() {
   const box = $('chat-pending');
-  box.hidden = !chat.files.length || readOnly();
+  box.hidden = !chat.files.length;
   box.replaceChildren(...chat.files.map((f, i) => el('div', { class: 'pending-image' },
     el('img', { src: f.url, alt: `Image ${i + 1} à envoyer` }),
     el('button', { type: 'button', class: 'remove', 'aria-label': `Retirer l'image ${i + 1}`, onclick: () => { chat.files.splice(i, 1); drawPendingImages(); } }, '×'))));
@@ -1136,7 +1111,7 @@ function drawPendingImages() {
 function placeToast() {
   const t = $('toast');
   const strip = $('chat-pending');
-  const box = !strip.hidden ? strip : readOnly() ? $('chat-continue') : $('chat-form');
+  const box = !strip.hidden ? strip : $('chat-form');
   if (!threadShown() || needsReadToken() || !box.getClientRects().length) { t.style.setProperty('--toast-bottom', '24px'); return; }
   const top = box.getBoundingClientRect().top;
   t.style.setProperty('--toast-bottom', `${toastBottom(innerHeight, top, t.offsetHeight)}px`);
@@ -1150,7 +1125,9 @@ async function sendChat(text, withImages = true, again = null) {
   const files = again ? again.files : withImages ? [...chat.files] : [];
   if ((!text && !files.length) || !app.current) return;
   if (chat.sending) return;
-  if (readOnly()) return; // continued in a new conversation (issue #642)
+  // A click on the arrow (with a mouse): the keyboard stays in the box, never on the arrow it disables (lost to the page).
+  if (document.activeElement === $('chat-send') && matchMedia('(pointer: fine)').matches) $('chat-input').focus({ preventScroll: true });
+  if (slowKey(chat.open)) return sendSlow(text, files, { again, withImages }); // carried on where it is (issue #949)
   // The key's read (issue #737), the first time only: quick, and the message waits for it rather than leave the slow
   // way. Once read, the send starts at once (« Renvoyer » counts on its redraw before it moves the keyboard).
   const known = call('chatKey');
@@ -1236,6 +1213,7 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
     } else {
       if (wasClosed) await api(`/repos/${repo}/issues/${open}`, { method: 'PATCH', body: JSON.stringify({ state: 'open' }) });
       await api(`/repos/${repo}/issues/${open}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
+      if (!gone()) chat.fellBack.delete(open); // the wait and its line were the first message's
       ownComment(repo, open); // the refresh below counts it again, but never runs once the owner left (review #665)
     }
     if (gone()) return;
@@ -1270,8 +1248,6 @@ async function sendToServer(text, files, withImages, again = null) {
   // The owner switched project: the answer is still read to the end (the server stops the agent when the panel hangs
   // up), then saved on the project it belongs to, but nothing is shown or restored on the other project.
   const gone = () => chat.run !== run;
-  // A click on the arrow (with a mouse): the keyboard stays in the box, never on the arrow it disables (lost to the page).
-  if (document.activeElement === btn && matchMedia('(pointer: fine)').matches) $('chat-input').focus({ preventScroll: true });
   btn.disabled = true;
   const isNew = !chat.open || chat.open === 'new';
   const key = unsentKey(chat.open);

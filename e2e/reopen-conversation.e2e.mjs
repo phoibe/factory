@@ -170,7 +170,7 @@ test('une ancienne conversation terminée dit seulement ce que l\'on sait', asyn
   await withStored(live({}, [made]), {}, async ({ page }) => said(page, 'Terminée : demande créée'));
 });
 
-test('avec la discussion en direct, une conversation du chemin lent se termine, dit pourquoi et se rouvre', async () => {
+test('avec la discussion en direct, une conversation du chemin lent se termine, dit pourquoi, se rouvre et se continue', async () => {
   const conv = slowConv(), comments = { 7: slowThread() };
   await withPanel({ chatServer: { answer: 'Voici.' }, issues: [conv], comments, writeDelay: 200 }, async ({ page, url, writes }) => {
     const sync = setInterval(() => github(conv, comments[7], writes), 20);
@@ -187,8 +187,10 @@ test('avec la discussion en direct, une conversation du chemin lent se termine, 
       await button(page, 'Rouvrir').click();
       await button(page, 'Terminer').waitFor();
       assert.deepEqual(writes.slice(calls).map((w) => [w.method, w.path, w.body.state]), [['PATCH', '/repos/o/r/issues/7', 'open']]);
-      assert.ok(await page.locator('#chat-continue').isVisible()); // still not written in
       assert.equal(await finished(page, 'Le tri plante').count(), 0);
+      await send(page, 'Et sur mon téléphone ?'); // issue #949: carried on in the same conversation
+      await until(page, () => writes.some((w) => w.path === '/repos/o/r/issues/7/comments' && w.body.body === 'Et sur mon téléphone ?'), 'message jamais envoyé');
+      assert.equal(conv.state, 'open');
     } finally { clearInterval(sync); }
   });
 });

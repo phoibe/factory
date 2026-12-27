@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { withPanel, issue } from './fixture.mjs';
 
 const AGENT = '<!-- factory-agent -->';
-const CONTINUE = 'Pour continuer, démarrez une nouvelle conversation.';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const DAY = 24 * 3600_000;
 const ago = (ms) => new Date(Date.now() - ms).toISOString();
@@ -133,29 +132,24 @@ test('la liste montre mes conversations des trois dernières semaines et celles 
   });
 });
 
-test('dans une conversation passée par le chemin lent, l\'écran me propose de démarrer une nouvelle conversation pour continuer ; celle-ci répond en direct', async () => {
+const SLOW_COMMENTS = '/repos/o/r/issues/41/comments';
+test('dans une conversation passée par le chemin de secours, j\'écris à la suite : mon message part dans la même conversation, par le même chemin ; « Nouvelle conversation » repart en direct', async () => {
   const slow = issue(41, 'Une ancienne question', ['factory:question'], { body: 'Une ancienne question', comments: 1, updated_at: ago(DAY) });
   const comments = { 41: [{ id: 410, body: `${AGENT}\nUne ancienne réponse.`, user: { login: 'o' }, author_association: 'OWNER', created_at: ago(DAY), html_url: 'https://github.com/o/r/issues/41#c1' }] };
-  await withPanel({ chatServer: { answer: 'Une réponse en direct.' }, issues: [slow], comments }, async ({ page, url, chatCalls }) => {
+  await withPanel({ chatServer: { answer: 'Une réponse en direct.' }, issues: [slow], comments }, async ({ page, url, writes, chatCalls }) => {
     await page.goto(url);
     await agent(page);
     await page.locator('.conv', { hasText: 'Une ancienne question' }).click();
     await answer(page, 'Une ancienne réponse.');
-    // In the composer's place, at the bottom: the sentence and a full-width « Nouvelle conversation », with the keyboard on it.
-    const slot = page.locator('#chat-continue');
-    await slot.getByText(CONTINUE, { exact: true }).waitFor();
-    assert.equal(await page.locator('#chat-messages').getByText('Pour continuer').count(), 0);
-    const button = slot.getByRole('button', { name: 'Nouvelle conversation' });
-    const [box, wide] = [await button.boundingBox(), await slot.evaluate((n) => n.clientWidth - parseFloat(getComputedStyle(n).paddingLeft) - parseFloat(getComputedStyle(n).paddingRight))];
-    assert.ok(box.height >= 44, box.height);
-    assert.ok(Math.abs(box.width - wide) < 1, `${box.width} / ${wide}`);
-    await focusOn(page, 'chat-continue-new');
-    assert.equal(await page.locator('#chat-form').isVisible(), false);
-    assert.equal(await page.locator('#chat-feature').isVisible(), false);
-    assert.equal(await page.locator('#chat-bug').isVisible(), false);
-    assert.equal(await page.locator('#chat-close').isVisible(), true);
-    await button.click();
-    assert.equal(await slot.isVisible(), false);
+    await focusOn(page, 'chat-input');
+    for (const id of ['chat-feature', 'chat-bug', 'chat-close']) assert.equal(await page.locator(`#${id}`).isVisible(), true, id);
+    await send(page, 'Et en PDF ?');
+    await page.waitForFunction(() => !document.getElementById('chat-send').disabled && !document.getElementById('chat-input').value);
+    assert.deepEqual(writes.filter((w) => w.path === SLOW_COMMENTS).map((w) => w.body.body), ['Et en PDF ?']);
+    assert.deepEqual(slowIssues(writes), []);
+    assert.equal(chatCalls.length, 0);
+    assert.equal(await focused(page), 'chat-input'); // a click on the arrow never loses the keyboard
+    await page.locator('#chat-new').click();
     await send(page, 'Et maintenant ?');
     await answer(page, 'Une réponse en direct.');
     assert.equal(chatCalls.length, 1);
@@ -238,7 +232,6 @@ test('secours au milieu d\'une conversation en direct : mon message part dans un
     await page.locator('.conv', { hasText: title }).nth(1).waitFor(); // the slow conversation is created
     await page.waitForTimeout(300);
     await thread();
-    await page.locator('#chat-continue').waitFor();
   });
 });
 
@@ -259,16 +252,14 @@ test('pendant l\'attente en direct, mon message ne dit plus « envoi… » une f
   });
 });
 
-test('après le secours, la zone de saisie laisse place à « Nouvelle conversation », qui prend le clavier ; « Terminer » attend la réponse ; la liste dit « L\'agent réfléchit »', async () => {
-  const issues = [];
-  await withPanel({ chatServer: { answer: 'Bonjour.', down: true }, issues }, async ({ page, url, writes }) => {
+test('après le secours, la zone de saisie reste là et le message suivant part dans la même conversation, avec sa propre attente ; « Terminer » attend la réponse ; la liste dit « L\'agent réfléchit »', async () => {
+  const issues = [], comments = {};
+  await withPanel({ chatServer: { answer: 'Bonjour.', down: true }, issues, comments }, async ({ page, url, writes, chatCalls }) => {
     await page.goto(url);
     await agent(page);
     await send(page, 'Quels onglets a le tableau de bord ?');
     await page.locator('#chat-messages .notice', { hasText: FALLBACK }).waitFor();
-    await page.locator('#chat-continue').getByText(CONTINUE, { exact: true }).waitFor();
-    await focusOn(page, 'chat-continue-new');
-    assert.equal(await page.locator('#chat-form').isVisible(), false);
+    assert.equal(await page.locator('#chat-form').isVisible(), true);
     // A solid line, aligned with the agent's column like the waiting line under it (read at once: the thread is redrawn).
     const look = await page.evaluate(() => {
       const n = [...document.querySelectorAll('#chat-messages .notice')].find((x) => x.textContent.startsWith('La discussion en direct'));
@@ -277,15 +268,29 @@ test('après le secours, la zone de saisie laisse place à « Nouvelle conversat
     assert.equal(look.border, 'solid');
     assert.ok(Math.abs(look.left - look.line) < 1, `${look.left} / ${look.line}`);
     await page.locator('.typing[aria-label="Message envoyé, l\'agent va démarrer…"]').waitFor();
-    // The slow conversation created: still waiting, read-only, no « Terminer ».
+    // The slow conversation created: still waiting, no « Terminer ».
     assert.equal(slowIssues(writes).length, 1);
     const slow = issues.find((i) => i.title === slowIssues(writes)[0].body.title);
     await page.locator('.conv.current', { hasText: 'L\'agent réfléchit' }).waitFor();
     await page.waitForFunction(() => document.querySelectorAll('.conv').length === 1);
     assert.equal(await page.locator('#chat-close').isVisible(), false);
-    assert.equal(await focused(page), 'chat-continue-new');
+    assert.equal(await page.locator('#chat-form').isVisible(), true);
     slow.labels.push({ name: 'factory:running' });
     await page.locator('.typing[aria-label="L\'agent a démarré, il lit le projet…"]').waitFor({ timeout: 10000 });
+    comments[slow.number] = [reply(slow.number, 'Trois onglets.')];
+    slow.comments = 1;
+    slow.labels = slow.labels.filter((l) => l.name !== 'factory:running');
+    slow.updated_at = new Date().toISOString();
+    await answer(page, 'Trois onglets.');
+    await send(page, 'Et les réglages ?');
+    await page.locator('.thinking-meta', { hasText: 'Message envoyé, l\'agent va démarrer…' }).waitFor();
+    // Its own wait, from zero, without the line about the first message.
+    assert.match(await page.locator('.thinking-meta').textContent(), / 0:0[0-3] · /);
+    assert.equal(await page.locator('#chat-messages .notice', { hasText: FALLBACK }).count(), 0);
+    await page.waitForFunction(() => !document.getElementById('chat-send').disabled);
+    assert.deepEqual(writes.filter((w) => w.path === `/repos/o/r/issues/${slow.number}/comments`).map((w) => w.body.body), ['Et les réglages ?']);
+    assert.equal(slowIssues(writes).length, 1);
+    assert.equal(chatCalls.length, 1);
   });
 });
 
@@ -300,20 +305,6 @@ test('pendant la réponse en direct à mon premier message, un clic sur « Nouve
     assert.match(await page.locator('#chat-items .conv.current').textContent(), /^Quels onglets a le tableau de bord \?L'agent réfléchit$/);
     assert.equal(await page.locator('#chat-title').textContent(), 'Quels onglets a le tableau de bord ?');
     await answer(page, 'Trois onglets.');
-  });
-});
-
-test('sur téléphone, une conversation passée par le chemin lent garde « Terminer » sur la ligne du titre', async () => {
-  const slow = issue(41, 'Une ancienne question', ['factory:question'], { body: 'Une ancienne question', comments: 1, updated_at: ago(DAY) });
-  const comments = { 41: [{ id: 410, body: `${AGENT}\nUne ancienne réponse.`, user: { login: 'o' }, author_association: 'OWNER', created_at: ago(DAY), html_url: 'https://github.com/o/r/issues/41#c1' }] };
-  await withPanel({ chatServer: { answer: 'Une réponse en direct.' }, issues: [slow], comments, viewport: { width: 390, height: 844 } }, async ({ page, url }) => {
-    await page.goto(url);
-    await agent(page);
-    await page.locator('.conv', { hasText: 'Une ancienne question' }).click();
-    await answer(page, 'Une ancienne réponse.');
-    await page.locator('#chat-close').waitFor();
-    const [title, close] = [await page.locator('#chat-title').boundingBox(), await page.locator('#chat-close').boundingBox()];
-    assert.ok(close.y < title.y + title.height && title.y < close.y + close.height, `${JSON.stringify(title)} / ${JSON.stringify(close)}`);
   });
 });
 
