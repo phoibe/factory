@@ -116,10 +116,11 @@ function runChatServerStep(key, { deployFails = false, pythonFails = false, wake
       },
     });
     const file = join(dir, '_site/chat-server.json');
+    const written = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
     return {
       status: r.status,
       output: `${r.stdout}${r.stderr}`,
-      json: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined,
+      get json() { return written === undefined ? undefined : JSON.parse(written); },
       asked: existsSync(asked) ? readFileSync(asked, 'utf8').trim().split('\n') : [],
       calls: existsSync(calls) ? readFileSync(calls, 'utf8') : '',
       stopped: existsSync(`${calls}.stopped`) ? readFileSync(`${calls}.stopped`, 'utf8') : '',

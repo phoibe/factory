@@ -7,3 +7,6 @@
 {"t":"2026-12-27T15:12:25.415Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"final-review","label":"Relecture finale","id":"toolu_01J88UxQggGV2SLvnCxuMTM1"}
 {"t":"2026-12-27T15:12:44.601Z","kind":"test","cmd":"set -o … npm test -- test/chat-key-public.test.mjs test/chat-server.test.mjs > \"….log\" 2>&1; echo exit=… tail -15 \"….log\"","ok":true,"id":"toolu_01NJLhb7FsyCPLBvkoVGocbg"}
 {"t":"2026-12-27T15:13:52.701Z","kind":"test","cmd":"cd /home/user/factory; npm test > ….log 2>&1; echo \"exit $?\"; grep -E … ….log","ok":true,"id":"toolu_0179P93XrxXnq2omZgr1xfbf"}
+{"t":"2026-12-27T15:16:09.534Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'E'\np=…; s=…\ns=… Issue #950: a deploy can succeed while the server never answers (December 2026: every deploy was green while\n// neither Modal app ran any more). Cal","ok":false,"id":"toolu_01DCmzNDKghSwjb6wLieSmcr"}
+{"t":"2026-12-27T15:16:09.584Z","kind":"skill","name":"verification-before-completion","id":"toolu_01C5MXXrjL5fvbRwvZpYyaek"}
+{"t":"2026-12-27T15:16:34.325Z","kind":"test","cmd":"cd /home/user/factory; npm test -- test/chat-key-public.test.mjs 2>&1 | grep -A12 … | grep -iE … | head\npython3 - <<'E'\np=…; s=…\ns=…      json: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')","ok":false,"id":"toolu_01PuSSsoqQK8jRjjaftv8wKA"}
