@@ -1497,6 +1497,7 @@ async function moveConversation(repo, id, to) {
   } finally {
     chat.moving.delete(key);
   }
+  if (!app.token) return false; // signed out meanwhile: nothing more is shown
   if (chat.repo !== repo) return true;
   // Shown at once, even when a refresh is already running: it read the old state, and checks again at once.
   if (slowKey(id)) chat.etags.clear();
@@ -1521,7 +1522,7 @@ async function closeConversation({ id = chat.open, by, said }) {
     if (by === 'owner' && chat.open === id) $('chat').classList.remove('viewing');
     await refreshChat();
   } catch (e) {
-    toast(`Impossible de terminer la conversation. ${errorText(e)}`);
+    if (app.token) toast(`Impossible de terminer la conversation. ${errorText(e)}`);
   }
 }
 
@@ -1536,7 +1537,7 @@ async function reopenConversation(id, repo) {
     toast('Conversation rouverte');
     if (chat.repo === repo) await refreshChat();
   } catch (e) {
-    toast(`Impossible de rouvrir la conversation. ${errorText(e)}`);
+    if (app.token) toast(`Impossible de rouvrir la conversation. ${errorText(e)}`);
   }
 }
 

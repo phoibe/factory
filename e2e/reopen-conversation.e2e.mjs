@@ -172,7 +172,7 @@ test('une ancienne conversation terminée dit seulement ce que l\'on sait', asyn
 
 test('avec la discussion en direct, une conversation du chemin lent se termine, dit pourquoi et se rouvre', async () => {
   const conv = slowConv(), comments = { 7: slowThread() };
-  await withPanel({ chatServer: { answer: 'Voici.' }, issues: [conv], comments }, async ({ page, url, writes }) => {
+  await withPanel({ chatServer: { answer: 'Voici.' }, issues: [conv], comments, writeDelay: 200 }, async ({ page, url, writes }) => {
     const sync = setInterval(() => github(conv, comments[7], writes), 20);
     try {
       await agent(page, url);
@@ -195,7 +195,7 @@ test('avec la discussion en direct, une conversation du chemin lent se termine, 
 
 test('sans la discussion en direct, une demande créée le dit, et la conversation rouverte le reste', async () => {
   const conv = slowConv(), comments = { 7: slowThread(CARD) };
-  await withPanel({ issues: [conv], comments }, async ({ page, url, writes }) => {
+  await withPanel({ issues: [conv], comments, writeDelay: 200 }, async ({ page, url, writes }) => {
     const sync = setInterval(() => github(conv, comments[7], writes), 20);
     try {
       await agent(page, url);
@@ -222,6 +222,19 @@ test('si l\'enregistrement échoue, l\'écran le dit et la conversation garde so
     await said(page, 'Terminée par vous');
     await button(page, 'Rouvrir').waitFor();
     assert.equal(chatBranch.index[0].state, 'closed');
+  });
+});
+
+test('si je me déconnecte pendant que « Terminer » s\'enregistre, la page de connexion ne montre aucun petit message', async () => {
+  const chatServer = { answer: 'Voici.', saveDelay: 1500 };
+  await withStored(live({ state: 'open' }), { chatServer }, async ({ page, chatBranch }) => {
+    await button(page, 'Terminer').click();
+    await page.waitForTimeout(300);
+    await page.getByRole('button', { name: 'Se déconnecter' }).click();
+    await page.locator('#login:not([hidden])').waitFor();
+    await until(page, () => chatBranch.index[0].state === 'closed', 'pas enregistrée');
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('#toast.show').count(), 0);
   });
 });
 
