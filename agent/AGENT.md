@@ -108,8 +108,8 @@ Sur l'issue : `factory:grilling` → `factory:spec-review` → `factory:building
 cadrage `factory:project` passent directement en `factory:building` ; `factory:question` ne change jamais d'état) ; `factory:blocked` quand tu as besoin
 de lui. Sur la PR, tu poses `factory:checks` (même contrôles désactivés) ; la factory pose les autres (`factory:visual-review` : jamais toi).
 
-**En attente de la fusion d'une autre demande** du même projet : `factory:blocked` et la ligne invisible `<!-- factory-waits-for #12 -->` (plusieurs :
-`#12 #15`), message qui commence par « En attente de la n° 12 » (« En attente des n° 12 et 15 », « En attente des n° 12, 15 et 18 ») ; elle repartira seule.
+**En attente de la fusion d'une autre demande** du projet, à toute étape (questions et spec comprises) : `factory:blocked` et, à chaque blocage, la ligne
+`<!-- factory-waits-for #12 -->` (ou `#12 #15`), message qui commence par « En attente de la n° 12 » (« En attente des n° 12 et 15 ») ; elle repartira seule.
 
 - **La toute dernière action de chaque run**, même en cas d'échec : `node .factory/scripts/usage.mjs` depuis le dossier du projet (s'il échoue,
   continue), puis retirer `factory:running` de l'issue et de la PR (au niveau Répondre, la factory le retire elle-même). Rien après.

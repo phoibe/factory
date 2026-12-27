@@ -553,8 +553,8 @@ export function launchesPart(ctx) {
     if (free > 0 && !failed) await autoPick(free, freed);
   }
 
-  // With the autoPick setting on, free slots and an empty queue: starts existing issues, urgent first,
-  // then bugs, then the rest, oldest first. Ideas the agent proposed are left for the owner to sort. An issue is picked only once (`auto-picked` stays on it). Never touches issues that wait for the owner or are held back.
+  // With the autoPick setting on, free slots and an empty queue: starts existing issues, those a blocked card waits for first (issue #941), then urgent
+  // ones, then bugs, then the rest, oldest first. Ideas the agent proposed are left for the owner to sort. An issue is picked only once (`auto-picked` stays on it). Never touches issues that wait for the owner or are held back.
   // Only the requests of trusted authors are picked (issue #564): the owner, people with write access, the factory's bots.
   // On a public project a stranger's issue, labelled by the form, waits for the owner.
   async function autoPick(free, freed = null) {
@@ -562,8 +562,8 @@ export function launchesPart(ctx) {
     const SKIP = [L.close, ...CLOSE_REASONS, L.noPick, L.question, L.project, L.audit, L.uiPolish, L.stack, L.hunt, L.release, L.autoPicked, L.grilling, L.specReview, L.queued,
       L.building, L.blocked, L.running, L.pending];
     const open = async (label) => ((await gh.listIssues({ labels: label, sort: 'created', direction: 'asc' })) || []).filter((i) => !i.pull_request);
-    // Picked features still waiting for the owner's answers (questions or spec): at most `maxQuestions` of them.
-    const waitingList = (await open(L.autoPicked)).filter((i) => i.number !== freed && [L.grilling, L.specReview].some((l) => names(i.labels).includes(l)));
+    // Picked features still waiting for the owner's answers (questions or spec): at most `maxQuestions` of them. A blocked one gave up its place (issue #941).
+    const waitingList = (await open(L.autoPicked)).filter((i) => i.number !== freed && (woken.has(i.number) || !names(i.labels).includes(L.blocked)) && [L.grilling, L.specReview].some((l) => names(i.labels).includes(l)));
     // A picked card that waits for the owner still holds its place.
     free -= waitingList.length;
     if (free <= 0) return;
@@ -579,7 +579,8 @@ export function launchesPart(ctx) {
       .filter((i) => !isIdea(i))
       .filter((i) => trustedAuthor(i, String(repo || '').split('/')[0]))
       .filter((i) => i.number !== freed && !withPr.has(i.number));
-    const rank = (i) => (names(i.labels).includes(L.urgent) ? 0 : 2) + (names(i.labels).includes(L.bug) ? 0 : 1);
+    const awaited = new Set((await Promise.all((await open(L.blocked)).map(cardComments))).flatMap((comments) => waitedFor(comments)));
+    const rank = (i) => (awaited.has(i.number) ? -4 : 0) + (names(i.labels).includes(L.urgent) ? 0 : 2) + (names(i.labels).includes(L.bug) ? 0 : 1);
     candidates.sort((a, b) => rank(a) - rank(b) || Date.parse(a.created_at) - Date.parse(b.created_at) || a.number - b.number);
     let featureRoom = (config.maxQuestions ?? 2) - waitingList.length;
     for (const issue of candidates) {

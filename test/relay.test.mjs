@@ -2942,6 +2942,56 @@ test('waits: the merge of the awaited request resumes the blocked card with a me
   assert.ok(msg[2].includes('#12 est fusionnée : je reprends.'));
 });
 
+// Issue #941: picked cards blocked at the questions or the spec kept their place, so the request they wait for never started.
+async function runWaits(issues, comments, cfg = {}) {
+  const state = { issues, prs: [], comments };
+  const gh = fakeGh(state);
+  const sent = [];
+  const relay = createRelay({ gh, repo: 'phoibe/app', config: { ...pickConfig, maxQuestions: 2, ...cfg }, env, fetchImpl: fetchOk(sent), log: quiet });
+  return { state, gh, relay, started: () => sent.map((s) => payloadOf(s.init.body)) };
+}
+
+test('waits: two picked cards blocked at the spec free their places, and the request they wait for is picked', async () => {
+  const { relay, started } = await runWaits([fi(9, L.feature, L.autoPicked, L.specReview, L.blocked), fi(10, L.feature, L.autoPicked, L.specReview, L.blocked), fi(11, L.feature)],
+    { 9: [waitsComment([11])], 10: [waitsComment([11])] });
+  await relay.dequeue();
+  assert.deepEqual(started().map((p) => [p.issue, p.stage]), [[11, 'grilling']]);
+});
+
+test('autoPick: a card blocked during the questions counts neither as a place nor in maxQuestions, one waiting for an answer still does', async () => {
+  const one = await runWaits([fi(1, L.feature, L.autoPicked, L.grilling, L.blocked), fi(2, L.feature)], {}, { maxParallel: 1, maxQuestions: 1 });
+  await one.relay.dequeue();
+  assert.deepEqual(one.started().map((p) => p.issue), [2]);
+  const two = await runWaits([fi(1, L.feature, L.autoPicked, L.grilling, L.blocked), fi(2, L.feature, L.autoPicked, L.specReview), fi(3, L.feature)], {}, { maxParallel: 3, maxQuestions: 1 });
+  await two.relay.dequeue();
+  assert.deepEqual(two.started(), []);
+});
+
+test('autoPick: a request a blocked card waits for goes before an urgent bug', async () => {
+  const { relay, started } = await runWaits([fi(1, L.bug, L.urgent), fi(2, L.feature), fi(3, L.feature), blockedWaiting(5)], { 5: [waitsComment([3])] }, { maxParallel: 1 });
+  await relay.dequeue();
+  assert.deepEqual(started().map((p) => p.issue), [3]);
+});
+
+test('autoPick: an awaited request that may not be picked (never pick, idea to sort, stranger) stays where it is', async () => {
+  const idea = { ...fi(3, L.feature), body: `${AGENT_MARKER}\nune idée` };
+  const { relay, started } = await runWaits([fi(1, L.bug), fi(2, L.feature, L.noPick), idea, by(fi(4, L.feature), 'stranger', 'NONE'), blockedWaiting(5)], { 5: [waitsComment([2, 3, 4])] }, { maxParallel: 5 });
+  await relay.dequeue();
+  assert.deepEqual(started().map((p) => p.issue), [1]);
+});
+
+test('waits: a card blocked at the spec resumes by itself once the awaited request is merged, and counts again', async () => {
+  const { state, gh, relay, started } = await runWaits([fi(9, L.feature, L.autoPicked, L.specReview, L.blocked), { number: 12, labels: [L.feature], open: false, state_reason: 'completed' }, fi(13, L.feature)],
+    { 9: [waitsComment([12])] }, { maxParallel: 1 });
+  state.prs.push(mergedPr12);
+  // GitHub's list lags: it still shows the resumed card blocked.
+  const list = gh.listIssues;
+  gh.listIssues = async (q) => (await list(q)).map((i) => (i.number === 9 ? { ...i, labels: [L.feature, L.autoPicked, L.specReview, L.blocked].map((name) => ({ name })) } : i));
+  await relay.dequeue();
+  assert.deepEqual(started().map((p) => [p.issue, p.stage]), [[9, 'resume']]);
+  assert.ok(!state.issues[0].labels.includes(L.blocked));
+});
+
 test('waits: a card waiting for two requests stays blocked until the second is merged', async () => {
   const state = { issues: [blockedWaiting(5), { number: 12, labels: [], open: false, state_reason: 'completed' }, { number: 15, labels: [L.feature, L.building] }], prs: [mergedPr12], comments: { 5: [waitsComment([12, 15])] } };
   const gh = fakeGh(state);
