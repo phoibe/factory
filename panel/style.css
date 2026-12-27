@@ -385,10 +385,6 @@ html { touch-action: manipulation; }
 .notice { align-self: center; max-width: 520px; text-align: center; font-size: .8125rem; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 /* The fallback's line sits in the agent's column, above its waiting line (issue #642). */
 .notice.fallback { align-self: flex-start; text-align: left; }
-/* A read-only conversation (issue #642): in the composer's place, one short sentence and a full-width button. */
-.composer.continue { flex-direction: column; align-items: stretch; gap: 8px; }
-.composer.continue p { margin: 0; font-size: .8125rem; color: var(--muted); }
-.composer.continue button { width: 100%; }
 /* Issue #395: without the read-only token, the « Agent » tab shows only this card. */
 #chat.needs-token:not([hidden]) { display: block; height: auto; background: none; border: 0; box-shadow: none; overflow: visible; }
 #chat.needs-token > .chat-list, #chat.needs-token > .chat-thread { display: none; }
@@ -476,8 +472,6 @@ body.chat-fullscreen :is(#chat-key-card, #chat-key-saved) { display: none; }
   .chat-tools { flex-basis: 100%; flex-wrap: nowrap; overflow-wrap: normal; }
   .chat-tools .small-btn { flex: none; padding: 4px 8px; line-height: 1.2; }
   .chat-tools #chat-feature { flex: 0 1 auto; min-width: 0; }
-  /* « Terminer » alone (a read-only conversation): it stays on the title line. */
-  .chat-tools:has(#chat-feature[hidden]):has(#chat-bug[hidden]) { flex-basis: auto; }
   .messages { padding: 16px 12px; }
   .composer { padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
   /* The new-version strip (issue #572) stays above an open conversation: it leaves the bar for the top of the screen,

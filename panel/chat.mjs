@@ -347,7 +347,6 @@ export const SLOW_STEP = { sent: "Message envoyé, l'agent va démarrer…", sta
 export const slowStep = (issue) => (names(issue?.labels).includes('factory:running') ? SLOW_STEP.started : SLOW_STEP.sent);
 
 export const FALLBACK_SAID = 'La discussion en direct ne répond pas : réponse plus lente, environ 1 à 2 min';
-export const CONTINUE_SAID = 'Pour continuer, démarrez une nouvelle conversation.';
 export const publicNotice = (repo) => (repo?.private === true ? null : 'Projet public : ces conversations et les images envoyées sont visibles par tout le monde.'); // issue #870: they live on the project's branches
 // A cold start takes seconds: past this without any answer, the chat server is down.
 export const LIVE_WAKE_MS = 45_000;
@@ -401,7 +400,7 @@ export const chatList = (index, issues) => sortChats([
 ]);
 
 // The conversation the Agent tab opens on (issue #477): the most recent one still open, else a new one. With the
-// live chat, never a slow one: it cannot be continued.
+// live chat, never a slow one: a new one answers in seconds.
 export function defaultConversation(list, live) {
   const c = (list || []).find((x) => x.state === 'open' && !(live && typeof x.key === 'number'));
   return c ? c.key : 'new';

@@ -585,7 +585,7 @@ La façon normale de discuter avec l'agent dans l'onglet « Agent » : la répon
 _À éviter_ : mode serveur, réponse instantanée, chat rapide
 
 **Chemin lent** :
-Le secours de la discussion quand la discussion en direct ne répond pas : chaque message lance un agent à neuf, qui répond en une à deux minutes environ. Une conversation passée par là reste lisible, mais se poursuit dans une nouvelle conversation.
+Le secours de la discussion quand la discussion en direct ne répond pas : chaque message lance un agent à neuf, qui répond en une à deux minutes environ. Une conversation passée par là se poursuit au même endroit, toujours par ce chemin ; une nouvelle conversation repart en direct.
 _À éviter_ : mode de secours, réponse par l'agent, mode routine
 
 **Conversation terminée** :

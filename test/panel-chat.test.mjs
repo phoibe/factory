@@ -221,7 +221,7 @@ test('defaultConversation: the most recent live open conversation, else a new on
     [{ id: 'a', title: 'Live', state: 'open', updated: '2026-11-04T12:00:00Z' }],
     [{ number: 5, state: 'open', updated_at: '2026-11-20T09:00:00Z' }, { number: 3, state: 'closed', updated_at: '2026-11-25T09:00:00Z' }],
   );
-  // A slow conversation cannot be continued while the live chat exists: never the default.
+  // With the live chat, a new conversation answers in seconds: a slow one is never the default.
   assert.equal(defaultConversation(list, true), 'a');
   assert.equal(defaultConversation(list, false), 5);
   assert.equal(defaultConversation(chatList(null, [{ number: 5, state: 'open', updated_at: '2026-11-20T09:00:00Z' }]), true), 'new');
@@ -289,11 +289,6 @@ test('chatMessages hides the fallback context', async () => {
   const body = `Ma question${contextBlock([{ who: 'me', text: 'Avant' }, { who: 'agent', text: 'Réponse' }])}`;
   const msgs = chatMessages({ body, created_at: 't' }, []);
   assert.equal(msgs[0].text, 'Ma question');
-});
-
-test('CONTINUE_SAID only says what to do', async () => {
-  const { CONTINUE_SAID } = await import('../panel/chat.mjs');
-  assert.equal(CONTINUE_SAID, 'Pour continuer, démarrez une nouvelle conversation.');
 });
 
 test('contextMessages gives back the earlier exchange a fallback carries, for the screen', async () => {
