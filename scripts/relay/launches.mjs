@@ -562,9 +562,8 @@ export function launchesPart(ctx) {
     const SKIP = [L.close, ...CLOSE_REASONS, L.noPick, L.question, L.project, L.audit, L.uiPolish, L.stack, L.hunt, L.release, L.autoPicked, L.grilling, L.specReview, L.queued,
       L.building, L.blocked, L.running, L.pending];
     const open = async (label) => ((await gh.listIssues({ labels: label, sort: 'created', direction: 'asc' })) || []).filter((i) => !i.pull_request);
-    // Picked features still waiting for the owner's answers (questions or spec): at most `maxQuestions` of them. A blocked one gave up its place (issue #941).
+    // Picked features still waiting for the owner's answers (questions or spec): at most `maxQuestions` of them. Each holds its place; a blocked one gave it up (issue #941).
     const waitingList = (await open(L.autoPicked)).filter((i) => i.number !== freed && (woken.has(i.number) || !names(i.labels).includes(L.blocked)) && [L.grilling, L.specReview].some((l) => names(i.labels).includes(l)));
-    // A picked card that waits for the owner still holds its place.
     free -= waitingList.length;
     if (free <= 0) return;
     // A card that already has an open PR is not new work; neither is the one whose build just ended.
