@@ -8,8 +8,8 @@ L'issue ou la PR était `factory:blocked` et le propriétaire a répondu ; la fa
 
 1. Relis ton message de blocage et sa réponse.
 2. La réponse débloque : reprends l'étape interrompue (souvent `build.md` ou `bugfix.md`, depuis la branche existante).
-3. Sinon, reformule ta question plus simplement et remets `factory:blocked` (sur l'issue, ou sur la PR si le blocage y est), avec à
-   la fin ce qu'il doit faire. **Portée non prouvée** : suis « Portée non prouvée » de `.factory/stages/sensitive.md`.
+3. Sinon, reformule ta question et remets `factory:blocked` (là où était le blocage), avec ce qu'il doit faire, et `<!-- factory-waits-for #12 -->` si
+   tu attends encore une demande. **Portée non prouvée** : suis « Portée non prouvée » de `.factory/stages/sensitive.md`.
 Blocage venu des contrôles (PR restée rouge) : reprends comme dans `fix-checks.md`, puis remets `factory:checks`. Blocage d'une PR
 en recette levé (un réglage chez l'hébergeur) : remets `factory:checks` ; seul son « ok » en recette met en ligne.
 

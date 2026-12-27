@@ -37,6 +37,7 @@ jobs:
         continue-on-error: true
         run: pip install -q --require-hashes --no-deps -r server/chat/requirements-deploy.txt
       - name: Chat server
+        id: chat
         # A Modal outage must not block the panel itself: the chat then falls back to the agent's routine.
         if: steps.chat-tools.outcome == 'success'
         continue-on-error: true
@@ -96,21 +97,15 @@ jobs:
             failed "L'adresse du serveur de discussion ne contient pas sa clé : elle n'est pas publiée."
           fi
           printf '{ "template": "%s" }\n' "$template" > "$json"
+          node health.mjs "$json"
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
-      # Issue #642: the panel must recognise the address it builds from the template, or the chat silently takes the
-      # slow path. After the deploy, so the panel is still published, but the run turns red. The template is not printed.
-      - name: Chat server address
+      # Issues #642 and #950: without its server the chat silently takes the slow path. The panel is published all the
+      # same, then the run turns red; the reason is in « Chat server » or its tools.
+      - name: Chat server answers
+        if: steps.chat-tools.outcome == 'failure' || steps.chat.outcome == 'failure'
         run: |
-          [ -f _site/chat-server.json ] || exit 0
-          node --input-type=module -e "
-            import { readFileSync } from 'node:fs';
-            import { chatServerAddress } from './panel/lib.mjs';
-            const { template } = JSON.parse(readFileSync('_site/chat-server.json', 'utf8'));
-            if (template !== null && !chatServerAddress(template, '0'.repeat(32))) {
-              console.log('::error::Le tableau de bord ne reconnaît pas le modèle d\'adresse du serveur de discussion publié.');
-              process.exit(1);
-            }
-          "
+          echo "::error::La discussion en direct ne marche pas : la raison est plus haut, dans l'étape « Chat server » ou l'installation de ses outils."
+          exit 1

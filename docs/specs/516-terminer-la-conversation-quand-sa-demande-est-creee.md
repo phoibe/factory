@@ -1,6 +1,8 @@
 # 516 · Terminer la conversation quand sa demande est créée
 
 > Demande [#516](https://github.com/phoibe/factory/issues/516) · 2026-11-20
+>
+> Modifiée par la demande n° [#944](https://github.com/phoibe/factory/issues/944)
 
 **En une phrase** : une conversation avec l'agent se range toute seule dans « Terminées » dès que vous créez une demande à partir de l'une de ses cartes, même si d'autres cartes attendent encore (règle mise à jour par [#655](https://github.com/phoibe/factory/issues/655)).
 

@@ -347,7 +347,6 @@ export const SLOW_STEP = { sent: "Message envoyé, l'agent va démarrer…", sta
 export const slowStep = (issue) => (names(issue?.labels).includes('factory:running') ? SLOW_STEP.started : SLOW_STEP.sent);
 
 export const FALLBACK_SAID = 'La discussion en direct ne répond pas : réponse plus lente, environ 1 à 2 min';
-export const CONTINUE_SAID = 'Pour continuer, démarrez une nouvelle conversation.';
 export const publicNotice = (repo) => (repo?.private === true ? null : 'Projet public : ces conversations et les images envoyées sont visibles par tout le monde.'); // issue #870: they live on the project's branches
 // A cold start takes seconds: past this without any answer, the chat server is down.
 export const LIVE_WAKE_MS = 45_000;
@@ -401,7 +400,7 @@ export const chatList = (index, issues) => sortChats([
 ]);
 
 // The conversation the Agent tab opens on (issue #477): the most recent one still open, else a new one. With the
-// live chat, never a slow one: it cannot be continued.
+// live chat, never a slow one: a new one answers in seconds.
 export function defaultConversation(list, live) {
   const c = (list || []).find((x) => x.state === 'open' && !(live && typeof x.key === 'number'));
   return c ? c.key : 'new';
@@ -502,6 +501,19 @@ export function proposalsFrom(text) {
 // Only a comment that is nothing but a decision counts: an answer of the agent can never mark its own card decided.
 const DECISION = /^<!-- factory-agent -->\n<!-- factory-proposal: ([\w-]+) (created|ignored)(?: (\S+))? -->$/;
 export const decisionComment = (id, state, url) => `${AGENT_MARKER}\n<!-- factory-proposal: ${id} ${state}${url ? ` ${url}` : ''} -->`;
+// Issue #944: « Terminer » on a slow conversation leaves a hidden note first. Why it ended is the last cause noted by its
+// end: that note, or a request created. Null when unknown (ended before the reason was kept, or on GitHub).
+export const endedComment = () => `${AGENT_MARKER}\n<!-- factory-ended: owner -->`;
+export function endedBy(issue, comments) {
+  const end = Date.parse(issue.closed_at || '') || Infinity;
+  const causes = comments.filter((c) => !fromStranger(c)).map((c) => {
+    const body = String(c.body || '').replace(/\r\n/g, '\n').trim();
+    return { by: body === endedComment() ? 'owner' : DECISION.exec(body)?.[2], at: Date.parse(c.created_at) };
+  }).filter((c) => c.by === 'owner' || c.by === 'created');
+  return (causes.findLast((c) => c.at <= end) || causes.find((c) => c.by === 'created'))?.by || null;
+}
+// `cards`: a conversation ended before the reason was kept says it only when one of its cards became a request.
+export const endedSaid = (by, cards) => ({ owner: 'Terminée par vous', created: 'Terminée\u00a0: demande créée' }[by || (finishesConversation(cards) && 'created')] || 'Conversation terminée');
 function decisionsFrom(comments) {
   const out = new Map();
   for (const c of comments) {
@@ -514,6 +526,7 @@ function decisionsFrom(comments) {
 // A request created on GitHub whose choice is not recorded in the conversation yet (the record failed): kept on this
 // device, card key (`conversation:card`) → its link, so a reload shows it « Créée » and never creates it twice.
 // A record that can never pass (gone, locked) is kept, not dropped: still « Créée », no longer pending (review #556).
+// One whose conversation was reopened is still recorded, but no longer ends it (`reopened`, issue #944).
 // `store`: { get, set, del } over localStorage (review #556).
 export function createdMarks(store, repo) {
   const key = `factory.chat.created.${repo}`;
@@ -521,19 +534,20 @@ export function createdMarks(store, repo) {
     try {
       const saved = JSON.parse(store.get(key) || '[]');
       return new Map((Array.isArray(saved) ? saved : [])
-        .filter((e) => Array.isArray(e) && typeof e[0] === 'string' && (e.length === 2 || (e.length === 3 && e[2] === 'kept')))
-        .map(([k, url, kept]) => [k, { url, kept: !!kept }]));
+        .filter((e) => Array.isArray(e) && typeof e[0] === 'string' && (e.length === 2 || (e.length === 3 && ['kept', 'reopened'].includes(e[2]))))
+        .map(([k, url, note]) => [k, { url, note }]));
     } catch { return new Map(); }
   };
   const save = (marks) => (marks.size
-    ? store.set(key, JSON.stringify([...marks].map(([k, { url, kept }]) => (kept ? [k, url, 'kept'] : [k, url]))))
+    ? store.set(key, JSON.stringify([...marks].map(([k, { url, note }]) => (note ? [k, url, note] : [k, url]))))
     : store.del(key));
-  const shown = ([k, { url }]) => [k, { state: 'created', url: safeGithubUrl(url) || null }];
+  const shown = ([k, { url, note }]) => [k, { state: 'created', url: safeGithubUrl(url) || null, ...(note === 'reopened' ? { reopened: true } : {}) }];
   return {
     entries: () => [...read()].map(shown),
-    pending: () => [...read()].filter(([, m]) => !m.kept).map(shown),
-    set: (k, url) => { const marks = read(); marks.set(k, { url, kept: false }); save(marks); },
-    keep: (k) => { const marks = read(); const m = marks.get(k); if (m && !m.kept) { m.kept = true; save(marks); } },
+    pending: () => [...read()].filter(([, m]) => m.note !== 'kept').map(shown),
+    set: (k, url) => { const marks = read(); marks.set(k, { url }); save(marks); },
+    keep: (k) => { const marks = read(); const m = marks.get(k); if (m && m.note !== 'kept') { m.note = 'kept'; save(marks); } },
+    reopened: (id) => { const marks = read(); for (const [k, m] of marks) if (k.startsWith(`${id}:`)) m.note ||= 'reopened'; save(marks); },
     delete: (k) => { const marks = read(); if (marks.delete(k)) save(marks); },
   };
 }

@@ -41,7 +41,7 @@
 ## Services nécessaires
 - **GitHub** — garde le code, les demandes et les données, fait tourner le moteur et publie le panneau. Gratuit, compte nécessaire. Le dépôt factory est public : GitHub Actions y est illimité, et GitHub Pages accepte un site de 1 Go et environ 100 Go de trafic par mois.
 - **Claude (abonnement)** — fait travailler l'agent et répond dans la discussion. Payant, compte nécessaire. Le nombre de lancements de l'agent par jour dépend de votre abonnement. Il donne aussi les pourcentages des deux jauges du haut : une toute petite question lui est posée depuis une machine GitHub, au plus une fois toutes les 10 minutes et seulement quand un tableau de bord est ouvert.
-- **Modal** — héberge le serveur de discussion en direct et le réveil régulier (quelques secondes de machine toutes les 5 minutes). Gratuit, compte nécessaire. Gratuit jusqu'à 30 $ d'usage par mois.
+- **Modal** — héberge le serveur de discussion en direct et le réveil régulier (quelques secondes de machine toutes les 5 minutes). Gratuit, compte nécessaire. Gratuit jusqu'à 30 $ d'usage par mois. Une mise en ligne peut y réussir alors que plus rien n'y tourne (vu fin décembre 2026) : « Panneau » appelle donc vraiment le serveur, et devient rouge s'il ne répond pas.
 - **ntfy** — envoie les alertes sur votre téléphone. Gratuit, sans compte. Le service public limite le nombre de messages par jour (limite à vérifier), très au-dessus de l'usage de la factory.
 
 ## Mise en production

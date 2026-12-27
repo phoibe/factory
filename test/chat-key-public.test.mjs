@@ -48,8 +48,9 @@ function stub(dir, name, script) {
 // stdout and on stderr (as a Modal error or a Python traceback would), so any output that reaches the log shows up.
 // `wakeToken`: the #754 wake-up's key (FACTORY_WAKE_TOKEN); `wakeFails`: its deploy fails. Like Modal 1.6.3 without a
 // terminal, `app stop` without --yes/-y asks for confirmation, aborts (exit 1) and stops nothing; `stopFails`: even
-// a confirmed stop fails.
-function runChatServerStep(key, { deployFails = false, pythonFails = false, wakeToken = '', wakeFails = false, stopFails = false } = {}) {
+// a confirmed stop fails. `health`: what the server answers to each call of the final check (issue #950), the last one
+// again after that: 'ok', an HTTP status with the host's own page, or 'network'. `published`: the address Modal gives.
+function runChatServerStep(key, { deployFails = false, pythonFails = false, wakeToken = '', wakeFails = false, stopFails = false, health = ['ok'], published = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'chat-key-'));
   try {
     const bin = join(dir, 'bin');
@@ -58,7 +59,23 @@ function runChatServerStep(key, { deployFails = false, pythonFails = false, wake
     // Sources only: a Python cache left by a local run is no part of the step (issue #914).
     cpSync(join(ROOT, 'server/chat'), join(dir, 'server/chat'), { recursive: true, filter: (src) => basename(src) !== '__pycache__' });
     const calls = join(dir, 'calls.txt');
-    const url = 'https://ws--chat-$FACTORY_CHAT_KEY.us-east.modal.run';
+    const url = published || 'https://ws--chat-$FACTORY_CHAT_KEY.us-east.modal.run';
+    symlinkSync(join(ROOT, 'panel'), join(dir, 'panel'));
+    // The network of the real check: every call is noted, waits between two tries are skipped.
+    const asked = join(dir, 'asked.txt');
+    writeFileSync(join(dir, 'net.mjs'), `
+      import { appendFileSync } from 'node:fs';
+      const health = ${JSON.stringify(health)};
+      let n = 0;
+      globalThis.fetch = async (address) => {
+        appendFileSync(${JSON.stringify(asked)}, address + '\\n');
+        const now = health[Math.min(n++, health.length - 1)];
+        if (now === 'network') throw new TypeError('fetch failed: ' + address);
+        return now === 'ok' ? Response.json({ ok: true }) : new Response('page of ' + address, { status: now });
+      };
+      const later = globalThis.setTimeout;
+      globalThis.setTimeout = (fn, ms, ...args) => later(fn, 0, ...args);
+    `);
     stub(bin, 'pip', 'exit 0');
     stub(bin, 'modal', [
       `echo "$*" >> '${calls}'`,
@@ -87,6 +104,7 @@ function runChatServerStep(key, { deployFails = false, pythonFails = false, wake
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         HOME: dir,
+        NODE_OPTIONS: `--import=${join(dir, 'net.mjs')}`,
         MODAL_TOKEN_ID: 'ak-test',
         MODAL_TOKEN_SECRET: 'as-test',
         CLAUDE_CODE_OAUTH_TOKEN: 'sk-test',
@@ -98,10 +116,12 @@ function runChatServerStep(key, { deployFails = false, pythonFails = false, wake
       },
     });
     const file = join(dir, '_site/chat-server.json');
+    const written = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
     return {
       status: r.status,
       output: `${r.stdout}${r.stderr}`,
-      json: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined,
+      get json() { return written === undefined ? undefined : JSON.parse(written); },
+      asked: existsSync(asked) ? readFileSync(asked, 'utf8').trim().split('\n') : [],
       calls: existsSync(calls) ? readFileSync(calls, 'utf8') : '',
       stopped: existsSync(`${calls}.stopped`) ? readFileSync(`${calls}.stopped`, 'utf8') : '',
     };
@@ -192,28 +212,52 @@ test('a failed wake-up deploy neither shows the address nor stops the chat serve
   assert.deepEqual(r.json, { template: 'https://ws--chat-{key}.us-east.modal.run' });
 });
 
-function runAddressCheck(json) {
-  const dir = mkdtempSync(join(tmpdir(), 'chat-check-'));
-  try {
-    mkdirSync(join(dir, '_site'));
-    symlinkSync(join(ROOT, 'panel'), join(dir, 'panel'));
-    if (json !== undefined) writeFileSync(join(dir, '_site/chat-server.json'), JSON.stringify(json));
-    const script = join(dir, 'step.sh');
-    writeFileSync(script, runBlock(read(PAGES), 'Chat server address'));
-    const r = spawnSync('bash', ['-e', script], { cwd: dir, encoding: 'utf8' });
-    return { status: r.status, output: `${r.stdout}${r.stderr}` };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+// Issue #950: the deploy succeeded while the server no longer answered (the Modal account runs nothing any more), and
+// the check at the end only looked at the shape of the address. It is now really called, as the panel calls it.
+test('the deployed chat server is really called, at the address the panel builds', () => {
+  const r = runChatServerStep(KEY);
+  assert.equal(r.status, 0, r.output);
+  assert.deepEqual(r.asked, [`https://ws--chat-${KEY}.us-east.modal.run/health`]);
+});
 
-test('the address check never prints the template', () => {
-  const bad = runAddressCheck({ template: 'https://evil.example/{key}' });
-  assert.notEqual(bad.status, 0, 'a template the panel refuses passes the check');
-  assert.ok(!bad.output.includes('evil.example'), 'the template is in the log');
-  assert.equal(runAddressCheck({ template: 'https://ws--chat-{key}.us-east.modal.run' }).status, 0);
-  assert.equal(runAddressCheck({ template: null }).status, 0);
-  assert.equal(runAddressCheck(undefined).status, 0);
+test('a server that does not answer after a successful deploy fails the step, without its address', () => {
+  // 200 with the host's own page is not our server either.
+  for (const down of [429, 404, 500, 200, 'network']) {
+    const r = runChatServerStep(KEY, { health: [down] });
+    assert.notEqual(r.status, 0, `${down}: the step must fail`);
+    assert.match(r.output, /::error::/);
+    if (typeof down === 'number') assert.ok(r.output.includes(String(down)), `${down}: the status is not said`);
+    assert.ok(!r.output.includes(KEY), `${down}: the key is in the log`);
+    assert.ok(!r.output.includes('modal.run'), `${down}: the address is in the log`);
+    // Still published and not stopped: the live chat comes back by itself with the server.
+    assert.deepEqual(r.json, { template: 'https://ws--chat-{key}.us-east.modal.run' });
+    assert.equal(r.stopped.includes('factory-chat'), false, `${down}: the server is stopped`);
+  }
+});
+
+test('a server that answers at the second try passes', () => {
+  const r = runChatServerStep(KEY, { health: [503, 'ok'] });
+  assert.equal(r.status, 0, r.output);
+  assert.equal(r.asked.length, 2);
+});
+
+test('an address the panel refuses fails the step, and is neither called nor printed', () => {
+  const r = runChatServerStep(KEY, { published: 'https://evil.example/$FACTORY_CHAT_KEY' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /::error::/);
+  assert.deepEqual(r.asked, []);
+  assert.ok(!r.output.includes('evil.example'), 'the template is in the log');
+});
+
+test('an unreadable template fails the step without being printed', () => {
+  const r = runChatServerStep(KEY, { published: 'https://ws--chat-$FACTORY_CHAT_KEY.us-east.modal.run\nmore' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /::error::/);
+  assert.ok(!r.output.includes('modal.run'), 'the template is in the log');
+});
+
+test('without a key nothing is called', () => {
+  assert.deepEqual(runChatServerStep('').asked, []);
 });
 
 test('the key reaches only the chat server step, as a secret', () => {

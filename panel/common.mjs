@@ -63,13 +63,17 @@ export function loadScript(src) {
 // A screen may move the toast out of the way of what it shows (the Agent tab's composer, issue #580).
 const toastPlacers = [];
 export function onToast(fn) { toastPlacers.push(fn); }
-export function toast(msg) {
+// `action` ({ label, run }): a button in the toast (« Annuler », issue #944), which stays longer and never goes while the
+// keyboard is on it.
+export function toast(msg, action = null) {
   const t = $('toast');
   t.textContent = msg;
+  if (action) t.append(el('button', { type: 'button', onclick: () => { t.classList.remove('show'); action.run(); } }, action.label));
   for (const place of toastPlacers) place();
   t.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('show'), Math.max(4000, msg.length * 80));
+  const hide = () => { if (t.classList.contains('show') && t.contains(document.activeElement)) toast.t = setTimeout(hide, 1000); else t.classList.remove('show'); };
+  toast.t = setTimeout(hide, Math.max(action ? 8000 : 4000, msg.length * 80));
 }
 
 // ---- Copy button (issue #460; the settings use it too since issue #734) --------------------------------------------

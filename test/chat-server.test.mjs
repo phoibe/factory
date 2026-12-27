@@ -45,18 +45,20 @@ test('the chat server probes the same writes as the panel', async () => {
   assert.deepEqual(pythonProbes(source), WRITE_PROBES);
 });
 
-// Issue #642: Modal added its region to the address and the panel silently refused it for three weeks.
-// Issue #737: only the template is published; the check builds an address from it as the panel does.
-test('the Pages deploy fails when the panel refuses the published chat server address', async () => {
+// Issues #642 and #950: a chat server the panel cannot reach went unnoticed for weeks. « Chat server » checks it
+// (test/chat-key-public.test.mjs) but may not block the panel: the run turns red after the panel is published.
+test('the Pages run turns red, once the panel is published, when the chat server step failed', async () => {
   const { readFile } = await import('node:fs/promises');
   const yml = await readFile(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  const at = yml.indexOf('chatServerAddress(');
-  assert.ok(at > 0, 'no check of the published address');
-  assert.ok(yml.includes('_site/chat-server.json'));
-  assert.ok(at > yml.indexOf('actions/deploy-pages'), 'the check runs after the deploy');
-  const step = yml.slice(yml.lastIndexOf('- name:', at), at);
-  assert.ok(!/continue-on-error/.test(yml.slice(yml.lastIndexOf('- name:', at))), 'the check may not be ignored');
-  assert.match(step, /- name:/);
+  const steps = yml.split(/\n(?= {6}- )/).slice(1);
+  const chat = steps.findIndex((s) => /- name: Chat server\n/.test(s));
+  assert.match(steps[chat], /^ {8}id: chat$/m);
+  assert.match(steps[chat], /^ {8}continue-on-error: true$/m);
+  const verdict = steps.findIndex((s) => /^ {8}if: .*steps\.chat\.outcome == 'failure'/m.test(s));
+  assert.ok(verdict > steps.findIndex((s) => s.includes('actions/deploy-pages')), 'the verdict comes after the deploy');
+  assert.match(steps[verdict], /^ {8}if: .*steps\.chat-tools\.outcome == 'failure'/m); // no tools: no server either
+  assert.match(steps[verdict], /exit 1/);
+  assert.doesNotMatch(steps[verdict], /continue-on-error|secrets\./);
 });
 
 // Issue #642: every step the server sends is one the panel shows; any other word would leave the line on its last step.
