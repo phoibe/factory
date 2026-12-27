@@ -1,0 +1,11 @@
+{"t":"2026-12-27T11:08:22.308Z","kind":"run","stage":"build","issue":944,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-27T11:10:38.325Z","kind":"design","scope":"retouche","id":"toolu_01PCy1t5t3Cgk286yCQhXNH5"}
+{"t":"2026-12-27T11:10:38.360Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"plan","label":"Plan","id":"toolu_01WmhysktzBBq2tucRDPavWq"}
+{"t":"2026-12-27T11:10:39.444Z","kind":"skill","name":"writing-plans","id":"toolu_018Nhz73f3w9WPqXvUWu4UDm"}
+{"t":"2026-12-27T11:12:40.302Z","kind":"skill","name":"test-driven-development","id":"toolu_012kfR7qwjhuRUzzdxwu1cYK"}
+{"t":"2026-12-27T11:13:33.729Z","kind":"test","cmd":"sed -n … e2e/phone-widths.e2e.mjs; grep -n … test/*.mjs | head; grep -n … test/panel-chat.test.mjs | head\npython3 - <<'E'\np=…\ns=…\ns+='''\n// Issue #944: a finished conversation says why it ended.\nconst","ok":false,"id":"toolu_01HZaDqDz2fEaZz9NrspRtHm"}
+{"t":"2026-12-27T11:14:42.977Z","kind":"test","cmd":"python3 - <<'E'\np=…\ns=…\ns=… { endedBy, endedComment, seenKey,\",\"import { readFileSync } from 'node:fs';\\nimport { endedBy, endedComment, createdMarks, decisionComment, seenKey,\",1)\ns=… false\",\"get('7:","ok":true,"id":"toolu_01AKQBUDggT44Y5Sex4iUnhc"}
+{"t":"2026-12-27T11:18:34.955Z","kind":"test","cmd":"python3 - <<'E'\nimport re\ndef sub(p,prs):\n    s=…\n    for a,b in prs:\n        assert s.count(a)==1,(p,s.count(a),a[:70]); s=…\n    open(p,'w').write(s)\nsub('panel/chat.mjs',[\n(\"function decisionsFrom(c","ok":false,"id":"toolu_01R15J2oSjXYcJiqjwYuwR6P"}
+{"t":"2026-12-27T11:20:05.728Z","kind":"test","cmd":"python3 - <<'E'\np=…;s=…\ni=…  t.replaceChildren(msg, ...(action\");j=…\ns=…  t.textContent = msg;\\n  if (action) t.append(el('button', { type: 'button', onclick: () => { t.classList.remove('show'); actio","ok":false,"id":"toolu_01PHx2zhPv4Ts6kErvj3rJLK"}
+{"t":"2026-12-27T11:20:18.837Z","kind":"test","cmd":"export CHROMIUM_PATH=… && python3 - <<'E'\np=…;s=…\ns=…  await listed(ctx.page, 'Une ancienne question').click();\\n  await journey\",\"  // On a phone, the last open conversation is already on screen.\\n  ","ok":true,"id":"toolu_011Y7LzUzSJPsu6FQK6r3kPu"}
+{"t":"2026-12-27T11:20:25.086Z","kind":"skill","name":"requesting-code-review","id":"toolu_01PmfuoTyhy6gAoXADBPLwhi"}
