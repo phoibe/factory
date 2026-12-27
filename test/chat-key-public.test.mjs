@@ -248,6 +248,13 @@ test('an address the panel refuses fails the step, and is neither called nor pri
   assert.ok(!r.output.includes('evil.example'), 'the template is in the log');
 });
 
+test('an unreadable template fails the step without being printed', () => {
+  const r = runChatServerStep(KEY, { published: 'https://ws--chat-$FACTORY_CHAT_KEY.us-east.modal.run\nmore' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /::error::/);
+  assert.ok(!r.output.includes('modal.run'), 'the template is in the log');
+});
+
 test('without a key nothing is called', () => {
   assert.deepEqual(runChatServerStep('').asked, []);
 });

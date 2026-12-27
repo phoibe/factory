@@ -1,5 +1,6 @@
 // Issue #950: a deploy can succeed while the server never answers (December 2026: every deploy was green while
-// neither Modal app ran any more). Calls the deployed server for real, at the address the panel builds (issue #642) and with its patience.
+// neither Modal app ran any more). Calls the deployed server for real, at the address the panel builds (issue #642)
+// and with its patience.
 // Run by .github/workflows/pages.yml: node health.mjs <chat-server.json>, the key in FACTORY_CHAT_KEY.
 // The address is secret (issue #737) and a network error names it: only the fixed sentences below are ever printed.
 import { readFileSync } from 'node:fs';
@@ -20,7 +21,8 @@ async function problem(address) {
   }
 }
 
-const { template } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+let template = null;
+try { ({ template } = JSON.parse(readFileSync(process.argv[2], 'utf8'))); } catch { /* unreadable: no address below */ }
 const address = chatServerAddress(template, process.env.FACTORY_CHAT_KEY);
 if (!address) fail("Le tableau de bord ne reconnaît pas l'adresse du serveur de discussion.");
 let last = null;

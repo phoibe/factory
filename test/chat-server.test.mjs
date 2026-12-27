@@ -56,6 +56,7 @@ test('the Pages run turns red, once the panel is published, when the chat server
   assert.match(steps[chat], /^ {8}continue-on-error: true$/m);
   const verdict = steps.findIndex((s) => /^ {8}if: .*steps\.chat\.outcome == 'failure'/m.test(s));
   assert.ok(verdict > steps.findIndex((s) => s.includes('actions/deploy-pages')), 'the verdict comes after the deploy');
+  assert.match(steps[verdict], /^ {8}if: .*steps\.chat-tools\.outcome == 'failure'/m); // no tools: no server either
   assert.match(steps[verdict], /exit 1/);
   assert.doesNotMatch(steps[verdict], /continue-on-error|secrets\./);
 });
