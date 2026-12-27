@@ -10,7 +10,7 @@ const second = { kind: 'bug', title: 'Le bouton plante', body: 'Il plante.' };
 const third = { kind: 'feature', title: 'Trier la liste', body: 'Il veut trier.' };
 const closedIndex = (writes) => writes.some((w) => w.method === 'PUT' && w.path === '/repos/o/r/contents/index.json'
   && JSON.parse(Buffer.from(w.body.content, 'base64').toString()).some((c) => c.state === 'closed'));
-const NOTICE = 'Conversation terminée. Écrivez un message pour la reprendre.';
+const NOTICE = 'Terminée : demande créée';
 
 async function ask(page, url) {
   await page.goto(url);

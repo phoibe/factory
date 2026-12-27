@@ -588,6 +588,10 @@ _À éviter_ : mode serveur, réponse instantanée, chat rapide
 Le secours de la discussion quand la discussion en direct ne répond pas : chaque message lance un agent à neuf, qui répond en une à deux minutes environ. Une conversation passée par là reste lisible, mais se poursuit dans une nouvelle conversation.
 _À éviter_ : mode de secours, réponse par l'agent, mode routine
 
+**Conversation terminée** :
+Une conversation avec l'agent rangée dans « Terminées », pour une seule de ces deux raisons : le propriétaire a cliqué « Terminer », ou il a créé une demande depuis l'une de ses cartes. Elle dit laquelle, et « Rouvrir » la ramène parmi les conversations ouvertes.
+_À éviter_ : conversation fermée, conversation archivée
+
 **Adresse secrète** :
 L'adresse du serveur de discussion, dont une longue partie est tirée au hasard et que seuls les appareils du propriétaire connaissent : elle n'est écrite sur aucune page publique ni dans aucun journal public. Un appel à une autre adresse, même à l'ancienne, ne réveille pas le serveur.
 _À éviter_ : URL privée, lien secret, code secret, adresse cachée
