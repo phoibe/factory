@@ -148,6 +148,7 @@ test('dans une conversation passée par le chemin de secours, j\'écris à la su
     assert.deepEqual(writes.filter((w) => w.path === SLOW_COMMENTS).map((w) => w.body.body), ['Et en PDF ?']);
     assert.deepEqual(slowIssues(writes), []);
     assert.equal(chatCalls.length, 0);
+    assert.equal(await focused(page), 'chat-input'); // a click on the arrow never loses the keyboard
     await page.locator('#chat-new').click();
     await send(page, 'Et maintenant ?');
     await answer(page, 'Une réponse en direct.');

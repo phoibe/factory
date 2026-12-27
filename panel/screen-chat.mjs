@@ -936,7 +936,7 @@ function drawThread() {
     if (chat.pending) messages.push({ who: 'me', text: chat.pending.text, images: chat.pending.previews, at: null });
     const status = chat.pending ? 'thinking' : chatStatus(chat.issue, messages);
     // A message gone by the slow path keeps its own start, and the line saying why, while its answer is awaited.
-    const fellAt = messages.at(-1)?.who === 'me' ? chat.fellBack.get(chat.issue.number) : null;
+    const fellAt = !chat.pending && messages.at(-1)?.who === 'me' ? chat.fellBack.get(chat.issue.number) : null;
     const tail = status === 'thinking'
       ? [...(fellAt ? [fallbackNotice()] : []), thinkingBubble(chat.pending?.since || fellAt || waitingSince(messages) || messages.findLast((m) => m.who === 'me')?.at, chat.pending ? SLOW_STEP.sent : slowStep(chat.issue))]
       : status === 'closed' ? endedNotice()
@@ -1125,6 +1125,8 @@ async function sendChat(text, withImages = true, again = null) {
   const files = again ? again.files : withImages ? [...chat.files] : [];
   if ((!text && !files.length) || !app.current) return;
   if (chat.sending) return;
+  // A click on the arrow (with a mouse): the keyboard stays in the box, never on the arrow it disables (lost to the page).
+  if (document.activeElement === $('chat-send') && matchMedia('(pointer: fine)').matches) $('chat-input').focus({ preventScroll: true });
   if (slowKey(chat.open)) return sendSlow(text, files, { again, withImages }); // carried on where it is (issue #949)
   // The key's read (issue #737), the first time only: quick, and the message waits for it rather than leave the slow
   // way. Once read, the send starts at once (« Renvoyer » counts on its redraw before it moves the keyboard).
@@ -1176,7 +1178,6 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
   let key = fallback ? fallback.key : unsentKey(chat.open);
   if (again && !fallback) chat.unsent.retry(key, again.id); // a fallback's was already marked by the live send
   marks.delete(sentTo); // writing again carries the conversation on: no end on the agent's previous turn (#521)
-  chat.fellBack.delete(sentTo); // the wait and its line were the first message's
   // The composer empties at once and the message shows as being sent, in a new conversation too (issue #580).
   if (withImages && !again && !fallback) clearComposer();
   chat.pending = fallback
@@ -1212,6 +1213,7 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
     } else {
       if (wasClosed) await api(`/repos/${repo}/issues/${open}`, { method: 'PATCH', body: JSON.stringify({ state: 'open' }) });
       await api(`/repos/${repo}/issues/${open}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
+      if (!gone()) chat.fellBack.delete(open); // the wait and its line were the first message's
       ownComment(repo, open); // the refresh below counts it again, but never runs once the owner left (review #665)
     }
     if (gone()) return;
@@ -1246,8 +1248,6 @@ async function sendToServer(text, files, withImages, again = null) {
   // The owner switched project: the answer is still read to the end (the server stops the agent when the panel hangs
   // up), then saved on the project it belongs to, but nothing is shown or restored on the other project.
   const gone = () => chat.run !== run;
-  // A click on the arrow (with a mouse): the keyboard stays in the box, never on the arrow it disables (lost to the page).
-  if (document.activeElement === btn && matchMedia('(pointer: fine)').matches) $('chat-input').focus({ preventScroll: true });
   btn.disabled = true;
   const isNew = !chat.open || chat.open === 'new';
   const key = unsentKey(chat.open);
