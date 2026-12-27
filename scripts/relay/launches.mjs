@@ -533,7 +533,7 @@ export function launchesPart(ctx) {
     let free = config.maxParallel - holders.length;
     if (free <= 0) return logFull(holders);
     const queued = ((await gh.listIssues({ labels: L.queued, sort: 'created', direction: 'asc' })) || []).filter((i) => !i.pull_request && !names(i.labels).includes(L.relaunch));
-    let failed = false; // a queued issue could not start: the factory is in trouble, do not pick on top of it
+    let failed = null; // its number: a queued issue could not start: the factory is in trouble, do not pick on top of it
     for (const issue of queued) {
       if (free <= 0) break;
       const labels = await liveLabels(issue.number);
@@ -553,11 +553,11 @@ export function launchesPart(ctx) {
       } catch (e) {
         log(`dequeue fire failed, the issue stays queued: ${e}`);
       }
-      if (!started) { failed = true; break; } // it stays queued (its relaunch planned, or a setting to fix)
+      if (!started) { failed = issue.number; break; } // it stays queued (its relaunch planned, or a setting to fix)
       free -= 1;
       holders.push(issue.number);
     }
-    if (failed) return;
+    if (failed) return log(`file : le lancement de #${failed} n'a pas abouti, rien d'autre n'est pris`);
     if (free <= 0) return logFull(holders);
     await autoPick(free, freed, holders);
   }

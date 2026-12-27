@@ -194,3 +194,12 @@ test('a pick that fails to start says why the next requests are not taken', asyn
   await relay.dequeue();
   assert.ok(lines.some((l) => /^file : #2 .*lancement/.test(l)));
 });
+
+test('a queued card that fails to start is named as the reason nothing else is taken', async () => {
+  const gh = fakeGh({ issues: [card(1, [L.feature, L.queued]), card(2, [L.bug])], prs: [], events: { 1: [labeled(L.queued, 'phoibe')] } });
+  const lines = [];
+  const { relay, sent } = make(gh, [401], { cfg: pickCfg, log: (line) => lines.push(String(line)) });
+  await relay.dequeue();
+  assert.equal(sent.length, 1);
+  assert.ok(lines.some((l) => /^file : .*lancement de #1\b/.test(l)));
+});
