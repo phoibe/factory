@@ -1,0 +1,6 @@
+{"t":"2026-12-27T15:09:06.043Z","kind":"run","stage":"bugfix","issue":950,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-27T15:09:12.815Z","kind":"skill","name":"systematic-debugging","id":"toolu_01SEFHmrGVc853An5fMcHHd5"}
+{"t":"2026-12-27T15:11:23.953Z","kind":"skill","name":"test-driven-development","id":"toolu_019m2C9iqh2K5YvUQETpuvCs"}
+{"t":"2026-12-27T15:11:44.221Z","kind":"test","cmd":"cd /home/user/factory; cat scripts/lib/engine-size.mjs | head -50; grep -n … -A14 … test/wake-modal.test.mjs | head -90\npython3 - <<'E'\np=…; s=…\ns=… = false } = {}) {\n  const dir\"\"\",\"\"\"stopFails = fal","ok":false,"id":"toolu_01EY3RzwgXbGZwLa4GBnq87M"}
+{"t":"2026-12-27T15:12:11.827Z","kind":"test","cmd":"cd /home/user/factory; cat > server/chat/health.mjs <<'E'\n// Issue #950: a deploy can succeed while the server never answers (Modal still deploys for an account whose apps it no\n// longer runs). Calls","ok":true,"id":"toolu_0177dTDLpwieF63FziuL3F8b"}
+{"t":"2026-12-27T15:12:11.879Z","kind":"skill","name":"requesting-code-review","id":"toolu_01RvA6yC2JXwZQuDf4q8RBu9"}
