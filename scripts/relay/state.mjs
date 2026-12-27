@@ -31,7 +31,7 @@ export function statePart(ctx) {
   // seconds, which used to keep its place taken until the next regular tick.
   // A place is taken only while the agent builds: once the card's PR is open (checks, captures, recette), the
   // next card can start (owner's rule). A blocked card has given up its place too, until the owner answers.
-  const woken = new Set(); // cards wakeWaiters resumed during this relay run
+  const woken = new Set(); // blocked cards resumed during this relay run (afterLaunch)
   // Cards the event being handled just locked (fireAgent): GitHub's event list can still miss the new `labeled` event,
   // and the end-of-event pass over stale locks (issue #674) must never take the old one for the agent just launched.
   // Emptied when the next event starts (events.mjs, handle).

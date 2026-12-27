@@ -206,6 +206,7 @@ export function launchesPart(ctx) {
     const afterFire = (what, write) => inPlace(ctx, `${what} after the launch`, write);
     for (const { n, body } of then.comments || []) await afterFire(`comment on #${n}`, () => gh.comment(n, body));
     for (const { n, add = [], remove = [] } of then.labels || []) {
+      if (remove.includes(L.blocked)) woken.add(n); // its place is taken again, even while GitHub's list still shows it blocked
       for (const l of remove) await afterFire(`label ${l} off #${n}`, () => gh.removeLabel(n, l));
       if (add.length) await afterFire(`labels ${add.join(', ')} on #${n}`, () => gh.addLabels(n, add));
     }
@@ -511,7 +512,6 @@ export function launchesPart(ctx) {
         }
         commentCache.delete(item.number);
         if (!started) break; // its relaunch is planned: no other card is started during the outage
-        woken.add(item.number);
         if (holdsPlace) free -= 1;
       } catch (e) { log(`waits #${item.number}: ${e.message}`); }
     }

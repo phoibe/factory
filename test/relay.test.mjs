@@ -2992,6 +2992,17 @@ test('waits: a card blocked at the spec resumes by itself once the awaited reque
   assert.ok(!state.issues[0].labels.includes(L.blocked));
 });
 
+test('autoPick: a blocked card the owner just answered counts at once, even when GitHub still lists it blocked', async () => {
+  for (const step of [[L.autoPicked, L.specReview], [L.building]]) {
+    const labels = [L.feature, ...step, L.blocked];
+    const { gh, relay, started } = await runWaits([fi(9, ...labels), fi(13, L.feature)], {}, { maxParallel: 1 });
+    const list = gh.listIssues;
+    gh.listIssues = async (q) => (await list(q)).map((i) => (i.number === 9 ? { ...i, labels: labels.map((name) => ({ name })) } : i));
+    await relay.handle({ kind: 'issue', event: 'issue_comment', action: 'created', number: 9, labels, text: 'voici ma réponse', fromOwner: true });
+    assert.deepEqual(started().map((p) => [p.issue, p.stage]), [[9, 'resume']], step.join());
+  }
+});
+
 test('waits: a card waiting for two requests stays blocked until the second is merged', async () => {
   const state = { issues: [blockedWaiting(5), { number: 12, labels: [], open: false, state_reason: 'completed' }, { number: 15, labels: [L.feature, L.building] }], prs: [mergedPr12], comments: { 5: [waitsComment([12, 15])] } };
   const gh = fakeGh(state);
