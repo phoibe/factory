@@ -22,3 +22,4 @@
 {"t":"2026-12-27T11:36:01.733Z","kind":"test","cmd":"cd /home/user/factory; export CHROMIUM_PATH=…\npython3 - <<'E'\np=…;s=…\ndef r(a,b):\n    global s\n    assert s.count(a)==1,a; s=…\nr(\"  if (chat.repo !== repo) return true;\\n  // Shown at once\",\"  if (!ap","ok":true,"id":"toolu_01WnHNVD2YkEeZtGRRBjfUv7"}
 {"t":"2026-12-27T11:36:18.487Z","kind":"test","cmd":"cd /home/user/factory; rm /tmp/base/node_modules; git worktree remove --force … git add -A; node scripts/engine-size.mjs --write; git add -A; git commit -qm …; git fetch -q … main; git log --oneline …","ok":true,"id":"toolu_01FsUGrMyMUFHBmKwxX2E63p"}
 {"t":"2026-12-27T11:50:14.560Z","kind":"skill","name":"verification-before-completion","id":"toolu_01PbPC2kTAbgSYXCp8a7coXw"}
+{"t":"2026-12-27T11:50:43.869Z","kind":"shots","step":"publish","id":"toolu_01X91cTQeJwW67V8MgnGX6Gx"}
