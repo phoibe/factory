@@ -1,0 +1,23 @@
+{
+  "files": [
+    "agent-apres-un-clic-sur-terminer--desktop--sombre.png",
+    "agent-apres-un-clic-sur-terminer--desktop.png",
+    "agent-apres-un-clic-sur-terminer--mobile--sombre.png",
+    "agent-apres-un-clic-sur-terminer--mobile.png",
+    "agent-conversation-terminee--desktop--sombre.png",
+    "agent-conversation-terminee--desktop.png",
+    "agent-conversation-terminee--mobile--sombre.png",
+    "agent-conversation-terminee--mobile.png"
+  ],
+  "unchanged": [],
+  "framed": [
+    "agent-apres-un-clic-sur-terminer--desktop--sombre.png",
+    "agent-apres-un-clic-sur-terminer--desktop.png",
+    "agent-apres-un-clic-sur-terminer--mobile--sombre.png",
+    "agent-apres-un-clic-sur-terminer--mobile.png",
+    "agent-conversation-terminee--desktop--sombre.png",
+    "agent-conversation-terminee--desktop.png",
+    "agent-conversation-terminee--mobile--sombre.png",
+    "agent-conversation-terminee--mobile.png"
+  ]
+}
