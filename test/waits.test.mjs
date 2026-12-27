@@ -79,3 +79,20 @@ test("the agent announces a wait with the board's words", async () => {
   assert.ok(text.includes('<!-- factory-waits-for #12 -->'));
   assert.ok(!text.includes('Attend #12'));
 });
+
+// Issue #941: a card blocked before the build, or blocked again after a message of the owner (which forgets the link),
+// showed « Bloqué »: the instructions only spoke of the first block, and the agent left the line out.
+test('the agent writes the wait line at every step, and again at each new block', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../agent/${f}`, import.meta.url), 'utf8');
+  const rule = read('AGENT.md').split('\n\n').find((p) => p.includes('factory-waits-for'));
+  assert.match(rule, /questions et spec comprises/);
+  assert.match(rule, /à chaque blocage/);
+  assert.match(read('stages/resume.md'), /factory-waits-for/);
+});
+
+test('an agent blocked again after an owner message gets the link back only by writing the line again', () => {
+  const before = [agent(waitsMarker([12])), owner('débloque')];
+  assert.deepEqual(waitedFor([...before, agent('En attente de la n° 12.')]), []);
+  assert.deepEqual(waitedFor([...before, agent(waitsMarker([12]))]), [12]);
+});
