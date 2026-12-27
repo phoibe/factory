@@ -21,6 +21,7 @@ export function launchesPart(ctx) {
   const liveLabels = (...a) => ctx.liveLabels(...a);
   const cardComments = (...a) => ctx.cardComments(...a);
   const inFlight = (...a) => ctx.inFlight(...a);
+  const placeHolders = (...a) => ctx.placeHolders(...a);
   const planPause = (...a) => ctx.planPause(...a);
   const setAside = (...a) => ctx.setAside(...a);
   const holdForPause = (...a) => ctx.holdForPause(...a);
@@ -517,6 +518,10 @@ export function launchesPart(ctx) {
     }
   }
 
+  // Why nothing more is taken: the cards that hold the places, by number only (issue #955).
+  const logFull = (building, answers = []) => log(`file : toutes les places sont occupées (${config.maxParallel}) : ${[['en construction', building], ['en attente de votre réponse', answers]]
+    .filter(([, ns]) => ns.length).map(([what, ns]) => `${what} ${ns.map((n) => `#${n}`).join(', ')}`).join(' ; ')}`);
+
   async function dequeue({ freed = null } = {}) {
     ctx.dequeues += 1;
     if ((await planPause()).active) return log('plan limit pause: nothing new is started');
@@ -524,8 +529,9 @@ export function launchesPart(ctx) {
     // Not a card set aside for the plan limit: once the pause is over, one still waiting for the owner holds nothing.
     if ((await waitingLaunches()).some((x) => !x.saved.planLimit)) return log('a launch waits for its relaunch: nothing new is started');
     await wakeWaiters(freed).catch((e) => log(`waits: ${e.message}`));
-    let free = config.maxParallel - (await inFlight(freed));
-    if (free <= 0) return;
+    const holders = await placeHolders(freed);
+    let free = config.maxParallel - holders.length;
+    if (free <= 0) return logFull(holders);
     const queued = ((await gh.listIssues({ labels: L.queued, sort: 'created', direction: 'asc' })) || []).filter((i) => !i.pull_request && !names(i.labels).includes(L.relaunch));
     let failed = false; // a queued issue could not start: the factory is in trouble, do not pick on top of it
     for (const issue of queued) {
@@ -549,16 +555,20 @@ export function launchesPart(ctx) {
       }
       if (!started) { failed = true; break; } // it stays queued (its relaunch planned, or a setting to fix)
       free -= 1;
+      holders.push(issue.number);
     }
-    if (free > 0 && !failed) await autoPick(free, freed);
+    if (failed) return;
+    if (free <= 0) return logFull(holders);
+    await autoPick(free, freed, holders);
   }
 
   // With the autoPick setting on, free slots and an empty queue: starts existing issues, urgent first,
   // then bugs, then the rest, oldest first. Ideas the agent proposed are left for the owner to sort. An issue is picked only once (`auto-picked` stays on it). Never touches issues that wait for the owner or are held back.
   // Only the requests of trusted authors are picked (issue #564): the owner, people with write access, the factory's bots.
   // On a public project a stranger's issue, labelled by the form, waits for the owner.
-  async function autoPick(free, freed = null) {
-    if (!config.autoPick) return;
+  // Each open request left aside is logged with its reason: its number and fixed words, never a title nor a name (#955).
+  async function autoPick(free, freed = null, holders = []) {
+    if (!config.autoPick) return log('file : prise automatique éteinte, aucune demande ouverte n\'est prise');
     const SKIP = [L.close, ...CLOSE_REASONS, L.noPick, L.question, L.project, L.audit, L.uiPolish, L.stack, L.hunt, L.release, L.autoPicked, L.grilling, L.specReview, L.queued,
       L.building, L.blocked, L.running, L.pending];
     const open = async (label) => ((await gh.listIssues({ labels: label, sort: 'created', direction: 'asc' })) || []).filter((i) => !i.pull_request);
@@ -566,30 +576,40 @@ export function launchesPart(ctx) {
     const waitingList = (await open(L.autoPicked)).filter((i) => i.number !== freed && [L.grilling, L.specReview].some((l) => names(i.labels).includes(l)));
     // A picked card that waits for the owner still holds its place.
     free -= waitingList.length;
-    if (free <= 0) return;
+    if (free <= 0) return logFull(holders, waitingList.map((i) => i.number));
     // A card that already has an open PR is not new work; neither is the one whose build just ended.
     const withPr = new Set();
     for (const l of [L.visualReview, L.checks, L.acceptance, L.fixing]) {
       for (const i of (await gh.listIssues({ labels: l })) || []) if (i.pull_request) { const n = linkedIssue(i.body); if (n) withPr.add(n); }
     }
+    // A card already under way is not a waiting request: nothing is said of it.
+    const aside = (n, labels, reason) => {
+      if (![L.grilling, L.specReview, L.queued, L.building, L.running].some((l) => labels.includes(l))) log(`file : #${n} pas prise : ${reason}`);
+    };
+    const excluded = (labels) => { const l = SKIP.find((x) => labels.includes(x)); return l && `étiquette ${l}`; };
+    const reasonOf = (i) => excluded(names(i.labels))
+      // An idea the agent proposed waits for the owner's sorting (« Garder » on the board, or a message in it).
+      || (isIdea(i) && 'idée à trier')
+      || (!trustedAuthor(i, String(repo || '').split('/')[0]) && 'auteur extérieur')
+      || (withPr.has(i.number) && 'modification déjà ouverte')
+      || (i.number === freed && 'elle vient de libérer sa place');
     const seen = new Set();
     const candidates = [...(await open(L.bug)), ...(await open(L.feature))].filter((i) => !seen.has(i.number) && seen.add(i.number))
-      .filter((i) => !names(i.labels).some((l) => SKIP.includes(l)))
-      // An idea the agent proposed waits for the owner's sorting (« Garder » on the board, or a message in it).
-      .filter((i) => !isIdea(i))
-      .filter((i) => trustedAuthor(i, String(repo || '').split('/')[0]))
-      .filter((i) => i.number !== freed && !withPr.has(i.number));
+      .filter((i) => { const reason = reasonOf(i); if (reason) aside(i.number, names(i.labels), reason); return !reason; });
     const rank = (i) => (names(i.labels).includes(L.urgent) ? 0 : 2) + (names(i.labels).includes(L.bug) ? 0 : 1);
     candidates.sort((a, b) => rank(a) - rank(b) || Date.parse(a.created_at) - Date.parse(b.created_at) || a.number - b.number);
     let featureRoom = (config.maxQuestions ?? 2) - waitingList.length;
+    let stop = null; // why no other card is taken in this pass
     for (const issue of candidates) {
-      if (free <= 0) break;
+      if (free <= 0) stop ||= 'plus de place après les demandes prises avant elle';
+      if (stop) { aside(issue.number, names(issue.labels), stop); continue; }
       const labels = await liveLabels(issue.number);
-      if (labels.some((l) => SKIP.includes(l))) continue; // another run took it
+      const taken = excluded(labels); // another run took it
+      if (taken) { aside(issue.number, labels, taken); continue; }
       // Issue #817: an idea the agent proposed is picked only when « Garder » came from someone who may move a card.
-      if (String(issue.body || '').includes(AGENT_MARKER) && !(await labelTrusted(gh, repo, issue.number, L.kept))) continue;
+      if (String(issue.body || '').includes(AGENT_MARKER) && !(await labelTrusted(gh, repo, issue.number, L.kept))) { aside(issue.number, labels, '« Garder » posé par quelqu\'un qui n\'en a pas le droit'); continue; }
       const isBug = labels.includes(L.bug);
-      if (!isBug && featureRoom <= 0) continue;
+      if (!isBug && featureRoom <= 0) { aside(issue.number, labels, 'limite des questions en attente'); continue; }
       const grilling = !isBug && config.stages.grilling;
       const stage = isBug ? 'bugfix' : grilling ? 'grilling' : 'spec';
       // Claim first (the labels also keep a second run from picking it again), release if the agent does not start.
@@ -601,13 +621,13 @@ export function launchesPart(ctx) {
       } catch (e) {
         log(`auto-pick fire failed: ${e}`);
         for (const l of claim) await gh.removeLabel(issue.number, l);
-        break;
       }
-      if (!started) break; // claimed, its relaunch planned: no other card during the outage
+      // Not started: nothing else on top of it (claimed when its relaunch is planned: no other card during the outage).
+      if (!started) { stop = `le lancement de #${issue.number} n'a pas abouti`; continue; }
       free -= 1;
       if (!isBug) featureRoom -= 1;
     }
   }
 
-  return { fireAgent, noteSession, launch, setAsideRefused, sameLaunch, launchOf, afterLaunch, takesPlace, waitRelaunch, copyOnPr, clearRelaunch, retryLaunch, waitingLaunches, retryLaunches, relaunchOnMessage, fireOrBlock, wakeWaiters, dequeue, autoPick };
+  return { fireAgent, noteSession, launch, setAsideRefused, sameLaunch, launchOf, afterLaunch, takesPlace, waitRelaunch, copyOnPr, clearRelaunch, retryLaunch, waitingLaunches, retryLaunches, relaunchOnMessage, fireOrBlock, wakeWaiters, logFull, dequeue, autoPick };
 }
