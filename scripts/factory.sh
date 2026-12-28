@@ -331,6 +331,8 @@ failed() { stop 45 "Une copie ou une écriture a échoué sur le serveur de prod
 cd || failed
 umask 077
 set -f
+# A paste cut before its end has no fingerprint left: stopped like a wrong one.
+{ [ -n "$version" ] && [ -n "$seen" ]; } || seen=absente
 here=$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null)
 case " $here " in *" $seen "*) ;; *) stop 43 "L’empreinte lue sur ce serveur n’est pas celle qui a répondu à distance (ou n’a pas pu être lue) : je n’ajoute rien." ;; esac
 admin() { stop 41 "Le compte $(id -un) est administrateur de ce serveur : je n’y ajoute rien. Choisissez un compte sans droits d’administrateur dans les réglages du projet."; }
@@ -359,7 +361,7 @@ if [ -f $keys ]; then
     done
   done < $keys
 fi
-if [ -f $list ] && awk -v i="$id" -v r="$repo" "\$1 != i && \$2 == r { f = 1 } END { exit !f }" $list; then
+if [ -f $list ] && awk -v i="$id" -v r="$repo" "\$1 != i && \$2 == r { f = 1 } END { exit (f ? 0 : 1) }" $list; then
   stop 46 "Le dépôt $repo est déjà celui d’un autre projet sur ce serveur : je n’ajoute rien."
 fi
 [ -z "$docker" ] || echo "  ℹ️  Ce compte a accès à Docker. Il est accepté parce que la clé du projet passe par le garde-fou."

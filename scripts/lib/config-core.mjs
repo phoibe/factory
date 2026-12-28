@@ -48,7 +48,7 @@ export function parseDeployServer(input, warnings = []) {
   for (const field of ['repository', 'versionFile']) {
     const path = input[field];
     if (path === undefined) continue;
-    if (typeof path === 'string' && path.length <= 200 && new RegExp(PROD_PATH).test(path)) out[field] = path;
+    if (typeof path === 'string' && path.length <= 200 && new RegExp(PROD_PATH).test(path) && path !== out.repository) out[field] = path;
     else warnings.push(`deployServer.${field} invalide (chemin complet attendu), ignoré`);
   }
   const prepare = typeof input.prepare === 'string' ? input.prepare.trim() : '';

@@ -2852,6 +2852,18 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
     });
   }
 
+  test('an account where git answers for any repository (git-shell) has no guard: not an access', async () => {
+    const { fake } = await go();
+    mkdirSync(join(fake, 'production', '.ssh'), { recursive: true });
+    const shell = join(fake, 'production', 'git-seul');
+    writeFileSync(shell, '#!/bin/sh\ncase "$SSH_ORIGINAL_COMMAND" in git-*) exit 128 ;; esac\nexit 1\n', { mode: 0o755 });
+    writeFileSync(authorized(fake), `restrict,command="${shell}" ${publicKey(fake, 'factory-production')} factory-ml-4242\n`);
+    const r = await go({ fake });
+    notReady(r);
+    assert.match(marker(r.out)[0], / sans-acces /);
+    assert.deepEqual(checks(fake), []);
+  });
+
   test('a guard that does not list the project\'s repository is not an access; a repository still missing is', async () => {
     const fake = await withAccess();
     const moved = await go({ fake, server: { repository: '/srv/ailleurs.git' } });
@@ -2921,7 +2933,7 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
 
   test('an old key locked by a passphrase is kept, unless its public half says which access to remove', async () => {
     const { fake, code } = await withOldKeys();
-    writeFileSync(join(code, 'old'), '-----BEGIN OPENSSH PRIVATE KEY-----\nlocked\n'); // factory-not-a-secret: only the header of a key and the word "locked", test data
+    writeFileSync(join(code, 'old'), `-----BEGIN OPENSSH PRIVATE KEY-----\nlocked\n${OLD}\n`); // factory-not-a-secret: only the header of a key and the word "locked", test data
     rmSync(join(code, 'old.pub'));
     await go({ fake, server, answers: ['oui'] });
     assert.ok(existsSync(join(code, 'old')));
@@ -3001,6 +3013,15 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
     assert.ok(lstatSync(join(code, 'link')).isSymbolicLink());
     assert.doesNotMatch(r.log, /^sudo (rm|mv) .*\.ssh/m, 'never as root');
     assert.doesNotMatch(r.out + r.log, /PRIVATE-KEY-BODY/);
+  });
+
+  test('an old key whose public file is another key\'s is still tried itself, and kept while production accepts it', async () => {
+    const { fake, code } = await withOldKeys();
+    writeFileSync(join(code, 'old.pub'), 'ssh-rsa AAAAinconnue\n');
+    const r = await go({ fake, server, answers: ['oui', ''] });
+    assert.match(r.out, /^ *ssh -p 2222 .*AAAAold/m);
+    assert.ok(existsSync(join(code, 'old')));
+    assert.equal(deployKeys(fake).length, 3);
   });
 
   test('an old key GitHub fails to remove keeps its file, to finish at the next run', async () => {

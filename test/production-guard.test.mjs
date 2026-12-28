@@ -115,6 +115,17 @@ test('a fingerprint other than the one read on the server itself stops everythin
   assert.deepEqual(files(dir), []);
 });
 
+test('a paste cut before its end, or a fingerprint that cannot be read on the server, adds nothing', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'factory-bin-'));
+  writeFileSync(join(bin, 'ssh-keygen'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const env = { PATH: `${bin}:${join(import.meta.dirname, 'fixtures/fake-production')}:/usr/bin:/bin` };
+  for (const options of [{ fingerprint: '' }, { env }, { fingerprint: '', env }, { versionFile: '' }]) {
+    const dir = server();
+    assert.equal(installGuard(dir, { key: KEY, ...options }).code, 43, JSON.stringify(options));
+    assert.deepEqual(files(dir), []);
+  }
+});
+
 test('a guard of another shape is left alone, and the owner is shown what to add to it', () => {
   const byLine = server(), byFile = server(), inPlace = server();
   mkdirSync(join(byLine, '.ssh')); writeFileSync(join(byLine, '.ssh', 'authorized_keys'), `restrict,command="git-shell -c x" ${OTHER} autre\n`);

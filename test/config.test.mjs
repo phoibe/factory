@@ -237,6 +237,9 @@ test('the production repository and version file are plain absolute paths, or le
       assert.equal(warnings.length, 1, String(path));
     }
   }
+  const same = resolveConfig({ deployServer: { address: 'deploy@prod.example', repository: '/srv/a', versionFile: '/srv/a' } }, catalog);
+  assert.deepEqual(same.config.deployServer, { address: 'deploy@prod.example', repository: '/srv/a' });
+  assert.equal(same.warnings.length, 1);
   const { properties } = JSON.parse(readFileSync('schema/factory.config.schema.json', 'utf8')).properties.deployServer;
   assert.equal(properties.repository.pattern, PROD_PATH);
   assert.equal(properties.versionFile.pattern, PROD_PATH);

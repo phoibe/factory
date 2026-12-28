@@ -18,8 +18,9 @@ if [ -z "$key" ]; then
 fi
 if [ -n "$verbose" ] && [ -n "${FAKE_PROD_DOWN:-}" ]; then echo "Connection timed out" >&2; exit 255; fi
 grep -qF "${FAKE_HOST_KEY:-none}" "$known" 2>/dev/null || exit 255
-[ -z "$verbose" ] || echo "debug1: Offering public key: $key" >&2
+# Like ssh, the .pub beside the key is offered before what the key itself holds; nothing known, nothing offered.
 body=$(cat "$key.pub" "$key" 2>/dev/null | awk '$2 ~ /^AAAA/ { print $2; exit }')
+[ -z "$verbose" ] || [ -z "$body" ] || echo "debug1: Offering public key: $key" >&2
 line=$(awk -v k="$body" '{ for (i = 1; i <= NF; i++) if ($i == k) { print; exit } }' "$FAKE/production/.ssh/authorized_keys" 2>/dev/null)
 if [ -z "$body" ] || [ -z "$line" ]; then [ -z "$verbose" ] || echo "deploy@$host: Permission denied (publickey)." >&2; exit 255; fi
 [ -z "$verbose" ] || echo "debug1: Server accepts key: $key" >&2

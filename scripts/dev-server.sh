@@ -2503,6 +2503,7 @@ production() { deploy_as ssh -F "$DEPLOY_SSH/factory-config" -o BatchMode=yes -o
 # Behind its guard (issue #976) the key can ask the server nothing: a command that runs is a free session, never an
 # access (scripts/factory.sh, which checks the account, replaces it). The guard knows the project when git answers: 0, or
 # 128 for a repository not made yet; « 0000 » is git's way to say goodbye.
+# Git answering for a repository that is not the project's (an account limited to git) is no guard either.
 check_production() {
   local pub rc=0
   pub=$(ensure_deploy_key factory-production) || { not_ready "La clé du serveur de production est illisible dans $DEPLOY_SSH : supprimez-la (factory-production), puis relancez."; return 0; }
@@ -2510,13 +2511,16 @@ check_production() {
     if [ "$PROD_PORT" = 22 ]; then printf '%s %s\n' "$PROD_HOST" "$PIN_KEY"; else printf '[%s]:%s %s\n' "$PROD_HOST" "$PROD_PORT" "$PIN_KEY"; fi | deploy_write "$DEPLOY_SSH/factory-production-hosts"
   fi
   if production "id -u" </dev/null >/dev/null 2>&1; then rc=free
-  else printf 0000 | production "git-upload-pack '$DEPLOY_REPOSITORY'" >/dev/null 2>&1 || rc=$?; fi
+  else
+    printf 0000 | production "git-upload-pack '$DEPLOY_REPOSITORY.autre'" >/dev/null 2>&1 || rc=$?
+    case "$rc" in 0|128) rc=free ;; *) rc=0; printf 0000 | production "git-upload-pack '$DEPLOY_REPOSITORY'" >/dev/null 2>&1 || rc=$? ;; esac
+  fi
   case "$rc" in
     0|128) printf 'FACTORY-MISE-EN-LIGNE acces %s\n' "$pub"; ok "Le compte de mise en ligne entre sur $DEPLOY_SERVER, seulement à travers le garde-fou"
       [ "$rc" = 0 ] || warn "Le dépôt de production $DEPLOY_REPOSITORY n'existe pas encore sur ce serveur, ou n'y est pas lisible." ;;
     *) printf 'FACTORY-MISE-EN-LIGNE sans-acces %s\n' "$pub"
       NEEDS_COMPUTER=1
-      if [ "$rc" = free ]; then not_ready "La clé du projet ouvre une session libre sur le serveur de production ($DEPLOY_SERVER) : elle doit passer par le garde-fou."
+      if [ "$rc" = free ]; then not_ready "La clé du projet n'est pas limitée à ce projet sur le serveur de production ($DEPLOY_SERVER) : elle doit passer par le garde-fou."
       else not_ready "Le compte de mise en ligne n'entre pas encore sur le serveur de production ($DEPLOY_SERVER) à travers un garde-fou qui connaît ce projet."; fi ;;
   esac
 }
@@ -2613,10 +2617,13 @@ old_key_public() {
   [[ "$BODY" =~ ^AAAA[A-Za-z0-9+/=]+$ ]] || BODY=""
 }
 # True only when production refuses the old key $1 in so many words: a silence, or a key never offered, proves nothing.
+# Tried through a link in folder $2 (which holds the server's « hosts »): ssh would offer the .pub beside the key, which
+# may be another key's, instead of the key itself.
 old_key_gone() {
   local said
-  said=$(as_user "$RUNNER_USER" ssh -v -F /dev/null -i "$1" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey \
-    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$2" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=10 -p "$PROD_PORT" "${DEPLOY_SERVER%:*}" exit </dev/null 2>&1) || true
+  as_user "$RUNNER_USER" ln -sfn -- "$1" "$2/cle" </dev/null || return 1
+  said=$(as_user "$RUNNER_USER" ssh -v -F /dev/null -i "$2/cle" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey \
+    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$2/hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=10 -p "$PROD_PORT" "${DEPLOY_SERVER%:*}" exit </dev/null 2>&1) || true
   [[ "$said" == *"Offering public key"* && "$said" == *"Permission denied"* && "$said" != *"Server accepts key"* ]]
 }
 
@@ -2624,7 +2631,7 @@ old_key_gone() {
 # rules: plain files only, seen and removed by the code account itself). Offered once the dry run passed, never removed
 # without « oui »; their access goes first, the file last, so that a cut run can be finished.
 offer_old_keys() {
-  local code_home rel key found="" id list left hosts="" bodies="" script
+  local code_home rel key found="" id list left tries="" bodies="" script
   code_home=$(getent passwd "$RUNNER_USER" 2>/dev/null | cut -d: -f6 || true)
   [ -n "$OLD_KEYS" ] && [ -n "$code_home" ] || return 0
   # The lists come on fd 3: sudo, runuser and the owner's answer never eat them.
@@ -2648,11 +2655,12 @@ EOF
   list=$(deploy_keys) || { warn "Les clés du projet n'ont pas pu être lues chez GitHub : rien n'est supprimé, relancez la commande."; return 0; }
   # Issue #976: behind its guard, the project's key cannot remove an access on production: the owner does, with their own.
   if [ -n "$DEPLOY_SERVER" ]; then
-    hosts=$(as_user "$RUNNER_USER" mktemp /tmp/factory-hotes.XXXXXX </dev/null)
-    deploy_as cat "$DEPLOY_SSH/factory-production-hosts" </dev/null | as_user "$RUNNER_USER" bash -c 'cat > "$1"' _ "$hosts"
+    tries=$(as_user "$RUNNER_USER" mktemp -d /tmp/factory-cles.XXXXXX </dev/null)
+    [[ "$tries" =~ ^/tmp/factory-cles\.[A-Za-z0-9]+$ ]] || die "Je n'arrive pas à créer le dossier de la vérification. Relancez la commande."
+    deploy_as cat "$DEPLOY_SSH/factory-production-hosts" </dev/null | as_user "$RUNNER_USER" bash -c 'cat > "$1/hosts"' _ "$tries"
     while IFS= read -r key <&3; do
       [ -n "$key" ] && old_key_public "$key" && [ -n "$BODY" ] || continue
-      if old_key_gone "$key" "$hosts"; then
+      if old_key_gone "$key" "$tries"; then
         warn "${key##*/} n'entre pas sur le compte ${DEPLOY_SERVER%%@*} : si un autre compte du serveur de production l'accepte, retirez-la vous-même ($(printf '%s\n' "$PUB" | ssh-keygen -lf - 2>/dev/null || true))."
       else bodies="$bodies $BODY"; fi
     done 3<<EOF
@@ -2672,7 +2680,7 @@ EOF
     left=0
     if ! old_key_public "$key"; then warn "Gardée : $key. Elle a un mot de passe, je ne peux pas savoir quels accès lui retirer."; continue; fi
     if [ -n "$BODY" ]; then
-      if [ -n "$hosts" ] && ! old_key_gone "$key" "$hosts"; then
+      if [ -n "$tries" ] && ! old_key_gone "$key" "$tries"; then
         warn "Gardée : $key. Le serveur de production l'accepte encore, ou n'a pas répondu clairement. Relancez la commande pour finir."
         continue
       fi
@@ -2685,7 +2693,7 @@ EOF
   done 3<<EOF
 $found
 EOF
-  if [ -n "$hosts" ]; then as_user "$RUNNER_USER" rm -f -- "$hosts" </dev/null; fi
+  if [ -n "$tries" ]; then as_user "$RUNNER_USER" rm -f -- "$tries/hosts" "$tries/cle" </dev/null; as_user "$RUNNER_USER" rmdir -- "$tries" </dev/null || true; fi
 }
 
 if [ "${DEV_SERVER_TEST:-}" != 1 ]; then main "$@"; fi
