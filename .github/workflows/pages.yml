@@ -47,8 +47,6 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           FACTORY_CHAT_KEY: ${{ secrets.FACTORY_CHAT_KEY }}
           OWNER: ${{ github.repository_owner }}
-          # Issue #754: the regular wake-up's own key, kept in its own Modal secret, never in the chat server's.
-          FACTORY_WAKE_TOKEN: ${{ secrets.FACTORY_WAKE_TOKEN }}
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ] || [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             echo "::notice::Chat server not deployed: MODAL_TOKEN_ID, MODAL_TOKEN_SECRET or CLAUDE_CODE_OAUTH_TOKEN is missing."
@@ -61,18 +59,12 @@ jobs:
           json="$GITHUB_WORKSPACE/_site/chat-server.json"
           modal secret create factory-chat "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN" "OWNER=$OWNER" --force > /dev/null
           cd server/chat
-          # Issue #754: the wake-up is its own Modal app (wake.py), first so a chat server failure never skips it; output hidden.
-          if [ -n "${FACTORY_WAKE_TOKEN:-}" ]; then
-            { modal secret create factory-wake "FACTORY_WAKE_TOKEN=$FACTORY_WAKE_TOKEN" "FACTORY_REPO=$GITHUB_REPOSITORY" --force \
-              && modal deploy wake.py; } > /dev/null 2>&1 \
-              || echo "::warning::La mise en ligne du réveil régulier a échoué."
-          else
-            modal app stop --yes factory-wake > /dev/null 2>&1 || true
-            echo "::notice::Regular wake-up not deployed: FACTORY_WAKE_TOKEN is missing."
-          fi
+          # Issue #959: the regular wake-up left Modal (wake.yml): its old app and its key there are removed.
+          modal app stop --yes factory-wake > /dev/null 2>&1 || true
+          modal secret delete --yes factory-wake > /dev/null 2>&1 || true
           # Modal and Python may print the address (or « chat-<key> »), cut or changed so GitHub would not mask it: their
           # output never reaches the log, a fixed sentence says what failed. A failed deploy stops the server.
-          # Without a terminal, Modal asks before stopping, aborts and stops nothing: --yes is needed (see the wake-up).
+          # Without a terminal, Modal asks before stopping, aborts and stops nothing: --yes is needed.
           failed() {
             modal app stop --yes factory-chat > /dev/null 2>&1 || true
             printf '{ "template": null }\n' > "$json"

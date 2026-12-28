@@ -38,6 +38,8 @@ dans l'ordre d'arrivée : un deuxième runner du code n'y gagnerait rien.
 2. **Token name** : `factory runners`. **Expiration** : 1 an (la factory vous prévient une semaine avant la fin).
 3. **Repository access** : « Only select repositories », puis cochez vos projets privés (pensez à ajouter les
    nouveaux plus tard ; un projet que la clé ne voit pas reste simplement sur les machines GitHub).
+   Le réveil régulier de la factory, toutes les 5 minutes, n'atteint aussi que les projets cochés, publics compris : un
+   autre projet n'avance qu'à ses propres événements GitHub (un message, une étiquette).
 4. **Repository permissions** :
    - **Administration** : Read-only (voir si les runners du serveur sont connectés) ;
    - **Variables** : Read and write (noter dans chaque projet « serveur » ou « GitHub ») ;

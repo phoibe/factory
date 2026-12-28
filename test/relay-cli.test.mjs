@@ -12,7 +12,9 @@ const RELAY = fileURLToPath(new URL('../scripts/relay.mjs', import.meta.url));
 // GitHub as seen by an empty repository: no config file, no lock, nothing open. Writes succeed.
 const STUB = `globalThis.fetch = async (url, init = {}) => {
   const method = init.method || 'GET';
+  if (/wake\\.yml/.test(String(url))) console.log('ASKED ' + method + ' wake.yml');
   const json = (status, body) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  if (/wake\\.yml\\/runs/.test(String(url))) return process.env.WAKE_DOWN ? json(403, {}) : json(200, { workflow_runs: [{ created_at: new Date().toISOString() }] });
   if (method !== 'GET') return json(201, { sha: 'abc', id: 1 });
   // PR #4 has moved on since its checks started (their report is stale).
   if (/\\/pulls\\/4$/.test(String(url))) return json(200, { number: 4, state: 'open', body: '', labels: [], head: { sha: 'newer', ref: 'b' }, base: { ref: 'main' } });
@@ -20,7 +22,7 @@ const STUB = `globalThis.fetch = async (url, init = {}) => {
   return json(200, []);
 };`;
 
-function runRelay(command, event, eventName = 'schedule', args = []) {
+function runRelay(command, event, eventName = 'schedule', args = [], env = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'relay-cli-'));
   writeFileSync(join(dir, 'stub.mjs'), STUB);
   writeFileSync(join(dir, 'event.json'), JSON.stringify(event));
@@ -28,7 +30,7 @@ function runRelay(command, event, eventName = 'schedule', args = []) {
   writeFileSync(out, '');
   const r = spawnSync(process.execPath, ['--import', join(dir, 'stub.mjs'), RELAY, command, ...args], {
     encoding: 'utf8', timeout: 60_000,
-    env: { PATH: process.env.PATH, GITHUB_REPOSITORY: 'o/r', GITHUB_REPOSITORY_OWNER: 'o', GITHUB_TOKEN: 't', GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: join(dir, 'event.json'), GITHUB_OUTPUT: out },
+    env: { PATH: process.env.PATH, GITHUB_REPOSITORY: 'o/r', GITHUB_REPOSITORY_OWNER: 'o', GITHUB_TOKEN: 't', GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: join(dir, 'event.json'), GITHUB_OUTPUT: out, ...env },
   });
   try { return { ...r, outputs: readFileSync(out, 'utf8') }; } finally { rmSync(dir, { recursive: true, force: true }); }
 }
@@ -134,4 +136,16 @@ test('the machine is not reserved only when the project unticked it', async () =
   assert.equal(checksOutputs({}).reserveMachine, 'true');
   assert.deepEqual(checksOutputs({ checksMinutes: 30 }), { checksMinutes: '30', checksJobMinutes: '70', checksWaitJobMinutes: '1520', reserveMachine: 'true' });
   assert.equal(checksOutputs({ checksMinutes: 180 }).checksWaitJobMinutes, '1810');
+});
+
+// Issue #959: the factory's own passes look after the regular wake-up; no other project's does, nor a stranger's event.
+test('only a pass of the factory itself looks at the regular wake-up, and a failed look stops nothing', () => {
+  const tick = { inputs: { payload: '{"tick":true}' }, repository: { owner: { login: 'phoibe' } } };
+  const factory = { GITHUB_REPOSITORY: 'phoibe/factory', GITHUB_REPOSITORY_OWNER: 'phoibe' };
+  const asked = (r) => { assert.equal(r.status, 0, r.stderr); return /ASKED GET wake\.yml/.test(r.stdout); };
+  assert.equal(asked(runRelay('decide', tick, 'workflow_dispatch', [], factory)), true);
+  assert.equal(asked(runRelay('decide', tick, 'workflow_dispatch', [], { ...factory, WAKE_DOWN: '1' })), true);
+  assert.equal(asked(runRelay('decide', tick, 'workflow_dispatch')), false);
+  const stranger = { action: 'created', issue: { number: 5, labels: [], user: { login: 'phoibe' }, author_association: 'OWNER' }, comment: { id: 1, body: 'hello', user: { login: 'someone' }, author_association: 'NONE' }, sender: { login: 'someone' }, repository: { owner: { login: 'phoibe' } } };
+  assert.equal(asked(runRelay('decide', stranger, 'issue_comment', [], factory)), false);
 });
