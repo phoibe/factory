@@ -71,17 +71,19 @@ export function releaseCheck(text, version, files = 0, facts = null) {
   if (!isSemver(version)) return no(`« ${version} » n'est pas un numéro de version de la forme 1.2.3.`);
   const log = readChangelog(text);
   const { head = null, tag = null, state = null, last = null } = facts || {};
-  const next = nextVersion(log?.last && semverGreater(log.last, version) ? log.last : version);
-  if (state === 'online') return no(`la version ${version} a déjà été mise en ligne. Prenez la ${next}.`);
-  if (tag && tag !== head) return no(`la version ${version} a été préparée sur un code plus ancien que celui du projet aujourd'hui. Prenez la ${next}.`);
-  if (tag && state === 'open') return no(`la mise en production de la version ${version} n'a pas dit si elle a abouti. Prenez la ${next}.`);
+  // The number a refusal names: the last version when it can still leave as it is, else the one after.
+  const above = Boolean(log?.last) && semverGreater(log.last, version);
+  const next = above && canResume(last, head) ? log.last : nextVersion(above ? log.last : version);
+  if (state === 'online') return no(`la version\u00a0${version} a déjà été mise en ligne. Prenez la\u00a0${next}.`);
+  if (tag && tag !== head) return no(`la version\u00a0${version} a été préparée sur un code plus ancien que celui du projet aujourd'hui. Prenez la\u00a0${next}.`);
+  if (tag && state === 'open') return no(`la mise en production de la version\u00a0${version} n'a pas dit si elle a abouti. Prenez la\u00a0${next}.`);
   if (tag) return { problem: null, resume: true, takesOver: null };
   if (!log) return { problem: null, resume: false, takesOver: null };
   if (log.last === version) return { problem: null, resume: true, takesOver: null };
   if (log.last && !semverGreater(version, log.last)) return no(`${version} n'est pas supérieur à la dernière version (${log.last}).`);
   const takesOver = last?.tag && ['prepared', 'open'].includes(last.state) && !canResume(last, head) ? log.last : null;
   if (log.entries || files || takesOver) return { problem: null, resume: false, takesOver };
-  return no(`la section « Non publié » du CHANGELOG est vide : rien à publier.${canResume(last, head) ? ` Reprenez la ${log.last}, préparée mais jamais mise en ligne.` : ''}`);
+  return no(`la section « Non publié » du CHANGELOG est vide : rien à publier.${canResume(last, head) ? ` Reprenez la\u00a0${log.last}, préparée mais jamais mise en ligne.` : ''}`);
 }
 
 // The changelog with its unreleased section cut into « ## [X.Y.Z] - date » (a new, empty unreleased section stays on

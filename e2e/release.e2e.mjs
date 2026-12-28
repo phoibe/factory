@@ -369,3 +369,21 @@ test('GitHub ne dit pas si le tag existe : la fenêtre laisse envoyer, la factor
     assert.equal(requests(writes).length, 1);
   });
 });
+
+test('fenêtre fermée puis rouverte pendant la vérification : l\'ancien numéro ne part pas', async () => {
+  await withPanel(release('failed', 'c2'), async ({ page, url, writes }) => {
+    let answer;
+    const held = new Promise((ok) => { answer = ok; });
+    const dialog = await openDialog(page, url);
+    await dialog.getByText(/jamais mise en ligne/).waitFor();
+    await page.route('**/git/ref/tags/v1.3.0', async (route) => { await held; await route.fallback(); });
+    await confirm(dialog, '1.3.0');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Mise en production (2)' }).click();
+    answer();
+    await dialog.getByRole('button', { name: 'Confirmer' }).waitFor();
+    assert.equal(requests(writes).length, 0);
+    assert.equal(await dialog.isVisible(), true);
+  });
+});

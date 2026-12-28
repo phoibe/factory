@@ -330,7 +330,8 @@ $('release-confirm').addEventListener('click', async () => {
   const log = release.repo === repo ? release.changelog : null;
   const pending = release.pending.slice();
   // A phone keyboard may only offer the comma: « 0,18,0 » reads as « 0.18.0 ».
-  const version = $('release-version-input').value.trim().replace(/,/g, '.');
+  const typed = $('release-version-input').value;
+  const version = typed.trim().replace(/,/g, '.');
   const refused = (problem) => {
     if (!problem) return false;
     $('release-error').textContent = frenchSpaces(problem.charAt(0).toUpperCase() + problem.slice(1));
@@ -349,7 +350,8 @@ $('release-confirm').addEventListener('click', async () => {
   try {
     // Issue #968: then checked on the project as it is now, as the relay will; it decides alone when GitHub does not answer.
     const facts = await readFacts(repo, ref || 'main', version, log?.last || null).catch(() => null);
-    if (app.current?.repo.full_name !== repo || !$('release-dialog').open) return;
+    // Closed meanwhile (even opened again, its field empty): nothing is sent.
+    if (app.current?.repo.full_name !== repo || !$('release-dialog').open || $('release-version-input').value !== typed) return;
     if (facts && refused(releaseCheck(log?.text, version, log?.files, facts).problem)) return;
     btn.textContent = 'Envoi…';
     await sendRelease(repo, pending, version);

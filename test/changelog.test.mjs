@@ -205,3 +205,9 @@ test('a new version is released as before', () => {
   assert.deepEqual(releaseCheck(log, '1.4.0', 0, facts({ last: { tag: 'c1', state: 'online' } })), { problem: null, resume: false, takesOver: null });
   assert.deepEqual(releaseCheck(null, '1.0.0', 0, facts({ last: null })), { problem: null, resume: false, takesOver: null });
 });
+
+test('the number a refusal names is one the next click accepts', () => {
+  const taken = releaseCheck(PREPARED, '1.2.0', 0, facts({ tag: 'c0', state: 'online' }));
+  assert.match(taken.problem, /1\.3\.0/);
+  assert.match(releaseCheck(PREPARED, '1.1.0', 0, facts({ tag: 'c0' })).problem, /1\.3\.0/);
+});
