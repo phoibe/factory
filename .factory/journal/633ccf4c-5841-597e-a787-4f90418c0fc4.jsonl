@@ -1,0 +1,5 @@
+{"t":"2026-12-28T08:43:24.171Z","kind":"run","stage":"grilling","issue":959,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T08:44:23.474Z","kind":"skill","name":"domain-modeling","id":"toolu_01TZyaKYpGMJHPRTJT4hettZ"}
+{"t":"2026-12-28T08:44:52.818Z","kind":"test","cmd":"git switch -q -C … origin/main && python3 - <<'E'\nimport re\np=…;s=…\na=… régulier** :\");b=… Tableau de bord\",a)\ns=… régulier** :\nLe signal que la factory se donne à elle-même toutes les 5 minutes pour ","ok":true,"id":"toolu_01XxbAjG2vMC41NYh2PZJVvk"}
+{"t":"2026-12-28T08:45:04.217Z","kind":"test","cmd":"S=…\nnpm test -- test/adr-register.test.mjs 2>&1 | grep -E …\ngit commit -q -F - <<'E'\ndocs: glossary and decisions (#959)\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https:","ok":false,"id":"toolu_01NKqjp9VkP3EuSbAcGRYtDk"}
+{"t":"2026-12-28T08:45:14.455Z","kind":"test","cmd":"cat test/adr-register.test.mjs | head -60; python3 - <<'E'\nimport glob\np=…\ns=…\ni=… **Remplacée par 0079**\");j=… gardien ne tournait\")\ns=… **Remplacée par 0079** (#959) : le réveil part de GitHub, sans","ok":true,"id":"toolu_01Mo9NzQiqEbL7BoeoxX9S3K"}
