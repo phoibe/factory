@@ -1,15 +1,28 @@
 #!/usr/bin/env bash
 # Stand-in for ssh (issue #962): the production server « prod.example » lives in $FAKE/production (its authorized_keys).
 # It lets in only the identity its authorized_keys holds, and only when the known hosts named by -F hold its own key
-# ($FAKE_HOST_KEY). The command really runs there, with the stand-ins of fake-production (id, sudo).
+# ($FAKE_HOST_KEY). The command really runs there, with the stand-ins of fake-production (id, sudo), or the forced command
+# of the identity's line (issue #976). With -v, says like ssh what became of the key; FAKE_PROD_DOWN: no answer with -v.
 echo "ssh $*" >> "$FAKE/log"
 echo "ssh-as ${FAKE_AS:-owner}" >> "$FAKE/log"
-conf=""
-while [ $# -gt 0 ]; do case "$1" in -F) conf=$2; shift 2 ;; -o|-p) shift 2 ;; -*) shift ;; *) break ;; esac; done
+conf="" key="" known="" verbose=""
+while [ $# -gt 0 ]; do case "$1" in
+  -F) conf=$2; shift 2 ;; -i) key=$2; shift 2 ;; -v) verbose=1; shift ;; -p) shift 2 ;;
+  -o) case "$2" in UserKnownHostsFile=*) known=${2#*=} ;; esac; shift 2 ;;
+  -*) shift ;; *) break ;; esac; done
 host=${1#*@}
-block=$(awk -v h="$host" '$1 == "Host" { on = ($2 == h) } on' "$conf")
-key=$(printf '%s\n' "$block" | awk '$1 == "IdentityFile" { print $2 }')
-known=$(printf '%s\n' "$block" | awk '$1 == "UserKnownHostsFile" { print $2 }')
+if [ -z "$key" ]; then
+  block=$(awk -v h="$host" '$1 == "Host" { on = ($2 == h) } on' "$conf")
+  key=$(printf '%s\n' "$block" | awk '$1 == "IdentityFile" { print $2 }')
+  known=$(printf '%s\n' "$block" | awk '$1 == "UserKnownHostsFile" { print $2 }')
+fi
+if [ -n "$verbose" ] && [ -n "${FAKE_PROD_DOWN:-}" ]; then echo "Connection timed out" >&2; exit 255; fi
 grep -qF "${FAKE_HOST_KEY:-none}" "$known" 2>/dev/null || exit 255
-grep -qF "$(tail -1 "$key")" "$FAKE/production/.ssh/authorized_keys" 2>/dev/null || exit 255
-cd "$FAKE/production" && exec env -i HOME="$FAKE/production" PATH="${0%/*}/../fake-production:/usr/bin:/bin" FAKE_PROD_UID="$FAKE_PROD_UID" FAKE_PROD_GROUPS="$FAKE_PROD_GROUPS" FAKE_PROD_SUDO="$FAKE_PROD_SUDO" sh -c "$2"
+[ -z "$verbose" ] || echo "debug1: Offering public key: $key" >&2
+body=$(cat "$key.pub" "$key" 2>/dev/null | awk '$2 ~ /^AAAA/ { print $2; exit }')
+line=$(awk -v k="$body" '{ for (i = 1; i <= NF; i++) if ($i == k) { print; exit } }' "$FAKE/production/.ssh/authorized_keys" 2>/dev/null)
+if [ -z "$body" ] || [ -z "$line" ]; then [ -z "$verbose" ] || echo "deploy@$host: Permission denied (publickey)." >&2; exit 255; fi
+[ -z "$verbose" ] || echo "debug1: Server accepts key: $key" >&2
+command=$2
+case "$line" in *command=\"*) command=${line#*command=\"}; command=${command%%\"*} ;; esac
+cd "$FAKE/production" && exec env -i HOME="$FAKE/production" PATH="${0%/*}/../fake-production:/usr/bin:/bin" SSH_ORIGINAL_COMMAND="$2" FAKE_PROD_UID="$FAKE_PROD_UID" FAKE_PROD_GROUPS="$FAKE_PROD_GROUPS" FAKE_PROD_SUDO="$FAKE_PROD_SUDO" sh -c "$command"

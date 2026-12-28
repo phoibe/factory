@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { namesFollowed } from './followed-names.mjs';
+import { installGuard } from './production-guard.mjs';
 
 const SCRIPT = resolve('scripts/dev-server.sh');
 const STUBS = resolve('test/fixtures/fake-dev-server');
@@ -2738,13 +2739,17 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
   const HOST_KEY = `AAAAC3NzaC1lZDI1NTE5AAAAI${'H'.repeat(43)}`;
   const home = (fake) => join(fake, 'deploy', 'factory-ml-4242');
   const rules = (fake, { server = {}, check = `echo "$1 $FACTORY_VERSION \${GH_TOKEN:-sans-jeton} $PWD" >> ${fake}/check.log`, ...commands } = {}) =>
-    JSON.stringify({ commands: { deploy: './deploy.sh', ...(check ? { deployCheck: check } : {}), ...commands }, ...(server ? { deployServer: { address: 'deploy@prod.example:2222', ...server } } : {}) });
+    JSON.stringify({ commands: { deploy: './deploy.sh', ...(check ? { deployCheck: check } : {}), ...commands }, ...(server ? { deployServer: { address: 'deploy@prod.example:2222', repository: '/srv/mon-appli.git', versionFile: '/srv/mon-appli/VERSION', ...server } } : {}) });
   const go = ({ fake = mkdtempSync(join(tmpdir(), 'dev-server-')), env = {}, args = [], answers = [], pin = true, ...r } = {}) =>
     runScript([...(pin ? [`--empreinte=ssh-ed25519:${HOST_KEY}`] : []), ...args, 'phoibe/prive'], { fake, answers, env: { FAKE_RULES: rules(fake, r), DEV_SERVER_DEPLOY_ROOT: join(fake, 'deploy'), FAKE_HOST_KEY: HOST_KEY, ...env } });
   const authorized = (fake) => join(fake, 'production', '.ssh', 'authorized_keys');
   const publicKey = (fake, name) => readFileSync(join(home(fake), '.ssh', name), 'utf8').trim().split('\n')[1];
   // What the owner's « oui » adds on the production server.
-  const authorize = (fake) => { mkdirSync(join(fake, 'production', '.ssh'), { recursive: true }); writeFileSync(authorized(fake), `restrict,pty ${publicKey(fake, 'factory-production')} factory-ml-4242\n`, { flag: 'a' }); };
+  const authorize = (fake, paths = {}) => {
+    mkdirSync(join(fake, 'production'), { recursive: true });
+    const r = installGuard(join(fake, 'production'), { key: publicKey(fake, 'factory-production'), ...paths });
+    assert.equal(r.code, 0, r.out);
+  };
   const deployKeys = (fake) => (existsSync(join(fake, 'deploy-keys.txt')) ? readFileSync(join(fake, 'deploy-keys.txt'), 'utf8').trim().split('\n').filter(Boolean) : []);
   const checks = (fake) => (existsSync(join(fake, 'check.log')) ? readFileSync(join(fake, 'check.log'), 'utf8').trim().split('\n') : []);
   const marker = (out) => out.replaceAll('\r', '').split('\n').filter((l) => l.startsWith('FACTORY-MISE-EN-LIGNE '));
@@ -2832,15 +2837,38 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
     assert.deepEqual(checks(fake), []);
   });
 
-  for (const [what, env] of [['root', { FAKE_PROD_UID: '0' }], ['a Docker account', { FAKE_PROD_GROUPS: 'deploy docker' }], ['an account with sudo', { FAKE_PROD_SUDO: '0' }]]) {
-    test(`an administrator account on production is refused (${what})`, async () => {
-      const fake = await withAccess();
-      const r = await go({ fake, env });
+  // Issue #976: the account is checked when its key is added (test/production-guard.test.mjs); here, the key itself.
+  for (const groups of ['deploy', 'deploy docker']) {
+    test(`a key with a free session is refused, and the computer replaces it (groups: ${groups})`, async () => {
+      const { fake } = await go();
+      mkdirSync(join(fake, 'production', '.ssh'), { recursive: true });
+      writeFileSync(authorized(fake), `restrict,pty ${publicKey(fake, 'factory-production')} factory-ml-4242\n`);
+      const r = await go({ fake, env: { FAKE_PROD_GROUPS: groups } });
       notReady(r);
-      assert.match(r.out, /administrateur/);
+      assert.match(marker(r.out)[0], / sans-acces /);
       assert.deepEqual(checks(fake), []);
+      authorize(fake);
+      ready(await go({ fake, env: { FAKE_PROD_GROUPS: groups } }));
     });
   }
+
+  test('a guard that does not list the project\'s repository is not an access; a repository still missing is', async () => {
+    const fake = await withAccess();
+    const moved = await go({ fake, server: { repository: '/srv/ailleurs.git' } });
+    notReady(moved);
+    assert.match(marker(moved.out)[0], / sans-acces /);
+    authorize(fake, { repository: '/srv/ailleurs.git' });
+    assert.match(marker((await go({ fake, server: { repository: '/srv/ailleurs.git' } })).out)[0], / acces /);
+  });
+
+  test('a project that does not say its repository or its version file gets no key on production', async () => {
+    for (const paths of [{ repository: undefined }, { versionFile: undefined }, { repository: '/srv/../x' }, { versionFile: '/srv/mon-appli.git' }]) {
+      const r = await go({ pin: false, server: paths });
+      notReady(r);
+      assert.deepEqual(marker(r.out), ['FACTORY-MISE-EN-LIGNE sans-serveur'], JSON.stringify(paths));
+      assert.doesNotMatch(r.log, /^ssh /m);
+    }
+  });
 
   test('a dry run that fails, is missing, or a copy that cannot be fetched: never « prêt »', async () => {
     const fake = await withAccess();
@@ -2897,7 +2925,11 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
     rmSync(join(code, 'old.pub'));
     await go({ fake, server, answers: ['oui'] });
     assert.ok(existsSync(join(code, 'old')));
+    writeFileSync(join(code, 'old.pub'), 'illisible pierre\n');
+    await go({ fake, server, answers: ['oui'] });
+    assert.ok(existsSync(join(code, 'old')), 'a public half that is none says nothing');
     writeFileSync(join(code, 'old.pub'), `${OLD} me\n`);
+    await removedByOwner(fake);
     ready(await go({ fake, server, answers: ['oui'] }));
     assert.ok(!existsSync(join(code, 'old')));
     assert.doesNotMatch(readFileSync(authorized(fake), 'utf8'), /AAAAold/);
@@ -2927,6 +2959,15 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
     return { fake, code };
   };
   const server = { oldKeys: ['.ssh/old', '.ssh/link', '../outside'] };
+  // The owner runs, with their own access, the command the script prints; it is « ssh … '<script>' » on one line.
+  const removedByOwner = async (fake) => {
+    const r = await go({ fake, server, answers: ['oui', ''] });
+    ready(r);
+    const script = r.out.replaceAll('\r', '').match(/^ *ssh -p 2222 deploy@prod\.example '([^']+)'$/m)?.[1];
+    assert.ok(script, r.out);
+    execFileSync('sh', ['-c', script], { env: { HOME: join(fake, 'production'), PATH: '/usr/bin:/bin' } });
+    return r;
+  };
 
   test('the old keys go only after a passed dry run and a « oui »: GitHub, production, then the files', async () => {
     const { fake, code } = await withOldKeys();
@@ -2938,8 +2979,18 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
     notReady(await go({ fake, server, check: 'exit 1', answers: ['oui'] }));
     untouched();
     for (const answers of [['non'], []]) { ready(await go({ fake, server, answers })); untouched(); }
+    // Still accepted on production once the owner says it is done, or a server that does not answer: the key stays.
+    const before = readFileSync(authorized(fake), 'utf8');
+    ready(await go({ fake, server, answers: ['oui', ''], env: { FAKE_PROD_DOWN: '1' } }));
+    untouched();
+    await removedByOwner(fake);
+    assert.ok(existsSync(join(code, 'old')));
+    assert.equal(deployKeys(fake).length, 3);
+    const copy = readdirSync(join(fake, 'production', '.ssh')).filter((n) => n.startsWith('authorized_keys.avant-')).map((n) => readFileSync(join(fake, 'production', '.ssh', n), 'utf8'));
+    assert.ok(copy.includes(before), 'a dated copy of what was there');
     const r = await go({ fake, server, answers: ['oui'] });
     ready(r);
+    assert.doesNotMatch(r.out, /^ *ssh -p/m, 'nothing left to run');
     assert.ok(!existsSync(join(code, 'old')) && !existsSync(join(code, 'old.pub')));
     assert.deepEqual(deployKeys(fake).map((l) => l.split(' ')[3]).sort(), [publicKey(fake, 'factory-github').split(' ')[1], 'AAAAother'].sort());
     const left = readFileSync(authorized(fake), 'utf8');
@@ -2954,6 +3005,7 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
 
   test('an old key GitHub fails to remove keeps its file, to finish at the next run', async () => {
     const { fake, code } = await withOldKeys();
+    await removedByOwner(fake);
     writeFileSync(join(fake, 'fail-once'), 'DELETE .*/keys/7\n');
     await go({ fake, server, answers: ['oui'] });
     assert.ok(existsSync(join(code, 'old')));
