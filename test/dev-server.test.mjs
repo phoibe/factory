@@ -563,14 +563,14 @@ describe('dev-server.sh', { concurrency: true }, () => {
   test('the first time it installs the software of the browser checks', async () => {
     const r = await run(['phoibe/prive']);
     assert.match(r.log, /apt-get install -y/);
-    assert.match(r.log, /npx -y playwright@1\.56\.1 install-deps chromium webkit firefox$/m);
+    assert.match(r.log, /npx -y playwright@1\.66\.1 install-deps chromium webkit firefox$/m);
   });
 
   // Issue #929: the « Suite complète » plays Chromium, WebKit and Firefox. Their browsers are downloaded once, by the code
   // account itself, into its own cache that all its runners share (never one copy per runner, never by root).
   test('the browsers of the three engines are downloaded once, by the code account, into its shared cache', async () => {
     const r = await run(['phoibe/prive']);
-    const downloads = r.log.split('\n').filter((l) => /(^| )npx -y playwright@1\.56\.1 install chromium webkit firefox$/.test(l));
+    const downloads = r.log.split('\n').filter((l) => /(^| )npx -y playwright@1\.66\.1 install chromium webkit firefox$/.test(l));
     assert.ok(downloads.some((l) => /^(sudo -u|runuser -u) factory-runner .*PLAYWRIGHT_BROWSERS_PATH=\S*\/home\/factory-runner\/\.cache\/ms-playwright /.test(l)), r.log);
     // Started from the account's own home: the folder the command was run from (/root, the owner's) is closed to it.
     assert.ok(downloads.some((l) => /cd "\$1" .* _ \S*\/home\/factory-runner env HOME=/.test(l)), r.log);
@@ -579,14 +579,51 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.match(r.out, /Chromium, WebKit et Firefox/);
   });
 
-  test('a server installed with the software of the first version installs it again', async () => {
+  // Issue #961: the marker of version 2 was also put by hand on a server whose browsers had failed: it no longer counts.
+  test('a server marked by an earlier version installs the software again, then loses the old markers', async () => {
     const first = await run(['phoibe/prive']);
-    rmSync(join(first.fake, 'runners', '.factory-software-2'), { force: true });
-    writeFileSync(join(first.fake, 'runners', '.factory-software-1'), '');
+    const marker = (n) => join(first.fake, 'runners', `.factory-software-${n}`);
+    rmSync(marker(3));
+    writeFileSync(marker(1), '');
+    writeFileSync(marker(2), '');
+    const failed = await run(['phoibe/prive'], { fake: first.fake, env: { FAKE_NPX_FAILS: 'install-deps' } });
+    assert.equal(failed.code, 0, failed.out);
+    assert.deepEqual([1, 2, 3].map((n) => existsSync(marker(n))), [true, true, false], 'nothing is marked nor cleaned before the step succeeds');
     const r = await run(['phoibe/prive'], { fake: first.fake });
     assert.equal(r.code, 0, r.out);
     assert.match(r.log, /install chromium webkit firefox$/m);
-    assert.doesNotMatch(r.out, /Logiciels du serveur déjà installés/);
+    assert.deepEqual([1, 2, 3].map((n) => existsSync(marker(n))), [false, false, true]);
+  });
+
+  // Issue #961: the browsers only serve the « Suite complète »; the runners never wait for them.
+  for (const [what, call] of [['system libraries', 'install-deps'], ['download', 'install chromium']]) {
+    test(`browsers whose ${what} fails never stop the runners, and are tried again next time`, async () => {
+      const r = await run(['phoibe/prive'], { env: { FAKE_NPX_FAILS: call } });
+      assert.equal(r.code, 0, r.out);
+      assert.equal(names(r.runners).length, names((await run(['phoibe/prive'])).runners).length, 'every runner is there');
+      assert.match(r.out, /⚠️ .*navigateurs.*runners.*prochaine relance/);
+      assert.doesNotMatch(r.out, /✅ .*navigateurs/);
+      const again = await run(['phoibe/prive'], { fake: r.fake });
+      assert.equal(again.code, 0, again.out);
+      assert.match(again.log, /^npx .* install chromium webkit firefox$/m);
+      const third = await run(['phoibe/prive'], { fake: r.fake });
+      assert.doesNotMatch(third.log, /npx|apt-get/);
+    });
+  }
+
+  test('a failed system install stops nothing when the runners have their tools, and is tried again next time', async () => {
+    const r = await run(['phoibe/prive'], { env: { FAKE_APT_FAILS: '1' } });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(codeConfigs(r.log) > 0);
+    assert.match(r.out, /⚠️ .*prochaine relance/);
+    assert.ok(!existsSync(join(r.fake, 'runners', '.factory-software-3')));
+  });
+
+  test('a server left without the Node.js the runners need stops there and names it', async () => {
+    const r = await run(['phoibe/prive'], { env: { FAKE_NODE_VERSION: 'v18.0.0' } });
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /❌ .*Node\.js 22/);
+    assert.doesNotMatch(r.log, /config\.sh|registration-token/);
   });
 
   test('a project that already has a runner on this server keeps it as its code runner, gets the label, and no other', async () => {
@@ -2261,9 +2298,12 @@ PATH=/usr/bin:/bin exec rm "$@"
   });
 });
 
-test('the browser libraries installed on the server match the Playwright version of the factory', () => {
+// Issue #961: the server's own version (the first that knows Ubuntu 26.04 is newer than the factory's) is never the older one.
+test('the browser libraries installed on the server are never older than the Playwright version of the factory', () => {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-  assert.match(readFileSync(SCRIPT, 'utf8'), new RegExp(`^PLAYWRIGHT_VERSION=${pkg.devDependencies.playwright.replace(/\./g, '\\.')}$`, 'm'));
+  const server = /^PLAYWRIGHT_VERSION=(\d+\.\d+\.\d+)$/m.exec(readFileSync(SCRIPT, 'utf8'))?.[1];
+  assert.ok(server, 'one exact version');
+  assert.ok(server.localeCompare(pkg.devDependencies.playwright, 'en', { numeric: true }) >= 0, server);
 });
 
 test('the French guide gives the command and says what to expect, without technical words', () => {
