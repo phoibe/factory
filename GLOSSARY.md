@@ -45,12 +45,16 @@ L'un des deux runners qu'un projet privé a sur le serveur de dev, sous le compt
 _À éviter_ : runner léger
 
 **Compte de mise en ligne** :
-Le compte du serveur de dev réservé à la commande « Déployer » d'un seul projet privé, où le propriétaire range les clés de mise en ligne de ce projet. Ni le compte du code, ni le compte des clés, ni le compte de mise en ligne d'un autre projet ne peuvent y entrer.
+Le compte du serveur de dev réservé à la commande « Déployer » d'un seul projet privé, où la commande d'installation prépare les clés de mise en ligne de ce projet. Ni le compte du code, ni le compte des clés, ni le compte de mise en ligne d'un autre projet ne peuvent y entrer.
 _À éviter_ : compte de déploiement, troisième compte (il y en a un par projet)
 
 **Runner de mise en ligne** :
 Le runner d'un projet privé qui a une commande « Déployer », sous son compte de mise en ligne ; il ne prend que cette commande. Éteint ou pas encore installé, la mise en ligne l'attend, jamais ailleurs.
 _À éviter_ : runner de déploiement
+
+**Préparation de la mise en ligne** :
+Ce que fait la commande d'installation pour un projet privé qui a une commande « Déployer » : créer ses clés dans son compte de mise en ligne, lui ouvrir un accès réservé sur son serveur de production après l'accord du propriétaire, puis essayer son déploiement sans rien publier. Le projet n'est dit « prêt » qu'après cet essai ; sinon il est « pas encore prêt », avec ce qui manque, et « Mise en production » reste utilisable.
+_À éviter_ : configuration du déploiement, provisionnement
 
 **Projet à sécuriser** :
 Un projet privé installé sur le serveur de dev qui n'a pas encore ses runners des clés. Ses tâches à clés tournent sur les machines GitHub jusqu'à ce que le propriétaire relance la commande d'installation sur le serveur.
@@ -237,7 +241,7 @@ La commande d'un projet qui vérifie tout, sur la version exacte de `main` : ava
 _À éviter_ : suite de non-régression, full CI, suite de main
 
 **Contrat de la factory** :
-Ce que chaque projet suivi laisse à la factory : il déclare ses commandes (contrôles rapides, suite complète, et « Déployer la version X » s'il se déploie lui-même), ne garde aucun mécanisme à lui qui refait les contrôles, la fusion ou le déploiement, et tient un CLAUDE.md de 300 lignes au plus. La demande « Se conformer au contrat de la factory », ouverte une seule fois par projet, y ramène un projet existant.
+Ce que chaque projet suivi laisse à la factory : il déclare ses commandes (contrôles rapides, suite complète, et « Déployer la version X » s'il se déploie lui-même), ne garde aucun mécanisme à lui qui refait les contrôles, la fusion ou le déploiement, décrit son serveur de production s'il en a un, et tient un CLAUDE.md de 300 lignes au plus. La demande « Se conformer au contrat de la factory », ouverte une seule fois par projet, y ramène un projet existant.
 _À éviter_ : mise aux normes, migration, alignement
 
 **Projet sensible** :

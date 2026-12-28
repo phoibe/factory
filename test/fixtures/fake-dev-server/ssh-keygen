@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Stand-in for ssh-keygen (issue #962): a private key is a file of two lines, « PRIVATE-KEY-BODY » and its public half.
+echo "ssh-keygen $*" >> "$FAKE/log"
+file="" mode=make
+while [ $# -gt 0 ]; do case "$1" in -f) file=$2; shift 2 ;; -y) mode=public; shift ;; -lf) mode=print; file=$2; shift 2 ;; -t|-N|-C|-P) shift 2 ;; *) shift ;; esac; done
+case "$mode" in
+  public) [ "$(head -1 "$file" 2>/dev/null)" = PRIVATE-KEY-BODY ] && tail -1 "$file" ;;
+  print) cat > /dev/null; echo "256 SHA256:empreinte-de-test (ED25519)" ;;
+  make)
+    echo "keygen-as ${FAKE_AS:-owner}" >> "$FAKE/log"
+    pub="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n' | cut -c1-43)"
+    printf 'PRIVATE-KEY-BODY\n%s\n' "$pub" > "$file"
+    printf '%s comment\n' "$pub" > "$file.pub" ;;
+esac

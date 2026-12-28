@@ -6,7 +6,8 @@ import { trustedCard } from './trust.mjs';
 export const CONTRACT_TITLE = 'Se conformer au contrat de la factory';
 // Its revision (issue #859): a project brought to an earlier one gets one new card for the rules that came after.
 // Revision 3 (issue #906): the dry run of a deployment. Revision 4 (issue #929): the full suite plays everything the
-// deploy check requires, browsers included. Revision 5 (issue #962): the project's production server, described. The relay keeps the card's number in the state CONTRACT_STATE.
+// deploy check requires, browsers included. Revision 5 (issue #962): the project describes its production server. The relay
+// keeps the card's number in the state CONTRACT_STATE.
 export const CONTRACT_MARKER = '<!-- factory-contract-5 -->';
 export const CONTRACT_STATE = 'contract-5';
 // The cards of the earlier revisions: one still open is finished before the new one opens (issue #859).

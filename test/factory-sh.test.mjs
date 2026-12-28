@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const SCRIPT = resolve('scripts/factory.sh');
+const HOST_KEY = `AAAAC3NzaC1lZDI1NTE5AAAAI${'H'.repeat(43)}`;
 
 function run(args, answers, extraEnv = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-sh-'));
@@ -13,7 +14,23 @@ function run(args, answers, extraEnv = {}) {
   mkdirSync(bin);
   symlinkSync(resolve('test/fixtures/fake-gh.sh'), join(bin, 'gh'));
   // The dev server: ssh is never the real one. FAKE_SSH_EXIT: what it ends with (255: the server cannot be reached).
-  writeFileSync(join(bin, 'ssh'), '#!/bin/sh\nfor a in "$@"; do printf "ssh<%s>\\n" "$a" >> "$FAKE_GH_LOG"; done\nexit "${FAKE_SSH_EXIT:-0}"\n', { mode: 0o755 });
+  // FAKE_SSH_RUNS: a folder of « <n>.out » and « <n>.exit » files, what its n-th call prints and ends with. The production
+  // server « deploy@prod.example » (issue #962) really runs its command in FAKE_PRODUCTION (none: nobody can log in).
+  writeFileSync(join(bin, 'ssh'), `#!/bin/bash
+for a in "$@"; do printf "ssh<%s>\\n" "$a" >> "$FAKE_GH_LOG"; done
+if [[ " $* " == *" deploy@prod.example "* ]]; then
+  [ -n "$FAKE_PRODUCTION" ] || exit 255
+  cd "$FAKE_PRODUCTION" && exec env HOME="$FAKE_PRODUCTION" PATH="${resolve('test/fixtures/fake-production')}:/usr/bin:/bin" sh -c "\${!#}"
+fi
+if [ -n "$FAKE_SSH_RUNS" ]; then
+  n=$(($(cat "$FAKE_SSH_RUNS/count" 2>/dev/null || echo 0) + 1)); echo "$n" > "$FAKE_SSH_RUNS/count"
+  cat "$FAKE_SSH_RUNS/$n.out" 2>/dev/null; exit "$(cat "$FAKE_SSH_RUNS/$n.exit" 2>/dev/null || echo 0)"
+fi
+exit "\${FAKE_SSH_EXIT:-0}"
+`, { mode: 0o755 });
+  writeFileSync(join(bin, 'ssh-keyscan'), `#!/bin/bash\necho "ssh-keyscan $*" >> "$FAKE_GH_LOG"\necho "[prod.example]:2222 ssh-ed25519 ${HOST_KEY}"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'ssh-keygen'), '#!/bin/bash\nif [ "$1" = -F ]; then grep -F "$2" "$HOME/.ssh/known_hosts"; else echo "256 SHA256:empreinte-de-test (ED25519)"; fi\n', { mode: 0o755 });
+  if (extraEnv.KNOWN_HOSTS) { mkdirSync(join(dir, '.ssh')); writeFileSync(join(dir, '.ssh', 'known_hosts'), extraEnv.KNOWN_HOSTS); }
   const remote = join(dir, 'remote.git');
   execFileSync('git', ['init', '-q', '--bare', remote]);
   const log = join(dir, 'gh.log');
@@ -363,6 +380,116 @@ test('a public project gets no dev-server reminder', async () => {
   assert.deepEqual(sshArgs(log), []);
   assert.match(out, /C'est prêt/);
   assert.doesNotMatch(out, /dev-server\.sh|serveur de dev|factory runners/);
+});
+
+// Issue #962: the owner's one « oui » for the production server, from this computer.
+const KEY = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${'P'.repeat(43)}`;
+const FORGED = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${'F'.repeat(43)}`;
+const production = (keys = '') => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-prod-'));
+  if (keys) { mkdirSync(join(dir, '.ssh')); writeFileSync(join(dir, '.ssh', 'authorized_keys'), keys); }
+  return { dir, keys: () => { try { return readFileSync(join(dir, '.ssh', 'authorized_keys'), 'utf8'); } catch { return ''; } } };
+};
+// What the dev server answers, run after run: [text printed, exit code].
+const serverRuns = (...runs) => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-runs-'));
+  runs.forEach(([out, code], i) => { writeFileSync(join(dir, `${i + 1}.out`), out); writeFileSync(join(dir, `${i + 1}.exit`), String(code)); });
+  return dir;
+};
+const NO_ACCESS = [`texte\r\nFACTORY-MISE-EN-LIGNE sans-acces ${KEY}\r\nFACTORY-MISE-EN-LIGNE sans-acces ${FORGED}\r\n`, 3];
+const deploying = (answers, env, first = NO_ACCESS) => run(['mise-en-ligne', 'mon-appli'], ['pierre@mon-serveur', ...answers],
+  { FAKE_SERVER: 'deploy@prod.example:2222', FAKE_SSH_RUNS: serverRuns(first, ["C'est prêt\n", 0]), ...env });
+const toServer = (log) => sshArgs(log).filter((a) => a.includes('dev-server.sh'));
+
+test('one « oui » adds the project key alone on the production server, then the server checks everything', async () => {
+  const prod = production('ssh-rsa AAAAowner pierre'); // no line break at its end
+  const { out, log } = await deploying(['oui'], { FAKE_PRODUCTION: prod.dir });
+  for (const shown of ['prod.example', 'SHA256:empreinte-de-test', 'deploy', KEY]) assert.ok(out.slice(0, out.indexOf('oui/non')).includes(shown), shown);
+  const lines = prod.keys().trim().split('\n');
+  assert.equal(lines[0], 'ssh-rsa AAAAowner pierre');
+  assert.equal(lines.length, 2);
+  assert.ok(lines[1].startsWith(`restrict,pty ${KEY}`));
+  assert.ok(!prod.keys().includes(FORGED));
+  assert.equal(toServer(log).length, 2);
+  assert.ok(toServer(log)[1].includes(`--empreinte=ssh-ed25519:${HOST_KEY}`));
+  assert.ok(sshArgs(log).includes('StrictHostKeyChecking=yes'));
+  assert.match(out, /C'est prêt/);
+  assert.doesNotMatch(log, /secret set|issue create|repo clone|workflow run/, 'nothing else of the install');
+});
+
+test('anything but « oui » adds nothing on the production server, and never says « prêt »', async () => {
+  for (const answer of ['non', '', 'o']) {
+    const prod = production();
+    const { out, log } = await deploying([answer], { FAKE_PRODUCTION: prod.dir });
+    assert.equal(prod.keys(), '');
+    assert.ok(!sshArgs(log).includes('deploy@prod.example'));
+    assert.equal(toServer(log).length, 1);
+    assert.match(out, /pas encore prête/);
+    assert.doesNotMatch(out, /C'est prêt/);
+  }
+});
+
+test('a key already there is not added twice', async () => {
+  const prod = production(`restrict,pty ${KEY} factory-ml-1\n`);
+  await deploying(['oui'], { FAKE_PRODUCTION: prod.dir });
+  assert.equal(prod.keys().split(KEY).length, 2);
+});
+
+test('an administrator account on production is refused, nothing added', async () => {
+  for (const env of [{ FAKE_PROD_UID: '0' }, { FAKE_PROD_GROUPS: 'deploy sudo' }, { FAKE_PROD_SUDO: '0' }]) {
+    const prod = production();
+    const { out } = await deploying(['oui'], { FAKE_PRODUCTION: prod.dir, ...env });
+    assert.equal(prod.keys(), '');
+    assert.match(out, /administrateur/);
+    assert.doesNotMatch(out, /C'est prêt/);
+  }
+});
+
+test('an account the owner cannot enter: the administrator command is given to paste, never run, and it works', async () => {
+  const { out, log } = await deploying(['oui', ''], {});
+  assert.match(out, /useradd .*deploy/);
+  assert.equal(toServer(log).length, 2);
+  const line = out.replaceAll('\r', '').split('\n').find((l) => l.trim().startsWith('sudo -u deploy')).trim();
+  const prod = production();
+  const bin = mkdtempSync(join(tmpdir(), 'factory-admin-'));
+  writeFileSync(join(bin, 'sudo'), `#!/bin/bash\n[ "$1" = -u ] || exit 1\nshift 2; [ "$1" = -H ] && shift\nexec "$@"\n`, { mode: 0o755 });
+  execFileSync('bash', ['-c', line], { env: { HOME: prod.dir, PATH: `${bin}:${resolve('test/fixtures/fake-production')}:/usr/bin:/bin` } });
+  assert.ok(prod.keys().includes(KEY));
+});
+
+test('a production server this computer knows under another key stops before the question', async () => {
+  const prod = production();
+  const { out } = await deploying(['oui'], { FAKE_PRODUCTION: prod.dir, KNOWN_HOSTS: '[prod.example]:2222 ssh-ed25519 AAAAother\n' });
+  assert.equal(prod.keys(), '');
+  assert.doesNotMatch(out, /oui\/non|C'est prêt/);
+});
+
+test('no question when the access is there, when the key has another shape or the address is refused', async () => {
+  for (const [first, env] of [
+    [[`FACTORY-MISE-EN-LIGNE acces ${KEY}\nFACTORY-MISE-EN-LIGNE sans-acces ${FORGED}\n`, 3], {}],
+    [["FACTORY-MISE-EN-LIGNE sans-acces ssh-ed25519 AAAA';id;'\n", 3], {}],
+    [NO_ACCESS, { FAKE_SERVER: 'root@prod.example' }], [NO_ACCESS, { FAKE_SERVER: 'a@-oProxyCommand=id' }],
+  ]) {
+    const prod = production();
+    const { out } = await deploying(['oui'], { FAKE_PRODUCTION: prod.dir, ...env }, first);
+    assert.equal(prod.keys(), '');
+    assert.doesNotMatch(out, /oui\/non|C'est prêt/);
+  }
+});
+
+test('adopting a project that deploys itself says « prêt » only when its deployment is', async () => {
+  const env = (code) => ({ FAKE_SSH_RUNS: serverRuns(['Pas encore prêt\n', code]) });
+  const not = await run(['adopter', 'mon-appli'], [...ANSWERS, 'pierre@mon-serveur'], env(3));
+  assert.doesNotMatch(not.out, /C'est prêt/);
+  assert.match(not.out, /mise-en-ligne phoibe\/mon-appli/);
+  assert.ok(existsSync(saved(not.cfg)));
+  assert.match((await run(['adopter', 'mon-appli'], [...ANSWERS, 'pierre@mon-serveur'], env(0))).out, /C'est prêt/);
+});
+
+test('« mise-en-ligne » has nothing to prepare for a public project', async () => {
+  const { log, out } = await run(['mise-en-ligne', 'mon-appli'], [], { FAKE_PUBLIC: 'phoibe/mon-appli' });
+  assert.deepEqual(sshArgs(log), []);
+  assert.doesNotMatch(out, /C'est prêt/);
 });
 
 });

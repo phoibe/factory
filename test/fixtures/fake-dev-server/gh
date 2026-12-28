@@ -10,6 +10,22 @@ defaults() { printf '%s\n' "$1" | tr ',' '\n' | grep -xE 'self-hosted|Linux|X64|
 joined() { local l; l=$(grep -v '^$' | paste -sd, -); printf '%s' "${l:--}"; }
 case "$*" in
   "auth status"*) exit 0 ;;
+  # Issue #962: the project's rules (FAKE_RULES, JSON) read with the script's own jq filter; GitHub's published host keys;
+  # the project's deploy keys ($FAKE/deploy-keys.txt, « id read_only type body » lines); its last release.
+  *"/contents/factory.config.json --jq .content"*)
+    if [ -n "${FAKE_DEPLOY_UNREADABLE:-}" ]; then echo "HTTP 502" >&2; exit 1; fi
+    if [ -n "${FAKE_RULES:-}" ]; then jq -n --arg c "$(printf '%s' "$FAKE_RULES" | base64)" '{content: $c}' | jq -r "${!#}"
+    elif [ -n "${FAKE_DEPLOY:-}" ] && [[ "$*" != *deployServer* ]]; then echo ./deploy.sh; fi ;;
+  "api meta"*) if [ -n "${FAKE_META_FAILS:-}" ]; then echo "HTTP 502" >&2; exit 1; fi; printf 'ssh-ed25519 AAAAgithub\nssh-rsa AAAAgithubrsa\n' ;;
+  "api -X DELETE repos/phoibe/prive/keys/"*)
+    id=${!#}; id=${id##*/}; awk -v id="$id" '$1!=id' "$FAKE/deploy-keys.txt" > "$FAKE/k.tmp" && mv "$FAKE/k.tmp" "$FAKE/deploy-keys.txt" ;;
+  "api repos/phoibe/prive/keys?"*) cat "$FAKE/deploy-keys.txt" 2>/dev/null || true ;;
+  "api repos/phoibe/prive/keys "*)
+    key="" ro=false
+    for a in "$@"; do case "$a" in key=*) key=${a#key=} ;; read_only=true) ro=true ;; esac; done
+    echo "$((RANDOM + 1000)) $ro $key" >> "$FAKE/deploy-keys.txt" ;;
+  "api repos/phoibe/prive/releases/latest"*)
+    case "${FAKE_RELEASE:-v1.2.3}" in none) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; error) echo "HTTP 502" >&2; exit 1 ;; *) echo "${FAKE_RELEASE:-v1.2.3}" ;; esac ;;
   # Fails when told to, or when the only GitHub login is a token in the terminal ($FAKE/no-stored-login) and none is given.
   "variable set "*)
     if [ -n "${FAKE_VARIABLE_FAILS:-}" ] || { [ -f "$FAKE/no-stored-login" ] && [ -z "${GH_TOKEN:-}" ]; }; then

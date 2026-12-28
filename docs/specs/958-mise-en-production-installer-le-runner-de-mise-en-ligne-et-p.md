@@ -1,6 +1,8 @@
 # 958 · Mise en production : installer le runner de mise en ligne et prévenir sur la carte
 
 > Demande [#958](https://github.com/phoibe/factory/issues/958) · 2026-12-28
+>
+> Modifiée par la demande n° [#962](https://github.com/phoibe/factory/issues/962)
 
 **En une phrase** : le script de mise en place installe lui-même les runners du projet sur le serveur de dev, et un runner de mise en ligne absent se voit dans le panneau avant le clic, puis sur la carte dès que la mise en ligne part.
 

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Stand-in for ssh (issue #962): the production server « prod.example » lives in $FAKE/production (its authorized_keys).
+# It lets in only the identity its authorized_keys holds, and only when the known hosts named by -F hold its own key
+# ($FAKE_HOST_KEY). The command really runs there, with the stand-ins of fake-production (id, sudo).
+echo "ssh $*" >> "$FAKE/log"
+echo "ssh-as ${FAKE_AS:-owner}" >> "$FAKE/log"
+conf=""
+while [ $# -gt 0 ]; do case "$1" in -F) conf=$2; shift 2 ;; -o|-p) shift 2 ;; -*) shift ;; *) break ;; esac; done
+host=${1#*@}
+block=$(awk -v h="$host" '$1 == "Host" { on = ($2 == h) } on' "$conf")
+key=$(printf '%s\n' "$block" | awk '$1 == "IdentityFile" { print $2 }')
+known=$(printf '%s\n' "$block" | awk '$1 == "UserKnownHostsFile" { print $2 }')
+grep -qF "${FAKE_HOST_KEY:-none}" "$known" 2>/dev/null || exit 255
+grep -qF "$(tail -1 "$key")" "$FAKE/production/.ssh/authorized_keys" 2>/dev/null || exit 255
+cd "$FAKE/production" && exec env -i HOME="$FAKE/production" PATH="${0%/*}/../fake-production:/usr/bin:/bin" FAKE_PROD_UID="$FAKE_PROD_UID" FAKE_PROD_GROUPS="$FAKE_PROD_GROUPS" FAKE_PROD_SUDO="$FAKE_PROD_SUDO" sh -c "$2"
