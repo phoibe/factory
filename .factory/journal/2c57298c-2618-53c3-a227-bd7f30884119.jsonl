@@ -28,3 +28,5 @@
 {"t":"2026-12-28T09:13:07.829Z","kind":"skill","name":"verification-before-completion","id":"toolu_015svzSoMZN6wwcwywwZEMaS"}
 {"t":"2026-12-28T09:21:13.412Z","kind":"test","cmd":"cd /home/user/factory; S=…\ngit merge --no-edit … 2>&1 | tail -2; git log -1 --format=… git diff HEAD^1 --stat … cat\ntimeout 60 npm test -- test/adr-register.test.mjs test/no-project-names.test.mjs tes","ok":true,"id":"toolu_01FE4Z6to2A2AuS44mBLwLsy"}
 {"t":"2026-12-28T09:21:13.412Z","kind":"shots","step":"publish","id":"toolu_01FE4Z6to2A2AuS44mBLwLsy"}
+{"t":"2026-12-28T09:22:06.994Z","kind":"test","cmd":"cd /home/user/factory; S=…\nsed -i … docs/specs/README.md; node .factory/scripts/specs.mjs index\ngit checkout --theirs … git add docs engine-ceiling.json; node scripts/engine-size.mjs --write; git add ","ok":true,"id":"toolu_01TWN27VnaJEotQM2TPBbVpx"}
+{"t":"2026-12-28T09:25:21.487Z","kind":"test","cmd":"cd /home/user/factory; npm test >….txt 2>&1; echo \"unit $?\"; grep -E … ….txt; gh api … --jq …; git status --short","ok":true,"id":"toolu_014tJJKh6wycFk3h6LT1fBpo"}
