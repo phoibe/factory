@@ -1,0 +1,4 @@
+{"t":"2026-12-28T08:54:44.623Z","kind":"run","stage":"update-branch","issue":961,"pr":965,"repo":"phoibe/factory"}
+{"t":"2026-12-28T08:58:49.446Z","kind":"test","cmd":"cd /home/user/factory; git add -A … npm ci 2>&1 | tail -3; export CHROMIUM_PATH=… for t in typecheck lint build; do timeout 300 npm run $t >/tmp/$t.log 2>&1; echo $t $?; done; timeout 580 npm test > /","ok":false,"id":"toolu_018u5w3MnatHwDT5TSYQVjUB"}
+{"t":"2026-12-28T09:00:56.443Z","kind":"test","cmd":"cd /home/user/factory; S=… export CHROMIUM_PATH=…\nnode scripts/engine-size.mjs --write; git diff origin/main -- engine-ceiling.json; node scripts/engine-size.mjs --base … > $S/size.md; cat $S/size.md\n","ok":true,"id":"toolu_01L4BVLbfanmyuSaz7KCHvv3"}
+{"t":"2026-12-28T09:01:01.708Z","kind":"merge-guard","id":"toolu_01TWFYmr3YWVQY4QbF6rJHE5","checks":["files"],"files":["engine-ceiling.json"]}

@@ -1,1 +1,4 @@
-logonly
+#!/usr/bin/env bash
+# Stand-in for npx: logs its call; fails when its arguments hold $FAKE_NPX_FAILS (« install-deps », « install chromium »).
+echo "${0##*/} $*" >> "$FAKE/log"
+case " $* " in *" ${FAKE_NPX_FAILS:-no such call} "*) echo "Playwright does not support chromium on this system" >&2; exit 1 ;; esac
