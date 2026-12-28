@@ -1,0 +1,4 @@
+{"t":"2026-12-28T11:17:28.207Z","kind":"run","stage":"grilling","issue":976,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T11:17:44.443Z","kind":"skill","name":"grilling","id":"toolu_014656CMhA9AvUwjaPcrLwyt"}
+{"t":"2026-12-28T11:17:44.488Z","kind":"skill","name":"domain-modeling","id":"toolu_01WAHPeAQYL2UTr7R68QMdRY"}
+{"t":"2026-12-28T11:18:20.396Z","kind":"test","cmd":"S=…\ngit switch -q -C … origin/main\ncat > ….md <<'E'\n# La clé de mise en ligne passe par un garde-fou, et un compte Docker est alors accepté\n\nDécidé par le propriétaire (#976), en précisant la décision","ok":true,"id":"toolu_01Lymr3aPrzGxNcrKp8AR8bm"}
