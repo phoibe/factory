@@ -52,3 +52,18 @@ for (const colorScheme of ['light', 'dark']) {
     });
   }
 }
+
+// Issue #958: the deploy runner's banner, above the project.
+for (const colorScheme of ['light', 'dark']) {
+  test(`l'avertissement du runner de mise en ligne est accessible (thème ${colorScheme === 'light' ? 'clair' : 'sombre'})`, async () => {
+    const files = { 'status.json': { key: 'ok', checkedAt: new Date().toISOString(), projects: { [H]: { machine: 'dev-server', reason: 'online', deploy: 'missing' } } } };
+    await withPanel({ config: { commands: { deploy: './deploy.sh' } }, factoryFiles: files, device: { colorScheme }, viewport: { width: 360, height: 740 } }, async ({ page, url }) => {
+      await page.goto(url);
+      await page.locator('#deploy-alert pre').waitFor({ timeout: 15000 });
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+      await page.evaluate(axeSource);
+      const { violations } = await page.evaluate(() => axe.run());
+      assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes[0].target.join(' ')}`), []);
+    });
+  });
+}

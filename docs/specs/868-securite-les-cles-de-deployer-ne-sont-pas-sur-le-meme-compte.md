@@ -1,6 +1,8 @@
 # 868 · Sécurité : les clés de « Déployer » ne sont pas sur le même compte que le code des modifications
 
 > Demande [#868](https://github.com/phoibe/factory/issues/868) · 2026-12-19
+>
+> Modifiée par la demande n° [#958](https://github.com/phoibe/factory/issues/958)
 
 **En une phrase** : sur votre serveur, la commande « Déployer » d'un projet privé tourne désormais sous un compte réservé à la mise en ligne de ce seul projet, où ses clés sont hors de portée du code de tous les projets.
 
