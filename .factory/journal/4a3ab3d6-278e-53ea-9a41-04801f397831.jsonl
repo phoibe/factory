@@ -1,0 +1,5 @@
+{"t":"2026-12-28T09:03:28.860Z","kind":"run","stage":"build","issue":962,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T09:06:10.501Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"plan","label":"Plan","id":"toolu_01LWdbyHgDPYX4kNjMvgPxJr"}
+{"t":"2026-12-28T09:06:11.542Z","kind":"skill","name":"writing-plans","id":"toolu_015pFfWizpM4YiKXdmvW3ksu"}
+{"t":"2026-12-28T09:08:19.886Z","kind":"skill","name":"test-driven-development","id":"toolu_01VsL815nT7xqyTn9SwE6zaR"}
+{"t":"2026-12-28T09:13:41.042Z","kind":"test","cmd":"python3 - <<'E'\np=…; s=…\na=… **Dry run on the default branch.**\"); b=… **`--empreinte` as\")\ns=… **Version tried** (settled by the coder): the head of the default branch, with the number of the last re","ok":false,"id":"toolu_01EFjTbfrv8kijDihG3j1Ee3"}

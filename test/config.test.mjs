@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolveConfig, enabledSkills, parseRawConfig } from '../scripts/lib/config.mjs';
 
 const catalog = {
@@ -203,3 +204,31 @@ test('the schema of the rules accepts reserveMachine as a boolean, on by default
   assert.equal(prop.default, true);
 });
 
+
+// Issue #962: the project's production server. The panel saves the rules from resolveConfig's answer: a valid one must
+// come back unchanged, or the first save would lose it.
+test('the production server of a project comes back unchanged, and the schema knows it', () => {
+  const deployServer = { address: 'deploy@prod.example:2222', prepare: './deploy/prepare.sh', oldKeys: ['.ssh/prod_key'] };
+  const { config, warnings } = resolveConfig({ deployServer }, catalog);
+  assert.deepEqual(config.deployServer, deployServer);
+  assert.deepEqual(warnings, []);
+  assert.equal(resolveConfig({}, catalog).config.deployServer, undefined);
+  const schema = JSON.parse(readFileSync('schema/factory.config.schema.json', 'utf8')).properties.deployServer;
+  assert.deepEqual(Object.keys(schema.properties), ['address', 'prepare', 'oldKeys']);
+  assert.match('deploy@prod.example', new RegExp(schema.properties.address.pattern));
+});
+
+test('an administrator account or a wrong address drops the production server, with a warning', () => {
+  for (const address of ['root@prod.example', 'prod.example', 'a@-oProxyCommand=x', 'a@h;x', 'a@h:99999999', 'a@h x', undefined]) {
+    const { config, warnings } = resolveConfig({ deployServer: { address } }, catalog);
+    assert.equal(config.deployServer, undefined, String(address));
+    assert.equal(warnings.length, 1, String(address));
+  }
+  assert.equal(resolveConfig({ deployServer: 'x' }, catalog).config.deployServer, undefined);
+});
+
+test('a preparation on several lines and old keys outside the account are left out', () => {
+  const { config, warnings } = resolveConfig({ deployServer: { address: 'deploy@prod.example', prepare: 'a\nb', oldKeys: ['ok/key', '../x', '/abs', '-x', 'a/../b', 3] } }, catalog);
+  assert.deepEqual(config.deployServer, { address: 'deploy@prod.example', oldKeys: ['ok/key'] });
+  assert.equal(warnings.length, 2);
+});
