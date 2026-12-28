@@ -1,0 +1,3 @@
+{"t":"2026-12-28T09:00:46.719Z","kind":"run","stage":"grilling","issue":962,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T09:01:26.524Z","kind":"skill","name":"domain-modeling","id":"toolu_01GSuMt6P3FePFoyR3QrpCkR"}
+{"t":"2026-12-28T09:02:07.897Z","kind":"test","cmd":"cd /home/user/factory; set -e\n… switch -q -C … origin/main\ncat > ….md <<'E'\n# La mise en ligne d'un projet se prépare avec un accès réservé, et prévient sans bloquer\n\nDécidé avec le propriétaire (#962","ok":true,"id":"toolu_01Ubbj4aTSzPwukn5DvDDonW"}
