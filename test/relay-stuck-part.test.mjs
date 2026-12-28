@@ -109,3 +109,19 @@ test('the robot\'s message on a card waiting for the owner does not start its cl
   assert.equal(await pass('<!-- factory-notified -->\n<!-- factory-agent -->\n@own …', 'github-actions[bot]'), since);
   assert.ok((await pass('Voici', 'own')) > since, 'the owner\'s own message does');
 });
+
+test('the robot\'s own messages on a card whose owner spoke last never repeat the repair nor the notification (review of #964)', async () => {
+  const comments = [{ id: 1, ...owned, body: 'Voici ma réponse', created_at: new Date(T0).toISOString() }];
+  const issue = { number: 7, labels: [{ name: L.bug }, { name: L.blocked }], ...owned, get comments() { return comments.length; } };
+  const replays = [];
+  const { p, clock, states } = part({
+    gh: {
+      listOpenIssues: async () => [issue], listComments: async () => comments.map((c) => ({ ...c })),
+      comment: async (n, body) => { comments.push({ id: comments.length + 1, user: { login: 'github-actions[bot]' }, body, created_at: new Date(clock.t).toISOString() }); },
+    },
+    extra: { handle: async () => { replays.push(clock.t); } },
+  });
+  for (let i = 0; i < 96; i += 1) { await p.watchStuck('own'); clock.t += 5 * MIN; }
+  assert.deepEqual([replays.length, comments.length], [1, 2]);
+  assert.equal(states[STUCK_STATE]['7'].red, true);
+});

@@ -74,5 +74,4 @@ test('sync: success or a new factory version starts again from zero', () => {
   assert.deepEqual([ok.state, ok.dispatch], [null, false]);
   const fresh = syncStep(state, { mine: 'v3', theirs: 'v1', now: T0 + H });
   assert.deepEqual([fresh.dispatch, fresh.state.since, fresh.state.tries], [true, T0 + H, 1]);
-  assert.equal(fresh.state.alerted, true, 'its open card is not forgotten');
 });

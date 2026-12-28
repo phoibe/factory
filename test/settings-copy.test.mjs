@@ -279,3 +279,11 @@ test('a second rebuild is told on the card still open; one with nothing left to 
   assert.equal(H.factory.open().length, 1);
   assert.equal(H.factory.messages.length, 3);
 });
+
+test('a factory card that could not be written fails the run, never in silence', async () => {
+  cards();
+  H.factory.down = true;
+  const { target } = project({ name: 'a' });
+  await assert.rejects(checkCopies({ targets: [target], ...who() }));
+  await assert.rejects(rebuildAll({ targets: [target], ...who() }));
+});

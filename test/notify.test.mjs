@@ -222,6 +222,13 @@ test('GitHub down when the problem ends: the card is closed at the next look', a
   assert.equal(b.issues[0].state, 'closed');
 });
 
+test('a card whose opening was forgotten (the run stopped before noting it) closes all the same once the problem ends', async () => {
+  const b = board();
+  await b.look(disk('low'));
+  await problemCards({ gh: b.gh, owner: 'o', told: undefined, problems: { disk: null }, log: () => {} });
+  assert.equal(b.issues[0].state, 'closed');
+});
+
 test('a run that lost its turn stops there', async () => {
   const b = board({ fail: [new LostTurnError('lost')] });
   await assert.rejects(b.look(disk('low')), LostTurnError);

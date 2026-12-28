@@ -87,10 +87,9 @@ const comparable = (s) => JSON.stringify({ ...s, checkedAt: undefined });
 const parseLabels = (value) => { try { const l = JSON.parse(value); return Array.isArray(l) && l.length ? l : null; } catch { return null; } };
 
 // `keyApi`: null without the key, else { repos() -> { ok, status, repos, expires }, request(method, path, body) }.
-// `store`: the status branch ({ read(path), write(path, json) }). `cards`: { own, forProject(full name) }, the GitHub
-// clients that write the cards. Returns { status }; status null when GitHub
-// did not answer (nothing is changed then: the next check tries again). `disk`: the raw text of the FACTORY_DEV_DISK
-// variable (the dev server's free space), undefined when it is not set.
+// `store`: the status branch ({ read(path), write(path, json) }). `cards`: { own, forProject(full name) }, the clients that
+// write the cards. Returns { status }, null when GitHub did not answer (nothing is changed: the next check tries again).
+// `disk`: the raw text of the FACTORY_DEV_DISK variable (the dev server's free space), undefined when it is not set.
 // `stableScript`: reads scripts/dev-server.sh on the factory's stable branch (what the owner's install command
 // downloads; text, or null when missing). A project is « à sécuriser », and its card opened, only once that
 // script can install key runners: right after a merge it cannot yet. Any doubt (unreadable, missing) = not ready.

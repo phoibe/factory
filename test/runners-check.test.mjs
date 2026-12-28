@@ -979,6 +979,24 @@ test('the server off for several projects: one card in the factory that names no
   assert.deepEqual([hubOf(s).factory, hubOf(s).project('pierre/app'), hubOf(s).project('pierre/secret-app')].flatMap((r) => r.open()), []);
 });
 
+test('a project that leaves the key\'s list for a while, or a status that could not be written, leaves no card open for good', async () => {
+  const s = store({ 'status.json': { key: 'ok', projects: { [await repoKey('101')]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
+  const back = () => account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...keys] } }).keyApi;
+  const write = s.write;
+  s.write = async () => { throw new Error('PUT -> 502'); };
+  await assert.rejects(run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s }));
+  s.write = write;
+  const open = () => [...hubOf(s).factory.open(), ...hubOf(s).project('pierre/app').open()].length;
+  assert.equal(open(), 2);
+  await run({ keyApi: back(), store: s });
+  assert.equal(open(), 0);
+  await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s });
+  assert.equal(open(), 2);
+  await run({ keyApi: account({ repos: [] }).keyApi, store: s });
+  await run({ keyApi: back(), store: s });
+  assert.equal(open(), 0);
+});
+
 test('a project that never had the server is no outage', async () => {
   const s = store();
   for (let i = 0; i < 2; i++) await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s });

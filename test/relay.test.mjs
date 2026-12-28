@@ -2182,10 +2182,10 @@ test('sync: a run that lost its turn sends no alert', async () => {
   assert.equal(cards.issues.length, 1);
 });
 
-test('sync: a new factory version does not forget the open card, and a close that failed is done at the next pass', async () => {
+test('sync: an open card nobody noted is closed once the project is in step, and a close that failed is done at the next pass', async () => {
   const own = (await import('../scripts/lib/fingerprint.mjs')).syncFingerprint(new URL('..', import.meta.url).pathname);
   const file = (fingerprint) => ({ content: Buffer.from(JSON.stringify({ fingerprint })).toString('base64') });
-  const stored = { sync: { fingerprint: 'the version before', since: T, tries: 5, last: T, alerted: true } };
+  const stored = { sync: { fingerprint: 'the version before', since: T, tries: 5, last: T } };
   const gh = fakeGh({ issues: [], prs: [] });
   let theirs = 'old';
   gh.getContent = async () => file(theirs);

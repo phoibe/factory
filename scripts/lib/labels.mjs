@@ -93,8 +93,7 @@ export const CHECKS_RESET_MARKER = '<!-- factory-checks-reset -->';
 export const UPDATE_BRANCH_MARKER = '<!-- factory-update-branch -->';
 export const VISUAL_OK_MARKER = '<!-- factory-visual-ok -->';
 export const SESSION_MARKER = '<!-- factory-session -->';
-// Ends a published round of questions or spec (the second form: a project not synced yet).
-export const ROUND_RE = /<!-- factory-(round -->|upstream stage=)/;
+export const ROUND_RE = /<!-- factory-(round -->|upstream stage=)/; // ends a round of questions or a spec (second form: a project not synced yet)
 // In a PR body: the agent says the owner has nothing to see or try (tests, refactoring, robustness).
 export const NOTHING_TO_TEST_MARKER = '<!-- factory-nothing-to-test -->';
 // In a PR body of the factory itself (issue #801): the PR adds a setting or a mechanism. Like a PR that raises the

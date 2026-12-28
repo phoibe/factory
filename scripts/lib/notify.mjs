@@ -71,7 +71,7 @@ export async function problemCards({ gh, owner, problems, told = {}, author = BO
   const next = { ...told };
   let open = null;
   for (const [kind, p] of Object.entries(problems)) {
-    if (p && !p.done ? told[kind] === p.level : !p && told[kind] === undefined) continue;
+    if (p && !p.done && told[kind] === p.level) continue; // a settled one is always looked for: its opening may not have been noted
     try {
       open ||= (await gh.listOpenIssues()) || [];
       const mark = `<!-- factory-problem ${kind} -->`;

@@ -125,19 +125,18 @@ async function readLive(t) {
   };
 }
 
-// The detail goes to a card of each project concerned: the factory's is public and names none (issue #964). An empty `told`:
-// these runs keep no state, so the open cards are looked at each time. Returns how many projects could not get theirs.
+// The detail goes to a card of each project concerned: the factory's is public and names none (issue #964).
+// Returns how many projects could not get theirs. The factory's own must leave: a failure stops the run, red on GitHub.
 async function tellProjects({ reports, kind, owner, log }) {
   let unsaid = 0;
   for (const { t, problem } of reports.filter((r) => !r.t.own)) {
-    const told = await problemCards({ gh: t.gh, owner, author: owner, told: { [kind]: '' }, problems: { [kind]: problem }, log });
+    const told = await problemCards({ gh: t.gh, owner, author: owner, problems: { [kind]: problem }, log });
     if (problem && told[kind] !== (problem.done ? undefined : problem.level)) unsaid++;
   }
   return unsaid;
 }
 
-// `unreached`: the HTTP status of the key's refused list of projects, when it was refused: they were not checked.
-// `gh`: the factory's own client, which writes its card.
+// `unreached`: the HTTP status of the key's refused list of projects, when it was refused: they were not checked. `gh`: the factory's client.
 export async function checkCopies({ targets, unreached, gh, owner, now = () => Date.now(), log = console.log }) {
   const reports = [];
   for (const t of targets) {
@@ -156,7 +155,8 @@ export async function checkCopies({ targets, unreached, gh, owner, now = () => D
     ...(others ? [`${plural(others)} à revoir : chacun a sa propre carte, avec le détail.${unsaidText(unsaid)}`] : []),
     ...(own.length ? [`La factory elle-même : ${own.join(' ; ')}.`] : []),
   ];
-  await problemCards({ gh, owner, told: { copy: '' }, problems: { copy: lines.length ? { level: 'copy', title: 'Copie des réglages à revoir', text: `La copie des réglages est à revoir. ${lines.join(' ')} Les copies sont refaites chaque lundi, et je les vérifie le 1er du mois.` } : null }, log });
+  const told = await problemCards({ gh, owner, problems: { copy: lines.length ? { level: 'copy', title: 'Copie des réglages à revoir', text: `La copie des réglages est à revoir. ${lines.join(' ')} Les copies sont refaites chaque lundi, et je les vérifie le 1er du mois.` } : null }, log });
+  if (lines.length && !told.copy) throw new Error('card not written');
   return lines;
 }
 
@@ -213,11 +213,13 @@ export async function rebuildAll({ targets, unreached, gh, owner, now = () => Da
   const others = reports.filter((r) => !r.t.own);
   const left = others.filter((r) => !r.problem.done).length;
   const own = reports.find((r) => r.t.own)?.problem;
-  await problemCards({ gh, owner, told: { rebuild: '' }, log, problems: { rebuild: { level, title, done: !unreached && !unsaid && !left && (!own || own.done), text: [
+  const done = !unreached && !unsaid && !left && (!own || own.done);
+  const told = await problemCards({ gh, owner, log, problems: { rebuild: { level, title, done, text: [
     `La reconstruction est finie : ${plural(others.length)} vu${others.length > 1 ? 's' : ''}, ${left} avec quelque chose à refaire à la main. Chacun a sa propre carte, avec le détail.${unsaidText(unsaid)}`,
     ...(unreached ? [`Projets non reconstruits : la clé de la factory est refusée ou GitHub ne répond pas (${unreached}).`] : []),
     ...(own ? [`La factory elle-même. ${own.text}`] : []),
   ].join(' ') } } });
+  if (told.rebuild === null || (!told.rebuild && !done)) throw new Error('card not written');
   return results;
 }
 

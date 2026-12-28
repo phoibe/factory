@@ -210,8 +210,8 @@ export function stuckPart(ctx) {
         let comments = null;
         if (quiet && entry.raw !== raw) {
           comments = await threadOf(card);
-          const trusted = comments.filter((c) => trustedAuthor(c, ownerOf(repo)) && !(c.body || '').includes(NOTIFIED_MARKER)).length;
-          entry = entry.trusted === trusted ? { ...entry, raw } : { sig, since: now(), raw, trusted, ...(card.pr ? { pr: card.pr.number } : {}) };
+          const moved = comments.some((c) => trustedAuthor(c, ownerOf(repo)) && !(c.body || '').includes(NOTIFIED_MARKER) && Date.parse(c.created_at) > entry.since);
+          entry = moved ? { sig, since: now(), raw, ...(card.pr ? { pr: card.pr.number } : {}) } : { ...entry, raw };
           if (entry.since === now()) { state[card.key] = entry; continue; }
         }
         if (now() - entry.since < STUCK_MS && !entry.red) { state[card.key] = entry; continue; }

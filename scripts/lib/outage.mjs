@@ -41,7 +41,7 @@ export const SYNC_ALERT_MS = 24 * HOUR;
 export function syncStep(state, { mine, theirs, now }) {
   if (theirs === mine) return { state: null, dispatch: false, late: false };
   if (!state || state.fingerprint !== mine) {
-    return { state: { fingerprint: mine, since: now, tries: 1, last: now, ...(state?.alerted ? { alerted: true } : {}) }, dispatch: true, late: false };
+    return { state: { fingerprint: mine, since: now, tries: 1, last: now }, dispatch: true, late: false };
   }
   const wait = SYNC_DELAYS_MS[Math.min(state.tries - 1, SYNC_DELAYS_MS.length - 1)];
   const dispatch = now - state.last >= wait;

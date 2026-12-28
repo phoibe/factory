@@ -250,7 +250,7 @@ export function watchPart(ctx) {
       gh, owner: ownerOf(repo), log, told: state?.alerted ? { sync: 'late' } : {},
       problems: theirs === mine ? { sync: null } : step.late ? { sync: { level: 'late', title: 'La mise à jour de la factory ne passe pas', text: `La mise à jour de ce projet vers la dernière version de la factory ne passe pas depuis hier. Je réessaie une fois par jour, et cette carte se fermera seule quand elle sera passée. Le détail est dans [ses derniers essais](https://github.com/${repo}/actions/workflows/factory-sync.yml).` } } : {},
     });
-    const next = step.state ? { ...step.state, ...(sync ? { alerted: true } : {}) } : sync ? state : null; // a card still to close keeps the state
+    const next = step.state ? { ...step.state, ...(sync ? { alerted: true } : {}) } : null;
     if (JSON.stringify(next) !== JSON.stringify(state) && gh.setState) await gh.setState('sync', next).catch((e) => { if (isLostTurn(e)) throw e; log(`sync state: ${e.message}`); });
     if (!step.dispatch) return;
     const ref = (await gh.getRepo())?.default_branch || 'main';
@@ -336,10 +336,10 @@ export function watchPart(ctx) {
           // A card that only waits for another request's merge needs nothing from the owner (issue #298). If that
           // request is abandoned the link is used up, and this same wait is told then.
           if (card.label === L.blocked && waitedFor(await cardComments(card)).length) continue;
-          const round = card.label === L.grilling ? openRound(await cardComments(card), ownerOf(repo)) : null;
-          if (card.label === L.grilling && round === null) continue;
+          const round = card.label === L.grilling && openRound(await cardComments(card), ownerOf(repo));
+          if (round === null) continue;
           const newest = (list) => list.reduce((a, e) => (!a || Number(e.id) > Number(a.id) ? e : a), null);
-          const wait = round ?? (newest(recent.filter((e) => e.issue?.number === card.number && isWait(card)(e)))
+          const wait = round || (newest(recent.filter((e) => e.issue?.number === card.number && isWait(card)(e)))
             || newest(((await gh.listEvents(card.number)) || []).filter(isWait(card))))?.id;
           const key = `${card.label}@${wait ?? 'x'}`;
           if (keys.includes(key)) continue;
