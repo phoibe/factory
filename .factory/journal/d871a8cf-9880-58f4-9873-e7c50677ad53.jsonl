@@ -1,0 +1,2 @@
+{"t":"2026-12-28T16:28:52.117Z","kind":"run","stage":"fix-checks","issue":980,"pr":981,"repo":"phoibe/factory"}
+{"t":"2026-12-28T16:33:41.690Z","kind":"test","cmd":"python3 - <<'E'\np=…;s=…\na=…\nassert a in s\ns=…  // Issue #980: relay.yml still declares the retired secret, unread, for the projects that pass it. Only that declaration is let through.\n  const declarat","ok":true,"id":"toolu_01S99yXLgvpzqAskbHx4oon4"}

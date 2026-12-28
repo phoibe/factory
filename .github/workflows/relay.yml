@@ -14,7 +14,7 @@ on:
         required: false
       CLAUDE_CODE_OAUTH_TOKEN:
         required: false
-      # Read nowhere since ntfy was removed (#975), but kept: GitHub refuses to start a project that still passes it (#980).
+      # Read nowhere since #975, but kept: GitHub refuses to start a project that still passes it (#980).
       NTFY_TOPIC:
         required: false
 
