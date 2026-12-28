@@ -2,6 +2,7 @@
 // pauses every automatic launch, and starts the cards again at the end time or on the owner's answer.
 import { test } from 'node:test';
 import { withLabelEvents } from './label-events.mjs';
+import { NOTIFIED_MARKER } from '../scripts/lib/notify.mjs';
 import assert from 'node:assert/strict';
 import { createRelay } from '../scripts/relay.mjs';
 import { L, SESSION_MARKER, AGENT_MARKER } from '../scripts/lib/labels.mjs';
@@ -79,19 +80,17 @@ function fakeGh(state, clock) {
   };
 }
 
-// The routine answers each launch with the next entry: a status, or { status, text }. ntfy alerts are counted apart.
+// The routine answers each launch with the next entry: a status, or { status, text }.
 function routine(answers) {
   const left = [...answers];
   const sent = [];
-  const alerts = [];
   const fetchImpl = async (url, init) => {
-    if (String(url).startsWith('https://ntfy.sh')) { alerts.push(JSON.parse(init.body)); return { ok: true, status: 200 }; }
     sent.push(init);
     const a = left.length ? left.shift() : 200;
     const { status, text } = typeof a === 'object' ? a : { status: a, text: 'busy' };
     return { ok: status === 200, status, text: async () => text, json: async () => ({}) };
   };
-  return { fetchImpl, sent, alerts };
+  return { fetchImpl, sent };
 }
 
 const make = (state, { answers = [], at = T0, env: extraEnv = {}, conf = {} } = {}) => {
@@ -99,7 +98,9 @@ const make = (state, { answers = [], at = T0, env: extraEnv = {}, conf = {} } = 
   const gh = fakeGh(state, clock);
   const r = routine(answers);
   const relay = createRelay({ gh, repo: 'phoibe/app', config: { ...config, ...conf }, env: { ...env, ...extraEnv }, fetchImpl: r.fetchImpl, log: quiet, now: () => clock.t, sleep: async () => {} });
-  return { relay, gh, clock, sent: r.sent, alerts: r.alerts };
+  // The robot's messages that tell the owner (issue #964).
+  const alerts = () => gh.calls.filter((c) => c[0] === 'comment' && c[2].includes(NOTIFIED_MARKER));
+  return { relay, gh, clock, sent: r.sent, alerts };
 };
 
 // What the agent leaves when it stops on the limit (Task 3): the note on its « Dernier lancement » comment, and its
@@ -119,7 +120,7 @@ const unlabeled = (n, kind = 'issue') => ({ kind, event: kind === 'pr' ? 'pull_r
 const said = (n, text, labels = []) => ({ kind: 'issue', event: 'issue_comment', action: 'created', number: n, labels, text, fromOwner: true });
 const labelsOf = async (gh, n) => (await gh.getIssue(n)).labels.map((l) => l.name).filter((l) => l !== L.running);
 const stateOf = async (gh, n) => readRelaunch((await gh.getIssue(n)).body);
-const comments = (gh, n, re) => gh.calls.filter((c) => c[0] === 'comment' && c[1] === n && (!re || re.test(c[2])));
+const comments = (gh, n, re) => gh.calls.filter((c) => c[0] === 'comment' && c[1] === n && !c[2].includes(NOTIFIED_MARKER) && (!re || re.test(c[2])));
 
 test('an agent stopped by the plan limit: its card leaves « en cours » and is set aside with the message naming Fable and its roles', async () => {
   const state = { issues: [], prs: [], comments: {}, events: {}, hub: HUB };
@@ -149,7 +150,7 @@ test('the same run\'s issue and PR events give one set-aside and one message', a
   state.prs.push({ number: 10, body: 'Closes #7', head: { sha: 'a' }, labels: [L.fixing, L.pending] });
   state.comments[10] = [sessionComment(nt)];
   state.events[10] = lockEvent(T0 - 10 * MIN);
-  const { relay, gh, alerts } = make(state, { at: T0 + MIN, env: { NTFY_TOPIC: 'topic' } });
+  const { relay, gh, alerts } = make(state, { at: T0 + MIN });
   await relay.handle(unlabeled(10, 'pr'));
   await relay.handle(unlabeled(7));
   assert.equal(comments(gh, 7, /Limite du forfait atteinte/).length + comments(gh, 10, /Limite du forfait atteinte/).length, 1);
@@ -160,19 +161,19 @@ test('the same run\'s issue and PR events give one set-aside and one message', a
   assert.deepEqual([copy.of, copy.next, copy.planLimit.first], [7, UNTIL, true]);
   assert.ok(state.prs[0].labels.includes(L.relaunch));
   assert.ok(!state.prs[0].labels.includes(L.pending), 'its waiting mark is removed');
-  assert.equal(alerts.length, 1);
+  assert.equal(alerts().length, 1);
 });
 
-test('another card touched by the same limit gets the short message and no phone alert', async () => {
+test('another card touched by the same limit gets the short message and no notification', async () => {
   const state = { issues: [], prs: [], comments: {}, events: {}, hub: HUB };
   stopped(state, 7);
   stopped(state, 8, { at: iso(T0 + 5 * MIN), first: false });
-  const { relay, gh, alerts, clock } = make(state, { at: T0 + MIN, env: { NTFY_TOPIC: 'topic' } });
+  const { relay, gh, alerts, clock } = make(state, { at: T0 + MIN });
   await relay.handle(unlabeled(7));
-  assert.equal(alerts.length, 1, 'the first card rings');
+  assert.equal(alerts().length, 1, 'the first card rings');
   clock.t = T0 + 6 * MIN;
   await relay.handle(unlabeled(8));
-  assert.equal(alerts.length, 1, 'no new alert');
+  assert.equal(alerts().length, 1, 'no new alert');
   const short = comments(gh, 8);
   assert.equal(short.length, 1);
   assert.ok(short[0][2].includes("Limite du forfait atteinte (voir la carte #7) : j'ai arrêté cette tâche, elle reprendra avec les autres. Rien à faire de votre côté."));
@@ -353,9 +354,9 @@ test('during the pause a spec published without validation does not start its bu
 test('refused again after the owner\'s answer: the card is a new first card, with the full message and a new alert', async () => {
   const state = { issues: [], prs: [], comments: {}, events: {}, hub: { ...HUB, until: null } };
   stopped(state, 7, { until: null });
-  const { relay, gh, alerts, sent, clock } = make(state, { at: T0 + MIN, env: { NTFY_TOPIC: 'topic' }, answers: [{ status: 429, text: 'Claude AI usage limit reached' }] });
+  const { relay, gh, alerts, sent, clock } = make(state, { at: T0 + MIN, answers: [{ status: 429, text: 'Claude AI usage limit reached' }] });
   await relay.handle(unlabeled(7));
-  assert.equal(alerts.length, 1);
+  assert.equal(alerts().length, 1);
   clock.t = T0 + 30 * MIN;
   await relay.handle(said(7, 'réessaie', await labelsOf(gh, 7)));
   assert.equal(sent.length, 1, 'the routine was asked');
@@ -366,7 +367,7 @@ test('refused again after the owner\'s answer: the card is a new first card, wit
   assert.equal(posted.length, 2);
   assert.ok(posted[1][2].includes("Claude refuse pour l'instant"), 'the full message');
   assert.ok(!posted[1][2].includes('voir la carte #7'));
-  assert.equal(alerts.length, 2, 'the phone rings again');
+  assert.equal(alerts().length, 2, 'the phone rings again');
 });
 
 // ---- Fix round 2 ----
@@ -443,11 +444,11 @@ test('the agent cannot write the hub: two cards of a project refused by the same
   const state = { issues: [], prs: [], comments: {}, events: {}, hub: null };
   stopped(state, 7, readPlanLimitNote(posted[7]));
   stopped(state, 8, readPlanLimitNote(posted[8]));
-  const { relay, gh, alerts, clock } = make(state, { at: T0 + MIN, env: { NTFY_TOPIC: 'topic' } });
+  const { relay, gh, alerts, clock } = make(state, { at: T0 + MIN });
   await relay.handle(unlabeled(7));
   clock.t = T0 + 6 * MIN;
   await relay.handle(unlabeled(8));
-  assert.equal(alerts.length, 1, 'one alert for the project');
+  assert.equal(alerts().length, 1, 'one alert for the project');
   assert.equal(comments(gh, 8, /Claude refuse pour l'instant/).length, 0);
   assert.equal(comments(gh, 8, /voir la carte #7\)/).length, 1);
   const st = await stateOf(gh, 8);
@@ -482,9 +483,9 @@ test('the agent\'s hub write lands but gh reports a timeout: the card stays the 
   assert.deepEqual(JSON.parse(stored).first, { key: projectKey('phoibe/app'), issue: 7 }, 'but the hub names this card');
   const state = { issues: [], prs: [], comments: {}, events: {}, hub: JSON.parse(stored) };
   stopped(state, 7, readPlanLimitNote(posted[7]));
-  const { relay, gh, alerts } = make(state, { at: T0 + MIN, env: { NTFY_TOPIC: 'topic' } });
+  const { relay, gh, alerts } = make(state, { at: T0 + MIN });
   await relay.handle(unlabeled(7));
-  assert.equal(alerts.length, 1);
+  assert.equal(alerts().length, 1);
   assert.equal(comments(gh, 7, /Claude refuse pour l'instant/).length, 1);
   assert.equal(comments(gh, 7, /voir la carte #7\)/).length, 0);
   assert.equal((await stateOf(gh, 7)).planLimit.first, true);

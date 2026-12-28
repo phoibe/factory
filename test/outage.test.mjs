@@ -62,20 +62,17 @@ test('sync: retries after 5 min, 30 min, 2 h, then once a day', () => {
   }
 });
 
-test('sync: one alert after a day of failures, never again', () => {
+test('sync: late after a day of failures for the same version', () => {
   const state = { fingerprint: 'v2', since: T0, tries: 4, last: T0 + 3 * H };
-  assert.equal(syncStep(state, { mine: 'v2', theirs: 'v1', now: T0 + 23 * H }).alert, false);
-  const s = syncStep(state, { mine: 'v2', theirs: 'v1', now: T0 + 24 * H });
-  assert.equal(s.alert, true);
-  assert.equal(s.changed, true);
-  assert.equal(syncStep(s.state, { mine: 'v2', theirs: 'v1', now: T0 + 50 * H }).alert, false);
+  assert.equal(syncStep(state, { mine: 'v2', theirs: 'v1', now: T0 + 23 * H }).late, false);
+  assert.equal(syncStep(state, { mine: 'v2', theirs: 'v1', now: T0 + 24 * H }).late, true);
 });
 
 test('sync: success or a new factory version starts again from zero', () => {
   const state = { fingerprint: 'v2', since: T0, tries: 4, last: T0, alerted: true };
   const ok = syncStep(state, { mine: 'v2', theirs: 'v2', now: T0 + H });
-  assert.deepEqual([ok.state, ok.dispatch, ok.changed], [null, false, true]);
-  assert.deepEqual(syncStep(null, { mine: 'v2', theirs: 'v2', now: T0 }).changed, false);
+  assert.deepEqual([ok.state, ok.dispatch], [null, false]);
   const fresh = syncStep(state, { mine: 'v3', theirs: 'v1', now: T0 + H });
   assert.deepEqual([fresh.dispatch, fresh.state.since, fresh.state.tries], [true, T0 + H, 1]);
+  assert.equal(fresh.state.alerted, true, 'its open card is not forgotten');
 });

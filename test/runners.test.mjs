@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, repoKey, readDisk, readDiskWhere, readCleanup, diskStep, diskAlerts, decideDeploy, DEPLOY_LABEL, DEPLOY_VAR, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, serverProblems, repoKey, readDisk, readDiskWhere, readCleanup, diskStep, decideDeploy, DEPLOY_LABEL, DEPLOY_VAR, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
@@ -97,48 +97,6 @@ test('the code family going down never takes the jobs waiting on a key or light 
   assert.deepEqual(stuckJobs(jobs).map((j) => j.id), [2]);
 });
 
-test('the « à sécuriser » notification: only with a project to secure, and only once', () => {
-  const secure = { projects: { a: { keys: false, toSecure: true } } };
-  const fine = { projects: { a: { keys: true } } };
-  assert.equal(secureAlert(null, fine), null);
-  assert.equal(secureAlert({ projects: {} }, fine), null);
-  assert.equal(typeof secureAlert(null, secure), 'string');
-  assert.equal(typeof secureAlert({ projects: {} }, secure), 'string');
-  assert.equal(secureAlert({ secureNotified: true, projects: {} }, secure), null);
-});
-
-test('alerts only on a switch between online and offline, never at the first check', () => {
-  const p = (reason) => ({ name: 'mon-projet', reason });
-  assert.deepEqual(alertsFor(null, { key: 'ok', projects: { a: p('offline') } }), []);
-  assert.deepEqual(alertsFor({ key: 'ok', projects: { a: p('online') } }, { key: 'ok', projects: { a: p('online') } }), []);
-  const down = alertsFor({ key: 'ok', projects: { a: p('online') } }, { key: 'ok', projects: { a: p('offline') } });
-  assert.equal(down.length, 1);
-  assert.match(down[0], /mon-projet/);
-  assert.match(down[0], /hors ligne/);
-  assert.match(down[0], /GitHub/);
-  const up = alertsFor({ key: 'ok', projects: { a: p('offline') } }, { key: 'ok', projects: { a: p('online') } });
-  assert.match(up[0], /de nouveau en ligne/);
-  // A project switched by its setting is not an outage.
-  assert.deepEqual(alertsFor({ key: 'ok', projects: { a: p('online') } }, { key: 'ok', projects: { a: p('setting') } }), []);
-});
-
-test('a key that stops working is announced once', () => {
-  const lost = alertsFor({ key: 'ok', projects: {} }, { key: 'refused', projects: {} });
-  assert.equal(lost.length, 1);
-  assert.match(lost[0], /clé d'accès/);
-  assert.deepEqual(alertsFor({ key: 'refused', projects: {} }, { key: 'refused', projects: {} }), []);
-  assert.deepEqual(alertsFor(null, { key: 'missing', projects: {} }), []);
-});
-
-test('a key about to expire is announced once', () => {
-  const now = Date.parse('2026-11-06T00:00:00Z');
-  const soon = alertsFor({ key: 'ok', projects: {} }, { key: 'ok', keyExpires: '2026-11-10T00:00:00Z', projects: {} }, now);
-  assert.equal(soon.length, 1);
-  assert.match(soon[0], /expire/);
-  assert.deepEqual(alertsFor({ key: 'ok', keyExpires: '2026-11-10T00:00:00Z', expiryAlerted: true, projects: {} }, { key: 'ok', keyExpires: '2026-11-10T00:00:00Z', projects: {} }, now), []);
-  assert.deepEqual(alertsFor({ key: 'ok', projects: {} }, { key: 'ok', keyExpires: '2027-11-10T00:00:00Z', projects: {} }, now), []);
-});
-
 test('a project is known by a hash, never by its name', async () => {
   const k = await repoKey('pierre/secret');
   assert.match(k, /^[0-9a-f]{16}$/);
@@ -197,24 +155,12 @@ test('an unknown reading keeps the last decision, in either direction', () => {
   assert.deepEqual(diskStep({ free: 22, low: false, full: false }, null), { free: null, low: false, full: false, where: 'disk' });
 });
 
-test('one space alert per crossing, with the owner\'s wording', () => {
-  const d = (free, prev) => diskStep(prev, free);
-  const step = (a, b) => { const p = d(a); return diskAlerts(p, d(b, p)); };
-  const fullAlert = 'Serveur de dev presque plein (4 % de place libre sur le disque) : les tâches passent sur les machines GitHub.';
-  assert.deepEqual(step(22, 12), ['Serveur de dev : il reste 12 % de place libre sur le disque.']);
-  assert.deepEqual(step(22, 4), [fullAlert]);
-  assert.deepEqual(step(12, 4), [fullAlert]);
-  const full = d(4);
-  assert.deepEqual(diskAlerts(full, d(7, full)), []);
-  assert.deepEqual(step(7, 12), []);
-  assert.deepEqual(step(12, 13), []);
-  assert.deepEqual(step(12, 22), ['Serveur de dev : la place est revenue (22 % de place libre).']);
-  assert.deepEqual(diskAlerts(full, d(22, full)), ['Serveur de dev : la place est revenue (22 % de place libre).']);
-  assert.deepEqual(diskAlerts(full, d(null, full)), []);
-  assert.deepEqual(diskAlerts(d(22), d(null, d(22))), []);
-  const lowUnknown = d(null, d(12));
-  assert.deepEqual(diskAlerts(lowUnknown, d(12, lowUnknown)), []);
-  assert.deepEqual(diskAlerts(undefined, d(22)), []);
+test('the space problem follows the last reading, and an unknown one says nothing', () => {
+  const problem = (free, prev) => { const p = serverProblems({ key: 'missing', projects: {}, disk: diskStep(prev, free) }, 0); return 'disk' in p ? p.disk?.level ?? null : undefined; };
+  assert.deepEqual([22, 12, 4].map((f) => problem(f)), [null, 'low', 'full']);
+  assert.equal(problem(7, diskStep(undefined, 4)), 'full');
+  assert.equal(problem(12, diskStep(undefined, 4)), 'low');
+  assert.equal(problem(null, diskStep(undefined, 4)), undefined);
 });
 
 // Issue #931: the reading says which is low, the disk of the runners or a /tmp of its own; an older reading is the disk.
@@ -225,13 +171,14 @@ test('the reading says whether /tmp or the disk is low, and the alert names it',
   for (const bad of ['', undefined, '{', 'null']) assert.equal(readDiskWhere(bad), 'disk', String(bad));
   const tmp = (free, prev) => diskStep(prev, free, 'tmp');
   assert.equal(tmp(12).where, 'tmp');
-  const [low] = diskAlerts(tmp(22), tmp(12, tmp(22)));
+  const said = (d) => serverProblems({ key: 'missing', projects: {}, disk: d }, 0).disk.text;
+  const low = said(tmp(12));
   assert.match(low, /12 %/);
   assert.match(low, /\/tmp/);
   assert.doesNotMatch(low, /disque/);
-  const [full] = diskAlerts(tmp(22), tmp(4, tmp(22)));
+  const full = said(tmp(4));
   assert.match(full, /\/tmp/);
-  const [disk] = diskAlerts(diskStep(undefined, 22), diskStep(diskStep(undefined, 22), 12));
+  const disk = said(diskStep(undefined, 12));
   assert.match(disk, /disque/);
   assert.doesNotMatch(disk, /\/tmp/);
 });
@@ -244,25 +191,6 @@ test('a full server sends a private project to GitHub, but offline wins', () => 
   assert.deepEqual(decideMachine({ ...base, project: 'github' }), { machine: 'github', reason: 'setting' });
   assert.deepEqual(decideMachine({ ...base, key: 'missing' }), { machine: 'github', reason: 'no-key' });
   assert.deepEqual(decideMachine({ ...base, full: false }), { machine: 'dev-server', reason: 'online' });
-});
-
-test('from full to offline the « hors ligne » alert is sent; between online and full, none', () => {
-  const p = (reason) => ({ name: 'mon-projet', reason });
-  const down = alertsFor({ key: 'ok', projects: { a: p('full') } }, { key: 'ok', projects: { a: p('offline') } });
-  assert.equal(down.length, 1);
-  assert.match(down[0], /hors ligne/);
-  assert.deepEqual(alertsFor({ key: 'ok', projects: { a: p('online') } }, { key: 'ok', projects: { a: p('full') } }), []);
-  assert.deepEqual(alertsFor({ key: 'ok', projects: { a: p('full') } }, { key: 'ok', projects: { a: p('online') } }), []);
-});
-
-test('an outage carried through almost full ends with « de nouveau en ligne », and is not announced twice', () => {
-  const p = (reason, outage) => ({ name: 'mon-projet', reason, ...(outage ? { outage } : {}) });
-  const st = (x) => ({ key: 'ok', projects: { a: x } });
-  assert.deepEqual(alertsFor(st(p('offline', true)), st(p('full', true))), []);
-  const up = alertsFor(st(p('full', true)), st(p('online')));
-  assert.equal(up.length, 1);
-  assert.match(up[0], /de nouveau en ligne/);
-  assert.deepEqual(alertsFor(st(p('full', true)), st(p('offline', true))), []);
 });
 
 // Issue #868: the « Déployer » command waits for the project's own deploy runner, decided by the setting only.

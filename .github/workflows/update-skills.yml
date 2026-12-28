@@ -42,15 +42,15 @@ jobs:
             || gh pr edit "$branch" --body-file "$RUNNER_TEMP/pr-body.md" \
             || echo "::warning::Activez « Allow GitHub Actions to create and approve pull requests » dans Settings → Actions → General."
 
-  # Issue #905: the monthly rebuild check of the settings copies (scripts/settings-copy.mjs). Reads only; one phone
-  # alert when a copy falls short.
+  # Issue #905: the monthly rebuild check of the settings copies (scripts/settings-copy.mjs). A card tells the
+  # owner when a copy falls short (issue #964).
   settings-check:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
-      issues: read
+      issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -62,5 +62,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_RUNNERS_TOKEN: ${{ secrets.FACTORY_RUNNERS_TOKEN }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           FACTORY_VARS: ${{ toJSON(vars) }}

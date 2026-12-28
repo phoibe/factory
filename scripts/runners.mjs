@@ -6,16 +6,17 @@
 // the runs stuck on the dead server are cancelled and re-run. The jobs holding a key read FACTORY_RUNS_ON_KEYS instead,
 // set only while the project's key runners (second account of the server, label factory-cles) are online: each family
 // moves on its own. The deploy job reads FACTORY_RUNS_ON_DEPLOY (issue #868), set from the project's setting alone: it
-// waits for the project's deploy runner and is never moved. A project on the server without key runners is « à sécuriser » (one phone alert for all of them).
-// The owner gets a phone alert on each switch, and the panel reads the result (status.json on the factory-runners
+// waits for the project's deploy runner and is never moved. A project on the server without key runners is « à sécuriser ».
+// Each problem is told by a card of the factory that closes by itself (never naming a project), with one in each project
+// concerned, written with the owner's key (issue #964), and the panel reads the result (status.json on the factory-runners
 // branch). See docs/adr/0001, docs/adr/0048 and docs/serveur-de-dev.md.
 import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
-import { sendAlert } from './lib/notify.mjs';
+import { problemCards } from './lib/notify.mjs';
 import { isTickRun } from './lib/tick.mjs';
 import { hasDeploy } from '../panel/machine.mjs';
-import { readSettings, onlineRunners, registeredRunners, serverRunners, publicAlert, decideMachine, decideKeys, decideDeploy, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, readDiskWhere, readCleanup, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, DEPLOY_LABEL, DEPLOY_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, serverRunners, decideMachine, decideKeys, decideDeploy, runsOnValue, stuckJobs, labelStuckJobs, serverProblems, projectProblems, readDisk, readDiskWhere, readCleanup, diskStep, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, DEPLOY_LABEL, DEPLOY_VAR, STATUS_BRANCH } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -86,18 +87,19 @@ const comparable = (s) => JSON.stringify({ ...s, checkedAt: undefined });
 const parseLabels = (value) => { try { const l = JSON.parse(value); return Array.isArray(l) && l.length ? l : null; } catch { return null; } };
 
 // `keyApi`: null without the key, else { repos() -> { ok, status, repos, expires }, request(method, path, body) }.
-// `store`: the status branch ({ read(path), write(path, json) }). Returns { status, alerts }; status null when GitHub
+// `store`: the status branch ({ read(path), write(path, json) }). `cards`: { own, forProject(full name) }, the GitHub
+// clients that write the cards. Returns { status }; status null when GitHub
 // did not answer (nothing is changed then: the next check tries again). `disk`: the raw text of the FACTORY_DEV_DISK
 // variable (the dev server's free space), undefined when it is not set.
 // `stableScript`: reads scripts/dev-server.sh on the factory's stable branch (what the owner's install command
-// downloads; text, or null when missing). A project is « à sécuriser », and the one-time alert sent, only once that
+// downloads; text, or null when missing). A project is « à sécuriser », and its card opened, only once that
 // script can install key runners: right after a merge it cannot yet. Any doubt (unreadable, missing) = not ready.
-export async function checkRunners({ keyApi, store, topic, disk, stableScript = async () => null, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
+export async function checkRunners({ keyApi, store, cards, owner, disk, stableScript = async () => null, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
   const settings = readSettings(await store.read('settings.json'));
   const prev = await store.read('status.json');
   const next = { checkedAt: new Date(now()).toISOString(), key: 'missing', general: settings.machine, labels: settings.labels, projects: {} };
-  const names = {};
-  const publicRemoved = [];
+  const fresh = {};
+  const gone = [];
   const budget = { polls: 3 * STOP_POLLS };
   // Decided before the projects, and also without the key: the owner hears about a full server either way.
   next.disk = diskStep(prev?.disk, readDisk(disk, now()), readDiskWhere(disk));
@@ -107,7 +109,7 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
     const listed = await keyApi.repos();
     if (!listed.ok && ![401, 403].includes(listed.status)) {
       log(`GitHub did not answer (${listed.status}): nothing changed, next check in 15 minutes`);
-      return { status: null, alerts: [] };
+      return { status: null };
     }
     next.key = listed.ok ? 'ok' : 'refused';
     if (listed.expires) next.keyExpires = listed.expires;
@@ -130,7 +132,6 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
         continue;
       }
       if (!file) continue; // not a factory project
-      names[k] = repo.name;
       const { machine: project = 'default', commands } = parseRawConfig(file.content ? Buffer.from(file.content, 'base64').toString('utf8') : null).raw;
       let online = 0;
       let runners = [];
@@ -162,11 +163,11 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
       // what they hold, so nothing waiting on them is cancelled. (`reason` is full or offline exactly when the project
       // wants the server, is private and the key works: decideKeys' own conditions.)
       const keysFull = next.disk.full && ['full', 'offline'].includes(reason) && onlineRunners(runners, [KEY_LABEL]) > 0;
-      const flagged = toSecure && (await canInstallKeys());
+      const flagged = unreadable ? was.toSecure : toSecure && (was.toSecure || (await canInstallKeys())); // a failed read settles nothing
       const entry = { machine, reason, online, keys: onServer, ...(flagged ? { toSecure: true } : {}), since: was.machine === machine ? (was.since || next.checkedAt) : next.checkedAt };
       if (keysFull) entry.keysFull = true;
-      // Back from an outage but almost full: « de nouveau en ligne » waits until the jobs return (alertsFor).
-      if (reason === 'full' && (was.reason === 'offline' || was.outage)) entry.outage = true;
+      // A server that was there and went off, until the jobs return to it (one back but almost full is still an outage).
+      if (reason === 'offline' && ['online', 'full'].includes(was.reason) || ['offline', 'full'].includes(reason) && was.outage) entry.outage = true;
       let rerun = was.rerun || [];
       const moveStuck = async (labels, pick) => {
         const cancelled = await cancelStuck(api, r, labels, k, log, pick);
@@ -206,10 +207,10 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
         if (left.length) left = await remove(left); // a busy runner, freed by the cancel
         if (ours.length) log(`${k}: public, ${ours.length - left.length} runner(s) removed from the dev server`);
         if (left.length) entry.exposed = true;
-        // One alert once none is left; kept for the next check while some remain or the send fails.
+        // Told once none is left; kept for the next check while some remain or the card could not be written.
         if (ours.length > left.length || was.announce) {
           if (left.length || unreadable) entry.announce = true;
-          else publicRemoved.push({ k, name: repo.name });
+          else gone.push(entry);
         }
       }
       try {
@@ -276,39 +277,33 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
         }
       }
       if (rerun.length) entry.rerun = rerun;
+      if (was.told) entry.told = was.told;
       next.projects[k] = entry;
+      fresh[r] = entry;
     }
   }
   // Without a working key nothing can be moved: each project stays where the last check left it, and the panel says
-  // the automatic backup is off for those left on the server.
+  // the automatic backup is off for those left on the server. Those with a card open are kept too, to close it one day.
   if (next.key !== 'ok') {
-    for (const [k, p] of Object.entries(prev?.projects || {})) if (p.machine === 'dev-server' || p.stale) next.projects[k] = { ...carried(p), stale: true };
+    const left = (p) => p.machine === 'dev-server' || p.stale;
+    for (const [k, p] of Object.entries(prev?.projects || {})) if (left(p) || p.outage || p.told) next.projects[k] = { ...carried(p), ...(left(p) ? { stale: true } : {}) };
   }
-  const named = { ...next, projects: Object.fromEntries(Object.entries(next.projects).map(([k, p]) => [k, { ...p, name: names[k] || 'un projet' }])) };
-  const alerts = [...alertsFor(prev, named, now()), ...diskAlerts(prev?.disk, next.disk)];
-  const expiryAlert = alerts.some((a) => a.startsWith(EXPIRY_ALERT));
-  if (next.keyExpires && (expiryAlert || (prev?.expiryAlerted && prev.keyExpires === next.keyExpires))) next.expiryAlerted = true;
-  for (const message of alerts) {
-    const sent = await sendAlert({ topic, message, title: 'Factory · serveur de dev', fetchImpl });
-    log(`alert ${sent ? 'sent' : 'not sent'}`);
+  next.keyLost = next.key !== 'ok' && Boolean(prev?.key === 'ok' || prev?.keyLost);
+  // Each project's own card first: the factory's card says how many could not be written.
+  let unsaid = 0;
+  for (const [r, entry] of Object.entries(fresh)) {
+    const wanted = projectProblems(entry);
+    entry.told = await problemCards({ gh: cards.forProject(r), owner, author: owner, told: entry.told, problems: wanted, log });
+    if (Object.entries(wanted).some(([kind, p]) => p && entry.told[kind] !== p.level)) unsaid++;
+    if (!Object.keys(entry.told).length) delete entry.told;
   }
-  // Projects gone public whose runners have all been removed (issue #866): a failed send is tried again next check.
-  for (const { k, name } of publicRemoved) {
-    const sent = await sendAlert({ topic, message: publicAlert(name), title: 'Factory · serveur de dev', fetchImpl });
-    log(`${k}: public, alert ${sent ? 'sent' : 'not sent'}`);
-    if (!sent) next.projects[k].announce = true;
-  }
-  // The projects « à sécuriser »: one alert for all of them, once; a failed send is tried again at the next check.
-  const secure = secureAlert(prev, next);
-  if (prev?.secureNotified) next.secureNotified = true;
-  else if (secure) {
-    const sent = await sendAlert({ topic, message: secure, title: 'Factory · serveur de dev', fetchImpl });
-    log(`projects to secure: alert ${sent ? 'sent' : 'not sent'}`);
-    if (sent) next.secureNotified = true;
-  }
+  const problems = serverProblems(next, now(), { gone: gone.length, unsaid });
+  if (problems.disk && prev?.told?.disk === 'full') problems.disk.level = 'full'; // a little room back is no news
+  next.told = await problemCards({ gh: cards.own, owner, told: prev?.told, problems, log });
+  if (problems.public?.done && 'public' in next.told) for (const entry of gone) entry.announce = true;
   const stale = !prev?.checkedAt || now() - Date.parse(prev.checkedAt) >= REWRITE_MS;
   if (!prev || stale || comparable(prev) !== comparable(next)) await store.write('status.json', next);
-  return { status: next, alerts };
+  return { status: next };
 }
 
 // The owner's key: lists the repositories it can see, and reads its expiry date from GitHub's answer.
@@ -365,7 +360,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const file = await gh.getContent('scripts/dev-server.sh', 'stable');
     return file?.content ? Buffer.from(file.content, 'base64').toString('utf8') : null;
   };
-  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), stableScript, topic: (process.env.NTFY_TOPIC || '').trim(), disk: process.env.FACTORY_DEV_DISK })
+  const cards = { own: gh, forProject: (name) => github({ token: key, repo: name }) };
+  checkRunners({ keyApi: key ? keyClient(key) : null, store: branchStore(gh), cards, owner: process.env.GITHUB_REPOSITORY_OWNER, stableScript, disk: process.env.FACTORY_DEV_DISK })
     .then(({ status: s }) => console.log(s ? `key: ${s.key}; projects: ${Object.values(s.projects).map((p) => `${p.machine}/${p.reason}${p.keys ? '+keys' : ''}${p.toSecure ? '/to-secure' : ''}`).join(', ') || 'none'}; disk: ${s.disk.free ?? 'unknown'}` : 'not checked'))
     .catch((e) => { console.error(e); process.exit(1); });
 }

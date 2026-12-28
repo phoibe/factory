@@ -4,15 +4,15 @@
 //   its variables (from `toJSON(vars)`), the names of its secrets, the rules of its github-pages environment and the
 //   general settings, written as settings.json on the project's own branch COPY_BRANCH (never merged, no central list);
 // - `check`, on the 1st of the month in the factory (update-skills.yml): reads the copy of the factory and of every
-//   project the owner's key sees, writes nothing, one phone alert only when one falls short;
+//   project the owner's key sees; a card tells the owner when one falls short, and closes once all is well;
 // - `rebuild`, by hand (rebuild.yml): adds from each copy what has gone, never replaces a value, never touches a secret.
 // The factory is public: its logs name a project by its hash only, and GitHub's error texts are never printed.
 import { readdirSync, readFileSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
-import { sendAlert } from './lib/notify.mjs';
-import { repoKey, RUNS_ON_VAR, KEYS_VAR, DEPLOY_VAR, DISK_VAR, STATUS_BRANCH } from './lib/runners.mjs';
+import { problemCards } from './lib/notify.mjs';
+import { repoKey, RUNS_ON_VAR, KEYS_VAR, DEPLOY_VAR, DISK_VAR, STATUS_BRANCH, plural, unsaidText } from './lib/runners.mjs';
 import { plainField } from './relay/shared.mjs';
 
 export const COPY_BRANCH = 'factory-settings';
@@ -32,7 +32,6 @@ const HINTS = {
   FACTORY_ROUTINE_URL: 'le déclencheur « API » de la routine du projet',
   FACTORY_ROUTINE_TOKEN: 'le déclencheur « API » de la routine du projet',
   FACTORY_RUNNERS_TOKEN: 'docs/serveur-de-dev.md de la factory, partie 1',
-  NTFY_TOPIC: "le nom du sujet de l'appli ntfy de votre téléphone",
 };
 const README = 'Copie des réglages de la factory pour ce projet (étiquettes, variables, noms des secrets), refaite chaque lundi. Jamais la valeur d\'un secret. Ne pas fusionner.\n';
 
@@ -126,22 +125,39 @@ async function readLive(t) {
   };
 }
 
+// The detail goes to a card of each project concerned: the factory's is public and names none (issue #964). An empty `told`:
+// these runs keep no state, so the open cards are looked at each time. Returns how many projects could not get theirs.
+async function tellProjects({ reports, kind, owner, log }) {
+  let unsaid = 0;
+  for (const { t, problem } of reports.filter((r) => !r.t.own)) {
+    const told = await problemCards({ gh: t.gh, owner, author: owner, told: { [kind]: '' }, problems: { [kind]: problem }, log });
+    if (problem && told[kind] !== (problem.done ? undefined : problem.level)) unsaid++;
+  }
+  return unsaid;
+}
+
 // `unreached`: the HTTP status of the key's refused list of projects, when it was refused: they were not checked.
-export async function checkCopies({ targets, unreached, topic, now = () => Date.now(), fetchImpl = fetch, log = console.log }) {
-  const report = unreached ? [`projets non vérifiés : la clé de la factory est refusée ou GitHub ne répond pas (${unreached})`] : [];
+// `gh`: the factory's own client, which writes its card.
+export async function checkCopies({ targets, unreached, gh, owner, now = () => Date.now(), log = console.log }) {
+  const reports = [];
   for (const t of targets) {
     const k = await repoKey(String(t.id));
     let problems;
     try { problems = copyProblems(await readCopy(t), await readLive(t), now()); }
     catch (e) { problems = [`copie impossible à lire (GitHub ${code(e)})`]; }
     log(`${k}: ${problems.length ? `${problems.length} problem(s)` : 'ok'}`);
-    if (problems.length) report.push(`${plainField(t.name)} : ${problems.join(' ; ')}`);
+    reports.push({ t, problems, problem: problems.length ? { level: 'copy', title: 'Copie des réglages à revoir', text: `La copie des réglages de ce projet est à revoir : ${problems.join(' ; ')}. Elle est refaite chaque lundi, et je la vérifie le 1er du mois.` } : null });
   }
-  if (report.length) {
-    const sent = await sendAlert({ topic, title: 'Factory · vérification de reconstruction', message: ['Copie des réglages à revoir :', ...report].join('\n'), fetchImpl });
-    log(`alert ${sent ? 'sent' : 'not sent'}`);
-  }
-  return report;
+  const unsaid = await tellProjects({ reports, kind: 'copy', owner, log });
+  const others = reports.filter((r) => !r.t.own && r.problem).length;
+  const own = reports.find((r) => r.t.own)?.problems || [];
+  const lines = [
+    ...(unreached ? [`Projets non vérifiés : la clé de la factory est refusée ou GitHub ne répond pas (${unreached}).`] : []),
+    ...(others ? [`${plural(others)} à revoir : chacun a sa propre carte, avec le détail.${unsaidText(unsaid)}`] : []),
+    ...(own.length ? [`La factory elle-même : ${own.join(' ; ')}.`] : []),
+  ];
+  await problemCards({ gh, owner, told: { copy: '' }, problems: { copy: lines.length ? { level: 'copy', title: 'Copie des réglages à revoir', text: `La copie des réglages est à revoir. ${lines.join(' ')} Les copies sont refaites chaque lundi, et je les vérifie le 1er du mois.` } : null }, log });
+  return lines;
 }
 
 // Creates one missing item: true when created, false when it was there already (a 409 or 422), null when refused.
@@ -153,7 +169,7 @@ async function add(write) {
   }
 }
 
-export async function rebuildAll({ targets, unreached, topic, fetchImpl = fetch, log = console.log }) {
+export async function rebuildAll({ targets, unreached, gh, owner, now = () => Date.now(), log = console.log }) {
   const results = [];
   for (const t of targets) {
     const k = await repoKey(String(t.id));
@@ -189,10 +205,19 @@ export async function rebuildAll({ targets, unreached, topic, fetchImpl = fetch,
       log(`${k}: stopped (${code(e)})`);
     }
   }
-  const lines = results.map((r) => `${plainField(r.name)} : recréé ${r.labels.length ? `étiquettes ${r.labels.map(plainField).join(', ')}` : 'aucune étiquette'}, ${r.variables.length ? `variables ${r.variables.map(plainField).join(', ')}` : 'aucune variable'}${r.byHand.length ? ` ; à la main : ${r.byHand.join(' ; ')}` : ''}`);
-  if (unreached) lines.push(`Projets non reconstruits : la clé de la factory est refusée ou GitHub ne répond pas (${unreached}).`);
-  const sent = await sendAlert({ topic, title: 'Factory · reconstruction', message: lines.join('\n') || 'Aucun projet vu.', fetchImpl });
-  log(`summary ${sent ? 'sent' : 'not sent'}`);
+  const level = String(now()); // each rebuild is told, on the card of the last one when it is still open
+  const title = 'Reconstruction des réglages : ce qui reste à faire';
+  const say = (r) => `Recréé : ${r.labels.length ? `étiquettes ${r.labels.map(plainField).join(', ')}` : 'aucune étiquette'}, ${r.variables.length ? `variables ${r.variables.map(plainField).join(', ')}` : 'aucune variable'}.${r.byHand.length ? ` À la main : ${r.byHand.join(' ; ')}. Fermez cette carte quand c'est fait.` : ''}`;
+  const reports = results.map((r, i) => ({ t: targets[i], problem: { level, title, text: say(r), done: !r.byHand.length } }));
+  const unsaid = await tellProjects({ reports, kind: 'rebuild', owner, log });
+  const others = reports.filter((r) => !r.t.own);
+  const left = others.filter((r) => !r.problem.done).length;
+  const own = reports.find((r) => r.t.own)?.problem;
+  await problemCards({ gh, owner, told: { rebuild: '' }, log, problems: { rebuild: { level, title, done: !unreached && !unsaid && !left && (!own || own.done), text: [
+    `La reconstruction est finie : ${plural(others.length)} vu${others.length > 1 ? 's' : ''}, ${left} avec quelque chose à refaire à la main. Chacun a sa propre carte, avec le détail.${unsaidText(unsaid)}`,
+    ...(unreached ? [`Projets non reconstruits : la clé de la factory est refusée ou GitHub ne répond pas (${unreached}).`] : []),
+    ...(own ? [`La factory elle-même. ${own.text}`] : []),
+  ].join(' ') } } });
   return results;
 }
 
@@ -202,7 +227,7 @@ async function targetsFromEnv(env) {
   const self = await own.request('GET', `/repos/${env.GITHUB_REPOSITORY}`);
   let vars;
   try { vars = JSON.parse(env.FACTORY_VARS || ''); } catch { vars = undefined; }
-  const out = [{ id: self.id, name: self.name, repo: self.full_name, api: own, vars }];
+  const out = [{ id: self.id, name: self.name, repo: self.full_name, api: own, vars, own: true }];
   const key = (env.FACTORY_RUNNERS_TOKEN || '').trim();
   if (!key) return { targets: out };
   const { keyClient } = await import('./runners.mjs');
@@ -212,7 +237,7 @@ async function targetsFromEnv(env) {
   for (const r of listed.repos) {
     if (r.full_name === self.full_name || r.archived) continue;
     if (!(await api.request('GET', `/repos/${r.full_name}/contents/factory.config.json`))) continue; // not a factory project
-    out.push({ id: r.id, name: r.name, repo: r.full_name, api });
+    out.push({ id: r.id, name: r.name, repo: r.full_name, api, gh: github({ token: key, repo: r.full_name }) });
   }
   return { targets: out };
 }
@@ -228,15 +253,15 @@ function workflowTexts(dir) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = process.env;
-  const topic = (env.NTFY_TOPIC || '').trim();
   const command = process.argv[2];
   const run = async () => {
     if (command === 'save') {
       const { incomplete } = await saveCopy({ gh: github({ token: env.GITHUB_TOKEN, repo: env.GITHUB_REPOSITORY }), env, workflows: workflowTexts('.') });
       return `settings copied${incomplete.length ? ` (not read: ${incomplete.join(', ')})` : ''}`;
     }
-    if (command === 'check') return `${(await checkCopies({ ...(await targetsFromEnv(env)), topic })).length} copy problem(s)`;
-    if (command === 'rebuild') return `${(await rebuildAll({ ...(await targetsFromEnv(env)), topic })).length} project(s) seen`;
+    const who = { gh: github({ token: env.GITHUB_TOKEN, repo: env.GITHUB_REPOSITORY }), owner: env.GITHUB_REPOSITORY_OWNER };
+    if (command === 'check') return `${(await checkCopies({ ...(await targetsFromEnv(env)), ...who })).length} copy problem(s)`;
+    if (command === 'rebuild') return `${(await rebuildAll({ ...(await targetsFromEnv(env)), ...who })).length} project(s) seen`;
     throw new Error('usage: settings-copy.mjs save|check|rebuild');
   };
   run().then(console.log, (e) => { console.error(`settings copy stopped (${code(e)})`); process.exit(1); });

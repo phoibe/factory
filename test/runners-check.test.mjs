@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRunners } from '../scripts/runners.mjs';
 import { repoKey } from '../scripts/lib/runners.mjs';
+import { hub } from './cards.mjs';
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const NOW = Date.parse('2026-11-06T12:00:00Z');
@@ -61,14 +62,24 @@ function store(files = {}) {
 const ids = { app: 101, 'secret-app': 102, site: 103, tool: 104, notes: 105 };
 const priv = (name, config = {}) => ({ id: ids[name], full_name: `pierre/${name}`, name, private: true, config });
 const online = [{ status: 'online', labels: [{ name: 'self-hosted' }] }];
-// No real phone alert from a test: a check that has something to announce gets a fake ntfy by default.
 // The install script of the stable branch (what the owner's install command downloads): able to install key runners.
 const STABLE_READY = async () => 'register factory-cles runners';
-const run = (deps) => checkRunners({ now: () => NOW, sleep: async () => {}, log: () => {}, topic: 'topic', fetchImpl: async () => ({ ok: true }), stableScript: STABLE_READY, ...deps });
+// The cards that tell the owner (issue #964) live as long as the store; `sent` gets the factory's new messages to him.
+const hubOf = (s) => (s.hub ||= hub('pierre'));
+const run = async ({ sent = [], ...deps }) => {
+  const { cards, factory } = hubOf(deps.store);
+  const before = factory.messages.length;
+  const res = await checkRunners({ now: () => NOW, sleep: async () => {}, log: () => {}, cards, owner: 'pierre', stableScript: STABLE_READY, ...deps });
+  sent.push(...factory.messages.slice(before));
+  return res;
+};
+const silent = (s) => assert.deepEqual(hubOf(s).factory.issues, []);
 
 test('without the key, nothing is touched and the status says the key is missing', async () => {
   const s = store();
-  const res = await run({ keyApi: null, store: s, fetchImpl: async () => assert.fail('no alert at the first check') });
+  const sent = [];
+  const res = await run({ keyApi: null, store: s, sent });
+  assert.deepEqual(sent, []);
   assert.equal(res.status.key, 'missing');
   assert.deepEqual(s.data['status.json'].projects, {});
 });
@@ -136,7 +147,7 @@ test('server down: the variable goes, the stuck runs are cancelled and re-run on
   });
   const sent = [];
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
-  const res = await run({ keyApi: a.keyApi, store: s, fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; } });
+  const res = await run({ keyApi: a.keyApi, store: s, sent });
   assert.equal(a.state.vars['pierre/app'], undefined);
   const paths = a.calls.map(([m, p]) => `${m} ${p}`);
   assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/cancel'));
@@ -145,7 +156,7 @@ test('server down: the variable goes, the stuck runs are cancelled and re-run on
   assert.ok(!paths.includes('POST /repos/pierre/app/actions/runs/8/rerun-failed-jobs'), 'a cancelled tick is redone by the next tick');
   assert.ok(!paths.some((p) => p.includes('/runs/9/')), 'a job on GitHub is left alone');
   assert.equal(sent.length, 1);
-  assert.match(sent[0].message, /hors ligne pour app/);
+  assert.match(sent[0].message, /hors ligne pour 1 projet/);
   assert.equal(res.status.projects[key].reason, 'offline');
 });
 
@@ -160,7 +171,7 @@ test('server down: a cancelled dispatched tick is not re-run, a dispatched agent
     jobs: { 7: [{ status: 'queued', labels: ['self-hosted'] }], 8: [{ status: 'queued', labels: ['self-hosted'] }] },
   });
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
-  await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: true }) });
+  await run({ keyApi: a.keyApi, store: s });
   const paths = a.calls.map(([m, p]) => `${m} ${p}`);
   assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/8/cancel'));
   assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
@@ -177,7 +188,7 @@ const keysWritten = (a) => a.calls.some(([m, p, b]) => (m === 'POST' && b?.name 
 
 test('a project with code runners and no key runner is to secure: its key jobs stay on GitHub', async () => {
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
-  const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => ({ ok: true }) });
+  const res = await run({ keyApi: a.keyApi, store: store() });
   assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
   assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
   const entry = res.status.projects[await repoKey('101')];
@@ -225,7 +236,7 @@ test('code runners down, key runners up: only the code jobs move', async () => {
     jobs: { 7: [{ status: 'queued', labels: ['factory-cles'] }], 8: [{ status: 'queued', labels: ['self-hosted'] }] },
   });
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
-  const res = await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: true }) });
+  const res = await run({ keyApi: a.keyApi, store: s });
   assert.equal(a.state.vars['pierre/app'], undefined);
   assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], '["factory-cles"]');
   assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/8/cancel'));
@@ -241,7 +252,7 @@ test('server down: both variables go', async () => {
     vars: { 'pierre/app': '["self-hosted"]', 'pierre/app:FACTORY_RUNS_ON_KEYS': '["factory-cles"]' },
   });
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
-  await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: true }) });
+  await run({ keyApi: a.keyApi, store: s });
   assert.equal(a.state.vars['pierre/app'], undefined);
   assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
 });
@@ -253,7 +264,7 @@ test('runners unreadable with a 4xx: counted as none, so the key jobs leave the 
     if (/\/actions\/runners/.test(path)) throw new Error(`GitHub ${method} ${path} -> 403`);
     return request(method, path, body);
   };
-  await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => ({ ok: true }) });
+  await run({ keyApi: a.keyApi, store: store() });
   assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
 });
 
@@ -262,7 +273,9 @@ test('a project set to GitHub, or never installed on the server, is not to secur
     repos: [priv('app'), priv('tool', { machine: 'github' })],
     runners: { 'pierre/tool': online },
   });
-  const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => assert.fail('nothing to announce') });
+  const sent = [];
+  const res = await run({ keyApi: a.keyApi, store: store(), sent });
+  assert.deepEqual(sent, []);
   for (const id of ['101', '104']) {
     const entry = res.status.projects[await repoKey(id)];
     assert.equal('toSecure' in entry, false, id);
@@ -275,19 +288,17 @@ test('the « à sécuriser » notification is sent once, for all projects togeth
   const a = account({ repos: [priv('app'), priv('secret-app')], runners: { 'pierre/app': online, 'pierre/secret-app': online } });
   const s = store();
   const sent = [];
-  const fetchImpl = async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; };
-  const first = await run({ keyApi: a.keyApi, store: s, fetchImpl });
-  const second = await run({ keyApi: a.keyApi, store: s, fetchImpl });
+  await run({ keyApi: a.keyApi, store: s, sent });
+  await run({ keyApi: a.keyApi, store: s, sent });
   assert.equal(sent.length, 1);
-  assert.doesNotMatch(JSON.stringify(sent[0]), /app|pierre/);
-  assert.equal(first.status.secureNotified, true);
-  assert.equal(second.status.secureNotified, true);
+  assert.doesNotMatch(sent[0].message.replace('@pierre', ''), /app|pierre/);
 });
 
 test('no project to secure: no notification, and nothing is marked as sent', async () => {
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...keys] } });
-  const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => assert.fail('nothing to announce') });
-  assert.equal(res.status.secureNotified, undefined);
+  const sent = [];
+  await run({ keyApi: a.keyApi, store: store(), sent });
+  assert.deepEqual(sent, []);
 });
 
 // Right after a merge, the install command still downloads the old script (stable is promoted later): no project is
@@ -299,29 +310,39 @@ for (const [why, stableScript] of [
 ]) {
   test(`stable branch with ${why}: no project to secure, no alert, nothing marked as sent`, async () => {
     const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
-    const res = await run({ keyApi: a.keyApi, store: store(), stableScript, fetchImpl: async () => assert.fail('nothing to announce') });
+    const sent = [];
+    const res = await run({ keyApi: a.keyApi, store: store(), stableScript, sent });
+  assert.deepEqual(sent, []);
     const entry = res.status.projects[await repoKey('101')];
     assert.equal('toSecure' in entry, false);
     assert.equal(entry.keys, false);
     assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
-    assert.equal(res.status.secureNotified, undefined);
+    assert.deepEqual(sent, []);
   });
 }
 
-test('stable branch not ready: an alert already sent stays marked as sent', async () => {
+test('a project to secure keeps its card when the install script cannot be read for a moment', async () => {
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
-  const s = store({ 'status.json': { key: 'ok', secureNotified: true, projects: {} } });
-  const res = await run({ keyApi: a.keyApi, store: s, stableScript: async () => 'old', fetchImpl: async () => assert.fail('nothing to announce') });
-  assert.equal(res.status.secureNotified, true);
+  const s = store();
+  await run({ keyApi: a.keyApi, store: s });
+  await run({ keyApi: a.keyApi, store: s, stableScript: async () => { throw new Error('GET stable -> 502'); } });
+  assert.equal(hubOf(s).factory.open().length, 1);
+  assert.equal(hubOf(s).factory.issues.length, 1);
 });
 
-test('stable branch ready: the project is to secure and the alert is sent', async () => {
+test('stable branch ready: the project is to secure, told once by a card that closes when it is done', async () => {
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
-  let sent = 0;
-  const res = await run({ keyApi: a.keyApi, store: store(), fetchImpl: async () => { sent++; return { ok: true }; } });
+  const s = store();
+  const sent = [];
+  const res = await run({ keyApi: a.keyApi, store: s, sent });
+  await run({ keyApi: a.keyApi, store: s, sent });
   assert.equal(res.status.projects[await repoKey('101')].toSecure, true);
-  assert.equal(sent, 1);
-  assert.equal(res.status.secureNotified, true);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /sécuriser/);
+  const done = account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...keys] } });
+  await run({ keyApi: done.keyApi, store: s, sent });
+  assert.equal(sent.length, 1);
+  assert.deepEqual([hubOf(s).factory.open(), hubOf(s).project('pierre/app').open()], [[], []]);
 });
 
 test('key runners gone and the cleanup cut halfway: the key runs are cancelled again at the next check', async () => {
@@ -346,16 +367,14 @@ test('key runners gone and the cleanup cut halfway: the key runs are cancelled a
   assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/21/cancel'));
 });
 
-test('a notification that could not be sent is tried again at the next check', async () => {
+test('a card that could not be opened is opened at the next check, once', async () => {
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
   const s = store();
-  let calls = 0;
-  const first = await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => { calls++; return { ok: false }; } });
-  assert.equal(calls, 1);
-  assert.equal(first.status.secureNotified, undefined);
-  const second = await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => { calls++; return { ok: true }; } });
-  assert.equal(calls, 2);
-  assert.equal(second.status.secureNotified, true);
+  hubOf(s).factory.down = true;
+  await run({ keyApi: a.keyApi, store: s });
+  hubOf(s).factory.down = false;
+  for (let i = 0; i < 3; i++) await run({ keyApi: a.keyApi, store: s });
+  assert.equal(hubOf(s).factory.issues.length, 1);
 });
 
 test('a run that will not stop yet is re-run at the next check', async () => {
@@ -369,11 +388,11 @@ test('a run that will not stop yet is re-run at the next check', async () => {
   // The cancel is accepted but the run stays in progress (its runner is gone).
   const stubborn = { ...a.keyApi, request: async (m, p, b) => (/\/(force-)?cancel$/.test(p) ? (a.calls.push([m, p, b]), null) : a.keyApi.request(m, p, b)) };
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
-  const first = await run({ keyApi: stubborn, store: s, fetchImpl: async () => ({ ok: true }) });
+  const first = await run({ keyApi: stubborn, store: s });
   assert.ok(a.calls.some(([, p]) => p.endsWith('/runs/7/force-cancel')));
   assert.deepEqual(first.status.projects[key].rerun.map((r) => r.id), [7]);
   a.state.runs['pierre/app'][0].status = 'completed';
-  const second = await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: true }) });
+  const second = await run({ keyApi: a.keyApi, store: s });
   assert.ok(a.calls.some(([m, p]) => m === 'POST' && p.endsWith('/runs/7/rerun-failed-jobs')));
   assert.equal(second.status.projects[key].rerun, undefined);
 });
@@ -382,10 +401,10 @@ test('a refused key is reported and announced once', async () => {
   const a = account({ repos: [], refused: true });
   const sent = [];
   const s = store({ 'status.json': { key: 'ok', projects: {} } });
-  const res = await run({ keyApi: a.keyApi, store: s, fetchImpl: async (u, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; } });
+  const res = await run({ keyApi: a.keyApi, store: s, sent });
   assert.equal(res.status.key, 'refused');
   assert.equal(sent.length, 1);
-  await run({ keyApi: a.keyApi, store: s, fetchImpl: async (u, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; } });
+  await run({ keyApi: a.keyApi, store: s, sent });
   assert.equal(sent.length, 1);
 });
 
@@ -407,7 +426,7 @@ test('the public logs never name a private project', async () => {
   });
   const lines = [];
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
-  await checkRunners({ keyApi: a.keyApi, store: s, topic: 't', now: () => NOW, sleep: async () => {}, log: (l) => lines.push(l), fetchImpl: async () => ({ ok: true }) });
+  await checkRunners({ keyApi: a.keyApi, store: s, cards: hubOf(s).cards, owner: 'pierre', now: () => NOW, sleep: async () => {}, log: (l) => lines.push(l) });
   assert.ok(lines.length > 0);
   for (const l of lines) assert.doesNotMatch(l, /pierre|app/, l);
 });
@@ -421,7 +440,7 @@ test('a switch cut halfway is finished at the next check: stuck runs are still c
     jobs: { 7: [{ status: 'queued', labels: ['self-hosted'] }] },
   });
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', error: true } } } });
-  await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: true }) });
+  await run({ keyApi: a.keyApi, store: s });
   assert.ok(a.calls.some(([m, p]) => m === 'POST' && p.endsWith('/runs/7/cancel')));
 });
 
@@ -434,14 +453,16 @@ test('runs asking for custom runner labels are found too', async () => {
     jobs: { 7: [{ status: 'queued', labels: ['factory', 'linux'] }] },
   });
   const s = store({ 'settings.json': { labels: ['factory', 'linux'] }, 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
-  await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: true }) });
+  await run({ keyApi: a.keyApi, store: s });
   assert.ok(a.calls.some(([m, p]) => m === 'POST' && p.endsWith('/runs/7/cancel')));
 });
 
 test('GitHub having a hiccup is not a refused key: nothing is written, no alert', async () => {
   const s = store({ 'status.json': { key: 'ok', projects: {} } });
   const keyApi = { repos: async () => ({ ok: false, status: 502, repos: [] }), request: async () => assert.fail() };
-  const res = await run({ keyApi, store: s, fetchImpl: async () => assert.fail('no alert') });
+  const sent = [];
+  const res = await run({ keyApi, store: s, sent });
+  assert.deepEqual(sent, []);
   assert.equal(res.status, null);
   assert.deepEqual(s.writes, []);
 });
@@ -452,13 +473,15 @@ test('without a working key, the last known machine of each project is kept, so 
   const missing = await run({ keyApi: null, store: store({ 'status.json': prev }) });
   assert.equal(missing.status.projects[key].machine, 'dev-server');
   assert.equal(missing.status.projects[key].stale, true);
-  const refused = await run({ keyApi: { repos: async () => ({ ok: false, status: 401, repos: [] }), request: async () => assert.fail() }, store: store({ 'status.json': prev }), fetchImpl: async () => ({ ok: true }) });
+  const refused = await run({ keyApi: { repos: async () => ({ ok: false, status: 401, repos: [] }), request: async () => assert.fail() }, store: store({ 'status.json': prev }) });
   assert.equal(refused.status.projects[key].machine, 'dev-server');
 });
 
 test('a 403 asking to wait is GitHub limiting, not a refused key', async () => {
   const s = store({ 'status.json': { key: 'ok', projects: {} } });
-  const res = await run({ keyApi: { repos: async () => ({ ok: false, status: 429, repos: [] }), request: async () => assert.fail() }, store: s, fetchImpl: async () => assert.fail('no alert') });
+  const sent = [];
+  const res = await run({ keyApi: { repos: async () => ({ ok: false, status: 429, repos: [] }), request: async () => assert.fail() }, store: s, sent });
+  assert.deepEqual(sent, []);
   assert.equal(res.status, null);
 });
 
@@ -476,7 +499,9 @@ test('a GitHub hiccup while reading the runners never cancels the work running o
     return request(method, path, body);
   };
   const prev = { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1, since: '2026-11-06T10:00:00Z' } } };
-  const res = await run({ keyApi: a.keyApi, store: store({ 'status.json': prev }), fetchImpl: async () => assert.fail('no alert') });
+  const sent = [];
+  const res = await run({ keyApi: a.keyApi, store: store({ 'status.json': prev }), sent });
+  assert.deepEqual(sent, []);
   assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
   assert.deepEqual(a.calls, []);
   assert.equal(res.status.projects[key].machine, 'dev-server');
@@ -496,7 +521,6 @@ test('the status branch unreadable for a moment stops the check instead of readi
 // The free space of the dev server (#745): FACTORY_DEV_DISK, read by the check as an env value.
 const disk = (free, ageMs = 0) => JSON.stringify({ free, at: (NOW - ageMs) / 1000 });
 const FULL_ALERT = /presque plein \(4 % de place libre sur le disque\)/;
-const alertsOf = (sent) => async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; };
 const switchCalls = (a) => a.calls.filter(([m, p]) => m === 'POST' && /\/runs\/\d+\/(cancel|force-cancel|rerun-failed-jobs)$/.test(p));
 // Tests written before the key runners (#734): their projects have code runners only, so the stable branch is said
 // not ready to install key runners, and no « à sécuriser » alert mixes with the space alerts.
@@ -507,7 +531,7 @@ test('without a reading the space is unknown, nothing moves and nothing is said'
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online }, vars: { 'pierre/app': '["self-hosted"]' } });
   const prev = { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } };
   const sent = [];
-  const res = await runDisk({ keyApi: a.keyApi, store: store({ 'status.json': prev }), fetchImpl: alertsOf(sent) });
+  const res = await runDisk({ keyApi: a.keyApi, store: store({ 'status.json': prev }), sent });
   assert.deepEqual(res.status.disk, { free: null, low: false, full: false, where: 'disk', cleanup: null });
   assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['dev-server', 'online']);
   assert.deepEqual(sent, []);
@@ -519,11 +543,12 @@ test('low space: one alert, the projects stay on the server, and no repeat while
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online }, vars: { 'pierre/app': '["self-hosted"]' } });
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
   const sent = [];
-  const first = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
-  assert.deepEqual(sent.map((m) => m.message), ['Serveur de dev : il reste 12 % de place libre sur le disque.']);
+  const first = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(12), sent });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /il reste 12 % de place libre sur le disque/);
   assert.equal(first.status.projects[key].machine, 'dev-server');
   assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
-  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(13), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(13), sent });
   assert.equal(sent.length, 1);
 });
 
@@ -538,7 +563,7 @@ test('almost full: new jobs go to GitHub, nothing running or queued on the serve
   });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 22, low: false, full: false }, projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
   const sent = [];
-  const res = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  const res = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(4), sent });
   assert.equal(a.state.vars['pierre/app'], undefined);
   assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['github', 'full']);
   assert.deepEqual(switchCalls(a), []);
@@ -553,16 +578,16 @@ const CLEANED = { at: Math.floor(NOW / 1000) - 7200, freed: 1288490188 };
 const diskCleaned = (free) => JSON.stringify({ free, at: NOW / 1000, cleanup: CLEANED });
 
 test('the check keeps the last cleanup in the status, and the previous one when the reading has none', async () => {
-  const first = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: diskCleaned(40), fetchImpl: alertsOf([]) });
+  const first = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: diskCleaned(40) });
   assert.deepEqual(first.status.disk.cleanup, { at: CLEANED.at * 1000, freed: CLEANED.freed });
-  const next = await runDisk({ keyApi: null, store: store({ 'status.json': first.status }), disk: disk(13), fetchImpl: alertsOf([]) });
+  const next = await runDisk({ keyApi: null, store: store({ 'status.json': first.status }), disk: disk(13) });
   assert.deepEqual(next.status.disk.cleanup, { at: CLEANED.at * 1000, freed: CLEANED.freed });
-  const unknown = await runDisk({ keyApi: null, store: store({ 'status.json': next.status }), fetchImpl: alertsOf([]) });
+  const unknown = await runDisk({ keyApi: null, store: store({ 'status.json': next.status }) });
   assert.deepEqual(unknown.status.disk.cleanup, { at: CLEANED.at * 1000, freed: CLEANED.freed });
 });
 
 test('a carried cleanup keeps its two numbers only, and a broken one is dropped', async () => {
-  const carried = (cleanup) => runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', disk: { free: 40, low: false, full: false, cleanup }, projects: {} } }), disk: disk(40), fetchImpl: alertsOf([]) });
+  const carried = (cleanup) => runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', disk: { free: 40, low: false, full: false, cleanup }, projects: {} } }), disk: disk(40) });
   const kept = await carried({ at: 1_700_000_000_000, freed: 5, path: '/home/x' });
   assert.deepEqual(kept.status.disk.cleanup, { at: 1_700_000_000_000, freed: 5 });
   for (const bad of [{ at: 'x', freed: 5 }, { at: 1.5, freed: 5 }, { at: 1_700_000_000_000, freed: -1 }, { at: 1_700_000_000_000, freed: 1.5 }, 'text', [1, 2]]) {
@@ -571,7 +596,7 @@ test('a carried cleanup keeps its two numbers only, and a broken one is dropped'
 });
 
 test('the status carries numbers only for the cleanup', async () => {
-  const res = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: diskCleaned(40), fetchImpl: alertsOf([]) });
+  const res = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: diskCleaned(40) });
   assert.deepEqual(Object.keys(res.status.disk.cleanup).sort(), ['at', 'freed']);
   assert.ok(Object.values(res.status.disk.cleanup).every(Number.isInteger));
 });
@@ -580,17 +605,21 @@ test('almost full stays until the space is back above 10 %, then the server take
   const key = await repoKey('101');
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1 } } } });
+  s.hub = hub('pierre');
+  await s.hub.factory.gh.createIssue('Serveur de dev', '<!-- factory-problem disk --><!-- factory-notified-key disk@full -->');
+  s.data['status.json'].told = { disk: 'full' };
   const sent = [];
-  const at7 = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(7), fetchImpl: alertsOf(sent) });
+  const at7 = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(7), sent });
   assert.deepEqual([at7.status.projects[key].machine, at7.status.projects[key].reason], ['github', 'full']);
   assert.deepEqual(a.calls, []);
   assert.deepEqual(sent, []);
-  const at11 = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf(sent) });
+  const at11 = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(11), sent });
   assert.equal(a.state.vars['pierre/app'], '["self-hosted"]');
   assert.deepEqual([at11.status.projects[key].machine, at11.status.projects[key].reason], ['dev-server', 'online']);
   assert.deepEqual(sent, []);
-  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(22), fetchImpl: alertsOf(sent) });
-  assert.deepEqual(sent.map((m) => m.message), ['Serveur de dev : la place est revenue (22 % de place libre).']);
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(22), sent });
+  assert.deepEqual(hubOf(s).factory.open(), [], 'its card closes by itself');
+  assert.deepEqual(sent, []);
 });
 
 test('the reading lost while almost full keeps the projects on GitHub, silently', async () => {
@@ -598,7 +627,7 @@ test('the reading lost while almost full keeps the projects on GitHub, silently'
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1 } } } });
   const sent = [];
-  const res = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(30, 31 * 60_000), fetchImpl: alertsOf(sent) });
+  const res = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(30, 31 * 60_000), sent });
   assert.deepEqual([res.status.projects[key].machine, res.status.projects[key].reason], ['github', 'full']);
   assert.equal(res.status.disk.free, null);
   assert.equal(res.status.disk.full, true);
@@ -615,43 +644,46 @@ test('almost full, then the server goes off: the runs left on it are cancelled a
   });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1 } } } });
   const sent = [];
-  const res = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  const res = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(4), sent });
   assert.equal(res.status.projects[key].reason, 'offline');
   const paths = a.calls.map(([m, p]) => `${m} ${p}`);
   assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/cancel'));
   assert.ok(paths.includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
-  assert.equal(sent.length, 1);
-  assert.match(sent[0].message, /hors ligne/);
+  assert.equal(sent.filter((m) => /hors ligne/.test(m.message)).length, 1);
 });
 
-test('an outage ended while almost full is announced as over once the server takes the jobs again', async () => {
+test('an outage ended while almost full is over once the server takes the jobs again', async () => {
   const key = await repoKey('101');
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': online } });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 22, low: false, full: false }, projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
   const sent = [];
   // Off: « hors ligne » (and the space alert of the reading taken meanwhile).
-  await runDisk({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), sent });
   assert.equal(sent.filter((m) => /hors ligne/.test(m.message)).length, 1);
   sent.length = 0;
   // Back, but still almost full: the jobs stay on GitHub, nothing said yet.
-  const back = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  const back = await runDisk({ keyApi: a.keyApi, store: s, disk: disk(4), sent });
   assert.equal(back.status.projects[key].reason, 'full');
-  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(7), fetchImpl: alertsOf(sent) });
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(7), sent });
   assert.deepEqual(sent, []);
-  // Space back above 10 %: the jobs return, « de nouveau en ligne » once.
-  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf(sent) });
-  assert.equal(sent.length, 1);
-  assert.match(sent[0].message, /de nouveau en ligne/);
-  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(12), fetchImpl: alertsOf(sent) });
-  assert.equal(sent.length, 1);
+  const offline = () => hubOf(s).factory.open().filter((i) => /hors ligne/.test(i.title)).length;
+  assert.equal(offline(), 1);
+  // Space back above 10 %: the jobs return, the card closes.
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(11), sent });
+  assert.equal(offline(), 0);
+  assert.deepEqual(hubOf(s).project('pierre/app').open(), [], "the project's own card too");
+  await runDisk({ keyApi: a.keyApi, store: s, disk: disk(12), sent });
+  assert.deepEqual(sent, []);
 });
 
 test('off, back almost full, then off again: « hors ligne » is not repeated', async () => {
   const key = await repoKey('101');
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'offline' } } } });
   const sent = [];
-  await runDisk({ keyApi: account({ repos: [priv('app')], runners: { 'pierre/app': online } }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
-  await runDisk({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), fetchImpl: alertsOf(sent) });
+  s.data['status.json'].projects[key].outage = true;
+  s.data['status.json'].told = { disk: 'full', offline: 'offline' };
+  await runDisk({ keyApi: account({ repos: [priv('app')], runners: { 'pierre/app': online } }).keyApi, store: s, disk: disk(4), sent });
+  await runDisk({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, disk: disk(4), sent });
   assert.deepEqual(sent, []);
 });
 
@@ -661,12 +693,12 @@ test('almost full leaves the projects set to GitHub and the public ones alone, a
     // A public project has no runner left on the server (issue #866: the check removes them).
     runners: { 'pierre/tool': online },
   });
-  const res = await runDisk({ keyApi: a.keyApi, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: disk(4), fetchImpl: async () => ({ ok: true }) });
+  const res = await runDisk({ keyApi: a.keyApi, store: store({ 'status.json': { key: 'ok', projects: {} } }), disk: disk(4) });
   assert.equal(res.status.projects[await repoKey('103')].reason, 'public');
   assert.equal(res.status.projects[await repoKey('104')].reason, 'setting');
   assert.deepEqual(a.calls, []);
   const sent = [];
-  const keyless = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'missing', projects: {} } }), disk: disk(4), fetchImpl: alertsOf(sent) });
+  const keyless = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'missing', projects: {} } }), disk: disk(4), sent });
   assert.equal(keyless.status.disk.full, true);
   assert.equal(sent.length, 1);
   assert.match(sent[0].message, FULL_ALERT);
@@ -677,7 +709,7 @@ test('the space check never names a project in the status or the logs', async ()
   const a = account({ repos: [priv('secret-app')], runners: { 'pierre/secret-app': online }, vars: { 'pierre/secret-app': '["self-hosted"]' } });
   const lines = [];
   const s = store({ 'status.json': { key: 'ok', projects: { [key]: { machine: 'dev-server', reason: 'online' } } } });
-  await checkRunners({ keyApi: a.keyApi, store: s, topic: 't', disk: disk(4), now: () => NOW, sleep: async () => {}, log: (l) => lines.push(l), fetchImpl: async () => ({ ok: true }) });
+  await checkRunners({ keyApi: a.keyApi, store: s, cards: hubOf(s).cards, owner: 'pierre', disk: disk(4), now: () => NOW, sleep: async () => {}, log: (l) => lines.push(l) });
   assert.equal(s.data['status.json'].projects[key].reason, 'full');
   assert.doesNotMatch(JSON.stringify(s.data), /secret|pierre/);
   assert.ok(lines.length > 0);
@@ -695,7 +727,7 @@ test('almost full: the key jobs go to GitHub too, without cancelling what waits 
     jobs: { 7: [{ status: 'queued', labels: ['factory-cles'] }] },
   });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 22, low: false, full: false }, projects: { [key]: { machine: 'dev-server', reason: 'online', online: 1, keys: true } } } });
-  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf([]) });
+  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4) });
   assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], undefined);
   assert.deepEqual(switchCalls(a), []);
   const entry = res.status.projects[key];
@@ -708,7 +740,7 @@ test('almost full no more: the key jobs return to the key runners', async () => 
   const key = await repoKey('101');
   const a = account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...keys] } });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1, keys: false, keysFull: true } } } });
-  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(11), fetchImpl: alertsOf([]) });
+  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(11) });
   assert.equal(a.state.vars['pierre/app:FACTORY_RUNS_ON_KEYS'], '["factory-cles"]');
   assert.equal(res.status.projects[key].keys, true);
   assert.equal('keysFull' in res.status.projects[key], false);
@@ -723,7 +755,7 @@ test('almost full, then the key runners go off: what waited on them is cancelled
     jobs: { 7: [{ status: 'queued', labels: ['factory-cles'] }] },
   });
   const s = store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true }, projects: { [key]: { machine: 'github', reason: 'full', online: 1, keys: false, keysFull: true } } } });
-  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4), fetchImpl: alertsOf([]) });
+  const res = await run({ keyApi: a.keyApi, store: s, disk: disk(4) });
   assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/cancel'));
   assert.ok(paths(a).includes('POST /repos/pierre/app/actions/runs/7/rerun-failed-jobs'));
   assert.equal('keysFull' in res.status.projects[key], false);
@@ -831,7 +863,7 @@ test('a project gone public loses its dev server runners, its stuck runs move to
   const sent = [];
   const prev = { checkedAt: new Date(NOW - 15 * 60_000).toISOString(), key: 'ok', projects: { [await repoKey('103')]: { machine: 'dev-server', reason: 'online', online: 2, keys: true } } };
   const s = store({ 'status.json': prev });
-  const res = await run({ keyApi: a.keyApi, store: s, fetchImpl: async (url, init) => { sent.push(String(init?.body)); return { ok: true }; } });
+  const res = await run({ keyApi: a.keyApi, store: s, sent });
   assert.deepEqual(a.keyApi && (await a.keyApi.request('GET', '/repos/pierre/site/actions/runners')).runners, []);
   assert.deepEqual(a.state.vars, {});
   const cancelled = a.calls.filter(([m, p]) => m === 'POST' && /\/cancel$/.test(p)).map(([, p]) => p).sort();
@@ -839,11 +871,11 @@ test('a project gone public loses its dev server runners, its stuck runs move to
   assert.ok(a.calls.some(([m, p]) => m === 'POST' && p.endsWith('/runs/7/rerun-failed-jobs')));
   const entry = res.status.projects[await repoKey('103')];
   assert.equal(entry.exposed, undefined);
-  assert.equal(sent.filter((b) => /public/i.test(b)).length, 1);
+  assert.equal(sent.filter((b) => /public/i.test(b.message)).length, 1);
   // The next check finds nothing left: no second alert.
   sent.length = 0;
-  await run({ keyApi: a.keyApi, store: s, fetchImpl: async (url, init) => { sent.push(String(init?.body)); return { ok: true }; } });
-  assert.equal(sent.filter((b) => /public/i.test(b)).length, 0);
+  await run({ keyApi: a.keyApi, store: s, sent });
+  assert.equal(sent.filter((b) => /public/i.test(b.message)).length, 0);
 });
 
 test('a public project whose runners GitHub refuses to remove is flagged, then cleared once they are gone', async () => {
@@ -896,9 +928,8 @@ test('one failing GitHub call while moving the runs of a project gone public nei
   };
   const s = store();
   const sent = [];
-  const fetchImpl = async (url, init) => { sent.push(String(init?.body)); return { ok: true }; };
-  for (let i = 0; i < 3; i++) await run({ keyApi: a.keyApi, store: s, fetchImpl });
-  assert.equal(sent.filter((b) => /public/i.test(b)).length, 1);
+  for (let i = 0; i < 3; i++) await run({ keyApi: a.keyApi, store: s, sent });
+  assert.equal(sent.filter((b) => /public/i.test(b.message)).length, 1);
   assert.ok(a.calls.some(([m, p]) => m === 'POST' && p.endsWith('/runs/9/cancel')));
 });
 
@@ -911,16 +942,89 @@ test('a runner already gone when the check removes it (404) counts as removed', 
   };
   const s = store();
   const sent = [];
-  const res = await run({ keyApi: a.keyApi, store: s, fetchImpl: async (url, init) => { sent.push(String(init?.body)); return { ok: true }; } });
+  const res = await run({ keyApi: a.keyApi, store: s, sent });
   assert.equal(res.status.projects[await repoKey('103')].exposed, undefined);
-  assert.equal(sent.filter((b) => /public/i.test(b)).length, 1);
+  assert.equal(sent.filter((b) => /public/i.test(b.message)).length, 1);
 });
 
-test('a failed phone send of the public alert is tried again at the next check', async () => {
+test('a project gone public whose card could not be opened is told at the next check, by a card closed at once', async () => {
   const a = account({ repos: [pub('site')], runners: { 'pierre/site': serverRunners() } });
   const s = store();
+  hubOf(s).factory.down = true;
+  await run({ keyApi: a.keyApi, store: s });
+  hubOf(s).factory.down = false;
   const sent = [];
-  await run({ keyApi: a.keyApi, store: s, fetchImpl: async () => ({ ok: false }) });
-  await run({ keyApi: a.keyApi, store: s, fetchImpl: async (url, init) => { sent.push(String(init?.body)); return { ok: true }; } });
-  assert.equal(sent.filter((b) => /public/i.test(b)).length, 1);
+  for (let i = 0; i < 3; i++) await run({ keyApi: a.keyApi, store: s, sent });
+  assert.equal(sent.filter((b) => /public/i.test(b.message)).length, 1);
+  assert.deepEqual(hubOf(s).factory.open(), []);
+});
+
+// Issue #964: the factory is public, so its cards never name a project; the detail is a card of the project itself.
+test('the server off for several projects: one card in the factory that names none, one in each project the key can write in', async () => {
+  const at = async (id) => [await repoKey(id), { machine: 'dev-server', reason: 'online', online: 1 }];
+  const s = store({ 'status.json': { key: 'ok', projects: Object.fromEntries([await at('101'), await at('102'), await at('105')]) } });
+  hubOf(s).project('pierre/notes').refuse = 403;
+  const a = account({ repos: [priv('app'), priv('secret-app'), priv('notes')] });
+  const sent = [];
+  for (let i = 0; i < 3; i++) await run({ keyApi: a.keyApi, store: s, sent });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /3 projets/);
+  assert.match(sent[0].message, /pas pu l'écrire dans 1 projet/);
+  for (const i of hubOf(s).factory.issues) assert.doesNotMatch(`${i.title} ${i.body}`, /secret-app|pierre\/|notes/);
+  for (const name of ['pierre/app', 'pierre/secret-app']) assert.equal(hubOf(s).project(name).messages.length, 1, name);
+  // Back: every card closes, nothing more is sent.
+  const back = account({ repos: [priv('app'), priv('secret-app'), priv('notes')], runners: Object.fromEntries(['app', 'secret-app', 'notes'].map((n) => [`pierre/${n}`, [...online, ...keys]])) });
+  await run({ keyApi: back.keyApi, store: s, sent });
+  assert.equal(sent.length, 1);
+  assert.deepEqual([hubOf(s).factory, hubOf(s).project('pierre/app'), hubOf(s).project('pierre/secret-app')].flatMap((r) => r.open()), []);
+});
+
+test('a project that never had the server is no outage', async () => {
+  const s = store();
+  for (let i = 0; i < 2; i++) await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s });
+  silent(s);
+});
+
+test('a key that stops working is told once, and the cards it can no longer judge stay as they are until it works again', async () => {
+  const s = store({ 'status.json': { key: 'ok', projects: { [await repoKey('101')]: { machine: 'dev-server', reason: 'online', online: 1 } } } });
+  const sent = [];
+  await run({ keyApi: account({ repos: [priv('app')] }).keyApi, store: s, sent });
+  for (let i = 0; i < 2; i++) await run({ keyApi: account({ repos: [], refused: true }).keyApi, store: s, sent });
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].message, /clé d'accès/);
+  assert.equal(hubOf(s).factory.open().length, 2);
+  await run({ keyApi: account({ repos: [priv('app')], runners: { 'pierre/app': [...online, ...keys] } }).keyApi, store: s, sent });
+  assert.equal(sent.length, 2);
+  assert.deepEqual([...hubOf(s).factory.open(), ...hubOf(s).project('pierre/app').open()], []);
+});
+
+test('a key about to expire is told once, and its card closes once it is renewed', async () => {
+  const s = store();
+  const expires = (days) => account({ repos: [], expires: new Date(NOW + days * 24 * 3600_000).toISOString() }).keyApi;
+  await run({ keyApi: expires(30), store: s });
+  silent(s);
+  const sent = [];
+  for (let i = 0; i < 2; i++) await run({ keyApi: expires(4), store: s, sent });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /expire/);
+  await run({ keyApi: expires(90), store: s, sent });
+  assert.deepEqual([sent.length, hubOf(s).factory.open()], [1, []]);
+});
+
+test('a public project that keeps runners the key cannot remove has a card open until they are gone', async () => {
+  const a = account({ repos: [pub('site')], runners: { 'pierre/site': serverRunners() } });
+  const request = a.keyApi.request;
+  let refuse = true;
+  a.keyApi.request = async (method, path, body) => {
+    if (refuse && method === 'DELETE' && /\/actions\/runners\/\d+$/.test(path)) throw new Error(`GitHub ${method} ${path} -> 403`);
+    return request(method, path, body);
+  };
+  const s = store();
+  for (let i = 0; i < 2; i++) await run({ keyApi: a.keyApi, store: s });
+  assert.equal(hubOf(s).factory.open().length, 1);
+  assert.deepEqual(hubOf(s).project('pierre/site').issues, [], 'nothing written in the public project');
+  refuse = false;
+  await run({ keyApi: a.keyApi, store: s });
+  assert.equal(hubOf(s).factory.issues.length, 1);
+  assert.deepEqual(hubOf(s).factory.open(), []);
 });

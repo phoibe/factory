@@ -1,0 +1,8 @@
+{"t":"2026-12-28T10:18:34.073Z","kind":"run","stage":"build","issue":964,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T10:19:21.019Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"plan","label":"Plan","id":"toolu_015onHEc5FAYAVTeTMeuJdss"}
+{"t":"2026-12-28T10:19:26.713Z","kind":"skill","name":"writing-plans","id":"toolu_01FngrtapLJU33fZsQLL23pP"}
+{"t":"2026-12-28T10:27:42.845Z","kind":"skill","name":"test-driven-development","id":"toolu_01MWk7hT3EX4xsTLVtSj4RPr"}
+{"t":"2026-12-28T10:29:47.539Z","kind":"test","cmd":"cd /home/user/factory; git checkout -q -b … origin/main; ls node_modules >/dev/null 2>&1 || npm ci 2>&1 | tail -2; (npm test > ….log 2>&1; echo exit $?; tail -12 ….log); grep -rn … scripts/relay scrip","ok":true,"id":"toolu_0147gGRZHVwajvtRjt9YSYwb"}
+{"t":"2026-12-28T10:30:28.431Z","kind":"test","cmd":"cd /home/user/factory; cat > /tmp/nt.py <<'E'\np=…\ns=…\na=… text says the project\")\nb=… card whose launch waits for its relaunch\")\nhead=… { waitingCards, alertText, sendAlert } from '../scripts/lib/noti","ok":false,"id":"toolu_01C9wT64qncFjT48wcX7jqA3"}
+{"t":"2026-12-28T10:31:06.635Z","kind":"test","cmd":"cd /home/user/factory; cat > /tmp/im.py <<'E'\nimport re\np=…\ns=…\na=… labelsOf\"); b=… Sends one alert.\")\ntop=…'// The notifications (issue #964): the factory's robot mentions the owner on GitHub, on the","ok":false,"id":"toolu_01BF5cq8imeiGrDRuKauNzd4"}
+{"t":"2026-12-28T10:32:22.270Z","kind":"test","cmd":"cd /home/user/factory; sed -n … docs/serveur-de-dev.md; grep -n … docs/serveur-de-dev.md | head -20; grep -n … -B3 -A8 … | head -30; cat > /tmp/im2.py <<'E'\nimport re\ndef ed(p, reps):\n    s=…\n    for ","ok":false,"id":"toolu_01Y3zbpN82e2Vzb3XWX4aDwi"}

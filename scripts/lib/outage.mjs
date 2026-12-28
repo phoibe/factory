@@ -34,18 +34,16 @@ export const CANT_RUN_HERE = 75;
 // The owner's « réessaie » on a blocked or red card.
 export const isRetry = (text) => /\b(r[ée]essa(ie|yer?|yez)|relance[rz]?|retry)\b/i.test(String(text || '').normalize('NFC'));
 
-// A project's update to the factory's version: retries spaced out (5 min, 30 min, 2 h, then daily) and one alert after
-// a day of failures for the same version. `state`: { fingerprint, since, tries, last, alerted }.
+// A project's update to the factory's version: retries spaced out (5 min, 30 min, 2 h, then daily), `late` after a
+// day of failures for the same version. `state`: { fingerprint, since, tries, last, alerted } (alerted: its card is open).
 export const SYNC_DELAYS_MS = [5 * MIN, 30 * MIN, 2 * HOUR, 24 * HOUR];
 export const SYNC_ALERT_MS = 24 * HOUR;
 export function syncStep(state, { mine, theirs, now }) {
-  if (theirs === mine) return { state: null, dispatch: false, alert: false, changed: Boolean(state) };
+  if (theirs === mine) return { state: null, dispatch: false, late: false };
   if (!state || state.fingerprint !== mine) {
-    return { state: { fingerprint: mine, since: now, tries: 1, last: now }, dispatch: true, alert: false, changed: true };
+    return { state: { fingerprint: mine, since: now, tries: 1, last: now, ...(state?.alerted ? { alerted: true } : {}) }, dispatch: true, late: false };
   }
   const wait = SYNC_DELAYS_MS[Math.min(state.tries - 1, SYNC_DELAYS_MS.length - 1)];
   const dispatch = now - state.last >= wait;
-  const alert = !state.alerted && now - state.since >= SYNC_ALERT_MS;
-  const next = { ...state, ...(dispatch ? { tries: state.tries + 1, last: now } : {}), ...(alert ? { alerted: true } : {}) };
-  return { state: next, dispatch, alert, changed: dispatch || alert };
+  return { state: { ...state, ...(dispatch ? { tries: state.tries + 1, last: now } : {}) }, dispatch, late: now - state.since >= SYNC_ALERT_MS };
 }

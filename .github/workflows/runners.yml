@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  issues: write # the cards that tell the owner of a problem (issue #964)
 
 concurrency:
   group: factory-runners
@@ -29,7 +30,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_RUNNERS_TOKEN: ${{ secrets.FACTORY_RUNNERS_TOKEN }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           FACTORY_DEV_DISK: ${{ vars.FACTORY_DEV_DISK }}
 
   # Issue #959: the regular wake-up starts itself again every 5 minutes; if that stopped, this clock notices it too.

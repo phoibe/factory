@@ -204,7 +204,7 @@ test('rehearsal: an agent session that vanishes is caught by the guard and the c
 // Issue #792: relaunched once by the stuck-card detector an hour later, then red 15 minutes after, with one alert and
 // no message on the card.
 test('rehearsal: a build that ends without a PR or a question is relaunched once, then turns red with one alert', async () => {
-  const w = createWorld({ config: base, ntfy: true, agent: { build: () => {} } });
+  const w = createWorld({ config: base, agent: { build: () => {} } });
   const n = await w.owner.openIssue({ title: 'Muet', labels: [L.feature] });
   await w.owner.say(n, 'go');
   await w.wait(70);

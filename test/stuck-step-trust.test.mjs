@@ -12,7 +12,7 @@ const base = {
 };
 
 test('an idea a triager labels « building » is never launched by the stuck detector, nor turned red', async () => {
-  const w = createWorld({ config: base, ntfy: true });
+  const w = createWorld({ config: base });
   const n = await w.agentIdea({ title: 'Idée', labels: [L.feature] });
   await w.triager.label(n, L.building);
   await w.wait(180);
@@ -21,7 +21,7 @@ test('an idea a triager labels « building » is never launched by the stuck det
 });
 
 test('the same label put by the owner is a real step: the card is relaunched when nothing moves', async () => {
-  const w = createWorld({ config: base, ntfy: true });
+  const w = createWorld({ config: base });
   const n = await w.agentIdea({ title: 'Idée', labels: [L.feature] });
   await w.owner.label(n, L.building);
   await w.wait(180);
@@ -29,7 +29,7 @@ test('the same label put by the owner is a real step: the card is relaunched whe
 });
 
 test('a triager adding a step label to a card really at work does not silence the stuck detector', async () => {
-  const w = createWorld({ config: base, ntfy: true });
+  const w = createWorld({ config: base });
   const n = await w.agentIdea({ title: 'Idée', labels: [L.feature] });
   await w.owner.label(n, L.building);
   await w.triager.label(n, L.fixing);

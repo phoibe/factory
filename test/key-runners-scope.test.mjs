@@ -1,5 +1,6 @@
 // Issue #734, scope check: what the change touches outside its own files.
 import { test } from 'node:test';
+import { hub } from './cards.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { checkRunners } from '../scripts/runners.mjs';
@@ -30,7 +31,12 @@ function github({ runners, vars = {} }) {
 }
 const store = (files = {}) => ({ data: structuredClone(files), async read(p) { return this.data[p] ?? null; }, async write(p, v) { this.data[p] = v; } });
 // The stable branch's install script already installs key runners (the check flags nothing before that).
-const check = (gh, s, sent = []) => checkRunners({ keyApi: gh.keyApi, store: s, stableScript: async () => 'KEY_LABEL=factory-cles', now: () => NOW, sleep: async () => {}, log: () => {}, topic: 't', fetchImpl: async (_u, o) => { sent.push(String(o?.body)); return { ok: true }; } });
+const check = async (gh, s, sent = []) => {
+  const h = hub('pierre');
+  const res = await checkRunners({ keyApi: gh.keyApi, store: s, stableScript: async () => 'KEY_LABEL=factory-cles', now: () => NOW, sleep: async () => {}, log: () => {}, cards: h.cards, owner: 'pierre' });
+  sent.push(...h.factory.messages);
+  return res;
+};
 
 const runner = (status, ...labels) => ({ status, labels: labels.map((name) => ({ name })) });
 const CODE = runner('online', 'self-hosted', 'Linux', 'X64', 'factory-dev');
@@ -59,8 +65,7 @@ test('a status.json written before #734 (field « light ») is taken over withou
   assert.deepEqual(machineLine({ status: old, ...args }), { text: 'Serveur de dev : en ligne, place libre inconnue.', tone: 'ok' });
   const sent = [];
   const s = store({ 'status.json': old });
-  const res = await check(github({ runners: [CODE, KEYS], vars: { FACTORY_RUNS_ON: '["self-hosted"]', FACTORY_RUNS_ON_LIGHT: '["factory-leger"]' } }), s, sent);
-  assert.deepEqual(res.alerts, []);
+  await check(github({ runners: [CODE, KEYS], vars: { FACTORY_RUNS_ON: '["self-hosted"]', FACTORY_RUNS_ON_LIGHT: '["factory-leger"]' } }), s, sent);
   assert.deepEqual(sent, []);
   const entry = s.data['status.json'].projects[k];
   assert.deepEqual(entry, { machine: 'dev-server', reason: 'online', online: 1, keys: true, since: '2026-12-01T00:00:00.000Z' });

@@ -1,7 +1,7 @@
 // The stuck-card detector's rules (issue #792), pure; the relay does the I/O (scripts/relay/stuck.mjs). A card that does
 // not wait for the owner and has not moved for STUCK_MS is stuck: the factory tries the one repair that fits (relaunch a
 // stopped agent, redo a merge or the answer to the owner's last message, release a stale lock), once per step. Still
-// unmoved RED_AFTER_MS later, the card goes red on the board with its reason, and the owner gets one ntfy alert.
+// unmoved RED_AFTER_MS later, the card goes red on the board with its reason, and the owner is told once on it.
 // The reasons and the board line live in panel/stuck.mjs, shared with the panel.
 import { L } from './labels.mjs';
 
@@ -88,6 +88,3 @@ export function jobCause({ jobs, annotations = [] }) {
   if (list.some(lostRunner) || noted(/lost communication with the server|runner .*(offline|shutdown)/i)) return 'server';
   return 'no-result';
 }
-
-// The phone alert of a red card.
-export const stuckAlertText = (project, n, minutes, reason) => `${project} : la carte n° ${n} est bloquée depuis ${minutes} (${reason}). Écrivez « réessaie » sur la carte.`;

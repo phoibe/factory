@@ -4,10 +4,11 @@
 import { WAKE_RUNS, lastWake, wakeStopped, wakeText } from '../../panel/wake.mjs';
 import { withLock, isLostTurn } from './lock.mjs';
 import { isGitHubDown, isRateLimited } from './ratelimit.mjs';
+import { BOT } from './notify.mjs';
 
-export const WAKE_STOPPED_MARKER = '<!-- factory-wake-stopped'; // followed by the last wake-up: one stop, one card
+export const WAKE_STOPPED_MARKER = '<!-- factory-wake-stopped'; // followed by the last wake-up: one stop, one card, even when the owner closed it
 const LOCK_WAIT_MS = 20_000; // the relay's own event waits behind this pass: the next one looks again
-const isCard = (i) => i.user?.login === 'github-actions[bot]' && String(i.body || '').includes(WAKE_STOPPED_MARKER);
+const isCard = (i) => i.user?.login === BOT && String(i.body || '').includes(WAKE_STOPPED_MARKER);
 
 // Never throws: a call that fails is only logged, and the next pass finds the same state again on GitHub.
 export async function watchWake({ gh, owner, now = () => Date.now(), log = console.log, sleep }) {
@@ -21,11 +22,10 @@ export async function watchWake({ gh, owner, now = () => Date.now(), log = conso
       quiet('relaunch refused')(e);
       return false;
     });
-    // One card per stop, even when the owner has closed it.
     const last = wake.at == null ? 'never' : new Date(wake.at).toISOString();
     const mark = `${WAKE_STOPPED_MARKER} ${last} -->`;
     const since = wake.at == null ? '' : `&since=${encodeURIComponent(last)}`;
-    const cards = await gh.paginate(`/repos/{repo}/issues?state=all&creator=${encodeURIComponent('github-actions[bot]')}${since}&per_page=100`);
+    const cards = await gh.paginate(`/repos/{repo}/issues?state=all&creator=${encodeURIComponent(BOT)}${since}&per_page=100`);
     if (cards.some((i) => isCard(i) && (i.state === 'open' || i.body.includes(mark)))) return;
     await gh.createIssue('Le réveil régulier de la factory est arrêté', [
       mark,

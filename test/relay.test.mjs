@@ -2,6 +2,8 @@ import { payloadModels } from '../scripts/lib/models.mjs';
 import { withLabelEvents } from './label-events.mjs';
 import { test } from 'node:test';
 import { fromJobOutput } from '../scripts/lib/job-output.mjs';
+import { repoCards } from './cards.mjs';
+import { NOTIFIED_MARKER } from '../scripts/lib/notify.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -2008,7 +2010,18 @@ test('outage: « réessaie » on a card blocked for another reason resumes the a
   assert.equal(sent.length, 1);
 });
 
-test('sync: an update that does not go through is retried after 5 min, 30 min, 2 h, then daily, with one alert after a day', async () => {
+// The cards the robot opens on the fake GitHub (issue #964); a write needs the run's turn on the queue lock.
+function withCards(gh) {
+  const { gh: cards, issues, open } = repoCards('github-actions[bot]');
+  const problems = (list) => list.filter((i) => i.body.includes('factory-problem')); // the pass opens other cards too
+  const listOpenIssues = gh.listOpenIssues;
+  gh.listOpenIssues = async () => [...(await listOpenIssues()), ...(await cards.listOpenIssues())];
+  gh.createIssue = async (...a) => { gh.assertTurn?.(); return cards.createIssue(...a); };
+  gh.closeIssue = async (n) => { gh.assertTurn?.(); return cards.closeIssue(n); };
+  return { get issues() { return problems(issues); }, open: () => problems(open()) };
+}
+
+test('sync: an update that does not go through is retried after 5 min, 30 min, 2 h, then daily, told once after a day by a card that closes by itself', async () => {
   const content = { content: Buffer.from(JSON.stringify({ fingerprint: 'old' })).toString('base64') };
   const stored = {};
   const gh = fakeGh({ issues: [], prs: [] });
@@ -2016,11 +2029,12 @@ test('sync: an update that does not go through is retried after 5 min, 30 min, 2
   gh.getState = async (name) => stored[name] || null;
   gh.setState = async (name, value) => { if (value) stored[name] = value; else delete stored[name]; };
   const sent = [];
+  const cards = withCards(gh);
   let t = T;
   const at = async (ms) => {
     t = T + ms;
     gh.calls.length = 0;
-    await createRelay({ gh, repo: 'phoibe/mon-appli', config, env: { ...env, NTFY_TOPIC: 'topic' }, fetchImpl: fetchOk(sent), now: () => t, log: quiet }).handle(tick);
+    await createRelay({ gh, repo: 'phoibe/mon-appli', config, env, fetchImpl: fetchOk(sent), now: () => t, log: quiet }).handle(tick);
     return gh.calls.some((c) => c[0] === 'dispatch' && c[1] === 'factory-sync.yml');
   };
   const M = 60_000;
@@ -2033,17 +2047,17 @@ test('sync: an update that does not go through is retried after 5 min, 30 min, 2
   assert.equal(await at(2 * H + 30 * M), false);
   assert.equal(await at(2 * H + 35 * M), true);
   assert.equal(await at(20 * H), false);
-  const alerts = () => sent.filter((s) => s.url === 'https://ntfy.sh');
-  assert.equal(alerts().length, 0);
+  assert.equal(cards.issues.length, 0);
   await at(24 * H);
-  assert.equal(alerts().length, 1);
-  assert.match(JSON.parse(alerts()[0].init.body).message, /La mise à jour du projet mon-appli ne passe pas depuis hier/);
+  assert.equal(cards.issues.length, 1);
+  assert.match(cards.issues[0].body, /@phoibe .*ne passe pas depuis hier/);
   assert.equal(await at(26 * H + 35 * M), true);
   assert.equal(await at(27 * H), false);
-  assert.equal(alerts().length, 1, 'one alert only');
+  assert.equal(cards.issues.length, 1, 'one alert only');
   content.content = Buffer.from(JSON.stringify({ fingerprint: (await import('../scripts/lib/fingerprint.mjs')).syncFingerprint(new URL('..', import.meta.url).pathname) })).toString('base64');
   assert.equal(await at(28 * H), false);
   assert.equal(stored.sync, undefined, 'success starts again from zero');
+  assert.deepEqual(cards.open(), []);
 });
 
 test('sync: a run that lost its turn sends no alert', async () => {
@@ -2054,11 +2068,12 @@ test('sync: a run that lost its turn sends no alert', async () => {
   gh.getState = async (name) => stored[name] || null;
   gh.setState = async (name, value) => { if (value) stored[name] = value; else delete stored[name]; };
   const sent = [];
+  const cards = withCards(gh);
   let t = T;
   const at = async (ms) => {
     t = T + ms;
     gh.calls.length = 0;
-    await createRelay({ gh, repo: 'phoibe/mon-appli', config, env: { ...env, NTFY_TOPIC: 'topic' }, fetchImpl: fetchOk(sent), now: () => t, log: quiet }).handle(tick);
+    await createRelay({ gh, repo: 'phoibe/mon-appli', config, env, fetchImpl: fetchOk(sent), now: () => t, log: quiet }).handle(tick);
     return gh.calls.some((c) => c[0] === 'dispatch' && c[1] === 'factory-sync.yml');
   };
   const M = 60_000;
@@ -2071,34 +2086,44 @@ test('sync: a run that lost its turn sends no alert', async () => {
   assert.equal(await at(2 * H + 30 * M), false);
   assert.equal(await at(2 * H + 35 * M), true);
   assert.equal(await at(20 * H), false);
-  const alerts = () => sent.filter((s) => s.url === 'https://ntfy.sh');
   gh.assertTurn = () => { throw new LostTurnError('taken over by another run'); };
   await at(24 * H);
-  assert.equal(alerts().length, 0);
+  assert.equal(cards.issues.length, 0);
   assert.ok(!stored.sync?.alerted, 'the alert is still owed: the replayed run sends it');
   gh.assertTurn = () => {};
   await at(24 * H + 5 * M);
-  assert.equal(alerts().length, 1);
+  assert.equal(cards.issues.length, 1);
 });
 
-test('sync: a run whose turn is lost when it marks the alert sent sends no alert', async () => {
-  const content = { content: Buffer.from(JSON.stringify({ fingerprint: 'old' })).toString('base64') };
-  const stored = {};
+test('sync: a new factory version does not forget the open card, and a close that failed is done at the next pass', async () => {
+  const own = (await import('../scripts/lib/fingerprint.mjs')).syncFingerprint(new URL('..', import.meta.url).pathname);
+  const file = (fingerprint) => ({ content: Buffer.from(JSON.stringify({ fingerprint })).toString('base64') });
+  const stored = { sync: { fingerprint: 'the version before', since: T, tries: 5, last: T, alerted: true } };
   const gh = fakeGh({ issues: [], prs: [] });
-  gh.getContent = async () => content;
+  let theirs = 'old';
+  gh.getContent = async () => file(theirs);
   gh.getState = async (name) => stored[name] || null;
-  let lost = false;
-  gh.setState = async (name, value) => { if (lost) throw new LostTurnError('no sign of life got through in time'); stored[name] = value; };
+  gh.setState = async (name, value) => { if (value) stored[name] = value; else delete stored[name]; };
+  const cards = withCards(gh);
+  await gh.createIssue('La mise à jour ne passe pas', '<!-- factory-problem sync -->');
+  const pass = () => createRelay({ gh, repo: 'phoibe/mon-appli', config, env, fetchImpl: fetchOk([]), now: () => T, log: quiet }).handle(tick);
+  await pass();
+  theirs = own;
+  const close = gh.closeIssue;
+  gh.closeIssue = async () => { throw new Error('PATCH issues -> 502'); };
+  await pass();
+  assert.equal(cards.open().length, 1);
+  gh.closeIssue = close;
+  await pass();
+  assert.deepEqual([cards.open(), stored.sync], [[], undefined]);
+});
+
+test('an open problem card takes no place and is no request: a waiting card still starts', async () => {
+  const problem = { number: 90, labels: [], body: '<!-- factory-problem sync -->\n@phoibe …', user: { login: 'github-actions[bot]' }, created_at: '2026-01-01' };
+  const gh = fakeGh({ issues: [problem, { number: 5, labels: [L.feature, L.queued], created_at: '2026-01-02' }], prs: [] });
   const sent = [];
-  let t = T;
-  const at = async (ms) => {
-    t = T + ms;
-    await createRelay({ gh, repo: 'phoibe/mon-appli', config, env: { ...env, NTFY_TOPIC: 'topic' }, fetchImpl: fetchOk(sent), now: () => t, log: quiet }).handle(tick);
-  };
-  await at(0);
-  lost = true;
-  await at(24 * 60 * 60_000);
-  assert.equal(sent.filter((s) => s.url === 'https://ntfy.sh').length, 0);
+  await createRelay({ gh, repo: 'phoibe/mon-appli', config: { ...config, maxParallel: 1 }, env, fetchImpl: fetchOk(sent), log: quiet }).handle(tick);
+  assert.deepEqual(sent.map((s) => payloadOf(s.init.body).issue), [5]);
 });
 
 // Issue #212: waiting minutes for a preview under the queue lock blocked every other decision and made the lock look dead.
@@ -3079,14 +3104,14 @@ test('waits: a request already merged when the agent blocks resumes the card as 
   assert.ok(!state.issues[0].labels.includes(L.blocked));
 });
 
-test('waits: no phone alert for a card that only waits for another merge', async () => {
+test('waits: the owner is not told of a card that only waits for another merge', async () => {
   const state = { issues: [{ ...blockedWaiting(5), html_url: 'u', title: 't' }, { number: 15, labels: [L.feature, L.building] }], prs: [], comments: { 5: [waitsComment([15])] } };
   const gh = fakeGh(state);
   gh.updateComment = async () => {};
   const sent = [];
-  const relay = createRelay({ gh, repo: 'o/r', config, env: { ...env, NTFY_TOPIC: 'topic' }, fetchImpl: fetchOk(sent), log: quiet });
+  const relay = createRelay({ gh, repo: 'o/r', config, env, fetchImpl: fetchOk(sent), log: quiet });
   await relay.handle({ kind: 'tick', event: 'schedule', number: null, labels: [] });
-  assert.ok(!sent.some((s) => s.url === 'https://ntfy.sh'));
+  assert.ok(!gh.calls.some((c) => c[0] === 'comment' && c[2].includes(NOTIFIED_MARKER)));
 });
 
 test('waits: a GitHub error while reading the awaited request is not an abandon', async () => {
