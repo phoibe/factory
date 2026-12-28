@@ -1,8 +1,7 @@
 // Part of the relay engine (scripts/relay.mjs): merging, production (release, live check, rollback, redo), the site version tag and the stack sheet.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { shortcut } from '../deploy-version.mjs';
-import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, REVERT_MARKER, PROD_BUG_MARKER, DEPLOY_WAIT_MARKER, releaseNote } from '../lib/labels.mjs';
-import { DEPLOY_LABEL } from '../lib/runners.mjs';
+import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, REVERT_MARKER, PROD_BUG_MARKER, releaseNote } from '../lib/labels.mjs';
 import { effectiveProduction } from '../lib/config-core.mjs';
 import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
@@ -13,6 +12,7 @@ import { deliveryOf, offSuiteOf, DELIVERY_SECTION } from '../../panel/stack.mjs'
 import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink } from '../../panel/lib.mjs';
+import { deployRunnerState, deployCardLine, repoKey } from '../../panel/machine.mjs';
 import { plainField, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
 
 // The framing under way holds the automatic cards back: only the project's own framing card, never an outsider's
@@ -22,36 +22,6 @@ export const PREPROD = 'preprod';
 
 export async function framingUnderWay(gh, repo) {
   return ((await gh.listIssues({ labels: L.project })) || []).some((i) => !i.pull_request && trustedCard(i, String(repo || '').split('/')[0]));
-}
-
-// Issue #868: on the dev server, the project's « Déployer » command waits for its own deploy runner (never runs
-// elsewhere). While a deploy job has waited for it more than DEPLOY_WAIT_MS, each open release request says so, once
-// (its marker counts from a trusted author only). Called by the guard on every heartbeat.
-export const DEPLOY_WAIT_TEXT = "Mise en ligne en attente : installez (ou rallumez) le runner de mise en ligne de ce projet sur le serveur. Elle repart toute seule dès qu'il est connecté.";
-const DEPLOY_WAIT_MS = 2 * 60_000;
-export async function deployWaiting({ gh, repo, now, log }) {
-  if (!gh.openRuns || !gh.runJobs) return;
-  const owner = String(repo || '').split('/')[0];
-  // The open release requests not told yet first: usually none, and then no run is read.
-  const untold = [];
-  for (const issue of (await gh.listIssues({ labels: L.production })) || []) {
-    if (issue.pull_request || !trustedCard(issue, owner)) continue;
-    const comments = (await gh.listComments(issue.number)) || [];
-    if (!comments.some((c) => (c.body || '').includes(DEPLOY_WAIT_MARKER) && trustedAuthor(c, owner))) untold.push(issue.number);
-  }
-  if (!untold.length) return;
-  let waiting = false;
-  for (const run of (await gh.openRuns(PROJECT_WORKFLOW)) || []) {
-    const jobs = (await gh.runJobs(run.id)) || [];
-    waiting = jobs.some((j) => /(^|\/ )deploy$/.test(j.name || '') && j.status === 'queued' && (j.labels || []).includes(DEPLOY_LABEL)
-      && now() - Date.parse(j.created_at || '') > DEPLOY_WAIT_MS);
-    if (waiting) break;
-  }
-  if (!waiting) return;
-  for (const n of untold) {
-    await gh.comment(n, say(`${DEPLOY_WAIT_MARKER}\n${DEPLOY_WAIT_TEXT}`));
-    log(`guard: release #${n} told its deploy waits for the deploy runner`);
-  }
 }
 
 export function deliveryPart(ctx) {
@@ -337,12 +307,22 @@ export function deliveryPart(ctx) {
     return lines.join('\n');
   }
 
+  // Issue #958: what the card says of the project's deploy runner when a deploy starts, from the last 15-minute check
+  // (status.json of the factory). Nothing can be replayed at that point: a failed read is the unknown state, and is said.
+  async function deployRunnerLine(info) {
+    const file = await Promise.resolve().then(() => gh.request('GET', '/repos/phoibe/factory/contents/status.json?ref=factory-runners')).catch((e) => log(`dev server status not read (${String(e.message || e).slice(0, 80)})`));
+    let status = null;
+    try { status = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')); } catch { /* unknown */ }
+    return deployCardLine(deployRunnerState({ status, hash: await repoKey(String(info?.id)), isPrivate: info?.private, project: config.machine, deploy: config.commands.deploy, now: now() }), repo);
+  }
+
   const mergedAt = (p) => Date.parse(p.pull_request?.merged_at || p.merged_at || p.closed_at || 0);
   // « Mise en production » (the board's button opens an issue with L.production): every pending change goes live
   // together, the live site is checked as after any merge, and the owner is told what left.
   async function releaseToProduction(issueNumber) {
     const pending = ((await gh.listAwaiting()) || []).filter((p) => names(p.labels).includes(L.awaitingProd)).sort((a, b) => mergedAt(a) - mergedAt(b));
-    const ref = (await gh.getRepo())?.default_branch || 'main';
+    const info = await gh.getRepo();
+    const ref = info?.default_branch || 'main';
     if (!pending.length) {
       if (issueNumber) {
         await endRelease(issueNumber, "Rien n'attendait d'être mis en production : le site en ligne est déjà à jour.", { state: 'nothing' });
@@ -406,7 +386,8 @@ export function deliveryPart(ctx) {
       const tests = shortcut({ tested: green ? head : null, untested, sha: head, head, dirty: false }).line;
       const tried = config.commands?.deployCheck ? " Elle est d'abord essayée sans rien publier." : '';
       const off = issueNumber ? await offSuiteLine() : '';
-      if (issueNumber) await gh.comment(issueNumber, say(`Je lance votre commande de déploiement pour la version ${version}.${tried} ${tests} Je vous dis ici quand elle a fini.${off}${tagged ? `\n\n${tagged}` : ''}`));
+      const runner = issueNumber ? await deployRunnerLine(info) : '';
+      if (issueNumber) await inPlace(ctx, `release #${issueNumber}, deploy told`, () => gh.comment(issueNumber, say(`Je lance votre commande de déploiement pour la version ${version}.${tried} ${tests} Je vous dis ici quand elle a fini.${off}${runner ? `\n\n${runner}` : ''}${tagged ? `\n\n${tagged}` : ''}`)));
       return;
     }
     const firstTime = created ? `\n\nLa branche « production » vient d'être créée : réglez votre hébergeur pour qu'il publie cette branche (et non plus « ${plainField(ref)} »), sinon chaque fusion part en ligne sans votre accord.` : '';
@@ -888,5 +869,5 @@ export function deliveryPart(ctx) {
     await handle({ kind: 'issue', event: 'issues', action: 'opened', number: card.number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
   }
 
-  return { mergeDocsPr, mergePr, readSheet, readDelivery, offSuiteLine, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, onlyChangelogCut, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
+  return { mergeDocsPr, mergePr, readSheet, readDelivery, offSuiteLine, deployRunnerLine, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, onlyChangelogCut, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
 }

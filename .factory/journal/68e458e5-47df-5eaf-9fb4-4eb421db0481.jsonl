@@ -1,0 +1,10 @@
+{"t":"2026-12-28T08:02:57.235Z","kind":"run","stage":"build","issue":958,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T08:04:50.483Z","kind":"design","scope":"retouche","id":"toolu_019kTg9XkF9SPAqNUvFURiJ9"}
+{"t":"2026-12-28T08:04:50.526Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"plan","label":"Plan","id":"toolu_01Nts1jz4CyWW1acfzJs8Nuu"}
+{"t":"2026-12-28T08:04:51.544Z","kind":"skill","name":"writing-plans","id":"toolu_014vwheLRgyfdqScFNiBgcUW"}
+{"t":"2026-12-28T08:08:24.900Z","kind":"skill","name":"test-driven-development","id":"toolu_016uX3eqWz7nEzVaFGQKsLQM"}
+{"t":"2026-12-28T08:09:45.536Z","kind":"test","cmd":"python3 - <<'E'\nimport re\n# --- runners-check\np=…; s=…\nmark=…\nnew=…'// Issue #958: the status says whether the deploy runner is connected, for the panel and the release card. Nothing written\n// = unkn","ok":false,"id":"toolu_019LQdxRu8zcC644GUrUbVGA"}
+{"t":"2026-12-28T08:10:34.489Z","kind":"test","cmd":"git checkout test/key-runners-scope.test.mjs && python3 - <<'E'\ndef sub(p,*prs):\n    s=…\n    for a,b in prs:\n        assert s.count(a)==1,(p,a[:70],s.count(a)); s=…\n    open(p,'w').write(s)\nsub('test/","ok":true,"id":"toolu_01PfxZ4KNE86TzYF8HFmZFsm"}
+{"t":"2026-12-28T08:11:01.591Z","kind":"test","cmd":"python3 - <<'E'\np=…; s=…\ns=…    echo \"  Le guide : $DEV_SERVER_GUIDE\"\\n''',''); open(p,'w').write(s)\np=…; s=…\ns=… /collez/i);\",\"assert.doesNotMatch(first.out, /collez-y|coller/i);\"); open(p,'w').write","ok":false,"id":"toolu_01RW8ecxVmRqQMcvM736TRq4"}
+{"t":"2026-12-28T08:15:17.127Z","kind":"test","cmd":"sed -i … e2e/phone-widths.e2e.mjs\nnode .factory/scripts/specs.mjs save 958; node .factory/scripts/specs.mjs modified 868 958; node .factory/scripts/specs.mjs index; cat docs/specs/958*; git diff docs/","ok":false,"id":"toolu_01X7WKa1Dknetgc1G7zNrtH7"}
+{"t":"2026-12-28T08:16:20.685Z","kind":"test","cmd":"sed -i … scripts/relay/delivery.mjs && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=… npm ci 2>&1 | tail -2; git status --short … head -30; export CHROMIUM_PATH=… ls e2e/*.e2e.mjs | wc -l; nproc\n(npm run test:e2e","ok":true,"id":"toolu_012sXv8RCmTTC4LXhzKExkKa"}

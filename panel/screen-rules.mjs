@@ -1,7 +1,7 @@
 import { toggleSkill, setPath, toBase64, fromBase64, mergeConfig } from './lib.mjs';
 import { resolveConfig, parseRawConfig, effectiveProduction, MAX_EXTRA_CHECKS } from './config-core.mjs';
 import { errorText, saidError } from './errors.mjs';
-import { machineLine, installCommand, repoKey, forgottenProjects, runnerAlertText, RUNNER_KEYS_URL, RUNNER_KEYS_HELP, readRunnersFile, diskBanner, diskCardNote } from './machine.mjs';
+import { machineLine, installCommand, repoKey, forgottenProjects, runnerAlertText, RUNNER_KEYS_URL, RUNNER_KEYS_HELP, readRunnersFile, diskBanner, diskCardNote, deployRunnerState, deployAlert } from './machine.mjs';
 import { TRIGGER_FILE, upgradeTrigger, knownTrigger, wakeErrorText, TRIGGER_REFUSED } from './trigger.mjs';
 import { advancedSummary, effectiveMachine, ADVANCED_KEY } from './settings.mjs';
 import { FACTORY_REPO, MACHINE_CHOICES, $, store, app, el, toast, copyButton, machineRadios, onReset, onUnsaved, selectTab, boardFirst, provide, call } from './common.mjs';
@@ -46,6 +46,8 @@ let forgotten = new Set(), runnerTimer = null, runnerRound = 0;
 // The dev server's free space (issue #745): the check's status kept for the cards, the banner's text on screen, and the
 // card mention last drawn (with the project it was drawn for).
 let diskStatus = null, diskShown = '', diskNote = '';
+// The deploy runner's banner on screen (issue #958): the project and the text it was drawn for.
+let deployShown = '';
 // The mention on this project's cards at the checks, only when the kept status was read for the project on screen.
 provide('diskCardNote', () => (app.current && machine.hash && machine.repo === app.current.repo.full_name ? diskCardNote(diskStatus, machine.hash) : null));
 
@@ -76,6 +78,7 @@ function runnersFiles() {
 export async function loadMachine(project) {
   // Never the previous project's state while this one loads (or if it cannot be read), nor a status held for it.
   Object.assign(machine, { status: null, hash: null, repo: project.repo.full_name, held: null });
+  showDeploy(project, null, null);
   await boardFirst(); // the board's cards first (review #556)
   if (app.current !== project) return;
   const [[settings, status], hash] = await Promise.all([runnersFiles(), repoKey(String(project.repo.id))]);
@@ -84,6 +87,7 @@ export async function loadMachine(project) {
   Object.assign(machine, { settings: settings.json, sha: settings.sha, general, status: status.json, hash, repo: project.repo.full_name, held: null });
   renderRules();
   if (!status.unreadable) showDisk(status.json);
+  showDeploy(project, status.json, hash);
   refreshContract(project).catch(() => {}); // issue #794: drawn when read, never awaited
 }
 
@@ -104,6 +108,19 @@ function showDisk(status) {
   if (note === diskNote) return;
   diskNote = note;
   if (app.current) call('renderBoard').catch(() => {});
+}
+
+// The banner of a project whose deploy runner is not connected (issue #958), from its saved rules: never a choice not
+// saved yet. Rebuilt only when it changes, like the free space above.
+function showDeploy(project, status, hash) {
+  const { machine: own, commands } = JSON.parse(project.saved || '{}');
+  const name = project.repo.full_name;
+  const said = deployAlert(deployRunnerState({ status, hash, isPrivate: project.repo.private, project: own, deploy: commands?.deploy }));
+  const shown = said ? `${name}\n${said.help}` : '';
+  if (shown === deployShown) return;
+  deployShown = shown;
+  $('deploy-alert').hidden = !said;
+  $('deploy-alert').replaceChildren(...(said ? [commandBox(said.text, name, {}, el('p', { class: 'runner-alert-help muted small' }, said.help))] : []));
 }
 
 // The « Machine des tâches » line for this project, with the dev server's state for it.
@@ -147,6 +164,7 @@ export async function refreshRunnerAlert() {
     // status waits until the focus leaves the form (focusout below), then shows at once.
     if ($('rules').contains(document.activeElement)) machine.held = status.json;
     else showMachineStatus(status.json);
+    showDeploy(app.current, status.json, machine.hash);
   }
   if (!status.unreadable) showDisk(status.json);
   // Rebuilt only when the names change: a screen reader does not hear it again, a focused link keeps the focus.
@@ -159,10 +177,10 @@ export async function refreshRunnerAlert() {
 }
 
 // A « projet à sécuriser » (issue #734): the same orange box, inside the section, with the command to copy.
-const secureBox = (text) => el('div', { class: 'runner-alert', role: 'status' },
-  el('p', { class: 'runner-alert-text' }, text),
-  el('pre', { class: 'runner-alert-command' }, installCommand(app.current.repo.full_name)),
-  copyButton('Copier la commande', 'copy-command', () => installCommand(app.current.repo.full_name)));
+const commandBox = (text, name, attrs, ...help) => el('div', { class: 'runner-alert', ...attrs },
+  el('p', { class: 'runner-alert-text' }, text), ...help,
+  el('pre', { class: 'runner-alert-command' }, installCommand(name)),
+  copyButton('Copier la commande', 'copy-command', () => installCommand(name)));
 
 // This project's machine. A warning is shown above « Avancé » instead (issue #342), never twice; the « à sécuriser » one
 // is shown here, in place of the status line (issue #734).
@@ -171,7 +189,7 @@ function machineFieldset(update, line) {
   const general = machine.general;
   const generalName = MACHINE_CHOICES.find(([v]) => v === general)[1].toLowerCase();
   return el('fieldset', { class: 'machine' }, el('legend', {}, 'Machine des tâches'),
-    ...(line.secure ? [secureBox(line.text)]
+    ...(line.secure ? [commandBox(line.text, app.current.repo.full_name, { role: 'status' })]
       : line.tone === 'warn' ? [] : [el('p', { class: `machine-status ${line.tone}`, role: 'status' }, line.text)]),
     el('div', { role: 'radiogroup', 'aria-label': 'Machine des tâches de ce projet' },
       ...machineRadios('machine-project', [['default', `Comme le réglage de tous les projets (${generalName})`], ...MACHINE_CHOICES], c.machine || 'default', (v) => update(setPath(c, 'machine', v)))));
@@ -449,6 +467,7 @@ onReset(() => {
   triggers.done.clear(); triggers.fresh.clear();
   forgotten = new Set(); clearTimeout(runnerTimer); $('runner-alert').hidden = true;
   diskStatus = null; diskShown = ''; diskNote = ''; $('disk-alert').hidden = true; $('disk-alert').replaceChildren();
+  deployShown = ''; $('deploy-alert').hidden = true;
   Object.assign(machine, MACHINE_START); runnersReading = null;
 });
 onUnsaved('settings', () => app.current && JSON.stringify(app.current.config) !== app.current.saved);
