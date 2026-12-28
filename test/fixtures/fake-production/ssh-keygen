@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for ssh-keygen on the fake production server: the fingerprint read on the server itself (issue #976).
+echo "256 ${FAKE_PROD_FINGERPRINT:-SHA256:empreinte-de-test} root@prod (ED25519)"

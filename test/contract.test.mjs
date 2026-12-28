@@ -71,10 +71,20 @@ test('la révision 4 demande une suite complète qui ne saute rien, navigateurs 
 
 // Issue #962: revision 5, the project describes its production server and its deployment sheet no longer asks for keys by hand.
 test('la révision 5 demande de décrire le serveur de production et de corriger la fiche de déploiement', () => {
-  assert.equal(CONTRACT_MARKER, '<!-- factory-contract-5 -->');
-  assert.equal(CONTRACT_STATE, 'contract-5');
   assert.ok(EARLIER_MARKERS.includes('<!-- factory-contract-4 -->'));
   const [owner, agent] = contractBody().split('### For the agent');
   assert.match(owner, /compte de mise en ligne/);
   for (const word of ['deployServer', 'prepare', 'oldKeys', 'mise-en-ligne']) assert.ok(agent.includes(word), word);
+});
+
+// Issue #976: revision 6, the production key only works through a guard, which knows one repository and one version file.
+test('la révision 6 décrit le garde-fou, la copie datée et l\'arrêt d\'urgence sur le compte de mise en ligne', () => {
+  assert.equal(CONTRACT_MARKER, '<!-- factory-contract-6 -->');
+  assert.equal(CONTRACT_STATE, 'contract-6');
+  assert.ok(EARLIER_MARKERS.includes('<!-- factory-contract-5 -->'));
+  const [owner, agent] = contractBody().split('### For the agent');
+  assert.match(owner, /garde-fou/);
+  assert.match(owner, /arrêt d'urgence.*compte de mise en ligne/);
+  for (const word of ['repository', 'versionFile', 'dated copy', 'docker']) assert.ok(agent.includes(word), word);
+  assert.match(agent, /emergency stop.*`factory-ml-`/);
 });

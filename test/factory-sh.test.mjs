@@ -397,18 +397,21 @@ const serverRuns = (...runs) => {
   return dir;
 };
 const NO_ACCESS = [`texte\r\nFACTORY-MISE-EN-LIGNE sans-acces ${KEY}\r\nFACTORY-MISE-EN-LIGNE sans-acces ${FORGED}\r\n`, 3];
+const KNOWN = `[prod.example]:2222 ssh-ed25519 ${HOST_KEY}\n`;
 const deploying = (answers, env, first = NO_ACCESS) => run(['mise-en-ligne', 'mon-appli'], ['pierre@mon-serveur', ...answers],
-  { FAKE_SERVER: 'deploy@prod.example:2222', FAKE_SSH_RUNS: serverRuns(first, ["C'est prêt\n", 0]), ...env });
+  { KNOWN_HOSTS: KNOWN, FAKE_SERVER: 'deploy@prod.example:2222', FAKE_SSH_RUNS: serverRuns(first, ["C'est prêt\n", 0]), ...env });
 const toServer = (log) => sshArgs(log).filter((a) => a.includes('dev-server.sh'));
+
+const GUARDED = `restrict,command="~/.factory/garde-fou 4242" ${KEY} factory-ml-4242`;
 
 test('one « oui » adds the project key alone on the production server, then the server checks everything', async () => {
   const prod = production('ssh-rsa AAAAowner pierre'); // no line break at its end
   const { out, log } = await deploying(['oui'], { FAKE_PRODUCTION: prod.dir });
-  for (const shown of ['prod.example', 'SHA256:empreinte-de-test', 'deploy', KEY]) assert.ok(out.slice(0, out.indexOf('oui/non')).includes(shown), shown);
+  for (const shown of ['prod.example', 'SHA256:empreinte-de-test', 'deploy', GUARDED, '/srv/mon-appli.git', '/srv/mon-appli/VERSION']) assert.ok(out.slice(0, out.indexOf('oui/non')).includes(shown), shown);
   const lines = prod.keys().trim().split('\n');
   assert.equal(lines[0], 'ssh-rsa AAAAowner pierre');
   assert.equal(lines.length, 2);
-  assert.ok(lines[1].startsWith(`restrict,pty ${KEY}`));
+  assert.equal(lines[1], GUARDED);
   assert.ok(!prod.keys().includes(FORGED));
   assert.equal(toServer(log).length, 2);
   assert.ok(toServer(log)[1].includes(`--empreinte=ssh-ed25519:${HOST_KEY}`));
@@ -429,10 +432,10 @@ test('anything but « oui » adds nothing on the production server, and never sa
   }
 });
 
-test('a key already there is not added twice', async () => {
+test('a key already there with a free session goes behind the guard, never twice', async () => {
   const prod = production(`restrict,pty ${KEY} factory-ml-1\n`);
   await deploying(['oui'], { FAKE_PRODUCTION: prod.dir });
-  assert.equal(prod.keys().split(KEY).length, 2);
+  assert.equal(prod.keys(), `${GUARDED}\n`);
 });
 
 test('an administrator account on production is refused, nothing added', async () => {
@@ -449,12 +452,13 @@ test('an account the owner cannot enter: the administrator command is given to p
   const { out, log } = await deploying(['oui', ''], {});
   assert.match(out, /useradd .*deploy/);
   assert.equal(toServer(log).length, 2);
-  const line = out.replaceAll('\r', '').split('\n').find((l) => l.trim().startsWith('sudo -u deploy')).trim();
+  // From « sudo -u deploy » to the last argument, as the owner copies it.
+  const line = out.replaceAll('\r', '').match(/^sudo -u deploy[^]*? SHA256:\S+$/m)[0];
   const prod = production();
   const bin = mkdtempSync(join(tmpdir(), 'factory-admin-'));
   writeFileSync(join(bin, 'sudo'), `#!/bin/bash\n[ "$1" = -u ] || exit 1\nshift 2; [ "$1" = -H ] && shift\nexec "$@"\n`, { mode: 0o755 });
   execFileSync('bash', ['-c', line], { env: { HOME: prod.dir, PATH: `${bin}:${resolve('test/fixtures/fake-production')}:/usr/bin:/bin` } });
-  assert.ok(prod.keys().includes(KEY));
+  assert.equal(prod.keys(), `${GUARDED}\n`);
 });
 
 test('a production server this computer knows under another key stops before the question', async () => {
@@ -468,12 +472,35 @@ test('no question when the access is there, when the key has another shape or th
   for (const [first, env] of [
     [[`FACTORY-MISE-EN-LIGNE acces ${KEY}\nFACTORY-MISE-EN-LIGNE sans-acces ${FORGED}\n`, 3], {}],
     [["FACTORY-MISE-EN-LIGNE sans-acces ssh-ed25519 AAAA';id;'\n", 3], {}],
-    [NO_ACCESS, { FAKE_SERVER: 'root@prod.example' }], [NO_ACCESS, { FAKE_SERVER: 'a@-oProxyCommand=id' }],
+    [NO_ACCESS, { FAKE_SERVER: 'root@prod.example' }], [NO_ACCESS, { FAKE_REPOSITORY: '' }], [NO_ACCESS, { FAKE_VERSION_FILE: '/srv/../etc/shadow' }],
+    [NO_ACCESS, { FAKE_VERSION_FILE: '/srv/mon-appli.git' }], [NO_ACCESS, { FAKE_SERVER: 'a@-oProxyCommand=id' }],
   ]) {
     const prod = production();
     const { out } = await deploying(['oui'], { FAKE_PRODUCTION: prod.dir, ...env }, first);
     assert.equal(prod.keys(), '');
     assert.doesNotMatch(out, /oui\/non|C'est prêt/);
+  }
+});
+
+// Issue #976: the fingerprint of a server this computer does not know comes from the server itself.
+test('an unknown production server: the fingerprint read on it is asked first, and must be the one seen from here', async () => {
+  for (const [pasted, added] of [['256 SHA256:empreinte-de-test root@prod (ED25519)', true], ['SHA256:empreinte-de-test', true], ['256 SHA256:une-autre root@prod (ED25519)', false], ['', false]]) {
+    const prod = production();
+    const { out } = await deploying([pasted, 'oui'], { FAKE_PRODUCTION: prod.dir, KNOWN_HOSTS: '' });
+    assert.equal(prod.keys(), added ? `${GUARDED}\n` : '', pasted);
+    assert.match(out, /ssh-keygen -lf \/etc\/ssh\/ssh_host_ed25519_key\.pub/);
+    if (!added) { assert.doesNotMatch(out, /oui\/non|C'est prêt/); assert.ok(!out.replaceAll('SHA256:une-autre', '').includes('SHA256:'), 'never shown before'); }
+  }
+});
+
+test('a server that refuses the addition (guard of another shape, other fingerprint) gets no other try', async () => {
+  for (const [keys, env] of [[`command="git-shell" ${FORGED} x\n`, {}], ['ssh-rsa AAAA x\n', { FAKE_PROD_FINGERPRINT: 'SHA256:une-autre' }]]) {
+    const prod = production(keys);
+    const { out, log } = await deploying(['oui'], { FAKE_PRODUCTION: prod.dir, ...env });
+    assert.equal(prod.keys(), keys);
+    assert.equal(toServer(log).length, 1);
+    assert.match(out, /pas encore prête/);
+    assert.doesNotMatch(out, /useradd|C'est prêt/);
   }
 });
 

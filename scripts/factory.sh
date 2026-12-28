@@ -315,48 +315,153 @@ server_run() {
   rm -f "$log"
 }
 
-# The access of the project's deploy account (public key $1) on its production server, added from this computer with the
-# owner's own access, used once: shown first, only after « oui », never on an administrator account. What needs the
-# administrator is given to paste, never run. Fails when nothing was added; else FINGERPRINT holds the approved host key.
+# Run on the production server with the owner's access (issue #976), by ssh or pasted there: arguments are the project's
+# id, the body of its public key, its repository, its version file and the server's fingerprint seen from the computer.
+# The key only works through the guard, which only knows its project's line. Every file changed is copied first, all
+# copies before the first write; nothing to change, nothing written. No single quote in it: it is pasted between two.
+# Ends with 41 (administrator), 43 (fingerprint), 44 (guard of another shape), 45 (copy or write failed), 46 (repository
+# of another project), after saying why.
+IFS= read -r -d '' PRODUCTION_SCRIPT <<'SCRIPT' || true
+id=$1 key="ssh-ed25519 $2" repo=$3 version=$4 seen=$5
+guard=.factory/garde-fou list=.factory/garde-fou.liste keys=.ssh/authorized_keys
+line="restrict,command=\"~/$guard $id\" $key factory-ml-$id"
+q=$(printf "\047")
+stop() { code=$1; shift; printf "  ⚠️  %s\n" "$*"; exit "$code"; }
+failed() { stop 45 "Une copie ou une écriture a échoué sur le serveur de production : la clé n’est pas ajoutée."; }
+cd || failed
+umask 077
+set -f
+# A paste cut before its end has no fingerprint left: stopped like a wrong one.
+{ [ -n "$version" ] && [ -n "$seen" ]; } || seen=absente
+here=$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null)
+case " $here " in *" $seen "*) ;; *) stop 43 "L’empreinte lue sur ce serveur n’est pas celle qui a répondu à distance (ou n’a pas pu être lue) : je n’ajoute rien." ;; esac
+admin() { stop 41 "Le compte $(id -un) est administrateur de ce serveur : je n’y ajoute rien. Choisissez un compte sans droits d’administrateur dans les réglages du projet."; }
+[ "$(id -u)" != 0 ] || admin
+docker=
+for g in $(id -Gn); do case $g in sudo|wheel|admin|adm|lxd|root|disk|shadow|kmem) admin ;; docker) docker=1 ;; esac; done
+if sudo -n true >/dev/null 2>&1; then admin; fi
+other() {
+  echo "  Pour ce projet, ce garde-fou doit accepter ces trois commandes, et rien de plus :"
+  printf "     %s\n" "git-receive-pack $q$repo$q" "git-upload-pack $q$repo$q" "cat $version"
+  echo "  et le fichier $keys du compte doit contenir une seule ligne avec cette clé :"
+  echo "     restrict,command=\"<votre garde-fou>\" $key factory-ml-$id"
+  stop 44 "Ce serveur a déjà un garde-fou que je ne reconnais pas : je n’y touche pas. Ajoutez-y vous-même ce qui est écrit ci-dessus."
+}
+if [ -e $guard ] && ! grep -qxF "# factory-garde-fou 1" $guard; then other; fi
+git="git[- ](receive-pack|upload-pack|shell)"
+if [ -f $keys ]; then
+  while IFS= read -r l || [ -n "$l" ]; do
+    case $l in "#"*) continue ;; *command=\"*) ;; *) continue ;; esac
+    c=${l#*command=\"}; c=${c%%\"*}
+    case $c in "~/$guard "*) continue ;; esac
+    if printf "%s\n" "$c" | grep -qE "$git"; then other; fi
+    for w in $c; do
+      case $w in "~/"*) w=./${w#??} ;; esac
+      if [ -f "$w" ] && grep -qE "$git" "$w" 2>/dev/null; then other; fi
+    done
+  done < $keys
+fi
+if [ -f $list ] && awk -v i="$id" -v r="$repo" "\$1 != i && \$2 == r { f = 1 } END { exit (f ? 0 : 1) }" $list; then
+  stop 46 "Le dépôt $repo est déjà celui d’un autre projet sur ce serveur : je n’ajoute rien."
+fi
+[ -z "$docker" ] || echo "  ℹ️  Ce compte a accès à Docker. Il est accepté parce que la clé du projet passe par le garde-fou."
+add_guard= add_list= add_key=
+[ -e $guard ] || add_guard=1
+grep -qxF "$id $repo $version" $list 2>/dev/null || add_list=1
+[ "$(grep -F "$2" $keys 2>/dev/null)" = "$line" ] || add_key=1
+date=$(date +%Y%m%d-%H%M%S)
+copy() { [ ! -e "$1" ] || ( set -C; cat "$1" > "$1.avant-$date" ) || failed; }
+mkdir -p .factory .ssh || failed
+[ -z "$add_list" ] || copy $list
+[ -z "$add_key" ] || copy $keys
+touch $list $keys || failed
+if [ -n "$add_guard" ]; then
+  cat > $guard.new <<"GUARD" && chmod 700 $guard.new && mv -f $guard.new $guard || failed
+#!/bin/sh
+# factory-garde-fou 1
+# The deploy key of project $1 may push and read its production repository and read its version file, as listed beside
+# this file (« id repository version-file »). Everything else is refused. Installed by scripts/factory.sh of the factory.
+no() { echo "Refusé par le garde-fou de mise en ligne." >&2; exit 42; }
+q=$(printf "\047")
+set -f
+set -- $(awk -v i="$1" "\$1 == i { print; exit }" "$0.liste")
+[ $# = 3 ] || no
+case ${SSH_ORIGINAL_COMMAND:-} in
+  "git-receive-pack $q$2$q") exec git receive-pack "$2" ;;
+  "git-upload-pack $q$2$q") exec git upload-pack "$2" ;;
+  "cat $3") exec cat "$3" ;;
+esac
+no
+GUARD
+fi
+if [ -n "$add_list" ]; then
+  awk -v i="$id" "\$1 != i" $list > $list.new && echo "$id $repo $version" >> $list.new && mv -f $list.new $list || failed
+fi
+# Last, so that a key never names a missing guard.
+if [ -n "$add_key" ]; then
+  awk -v k="$2" "{ for (n = 1; n <= NF; n++) if (\$n == k) next } 1" $keys > $keys.new && echo "$line" >> $keys.new && mv -f $keys.new $keys || failed
+fi
+SCRIPT
+
+# The access of the project's deploy account (public key $1) to its production server, added from this computer with the
+# owner's own access, used once: shown first, only after « oui », and only behind the guard. What needs the administrator
+# is given to paste, never run. Fails when nothing was added; else FINGERPRINT holds the approved host key.
 ADDRESS_RE='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'
-# The same line as in scripts/dev-server.sh.
-ACCOUNT_CHECK='[ "$(id -u)" != 0 ] || exit 41; for g in $(id -Gn); do case $g in sudo|wheel|admin|adm|docker|lxd|root|disk|shadow|kmem) exit 41 ;; esac; done; if sudo -n true >/dev/null 2>&1; then exit 41; fi'
+PATH_RE='^(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$'
+prod_path() { [[ "$1" =~ $PATH_RE ]] && [ "${#1}" -le 200 ]; }
 production_access() {
-  local key=$1 address account host port=22 name seen known body line add rc=0
+  local key=$1 described address repository version id account host port=22 name seen known print pasted add rc=0
   say "Accès au serveur de production"
-  address=$(gh api "repos/$REPO/contents/factory.config.json" --jq '.content | gsub("\n"; "") | @base64d | fromjson | .deployServer.address // empty' 2>/dev/null || true)
+  described=$(gh api "repos/$REPO/contents/factory.config.json" --jq '.content | gsub("\n"; "") | @base64d | fromjson | .deployServer | .address // "", .repository // "", .versionFile // ""' 2>/dev/null || true)
+  { IFS= read -r address; IFS= read -r repository; IFS= read -r version; } <<EOF || true
+$described
+EOF
   if [[ ! "$address" =~ $ADDRESS_RE ]] || [ "${address%%@*}" = root ]; then warn "L'adresse du serveur de production du projet n'a pas pu être lue, ou n'est pas valable : rien n'est ajouté."; return 1; fi
+  if ! prod_path "$repository" || ! prod_path "$version" || [ "$repository" = "$version" ]; then warn "Les réglages du projet ne disent pas son dépôt de production et le fichier de sa version en service : rien n'est ajouté. Demandez-le à l'agent du projet."; return 1; fi
+  id=$(gh api "repos/$REPO" --jq .id 2>/dev/null || true)
+  if [[ ! "$id" =~ ^[0-9]+$ ]]; then warn "GitHub n'a pas donné le numéro du projet : rien n'est ajouté. Relancez la commande."; return 1; fi
   account=${address%%@*}; host=${address#*@}
   case "$host" in *:*) port=${host##*:}; host=${host%%:*} ;; esac
   if [ "$port" = 22 ]; then name=$host; else name="[$host]:$port"; fi
   seen=$(ssh-keyscan -T 10 -t ed25519 -p "$port" "$host" 2>/dev/null | awk '$2 == "ssh-ed25519" { k = $3 } END { print k }' || true)
   if [[ ! "$seen" =~ ^[A-Za-z0-9+/=]{68}$ ]]; then warn "Le serveur de production ($host) ne répond pas, ou n'a pas d'empreinte ed25519 : rien n'est ajouté."; return 1; fi
+  printf '%s ssh-ed25519 %s\n' "$name" "$seen" > "$WORK_DIR/hosts"
+  print=$(ssh-keygen -lf "$WORK_DIR/hosts" | awk '{ print $2 }')
+  case "$print" in SHA256:?*) ;; *) warn "L'empreinte du serveur de production n'a pas pu être calculée : rien n'est ajouté."; return 1 ;; esac
   known=$(ssh-keygen -F "$name" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $3 }' || true)
-  if [ -n "$known" ] && ! printf '%s\n' "$known" | grep -qxF -- "$seen"; then
+  if [ -z "$known" ]; then
+    # Never the fingerprint seen from here before the answer: it would only be copied back.
+    echo "  Votre ordinateur ne connaît pas encore $host. Sur ce serveur lui-même (par exemple la console de votre hébergeur), lancez :"
+    printf '\n%s\n\n' "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
+    pasted=$(ask "  Collez ici ce qu'elle affiche :" | tr -d '\r')
+    case " $pasted " in *" $print "*) ok "C'est bien l'empreinte de votre serveur" ;; *) warn "Ce n'est pas l'empreinte du serveur qui me répond : ce n'est peut-être pas le vôtre. Rien n'est ajouté."; return 1 ;; esac
+  elif ! printf '%s\n' "$known" | grep -qxF -- "$seen"; then
     warn "$host n'a plus l'empreinte que cet ordinateur connaît : ce n'est peut-être pas votre serveur. Rien n'est ajouté."
     return 1
   fi
-  printf '%s ssh-ed25519 %s\n' "$name" "$seen" > "$WORK_DIR/hosts"
-  line="restrict,pty $key factory-ml-$(gh api "repos/$REPO" --jq .id 2>/dev/null | tr -cd '0-9' || true)"
   echo "  Serveur : $host (port $port)"
-  echo "  Empreinte : $(ssh-keygen -lf "$WORK_DIR/hosts" | awk '{ print $2 }')"
+  echo "  Empreinte : $print"
   echo "  Compte visé : $account"
-  echo "  Je vais ajouter une seule ligne à ses accès (.ssh/authorized_keys), la clé réservée à ce projet :"
-  echo "     $line"
+  echo "  La clé réservée à ce projet passera par un garde-fou : elle pourra seulement envoyer et lire le code du projet, dans"
+  echo "     $repository"
+  echo "  et lire sa version en service, dans"
+  echo "     $version"
+  echo "  Je vais installer ce garde-fou s'il n'y est pas, y inscrire le projet, et mettre cette seule ligne pour sa clé dans .ssh/authorized_keys :"
+  echo "     restrict,command=\"~/.factory/garde-fou $id\" $key factory-ml-$id"
+  echo "  Chaque fichier modifié est d'abord copié à côté, avec la date. Un compte administrateur est refusé ; un compte qui a accès à Docker est accepté, grâce au garde-fou."
   case "$(ask "  Votre accès à ce serveur ne sert que cette fois. D'accord ? (oui/non)")" in oui|Oui|OUI) ;; *) echo "  Rien n'est ajouté sur le serveur de production."; return 1 ;; esac
-  # No single quote in it: it is also given to paste between two.
-  body=${key#* }
-  add="cd || exit 1; $ACCOUNT_CHECK; umask 077; mkdir -p .ssh && touch .ssh/authorized_keys || exit 1; grep -qF $body .ssh/authorized_keys || { [ -z \"\$(tail -c1 .ssh/authorized_keys)\" ] || echo >> .ssh/authorized_keys; echo \"$line\" >> .ssh/authorized_keys; }"
+  # Every value was checked above: none holds a space or a quote.
+  add="sh -c '$PRODUCTION_SCRIPT' factory $id ${key#* } $repository $version $print"
   ssh -p "$port" -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$WORK_DIR/hosts" "$account@$host" "$add" </dev/tty || rc=$?
-  if [ "$rc" = 41 ]; then warn "Le compte $account est administrateur de ce serveur : je n'y ajoute rien. Choisissez un compte sans droits d'administrateur dans les réglages du projet."; return 1; fi
-  if [ "$rc" != 0 ]; then
+  if [ "$rc" = 255 ]; then
     echo "  Je n'ai pas pu entrer avec le compte $account. Sur le serveur de production, avec votre compte administrateur :"
     echo "  si le compte $account n'existe pas encore, créez-le avec cette commande :"
     printf '\n%s\n\n' "sudo useradd --create-home --shell /bin/bash $account"
-    echo "  puis, dans tous les cas, lancez celle-ci (elle n'ajoute que la ligne ci-dessus) :"
-    printf '\n%s\n\n' "sudo -u $account -H sh -c '$add'"
+    echo "  puis, dans tous les cas, copiez tout ce qui suit, jusqu'à l'empreinte à la fin, et lancez-le (il ne fait que ce qui est écrit ci-dessus) :"
+    printf '\n%s\n\n' "sudo -u $account -H $add"
     ask "  Appuyez sur Entrée quand c'est fait : je vérifie." >/dev/null
-  else ok "Accès du projet ajouté pour $account sur $host"; fi
+  elif [ "$rc" != 0 ]; then warn "L'accès du projet n'est pas ajouté sur $host (la raison est juste au-dessus)."; return 1
+  else ok "Accès du projet en place pour $account sur $host, derrière le garde-fou"; fi
   FINGERPRINT="ssh-ed25519:$seen"
 }
 

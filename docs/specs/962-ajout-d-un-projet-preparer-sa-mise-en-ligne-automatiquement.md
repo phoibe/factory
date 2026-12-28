@@ -1,6 +1,8 @@
 # 962 · Ajout d'un projet : préparer sa mise en ligne automatiquement, ou pas à pas
 
 > Demande [#962](https://github.com/phoibe/factory/issues/962) · 2026-12-28
+>
+> Modifiée par la demande n° [#976](https://github.com/phoibe/factory/issues/976)
 
 **En une phrase** : quand vous ajoutez un projet privé qui se met en ligne lui-même, la factory prépare aussi ses clés et son serveur de production, vous guide pour le reste, et ne dit « prêt » qu'après un essai du déploiement réussi.
 
