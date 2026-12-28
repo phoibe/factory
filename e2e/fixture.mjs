@@ -79,7 +79,9 @@ export const issue = (number, title, labels, extra = {}) => ({ number, title, st
 // « github_pat_autre » (account `x`) is also a full token of the panel: it signs in, and the key is not its to read.
 // « github_pat_sansdroit » (account `o`) too: the owner's token made without the key's right (refused by the card).
 // `revoked` (read at each request): the tokens deleted on GitHub, answered 401 everywhere (a journey may add one).
-export async function withPanel({ wake = null, root = null, issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {}, revoked = [], suite = null, stuck = null, contract = null, traversal = null }, journey) {
+// `tags` (issue #968, read at each request): tag name → the commit it is on, behind a tag object as the factory sets it.
+// `releases`: the former « Mise en production » requests (closed issues; their thread is in `comments`).
+export async function withPanel({ wake = null, root = null, tags = {}, releases = [], issues = [], token = true, files = {}, fileDates = {}, viewport = null, failing = null, forbidden = null, missing = null, offline = null, config = {}, writeDelay = 0, repos = ['o/r'], comments = {}, factoryFiles = {}, publicRepos = [], events = [], chatServer = null, awaiting = [], branches = {}, repoIssues = {}, repoClosed = {}, repoComments = {}, slowRepos = {}, framedRepos = [], slowReads = [], etag = false, homepages = {}, closed = [], closedPulls = [], deploy = null, pushed = {}, configMeta = { sha: 's' }, refFiles = null, readToken = Boolean(chatServer), issueDelay = 0, created = {}, stable = null, tokenCheck = {}, scopes = {}, device = {}, usage = {}, quality = {}, actions = {}, names = {}, chatKey = {}, revoked = [], suite = null, stuck = null, contract = null, traversal = null }, journey) {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     try {
@@ -397,7 +399,12 @@ export async function withPanel({ wake = null, root = null, issues = [], token =
       if (path === '/repos/o/r/git/ref/factory/live') return deploy?.liveRef ? json({ object: { sha: deploy.liveRef } }) : json({ message: 'Not Found' }, 404);
       const ref = /^\/repos\/o\/r\/git\/ref\/heads\/(.+)$/.exec(path)?.[1];
       if (ref) return branches[ref] ? json({ object: { sha: branches[ref] } }) : json({ message: 'Not Found' }, 404);
+      const tag = /^\/repos\/o\/r\/git\/ref\/tags\/(.+)$/.exec(path)?.[1];
+      if (tag) return tags[tag] ? json({ object: { type: 'tag', sha: `obj-${tag}` } }) : json({ message: 'Not Found' }, 404);
+      const tagged = /^\/repos\/o\/r\/git\/tags\/obj-(.+)$/.exec(path)?.[1];
+      if (tagged) return json({ object: { type: 'commit', sha: tags[tagged] } });
       const q = new URL(req.url()).searchParams;
+      if (path === '/repos/o/r/issues' && q.get('labels') === 'factory:production' && q.get('state') === 'all') return json(Number(q.get('page') || 1) === 1 ? releases : []);
       if (deploy && path === '/repos/o/r/deployments') return json(deploy.deployments || []);
       if (stable && path === '/repos/phoibe/factory/compare/stable...main') return json(stable);
       // compare and pulls answer for one ref only: a journey pins the branch the panel must read.

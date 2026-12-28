@@ -25,7 +25,7 @@ La clé personnelle, limitée aux projets du propriétaire, qui permet à la fac
 _À éviter_ : token, jeton
 
 **Tâche à clés** :
-Une tâche automatique de la factory qui porte une de ses clés (celle qui lance les agents, la clé Claude, le sujet des notifications) ou le droit de modifier le projet. Elle ne fait jamais tourner le code d'un projet.
+Une tâche automatique de la factory qui porte une de ses clés (celle qui lance les agents, la clé Claude) ou le droit de modifier le projet. Elle ne fait jamais tourner le code d'un projet.
 _À éviter_ : petite étape, tâche légère, tâche sensible
 
 **Tâche de code** :
@@ -393,6 +393,10 @@ _À éviter_ : étape automatique (tout l'est dans la factory), étape technique
 **Carte coincée** :
 Une carte qui n'attend pas le propriétaire et qui n'a pas bougé depuis une heure (ni étiquette, ni message de la factory ou du propriétaire, ni signe de vie de l'agent, ni nouvelle version du code). Une carte qui attend le propriétaire n'est jamais coincée, et une tâche qui attend son tour sur le serveur de dev non plus, même des heures. La factory lui fait une réparation automatique ; si rien ne bouge 15 minutes après, la carte passe en rouge sur le panneau avec « Bloquée depuis … » et la raison, et le propriétaire reçoit une seule notification.
 _À éviter_ : étape figée, carte gelée, carte perdue
+
+**Notification** :
+Le message par lequel le robot de la factory mentionne le propriétaire sur GitHub, qui le prévient alors par e-mail ou sur son téléphone selon ses réglages. Il est écrit sur la carte qui attend sa réponse ou qui est coincée, une seule fois par attente ; pour ce qui ne concerne pas une carte, la factory ouvre une carte.
+_À éviter_ : alerte ntfy, alerte téléphone, rappel
 
 **Réparation automatique** :
 L'une des trois choses que la factory fait d'elle-même pour une carte coincée : relancer l'agent arrêté là où il en était, refaire la fusion (ou la réponse au dernier message du propriétaire) qui n'a pas abouti, relâcher le verrou périmé d'un agent parti. Une seule par carte et par étape. Le rejeu d'une étape qu'un appel GitHub raté a interrompue n'en est pas une.
