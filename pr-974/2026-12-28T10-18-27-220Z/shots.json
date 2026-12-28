@@ -1,0 +1,19 @@
+{
+  "files": [
+    "fenetre-numero-refuse--desktop--sombre.png",
+    "fenetre-numero-refuse--desktop.png",
+    "fenetre-numero-refuse--mobile--sombre.png",
+    "fenetre-numero-refuse--mobile.png",
+    "fenetre-reprise--desktop--sombre.png",
+    "fenetre-reprise--desktop.png",
+    "fenetre-reprise--mobile--sombre.png",
+    "fenetre-reprise--mobile.png"
+  ],
+  "unchanged": [],
+  "framed": [
+    "fenetre-reprise--desktop--sombre.png",
+    "fenetre-reprise--desktop.png",
+    "fenetre-reprise--mobile--sombre.png",
+    "fenetre-reprise--mobile.png"
+  ]
+}
