@@ -2893,7 +2893,7 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
 
   test('an old key locked by a passphrase is kept, unless its public half says which access to remove', async () => {
     const { fake, code } = await withOldKeys();
-    writeFileSync(join(code, 'old'), '-----BEGIN OPENSSH PRIVATE KEY-----\nlocked\n');
+    writeFileSync(join(code, 'old'), '-----BEGIN OPENSSH PRIVATE KEY-----\nlocked\n'); // factory-not-a-secret: only the header of a key and the word "locked", test data
     rmSync(join(code, 'old.pub'));
     await go({ fake, server, answers: ['oui'] });
     assert.ok(existsSync(join(code, 'old')));
