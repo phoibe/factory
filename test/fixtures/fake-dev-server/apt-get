@@ -1,1 +1,4 @@
-logonly
+#!/usr/bin/env bash
+# Stand-in for apt-get: logs its call; every call fails when $FAKE_APT_FAILS is set.
+echo "${0##*/} $*" >> "$FAKE/log"
+[ -z "${FAKE_APT_FAILS:-}" ] || exit 100

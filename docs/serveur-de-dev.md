@@ -108,6 +108,12 @@ jusqu'à la prochaine fois ; un projet qui ne passe pas est nommé à la fin, le
    de chaque PR ne jouent toujours que Chromium.
    **Serveur installé avant l'arrivée de WebKit et Firefox** : relancez une fois la commande d'installation (celle
    d'un de vos projets privés suffit pour tout le serveur) ; elle installe ce qui manque, puis ne le refait plus.
+   **Si les navigateurs ne s'installent pas**, la commande l'affiche, installe les runners quand même et réessaie à la
+   prochaine relance. Elle ne s'arrête que s'il manque un outil sans lequel les runners ne marchent pas (Git ou
+   Node.js, par exemple), et dit lequel.
+   **Ubuntu 26.04** : la commande sait y installer les trois navigateurs. Un projet joue pourtant ses tests avec sa
+   propre version de Playwright : une version trop ancienne pour Ubuntu 26.04 (la 1.56.1, par exemple) est à mettre à
+   jour dans ce projet pour y jouer sa « Suite complète ».
 2. Elle prépare les comptes du serveur : le compte du code et le compte des clés, plus, pour un projet qui a une
    commande « Déployer », son compte de mise en ligne (`factory-ml-` suivi du numéro du projet chez GitHub). Aucun
    n'a accès à votre connexion GitHub.
