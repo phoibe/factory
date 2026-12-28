@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { PROD_PATH } from '../scripts/lib/config-core.mjs';
 import { resolveConfig, enabledSkills, parseRawConfig } from '../scripts/lib/config.mjs';
 
 const catalog = {
@@ -208,13 +209,13 @@ test('the schema of the rules accepts reserveMachine as a boolean, on by default
 // Issue #962: the project's production server. The panel saves the rules from resolveConfig's answer: a valid one must
 // come back unchanged, or the first save would lose it.
 test('the production server of a project comes back unchanged, and the schema knows it', () => {
-  const deployServer = { address: 'deploy@prod.example:2222', prepare: './deploy/prepare.sh', oldKeys: ['.ssh/prod_key'] };
+  const deployServer = { address: 'deploy@prod.example:2222', repository: '/srv/mon-appli.git', versionFile: '/srv/mon-appli/VERSION', prepare: './deploy/prepare.sh', oldKeys: ['.ssh/prod_key'] };
   const { config, warnings } = resolveConfig({ deployServer }, catalog);
   assert.deepEqual(config.deployServer, deployServer);
   assert.deepEqual(warnings, []);
   assert.equal(resolveConfig({}, catalog).config.deployServer, undefined);
   const schema = JSON.parse(readFileSync('schema/factory.config.schema.json', 'utf8')).properties.deployServer;
-  assert.deepEqual(Object.keys(schema.properties), ['address', 'prepare', 'oldKeys']);
+  assert.deepEqual(Object.keys(schema.properties), ['address', 'repository', 'versionFile', 'prepare', 'oldKeys']);
   assert.match('deploy@prod.example', new RegExp(schema.properties.address.pattern));
 });
 
@@ -225,6 +226,21 @@ test('an administrator account or a wrong address drops the production server, w
     assert.equal(warnings.length, 1, String(address));
   }
   assert.equal(resolveConfig({ deployServer: 'x' }, catalog).config.deployServer, undefined);
+});
+
+// Issue #976: what the key's guard lets through; the same pattern everywhere it is checked.
+test('the production repository and version file are plain absolute paths, or left out with a warning', () => {
+  for (const path of ['/a/../b', '/a//b', '/a/', 'a/b', '/a/.ssh/x', "/a'b", '/a b', '/a\n', `/${'a'.repeat(200)}`, 3]) {
+    for (const field of ['repository', 'versionFile']) {
+      const { config, warnings } = resolveConfig({ deployServer: { address: 'deploy@prod.example', [field]: path } }, catalog);
+      assert.deepEqual(config.deployServer, { address: 'deploy@prod.example' }, String(path));
+      assert.equal(warnings.length, 1, String(path));
+    }
+  }
+  const { properties } = JSON.parse(readFileSync('schema/factory.config.schema.json', 'utf8')).properties.deployServer;
+  assert.equal(properties.repository.pattern, PROD_PATH);
+  assert.equal(properties.versionFile.pattern, PROD_PATH);
+  for (const script of ['scripts/dev-server.sh', 'scripts/factory.sh']) assert.ok(readFileSync(script, 'utf8').includes(`PATH_RE='${PROD_PATH}'`), script);
 });
 
 test('a preparation on several lines and old keys outside the account are left out', () => {

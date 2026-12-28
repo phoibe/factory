@@ -1,0 +1,7 @@
+{"t":"2026-12-28T11:20:07.346Z","kind":"run","stage":"build","issue":976,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T11:22:32.698Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"plan","label":"Plan","id":"toolu_01Gc8AqZ42biH6q3oGiBecdC"}
+{"t":"2026-12-28T11:22:34.887Z","kind":"skill","name":"writing-plans","id":"toolu_017DAZhp24NNVu7SeMENWuTx"}
+{"t":"2026-12-28T11:27:55.496Z","kind":"skill","name":"test-driven-development","id":"toolu_01LfScxfUz9vGPfRva5ADLtH"}
+{"t":"2026-12-28T11:28:31.433Z","kind":"design","scope":"retouche","id":"toolu_01L6fdVpfWi9862CFfk8Q4YE"}
+{"t":"2026-12-28T11:29:36.743Z","kind":"test","cmd":"cat > test/production-guard.mjs <<'E'\n// The production server's side of a deployment (issue #976): the real script of scripts/factory.sh and the real guard it\n// installs, run in a folder that stands","ok":true,"id":"toolu_01LjEZNPVMDvc7QKpRyKquGB"}
+{"t":"2026-12-28T11:30:28.138Z","kind":"test","cmd":"cat > /tmp/claude-0/edit.py <<'E'\ndef sub(f,*prs):\n    s=…\n    for a,b in prs:\n        assert s.count(a)==1,(f,s.count(a),a); s=…\n    open(f,'w').write(s)\nP=…\nsub('scripts/lib/config-core.mjs',\n(\"expo","ok":true,"id":"toolu_01D9gifZL8aC9AKpEhgWRpZF"}

@@ -45,8 +45,9 @@ case "$1 $2" in
   "repo list") printf 'phoibe/factory\nphoibe/habitudes\nphoibe/vieux-site\n' ;;
   *)
     case "$*" in
-      # The production server the project describes (issue #962).
-      *contents/factory.config.json*deployServer*) echo "${FAKE_SERVER:-}" ;;
+      # The production server the project describes (issues #962 and #976): address, repository, version file.
+      *contents/factory.config.json*deployServer*) printf '%s\n' "${FAKE_SERVER:-}" "${FAKE_REPOSITORY-/srv/mon-appli.git}" "${FAKE_VERSION_FILE-/srv/mon-appli/VERSION}" ;;
+      *"--jq .id"*) echo 4242 ;;
       *phoibe/habitudes/contents/factory.config.json*) echo '{}' ;;
       *phoibe/factory-template/contents/factory.config.json*) echo '{}' ;;
       *contents/factory.config.json*) case " ${FAKE_INSTALLED:-} " in *" ${2#repos/} "*) echo '{}'; exit 0 ;; esac; [ -f "$FAKE_GH_LOG.created" ] && echo '{}' || exit 1 ;;
