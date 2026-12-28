@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readChangelog, versionProblem, cutVersion, sectionOf, semverGreater, versionOf, versionLine, entriesDir, isEntryFile, sortEntryFiles, hasEntry, gatherEntries } from '../panel/changelog.mjs';
+import { readChangelog, releaseCheck, versionState, cutVersion, sectionOf, semverGreater, versionOf, versionLine, entriesDir, isEntryFile, sortEntryFiles, hasEntry, gatherEntries } from '../panel/changelog.mjs';
+
+const versionProblem = (...a) => releaseCheck(...a).problem;
 
 const LOG = ['# Changelog', '', '## [Non publié]', '', '- Ajout du mode sombre', '- Correction du menu', '', '## [0.9.0] - 2026-11-01', '', '- Première version', ''].join('\n');
 
@@ -22,7 +24,7 @@ test('a version number is refused when malformed, not above the latest, or with 
   assert.match(versionProblem(LOG, 'v0.10.0'), /forme 1\.2\.3/);
   assert.match(versionProblem(LOG, '0.8.0'), /pas supérieur à la dernière version \(0\.9\.0\)/);
   assert.match(versionProblem(LOG.replace(/- Ajout.*\n- Correction.*\n/, ''), '0.10.0'), /vide/);
-  assert.match(versionProblem('# rien', '1.0.0'), /Non publié/);
+  assert.equal(versionProblem('# rien', '1.0.0'), null, 'no versioned CHANGELOG: the tag alone carries the number');
 });
 
 test('the latest version given again (an earlier attempt already cut it) is accepted and changes nothing', () => {
@@ -147,4 +149,59 @@ test('a backtick inside an HTML comment of an entry file is plain text: its « -
   const text = OWN.replace('### Ajouté\n- own\n\n', '');
   const out = cutVersion(text, '1.4.0', '2026-12-08', [f('12.md', '<!-- note `-->` fin\n### Corrigé\n- c12\n')]);
   assert.equal(sectionOf(out, '1.4.0'), '<!-- note `-->` fin\n\n### Corrigé\n- ownfix\n- c12');
+});
+
+// ---- Issue #968: a version prepared (cut, tagged) but never online is released again under its number ----
+const PREPARED = ['## [Non publié]', '', '## [1.3.0] - 2026-12-28', '', '- Mode sombre', '', '## [1.2.0] - 2026-12-01', '', '- Avant', ''].join('\n');
+const facts = (over = {}) => ({ head: 'c2', tag: null, state: null, last: { tag: 'c2', state: 'prepared' }, ...over });
+const own = (tag, state) => facts({ tag, state, last: { tag, state } });
+
+test('a version is online once any of its requests said so; a failed, empty or unpublished one leaves it prepared', () => {
+  for (const state of ['live', 'undone', 'broken', 'deploying']) assert.equal(versionState([{ state: 'failed' }, { state }]), 'online', state);
+  for (const state of ['failed', 'nothing', 'unpublished']) assert.equal(versionState([{ state }]), 'prepared', state);
+  assert.equal(versionState([{ state: 'failed' }, null]), 'open', 'a request without an end may still be deploying');
+  assert.equal(versionState([]), null);
+});
+
+test('nothing changed since the preparation: the same number is taken up, its section untouched', () => {
+  const r = releaseCheck(PREPARED, '1.3.0', 0, own('c2', 'prepared'));
+  assert.deepEqual(r, { problem: null, resume: true, takesOver: null });
+  assert.equal(cutVersion(PREPARED, '1.3.0', '2026-12-29'), PREPARED);
+  assert.equal(releaseCheck(PREPARED, '1.3.0', 0, own(null, 'prepared')).resume, true, 'cut, but its tag could not be set');
+  assert.equal(releaseCheck(null, '1.3.0', 0, facts({ tag: 'c2', state: 'prepared' })).resume, true, 'no versioned CHANGELOG');
+});
+
+test('the project changed since: the old number is refused and names the next, which is accepted with nothing under « Non publié »', () => {
+  const old = releaseCheck(PREPARED, '1.3.0', 0, own('c1', 'prepared'));
+  assert.match(old.problem, /1\.4\.0/);
+  const next = releaseCheck(PREPARED, '1.4.0', 0, facts({ last: { tag: 'c1', state: 'prepared' } }));
+  assert.deepEqual(next, { problem: null, resume: false, takesOver: '1.3.0' });
+  const cut = cutVersion(PREPARED, '1.4.0', '2026-12-29', [], next.takesOver);
+  assert.match(sectionOf(cut, '1.4.0'), /^[^\n]*1\.3\.0[^\n]*$/);
+  assert.equal(sectionOf(cut, '1.3.0'), '- Mode sombre');
+  const more = cutVersion(PREPARED.replace('[Non publié]\n', '[Non publié]\n\n- Menu\n'), '1.4.0', '2026-12-29', [], '1.3.0');
+  assert.match(sectionOf(more, '1.4.0'), /^[^\n]*1\.3\.0[^\n]*\n\n- Menu$/);
+  assert.match(releaseCheck(null, '1.3.0', 0, facts({ tag: 'c1' })).problem, /1\.4\.0/);
+});
+
+test('a version already online is refused, even when its tag is on today\'s code or could not be set', () => {
+  for (const tag of ['c2', 'c1', null]) assert.match(releaseCheck(PREPARED, '1.3.0', 0, own(tag, 'online')).problem, /déjà[^]*1\.4\.0/);
+  assert.match(releaseCheck(PREPARED, '1.4.0', 0, facts({ last: { tag: 'c1', state: 'online' } })).problem, /rien à publier/);
+});
+
+test('a tagged version whose request never ended is not deployed a second time, and the next number is not blocked', () => {
+  assert.ok(releaseCheck(PREPARED, '1.3.0', 0, own('c2', 'open')).problem);
+  assert.equal(releaseCheck(PREPARED, '1.4.0', 0, facts({ last: { tag: 'c2', state: 'open' } })).problem, null);
+  assert.equal(releaseCheck(null, '1.3.0', 0, facts({ state: 'open' })).problem, null, 'stopped before its tag: nothing was deployed');
+});
+
+test('nothing new and the last version can be taken up: the refusal names it; without any request it is never called prepared', () => {
+  assert.match(releaseCheck(PREPARED, '1.4.0', 0, facts()).problem, /1\.3\.0/);
+  for (const tag of ['c1', 'c2']) assert.doesNotMatch(releaseCheck(PREPARED, '1.4.0', 0, facts({ last: { tag, state: null } })).problem, /1\.3\.0/);
+});
+
+test('a new version is released as before', () => {
+  const log = PREPARED.replace('[Non publié]\n', '[Non publié]\n\n- Menu\n');
+  assert.deepEqual(releaseCheck(log, '1.4.0', 0, facts({ last: { tag: 'c1', state: 'online' } })), { problem: null, resume: false, takesOver: null });
+  assert.deepEqual(releaseCheck(null, '1.0.0', 0, facts({ last: null })), { problem: null, resume: false, takesOver: null });
 });

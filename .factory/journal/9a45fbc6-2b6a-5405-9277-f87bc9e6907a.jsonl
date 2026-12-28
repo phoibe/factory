@@ -1,0 +1,10 @@
+{"t":"2026-12-28T09:27:57.024Z","kind":"run","stage":"build","issue":968,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T09:29:41.178Z","kind":"design","scope":"retouche","id":"toolu_01RuCkeK3zHrveWC4mzGd7LU"}
+{"t":"2026-12-28T09:29:58.825Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"plan","label":"Plan","id":"toolu_01T3ETFNAFUa2UqyTtEkcZND"}
+{"t":"2026-12-28T09:30:00.179Z","kind":"skill","name":"writing-plans","id":"toolu_01Hw6k1e2tt3heupjqrVrwyj"}
+{"t":"2026-12-28T09:30:03.048Z","kind":"skill","name":"test-driven-development","id":"toolu_0177t9f3zpKYX9iL1uFaa9kg"}
+{"t":"2026-12-28T09:33:38.661Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'E'\nimport re\np=…\ns=…\ni=… '../panel/changelog.mjs'\"))+1\ns=… versionProblem = (...a) => releaseCheck(...a).problem;\\n\"+s[i:]\ns=…  assert.match(versionProblem('# rien'","ok":true,"id":"toolu_01882mTtmy3S4xwtzMjmaA49"}
+{"t":"2026-12-28T09:35:39.563Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'E'\nimport re\np=…\ns=…\ns+='''\n// Issue #968: the factory's tags are annotated (a tag object between the tag and its commit), one set by hand may not be.\ntest('tagComm","ok":false,"id":"toolu_01JUx9vnNxohm3obu2YgqwEV"}
+{"t":"2026-12-28T09:38:02.133Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'E'\np=…\ns=…\ns=… Attendez que ${fixed}.\",\"${retry}. Attendez d'abord la fin de cette réparation.\")\nopen(p,'w').write(s)\n\np=…\ns=…\nimport re\ni=… async function withPane","ok":true,"id":"toolu_012WkdPtHPnejhxhZYpMZrkk"}
+{"t":"2026-12-28T09:39:52.336Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'E'\np=…\ns=…\ns=… { changeTitles, fromBase64, phoneLink, productionRequest, releaseButton,\",\"import { changeTitles, fromBase64, fromOwnerOrFactory, phoneLink, producti","ok":false,"id":"toolu_01R185B7e2yUYBTq598aUjAz"}
+{"t":"2026-12-28T09:43:53.907Z","kind":"test","cmd":"cd /home/user/factory; export CHROMIUM_PATH=…\n(npm run typecheck >/tmp/t1 2>&1; echo typecheck $?) & (npm run lint >/tmp/t2 2>&1; echo lint $?) & (npm run build >/tmp/t3 2>&1; echo build $?) &\n(npm te","ok":false,"id":"toolu_01JNEVi7yd9WMhpvnQqf3hCE"}

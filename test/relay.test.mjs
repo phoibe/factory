@@ -18,7 +18,7 @@ const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: tru
 
 // ---- « Mise en production » with a version number (alignment of the followed projects) ----
 const CHANGELOG = ['# Changelog', '', '## [Non publié]', '', '- Ajout du mode sombre', '', '## [0.17.0] - 2026-11-01', '', '- Avant', ''].join('\n');
-function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = [], entries = {} } = {}) {
+function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = [], entries = {}, past = [] } = {}) {
   const awaiting = [{ number: 11, title: 'Ajout du mode sombre', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
   const made = prodGh({ awaiting, branches: { main: 'p1' }, issues: [{ number: 50, labels: [L.production], body }] });
   const { gh } = made;
@@ -39,7 +39,12 @@ function versionGh({ body = 'Version : 0.18.0', changelog = CHANGELOG, tags = []
   gh.createTree = async (base, tree) => { gh.calls.push(['createTree', base, tree]); return { sha: 't2' }; };
   gh.createGitCommit = async (msg, tree, parents) => { gh.calls.push(['createGitCommit', msg, tree, parents]); files.cut = gh.calls.at(-2)[2][0].content; return { sha: 'p2' }; };
   gh.updateRef = async (name, sha) => { gh.calls.push(['updateRef', name, sha]); gh.branches[name] = sha; if (name === 'main' && files.cut) files.main = files.cut; };
-  gh.getTagRef = async (tag) => (tags.includes(tag) ? { object: { sha: 'x' } } : null);
+  // Issue #968: `tags`, names on another commit, or name → commit; `past`, the former release requests: [{ version, state, by }].
+  gh.tagCommit = async (tag) => (Array.isArray(tags) ? (tags.includes(tag) ? 'x' : null) : tags[tag] || null);
+  const list = gh.listIssues;
+  gh.listIssues = async (q) => [...await list(q), ...(q.labels === L.production && q.state === 'all' ? past.map((p, i) => ({ number: 900 + i, state: 'closed', labels: [{ name: L.production }], body: `Version : ${p.version}`, user: { login: 'o' }, author_association: p.by || 'OWNER' })) : [])];
+  const comments = gh.listComments;
+  gh.listComments = async (n) => (past[n - 900] ? (past[n - 900].state ? [{ user: { login: 'github-actions[bot]' }, body: `x\n\n${releaseNote({ state: past[n - 900].state })}` }] : []) : comments(n));
   gh.createTagObject = async (tag, msg, sha) => { gh.calls.push(['tag', tag, sha]); return { sha: 'tagobj' }; };
   gh.createTagRef = async (tag, sha) => gh.calls.push(['tagRef', tag, sha]);
   gh.createRelease = async (tag, name, notes) => gh.calls.push(['release', tag, notes]);
@@ -64,7 +69,7 @@ test('« Mise en production » with a version cuts the CHANGELOG on main, then t
 });
 
 test('a version number that does not fit (or whose tag exists) is refused: nothing cut, merged or tagged', async () => {
-  for (const [opts, said] of [[{ body: 'Version : 0.16.0' }, /pas supérieur à la dernière version \(0\.17\.0\)/], [{ tags: ['v0.18.0'] }, /le tag v0\.18\.0 existe déjà/], [{ body: 'Demandé depuis le tableau de bord.' }, /numéro de version manque/]]) {
+  for (const [opts, said] of [[{ body: 'Version : 0.16.0' }, /pas supérieur à la dernière version \(0\.17\.0\)/], [{ tags: ['v0.18.0'] }, /0\.18\.0 a été préparée sur un code plus ancien[^]*0\.19\.0/], [{ body: 'Demandé depuis le tableau de bord.' }, /numéro de version manque/]]) {
     const { gh, relay } = versionGh(opts);
     await askRelease(relay);
     assert.ok(!gh.calls.some((c) => ['createTree', 'mergeBranches', 'tag', 'remove'].includes(c[0])), JSON.stringify(opts));
@@ -78,6 +83,88 @@ test('the same version again after a cut that did not go live: no second cut, th
   await askRelease(relay);
   assert.ok(!gh.calls.some((c) => c[0] === 'createTree'));
   assert.deepEqual(gh.calls.find((c) => c[0] === 'release'), ['release', 'v0.18.0', '- Ajout du mode sombre']);
+});
+
+// ---- Issue #968: a version prepared but never online goes live again under its number ----
+const PREPARED_LOG = CHANGELOG.replace('## [Non publié]\n', '## [Non publié]\n\n## [0.18.0] - 2026-11-10\n');
+const failed18 = [{ version: '0.18.0', state: 'failed' }];
+const said18 = (gh) => gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n');
+const madeNothing = (gh) => !gh.calls.some((c) => ['createTree', 'createGitCommit', 'tag', 'tagRef', 'release'].includes(c[0]));
+
+test('the same number after a failed release, nothing changed: it goes live on its own tag, nothing cut nor tagged again', async () => {
+  const { gh, relay } = versionGh({ changelog: PREPARED_LOG, tags: { 'v0.18.0': 'p1' }, past: failed18 });
+  await askRelease(relay);
+  assert.ok(madeNothing(gh));
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 11 && c[2] === L.awaitingProd), 'the changes left');
+  assert.match(said18(gh), /[Rr]epr[^\n]*0\.18\.0|0\.18\.0[^\n]*repris/);
+});
+
+test('a version taken up starts at once when the suite was green just before its cut', async () => {
+  const { gh, relay } = versionGh({ changelog: PREPARED_LOG, tags: { 'v0.18.0': 'p1' }, past: failed18 });
+  gh.suite = { state: 'pass', sha: 'p0' };
+  gh.compare = async (base, head) => (base === 'p0' && head === 'p1' ? { status: 'ahead', files: [{ filename: 'docs/CHANGELOG.md', status: 'modified' }] } : null);
+  await askRelease(relay);
+  assert.ok(!gh.calls.some((c) => c[0] === 'setState'), 'no second suite');
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 11));
+});
+
+test('a number that cannot leave is refused before the full suite: online already, or prepared on older code', async () => {
+  for (const [state, tag] of [['live', 'p1'], ['live', null], ['undone', 'p1'], ['failed', 'old']]) {
+    const { gh, relay } = versionGh({ changelog: PREPARED_LOG, tags: { 'v0.18.0': tag }, past: [{ version: '0.18.0', state }] });
+    gh.suite = null;
+    await askRelease(relay);
+    assert.equal(gh.suite, null, 'no suite asked');
+    assert.ok(madeNothing(gh));
+    assert.match(said18(gh), /0\.19\.0/, `${state} ${tag}`);
+    assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+  }
+});
+
+test('the next number leaves with nothing new under « Non publié », and its section says what it takes over', async () => {
+  const { gh, relay, files } = versionGh({ body: 'Version : 0.19.0', changelog: PREPARED_LOG, tags: { 'v0.18.0': 'old' }, past: failed18 });
+  await askRelease(relay);
+  assert.match(files.cut, /## \[0\.19\.0\] - [\d-]+\n\n[^\n]*0\.18\.0[^\n]*\n\n## \[0\.18\.0\]/);
+  assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v0.19.0', 'p2']);
+});
+
+test('an outsider\'s request says nothing of a version', async () => {
+  const { gh, relay } = versionGh({ changelog: PREPARED_LOG, tags: { 'v0.18.0': 'p1' }, past: [{ version: '0.18.0', state: 'live', by: 'NONE' }] });
+  gh.listIssues = ((list) => async (q) => (await list(q)).map((i) => (i.author_association === 'NONE' ? { ...i, user: { login: 'stranger' } } : i)))(gh.listIssues);
+  await askRelease(relay);
+  assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 11));
+});
+
+test('GitHub down while the number is checked: nothing is said nor written, the step is replayed', async () => {
+  for (const name of ['tagCommit', 'getContent', 'listIssues', 'listComments']) {
+    const { gh, relay } = versionGh({ changelog: PREPARED_LOG, tags: { 'v0.18.0': 'p1' }, past: failed18 });
+    const real = gh[name];
+    let failedOnce = false;
+    gh[name] = async (...a) => {
+      const mine = name === 'getContent' ? a[0] === 'docs/CHANGELOG.md' : name === 'listIssues' ? a[0].state === 'all' : name === 'listComments' ? a[0] === 900 : true;
+      if (mine && !failedOnce) { failedOnce = true; throw Object.assign(new Error('GitHub 502'), { githubDown: true }); }
+      return real(...a);
+    };
+    await assert.rejects(askRelease(relay), undefined, name);
+    assert.ok(madeNothing(gh) && !gh.calls.some((c) => ['comment', 'close', 'setState'].includes(c[0])), name);
+    await askRelease(relay);
+    assert.ok(gh.calls.some((c) => c[0] === 'remove' && c[1] === 11), name);
+  }
+});
+
+test('stopped by GitHub right after the tag was set, the replay goes on with that tag', async () => {
+  const tags = {};
+  const { gh, relay } = versionGh({ tags });
+  gh.createTagRef = async (tag) => { gh.calls.push(['tagRef', tag]); tags[tag] = 'p2'; };
+  const remove = gh.removeLabel;
+  let down = true;
+  gh.removeLabel = async (n, l) => { if (l === L.awaitingProd && down) { down = false; throw Object.assign(new Error('GitHub 502'), { githubDown: true }); } return remove(n, l); };
+  await assert.rejects(askRelease(relay));
+  gh.compare = async () => ({ status: 'ahead', files: [{ filename: 'docs/CHANGELOG.md', status: 'modified' }] });
+  gh.suite = { state: 'pass', sha: 'p1' };
+  await askRelease(relay);
+  assert.equal(gh.calls.filter((c) => c[0] === 'tagRef').length, 1);
+  assert.equal(gh.calls.filter((c) => c[0] === 'createGitCommit').length, 1);
+  assert.match(said18(gh), /Version 0\.18\.0/);
 });
 
 test('a project without a versioned CHANGELOG is still tagged: the number lives in the tag alone (issue #790)', async () => {
@@ -2507,7 +2594,7 @@ function prodGh({ mode = 'approval', branches = { main: 'm1' }, awaiting = [], b
   const [getState, setState] = [gh.getState, gh.setState];
   gh.getState = async (k) => (k === 'suite' ? (gh.suite !== undefined ? gh.suite : { state: 'pass', sha: gh.branches.main }) : getState ? getState(k) : k === 'guard' ? { at: 8.64e15 } : null); // no guard wake-up where the fake had no states
   gh.setState = async (k, v) => { if (k === 'suite') { gh.calls.push(['setState', k, v]); gh.suite = v; } else if (setState) await setState(k, v); };
-  gh.getTagRef ||= async () => null;
+  gh.tagCommit ||= async () => null;
   gh.createTagObject ||= async (tag, msg, sha) => { gh.calls.push(['tag', tag, sha]); return { sha: 'tagobj' }; };
   gh.createTagRef ||= async (tag, sha) => gh.calls.push(['tagRef', tag, sha]);
   gh.createRelease ||= async (tag) => gh.calls.push(['release', tag]);
@@ -2601,7 +2688,6 @@ test('review of #790: the first release that creates the production branch never
 
 test('review of #790: after a green deploy command, the live site is checked on the released commit, not on the tag object', async () => {
   const { gh } = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
-  gh.getTagRef = async () => ({ object: { type: 'tag', sha: 'tagobj' } });
   const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
   await r.deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', sha: 'm2', result: 'success' });
   assert.deepEqual(prodChecksOf(gh).map((c) => c.sha), ['m2']);
@@ -2678,7 +2764,7 @@ test('a red deploy ends the release as failed and opens one urgent request; a gr
   assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
   // Issue #897: nothing went live, so the changes wait again: the button counts them instead of « Rien en attente ».
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 11 && c.includes(L.awaitingProd)), 'the released change waits again');
-  assert.match(gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n'), /attendent de nouveau[\s\S]*nouveau numéro/);
+  assert.match(gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]).join('\n'), /attendent de nouveau[\s\S]*même numéro[\s\S]*sinon/);
   const ok = prodGh({ branches: { main: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
   await createRelay({ gh: ok.gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} })
     .deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', result: 'success' });

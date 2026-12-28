@@ -37,29 +37,63 @@ export function readChangelog(text) {
   return { header: lines[at], last, entries };
 }
 
-// Why `version` cannot be released from this changelog, in plain French, or null when it can.
-// `already`: the cut was made by an earlier attempt (the latest version IS this one): accepted, nothing to cut again.
-// `files`: how many changelog entry files hold an entry (#701): with one, an empty « Non publié » still has something
-// to publish.
-export function versionProblem(text, version, files = 0) {
-  if (!isSemver(version)) return `« ${version} » n'est pas un numéro de version de la forme 1.2.3.`;
+// The number offered after `last`: its middle figure raised, or 1.0.0.
+export function nextVersion(last) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(last || ''));
+  return m ? `${m[1]}.${Number(m[2]) + 1}.0` : '1.0.0';
+}
+
+// Issue #968: what the « Mise en production » requests of one version say of it. `outcomes`: releaseOutcome of each
+// (panel/lib.mjs), null for one that never ended. 'online': announced online once, even taken back since; 'open': one
+// has no end (closed by hand, its deploy may still run); 'prepared': all ended without going online; null: no request.
+export function versionState(outcomes) {
+  if (outcomes.some((o) => o && !['failed', 'nothing', 'unpublished'].includes(o.state))) return 'online';
+  if (!outcomes.length) return null;
+  return outcomes.includes(null) ? 'open' : 'prepared';
+}
+// The commit `tag` is on, or null when there is no such tag. `get(path)`: a read in the repository, null on a 404.
+export async function tagCommitOf(get, tag) {
+  const object = (await get(`/git/ref/tags/${encodeURIComponent(tag)}`))?.object;
+  if (object?.type !== 'tag') return object?.sha || null;
+  const sha = (await get(`/git/tags/${object.sha}`))?.object?.sha;
+  if (!sha) throw new Error(`tag ${tag} unreadable`);
+  return sha;
+}
+// Whether the version in `f` ({ tag: the commit its tag is on, or null; state: versionState }) can go live as it is.
+export const canResume = (f, head) => f?.state === 'prepared' && (!f.tag || f.tag === head);
+
+// Whether `version` can be released, one rule for the panel and the relay: { problem } in plain French, or
+// { problem: null, resume, takesOver }. `resume`: an earlier attempt prepared it, it goes live as it is. `takesOver`: the
+// last version, prepared but never online and left on older code, which this one replaces. `files`: how many changelog entry
+// files hold an entry (#701). `facts`: { head, tag, state, last: { tag, state } }, null when GitHub could not be read.
+export function releaseCheck(text, version, files = 0, facts = null) {
+  const no = (problem) => ({ problem });
+  if (!isSemver(version)) return no(`« ${version} » n'est pas un numéro de version de la forme 1.2.3.`);
   const log = readChangelog(text);
-  if (!log) return 'le CHANGELOG n\'a pas de section « Non publié ».';
-  if (log.last === version) return null;
-  if (log.last && !semverGreater(version, log.last)) return `${version} n'est pas supérieur à la dernière version (${log.last}).`;
-  if (!log.entries && !files) return 'la section « Non publié » du CHANGELOG est vide : rien à publier.';
-  return null;
+  const { head = null, tag = null, state = null, last = null } = facts || {};
+  const next = nextVersion(log?.last && semverGreater(log.last, version) ? log.last : version);
+  if (state === 'online') return no(`la version ${version} a déjà été mise en ligne. Prenez la ${next}.`);
+  if (tag && tag !== head) return no(`la version ${version} a été préparée sur un code plus ancien que celui du projet aujourd'hui. Prenez la ${next}.`);
+  if (tag && state === 'open') return no(`la mise en production de la version ${version} n'a pas dit si elle a abouti. Prenez la ${next}.`);
+  if (tag) return { problem: null, resume: true, takesOver: null };
+  if (!log) return { problem: null, resume: false, takesOver: null };
+  if (log.last === version) return { problem: null, resume: true, takesOver: null };
+  if (log.last && !semverGreater(version, log.last)) return no(`${version} n'est pas supérieur à la dernière version (${log.last}).`);
+  const takesOver = last?.tag && ['prepared', 'open'].includes(last.state) && !canResume(last, head) ? log.last : null;
+  if (log.entries || files || takesOver) return { problem: null, resume: false, takesOver };
+  return no(`la section « Non publié » du CHANGELOG est vide : rien à publier.${canResume(last, head) ? ` Reprenez la ${log.last}, préparée mais jamais mise en ligne.` : ''}`);
 }
 
 // The changelog with its unreleased section cut into « ## [X.Y.Z] - date » (a new, empty unreleased section stays on
-// top), after gathering the entry `files` into it. Unchanged when that version is already the latest one (an earlier
-// attempt cut it).
-export function cutVersion(text, version, date, files = []) {
+// top), after gathering the entry `files` into it; its first line names the version it `takesOver`, if any. Unchanged
+// when that version is already the latest one (an earlier attempt cut it).
+export function cutVersion(text, version, date, files = [], takesOver = null) {
   const log = readChangelog(text);
   if (!log || log.last === version) return text;
   const lines = gatherEntries(text, files).split('\n');
   const at = lines.findIndex((l) => UNRELEASED.test(l));
-  lines.splice(at + 1, 0, '', `## [${version}] - ${date}`);
+  const over = takesOver ? ['', `Reprend la version ${takesOver}, préparée mais jamais mise en ligne.`] : [];
+  lines.splice(at + 1, 0, '', `## [${version}] - ${date}`, ...over);
   return lines.join('\n');
 }
 

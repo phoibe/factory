@@ -9,9 +9,10 @@ import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { stillGreen } from '../lib/mix.mjs';
 import { trustedAuthor, trustedCard } from '../lib/trust.mjs';
 import { deliveryOf, offSuiteOf, DELIVERY_SECTION } from '../../panel/stack.mjs';
-import { CHANGELOG_PATHS, readChangelog, versionProblem, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
+import { CHANGELOG_PATHS, readChangelog, releaseCheck, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
-import { siteLink } from '../../panel/lib.mjs';
+import { siteLink, releaseFacts } from '../../panel/lib.mjs';
+import { stopOnOutage } from './suite.mjs';
 import { deployRunnerState, deployCardLine, repoKey } from '../../panel/machine.mjs';
 import { plainField, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
 
@@ -222,11 +223,12 @@ export function deliveryPart(ctx) {
     log(`${PREPROD} deleted: everything lands on ${def}`);
   }
 
-  // The project's versioned CHANGELOG on `branch`: { path, text } of the first one with a « Non publié » section.
+  // The project's versioned CHANGELOG on `branch`: { path, text } of the first one with a « Non publié » section. A read
+  // that fails is thrown, never taken for « no CHANGELOG » (issue #968).
   async function findChangelog(branch) {
     if (!gh.getContent) return null;
     for (const path of CHANGELOG_PATHS) {
-      const c = await gh.getContent(path, branch).catch(() => null);
+      const c = await gh.getContent(path, branch);
       const text = c?.content ? Buffer.from(c.content, 'base64').toString('utf8') : null;
       if (readChangelog(text)) return { path, text };
     }
@@ -236,13 +238,13 @@ export function deliveryPart(ctx) {
   // that cannot be read is skipped (it stays for the next version), and so is one holding a « ## [ » line, which the
   // cut would read as a version section.
   async function readEntryFiles(changelogPath, ref) {
-    const list = await gh.getContent(entriesDir(changelogPath), ref).catch(() => null);
+    const list = await gh.getContent(entriesDir(changelogPath), ref).catch(stopOnOutage);
     if (!Array.isArray(list)) return [];
     const byName = new Map(list.filter((f) => f?.type === 'file' && isEntryFile(f.name)).map((f) => [f.name, f]));
     const out = [];
     for (const name of sortEntryFiles([...byName.keys()])) {
       const { path } = byName.get(name);
-      const c = await gh.getContent(path, ref).catch(() => null);
+      const c = await gh.getContent(path, ref).catch(stopOnOutage);
       if (c?.encoding !== 'base64' || typeof c.content !== 'string') continue;
       const text = Buffer.from(c.content, 'base64').toString('utf8');
       if (/^## \[/m.test(text)) { log(`release: ${path} left out (it holds a « ## [ » heading)`); continue; }
@@ -250,27 +252,28 @@ export function deliveryPart(ctx) {
     }
     return out;
   }
-  // Cuts « Non publié » into « [version] - date » on the default branch, gathering the changelog entry files into it and removing
-  // them, in one commit on top of the commit they are read at (a change merged meanwhile fails the unforced ref update). Returns
-  // why it cannot (for the owner), or null once cut (or already, or no versioned CHANGELOG: the tag alone carries the number).
-  async function cutChangelog(version, ref) {
-    const parent = (await gh.getBranch(ref))?.object?.sha;
-    if (await gh.getTagRef(`v${version}`).catch(() => null)) return `le tag v${version} existe déjà.`;
-    const cl = await findChangelog(parent);
-    if (!cl) return null;
+  // Whether `version` can leave from the commit `head` (issue #968): releaseCheck, with the CHANGELOG and entry files it
+  // read. Before the first write of a release: a read that fails stops the step, which is replayed.
+  async function checkVersion(version, head, issueNumber) {
+    const cl = await findChangelog(head);
+    const last = cl ? readChangelog(cl.text).last : null;
     // Already cut by an earlier attempt: files present now arrived after it, they wait for the next version.
-    const files = readChangelog(cl.text).last === version ? [] : await readEntryFiles(cl.path, parent);
-    const problem = versionProblem(cl.text, version, files.filter((f) => hasEntry(f.text)).length);
-    if (problem) return `le numéro de version ne convient pas : ${problem}`;
-    if (await gh.getTagRef(`v${version}`).catch(() => null)) return `le tag v${version} existe déjà.`;
+    const files = !cl || last === version ? [] : await readEntryFiles(cl.path, head);
+    const cards = ((await gh.listIssues({ labels: L.production, state: 'all' })) || []).filter((i) => i.number !== issueNumber && !i.pull_request && trustedCard(i, String(repo || '').split('/')[0]));
+    const facts = await releaseFacts({ version, last, head, cards, comments: gh.listComments, tagCommit: gh.tagCommit });
+    return { cl, files, tag: facts.tag, ...releaseCheck(cl?.text, version, files.filter((f) => hasEntry(f.text)).length, facts) };
+  }
+  // Cuts « Non publié » into « [version] - date » on the default branch, gathering the changelog entry files into it and removing
+  // them, in one commit on top of `parent`, the commit they were read at (a change merged meanwhile fails the unforced ref update).
+  // Returns the branch's head after it: `parent` when there is nothing to cut (taken up, or no versioned CHANGELOG).
+  async function cutChangelog({ cl, files, resume, takesOver }, version, ref, parent) {
+    if (!cl || resume) return parent;
     const date = new Date(now()).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
-    const text = cutVersion(cl.text, version, date, files);
-    if (text === cl.text) return null;
     const blob = (path, more) => ({ path, mode: '100644', type: 'blob', ...more });
-    const tree = await gh.createTree((await gh.getCommit(parent))?.tree?.sha, [blob(cl.path, { content: text }), ...files.map((f) => blob(f.path, { sha: null }))]);
+    const tree = await gh.createTree((await gh.getCommit(parent))?.tree?.sha, [blob(cl.path, { content: cutVersion(cl.text, version, date, files, takesOver) }), ...files.map((f) => blob(f.path, { sha: null }))]);
     const commit = await gh.createGitCommit(`chore(release): v${version}`, tree.sha, [parent]);
     await gh.updateRef(ref, commit.sha);
-    return null;
+    return commit.sha;
   }
   // Issue #875: `head` only adds to `base` the cut above (CHANGELOG modified, its entry files removed): base's green suite holds. Else no.
   async function onlyChangelogCut(base, head) {
@@ -336,12 +339,16 @@ export function deliveryPart(ctx) {
     const todo = 'Recliquez sur « Mise en production » avec un autre numéro.';
     const refuse = (why) => endRelease(issueNumber, `Je n'ai pas mis en production : ${why} Rien n'a changé ; ${todo.charAt(0).toLowerCase()}${todo.slice(1)}`, { state: 'failed', reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}`, todo });
     if (issueNumber && approval && !/^\d+\.\d+\.\d+$/.test(version || '')) return refuse('le numéro de version manque ou ne s\'écrit pas comme 1.4.0.');
-    // The full suite, green on this exact commit of main: reused when it already ran there, else started first; its
-    // green report comes back here (suite.mjs). Main moved meanwhile: it runs again on the new head, nothing is tagged.
-    if (version && config.stages.checks !== false) {
-      const at = (await gh.getBranch(ref))?.object?.sha;
-      const suite = await gh.getState('suite').catch(() => null);
-      if (!(suite?.state === 'pass' && suite.sha === at)) {
+    let head = (await gh.getBranch(ref))?.object?.sha || null;
+    // Checked before the suite, and again when its green report comes back here: main may have moved meanwhile.
+    const plan = version && head ? await checkVersion(version, head, issueNumber) : null;
+    if (plan?.problem) return refuse(`le numéro de version ne convient pas : ${plan.problem}`);
+    // The full suite, green on this exact commit of main (or just before the changelog cut it only adds): reused when it
+    // already ran there, else started first; its green report comes back here (suite.mjs).
+    if (plan && config.stages.checks !== false) {
+      const at = head;
+      const suite = await gh.getState('suite').catch(stopOnOutage);
+      if (!(suite?.state === 'pass' && (suite.sha === at || await onlyChangelogCut(suite.sha, at)))) {
         await ctx.startSuite({ release: issueNumber });
         // The suite is asked (its state written): the message is retried in place, never by a replay that would find
         // the pass « already running » and start no job (review of #790).
@@ -349,17 +356,12 @@ export function deliveryPart(ctx) {
         return;
       }
     }
-    if (version) {
-      const refused = await cutChangelog(version, ref);
-      if (refused) return refuse(refused);
-    }
-    let head = null;
+    if (plan) head = await cutChangelog(plan, version, ref, head);
     let from = null;
     let created = false;
     // A project that deploys itself: its « Déployer » command gets the version (deploy job), the branch stays put.
     const deploy = Boolean(version && config.commands?.deploy);
     try {
-      head = (await gh.getBranch(ref))?.object?.sha;
       if (!head) throw new Error(`branche ${plainField(ref)} introuvable`);
       from = (await gh.getBranch(PROD_BRANCH).catch(() => null))?.object?.sha || null;
       // A host that publishes a branch: `production` moves forward to the released commit (created the first time).
@@ -373,7 +375,9 @@ export function deliveryPart(ctx) {
       throw e;
     }
     try { await gh.dispatch('pages.yml', ref, {}); } catch (e) { log(`release: pages.yml not started (${String(e.message || e).slice(0, 80)})`); }
-    const tagged = version ? await tagRelease(version, head, ref) : null;
+    // Issue #968: a version taken up keeps its tag; one whose tag could not be set the first time gets it now.
+    const tagged = [plan?.resume ? `Je reprends la version ${version}, déjà préparée mais jamais mise en ligne : rien n'est préparé une deuxième fois.` : null,
+      version && !plan?.tag ? await tagRelease(version, head, ref) : null].filter(Boolean).join('\n\n');
     for (const p of pending) await gh.removeLabel(p.number, L.awaitingProd);
     const release = { from, prs: pending.map((p) => p.number), issue: issueNumber || null, ...(version ? { version } : {}) };
     if (deploy) {
@@ -432,11 +436,13 @@ export function deliveryPart(ctx) {
     const prs = await Promise.all((release.prs || []).map(async (n) => ({ number: n, title: (await gh.getPr(n).catch(() => null))?.title || 'Modification' })));
     // Issue #897: nothing went live: the changes wait again (as after a rollback), once nothing else can throw (a green replay).
     const again = () => Promise.all((release.prs || []).map((n) => done(`#${n} waits again`, () => gh.addLabels(n, [L.awaitingProd]))));
-    const retry = 'Les modifications attendent de nouveau : recliquez sur « Mise en production » avec un nouveau numéro de version';
+    // Issue #968: prepared but not online, the version keeps its number as long as the project does not change.
+    const sameOrNext = 'avec le même numéro si rien n\'a changé dans le projet depuis, sinon avec le suivant';
+    const retry = `Les modifications attendent de nouveau : recliquez sur « Mise en production » ${sameOrNext}`;
     // Issue #868: stopped before its end without failing (runner left off, command past its time limit): nothing to repair.
     if (result === 'cancelled') {
       await again().then(() => done('ended', () => endRelease(release.issue, `La mise en ligne de la version ${version} n'a pas abouti${link} : elle s'est arrêtée avant la fin (runner de mise en ligne de ce projet resté éteint, ou commande de déploiement trop longue). Vérifiez que ce runner est allumé sur le serveur et regardez le site en ligne. ${retry}.`,
-        { state: 'failed', reason: "La mise en ligne s'est arrêtée avant la fin.", todo: 'Allumez le runner de mise en ligne du projet, puis recliquez sur « Mise en production » avec un nouveau numéro.' })));
+        { state: 'failed', reason: "La mise en ligne s'est arrêtée avant la fin.", todo: `Allumez le runner de mise en ligne du projet, puis recliquez sur « Mise en production » ${sameOrNext}.` })));
       return;
     }
     if (result !== 'success') {
@@ -448,8 +454,8 @@ export function deliveryPart(ctx) {
       if (bug?.number) await done('repair started', () => startRedo(bug.number)); // no event of its own (review #865)
       const reason = dry ? "L'essai du déploiement a échoué : rien n'a été mis en ligne." : 'La commande de déploiement du projet a échoué.';
       const fixed = dry ? "l'essai du déploiement réparé" : 'le déploiement réparé';
-      await again().then(() => done('ended', () => endRelease(release.issue, `${dry ? `L'essai du déploiement a échoué pour la version ${version}${link} : rien n'a été mis en ligne.` : `La commande de déploiement a échoué pour la version ${version}${link}.`} La demande #${bug?.number} s'en occupe. ${retry}, une fois ${fixed}.`,
-        { state: 'failed', reason, todo: `Recliquez sur « Mise en production » avec un nouveau numéro, une fois ${fixed}.` })));
+      await again().then(() => done('ended', () => endRelease(release.issue, `${dry ? `L'essai du déploiement a échoué pour la version ${version}${link} : rien n'a été mis en ligne.` : `La commande de déploiement a échoué pour la version ${version}${link}.`} La demande #${bug?.number} s'en occupe. ${retry}. Attendez d'abord la fin de cette réparation.`,
+        { state: 'failed', reason, todo: `Recliquez sur « Mise en production » une fois ${fixed}, ${sameOrNext}.` })));
       return;
     }
     const checking = config.checks?.liveCheck === true && release.prs?.length
@@ -869,5 +875,5 @@ export function deliveryPart(ctx) {
     await handle({ kind: 'issue', event: 'issues', action: 'opened', number: card.number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
   }
 
-  return { mergeDocsPr, mergePr, readSheet, readDelivery, offSuiteLine, deployRunnerLine, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, cutChangelog, onlyChangelogCut, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
+  return { mergeDocsPr, mergePr, readSheet, readDelivery, offSuiteLine, deployRunnerLine, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, checkVersion, cutChangelog, onlyChangelogCut, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
 }

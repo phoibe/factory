@@ -227,7 +227,7 @@ test('« Non publié » vide et un fichier d\'entrée : la fenêtre accepte le n
 
 test('« Non publié » vide et aucun fichier d\'entrée : la fenêtre refuse, rien à publier', async () => {
   for (const files of [{ ...emptyLog, 'docs/changelog.d': ['README.md'] }, emptyLog]) {
-    await withPanel({ config: approval, awaiting: pending, files }, async ({ page, url, writes }) => {
+    await withPanel({ config: approval, awaiting: pending, files, branches: { main: 'c1' } }, async ({ page, url, writes }) => {
       await page.goto(url);
       await page.getByRole('button', { name: 'Mise en production (2)' }).click();
       const dialog = page.getByRole('dialog');
@@ -259,7 +259,7 @@ test('un projet sans CHANGELOG versionné : le numéro est demandé aussi, et do
     const field = dialog.getByRole('textbox', { name: 'Numéro de version' });
     await field.fill('v2');
     await dialog.getByRole('button', { name: 'Confirmer' }).click();
-    await dialog.getByRole('alert').filter({ hasText: '1.4.0' }).waitFor();
+    await dialog.getByRole('alert').filter({ hasText: 'de la forme 1.2.3' }).waitFor();
     await field.fill('2.0.0');
     await dialog.getByRole('button', { name: 'Confirmer' }).click();
     await page.getByText(/Mise en production lancée/).waitFor();
@@ -295,5 +295,77 @@ test('sans demande connue, une modification au titre de commit est listée « Mo
     await page.goto(url);
     await page.getByRole('button', { name: 'Mise en production (1)' }).click();
     await page.getByRole('dialog').getByText('Modification n° 562').waitFor();
+  });
+});
+
+// ---- Issue #968: a version prepared (cut, tagged) but never online ----
+const PREPARED = { files: { 'docs/CHANGELOG.md': ['# Journal', '', '## [Non publié]', '', '## [1.3.0] - 2026-12-28', '', '- Mode sombre', '', '## [1.2.0] - 2026-12-01', '', '- Avant', ''].join('\n') } };
+const asked = (state) => ({
+  releases: [{ ...issue(40, 'Mise en production : version 1.3.0', ['factory:production'], { state: 'closed' }), body: '<!-- factory-production -->\nVersion : 1.3.0\n' }],
+  comments: { 40: [{ id: 1, user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: '2026-12-28T10:00:00Z', body: `x\n\n<!-- factory-release {"state":"${state}"} -->` }] },
+});
+const release = (state, tag, more = {}) => ({ config: approval, awaiting: pending, branches: { main: 'c2' }, tags: { 'v1.3.0': tag }, ...PREPARED, ...asked(state), ...more });
+const requests = (writes) => writes.filter((w) => w.method === 'POST' && w.path === '/repos/o/r/issues');
+async function openDialog(page, url) {
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Mise en production (2)' }).click();
+  return page.getByRole('dialog');
+}
+async function confirm(dialog, version) {
+  await dialog.getByRole('textbox', { name: 'Numéro de version' }).fill(version);
+  await dialog.getByRole('button', { name: 'Confirmer' }).click();
+}
+
+test('une version préparée mais jamais mise en ligne est proposée, et part avec son numéro', async () => {
+  await withPanel(release('failed', 'c2'), async ({ page, url, writes }) => {
+    const dialog = await openDialog(page, url);
+    await dialog.getByText(/1\.3\.0.*jamais mise en ligne/).waitFor();
+    assert.equal(await page.locator('#release-version-input').getAttribute('placeholder'), 'ex. 1.3.0');
+    await confirm(dialog, '1.3.0');
+    await page.getByText(/Mise en production lancée/).waitFor();
+    assert.match(requests(writes)[0].body.body, /^Version : 1\.3\.0$/m);
+  });
+});
+
+test('le projet a changé depuis : l\'ancien numéro est refusé dans la fenêtre, le suivant part même sans rien de neuf', async () => {
+  await withPanel(release('failed', 'c1', { viewport: { width: 320, height: 700 } }), async ({ page, url, writes }) => {
+    const dialog = await openDialog(page, url);
+    assert.equal(await page.locator('#release-version-input').getAttribute('placeholder'), 'ex. 1.4.0');
+    await confirm(dialog, '1.3.0');
+    await dialog.getByRole('alert').filter({ hasText: '1.4.0' }).waitFor();
+    assert.equal(await page.evaluate(() => { const d = document.getElementById('release-dialog'); return d.scrollWidth > d.clientWidth; }), false);
+    assert.equal(requests(writes).length, 0);
+    await confirm(dialog, '1.4.0');
+    await page.getByText(/Mise en production lancée/).waitFor();
+    assert.equal(requests(writes).length, 1);
+  });
+});
+
+test('une version déjà en ligne est refusée dans la fenêtre : rien n\'est envoyé', async () => {
+  await withPanel(release('live', 'c2'), async ({ page, url, writes }) => {
+    const dialog = await openDialog(page, url);
+    await confirm(dialog, '1.3.0');
+    await dialog.getByRole('alert').filter({ hasText: /déjà.*1\.4\.0/ }).waitFor();
+    assert.equal(requests(writes).length, 0);
+  });
+});
+
+test('le projet change pendant que la fenêtre est ouverte : le numéro est jugé sur le code du moment', async () => {
+  const world = release('failed', 'c2');
+  await withPanel(world, async ({ page, url, writes }) => {
+    const dialog = await openDialog(page, url);
+    world.branches.main = 'c3';
+    await confirm(dialog, '1.3.0');
+    await dialog.getByRole('alert').filter({ hasText: '1.4.0' }).waitFor();
+    assert.equal(requests(writes).length, 0);
+  });
+});
+
+test('GitHub ne dit pas si le tag existe : la fenêtre laisse envoyer, la factory vérifiera', async () => {
+  await withPanel(release('failed', 'c1', { failing: new Set(['/repos/o/r/git/ref/tags/v1.3.0']) }), async ({ page, url, writes }) => {
+    const dialog = await openDialog(page, url);
+    await confirm(dialog, '1.4.0');
+    await page.getByText(/Mise en production lancée/).waitFor();
+    assert.equal(requests(writes).length, 1);
   });
 });
