@@ -5,7 +5,6 @@ import { MODEL_ROLES, MODEL_FAMILIES, EFFORT_LEVELS, familyLabel, roleModel, rol
 import { frenchSpaces } from './stack.mjs';
 import { FACTORY_REPO, MACHINE_CHOICES, $, app, el, toast, machineRadios, onReset, onUnsaved, onView, shown, setGeneralOpen, provide, call } from './common.mjs';
 import { api } from './github.mjs';
-import { WAKE_GUIDE_URL, readWake, wakeLine } from './wake.mjs';
 
 provide('openGeneral', openGeneral);
 provide('closeGeneral', closeGeneral);
@@ -36,8 +35,7 @@ async function writeGeneral({ machine: choice, models, efforts }) {
 // ---- « Réglages généraux » (issue #544): a page of its own, for every project ----------------------------------------
 // `saved` is what the factory's branch holds, as text, to know when something changed.
 // `read`: the read on its way, with the session and the project it was started for.
-// `wake`: the newest run of the regular wake-up (issue #754), read each time the page opens.
-const GENERAL_START = { machine: 'dev-server', models: {}, efforts: {}, saved: '', unreadable: false, from: null, read: null, shown: null, wake: null };
+const GENERAL_START = { machine: 'dev-server', models: {}, efforts: {}, saved: '', unreadable: false, from: null, read: null, shown: null };
 const general = { ...GENERAL_START };
 const generalValue = () => JSON.stringify({ machine: general.machine, models: general.models, efforts: general.efforts });
 const generalDirty = () => !general.unreadable && general.saved !== '' && generalValue() !== general.saved;
@@ -72,7 +70,6 @@ async function openGeneral(from = $('general-open')) {
   } else renderGeneral();
   $('general-title').focus();
   window.scrollTo(0, 0);
-  readWakeLine().catch(() => {});
   if (!mine) return; // nothing to read, or a read already on its way fills the page
   general.read = mine;
   let settings;
@@ -86,15 +83,6 @@ async function openGeneral(from = $('general-open')) {
   Object.assign(general, generalFrom(settings.json), { unreadable: settings.unreadable });
   general.saved = generalValue();
   renderGeneral(); // also when hidden: the « Consommation » page, opened meanwhile, comes back to a filled page
-}
-// The regular wake-up is the factory's, not the project's: only the session is checked after the read.
-async function readWakeLine() {
-  const session = app.token;
-  const wake = await readWake(api);
-  if (app.token !== session) return;
-  general.wake = wake;
-  // Drawn now only when the page is filled: a page still loading gets the line with its settings.
-  if (!$('general-view').hidden && !$('general').hasAttribute('aria-busy')) renderGeneral();
 }
 function closeGeneral(giveFocusBack = false) {
   const wasOpen = !$('general-view').hidden || !$('usage-view').hidden;
@@ -110,14 +98,6 @@ function closeGeneral(giveFocusBack = false) {
     if (menu && !menu.open) target = menu.querySelector('summary');
     target.focus();
   }
-}
-
-// Issue #754: under the machine setting, when the regular wake-up has not run for 20 minutes (or never).
-function wakeAlert() {
-  const line = general.wake && !general.wake.unreadable ? wakeLine({ at: general.wake.at }) : null;
-  if (!line) return [];
-  return [el('p', { class: 'machine-status machine-alert warn wake-alert' }, line, ' ',
-    el('a', { href: WAKE_GUIDE_URL, target: '_blank', rel: 'noopener' }, 'Créer la clé de réveil', el('span', { 'aria-hidden': 'true' }, '\u00a0↗')))];
 }
 
 function renderGeneral() {
@@ -141,8 +121,7 @@ function renderGeneral() {
   // The « Consommation » page (issue #628): it replaces this page and leaves its unsaved choices as they are.
   const usageLink = el('p', { class: 'usage-link' }, el('button', { type: 'button', id: 'usage-open', class: 'link-button', onclick: () => call('openUsage').catch((err) => toast(errorText(err))) }, 'Voir la consommation'));
   const tasks = el('fieldset', { class: 'machine' }, el('legend', {}, 'Machine des tâches'),
-    ...machineRadios('machine-general', MACHINE_CHOICES, general.machine, (v) => { general.machine = v; renderGeneral(); }, general.unreadable),
-    ...wakeAlert());
+    ...machineRadios('machine-general', MACHINE_CHOICES, general.machine, (v) => { general.machine = v; renderGeneral(); }, general.unreadable));
   const dirty = generalDirty();
   const failed = general.unreadable ? [el('p', { class: 'machine-status machine-alert warn', role: 'alert' }, 'Impossible de lire les réglages actuels. Réessayez dans un instant.')] : [];
   $('general').replaceChildren(...failed, models, usageLink, tasks, el('div', { class: 'savebar' },

@@ -31,3 +31,20 @@ jobs:
           FACTORY_RUNNERS_TOKEN: ${{ secrets.FACTORY_RUNNERS_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           FACTORY_DEV_DISK: ${{ vars.FACTORY_DEV_DISK }}
+
+  # Issue #959: the regular wake-up starts itself again every 5 minutes; if that stopped, this clock notices it too.
+  wake-watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # the queue lock is a ref of the repository (scripts/lib/lock.mjs)
+      issues: write
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: node scripts/wake.mjs --watch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

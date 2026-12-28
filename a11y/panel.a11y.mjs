@@ -41,6 +41,7 @@ async function fakeGithub(route) {
   // A chat message never leaves (the network drops): it stays in the conversation, « Non envoyé » (issue #580).
   if (route.request().method() === 'POST' && /\/issues(\/\d+\/comments)?$/.test(path)) return route.abort('internetdisconnected');
   if (path === '/user/repos') return json([FAKE_REPO]);
+  if (path === '/repos/phoibe/factory/actions/workflows/wake.yml/runs') return json({ workflow_runs: [{ created_at: '2026-01-01T00:00:00Z' }] }); // the stopped wake-up's banner, on every screen (issue #959)
   if (path === '/repos/phoibe/factory/contents/settings.json') return json(asContent({ machine: 'dev-server', quota: QUOTA }));
   if (path === `/repos/proprio/exemple/contents/usage/${USAGE_RUN.at.slice(0, 7)}.json`) return json(asContent({ v: 1, runs: { s1: USAGE_RUN } }));
   if (/\/contents\/usage\//.test(path)) return json({ message: 'Not Found' }, 404);

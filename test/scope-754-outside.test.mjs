@@ -7,7 +7,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { github } from '../scripts/lib/github.mjs';
-import { WAKE_GUIDE_URL } from '../panel/wake.mjs';
 import { wakeAll } from '../scripts/wake.mjs';
 import { keyClient } from '../scripts/runners.mjs';
 import { eventFromPayload } from '../scripts/relay.mjs';
@@ -165,12 +164,4 @@ test('the guard notes its stuck cards and its alerts under names no other factor
   assert.deepEqual([...users[STUCK_STATE]], ['scripts/relay/stuck.mjs']);
   assert.deepEqual([...users[NOTIFIED_STATE]], ['scripts/relay/watch.mjs']);
   assert.deepEqual(Object.keys(users).sort(), [STUCK_STATE, NOTIFIED_STATE, 'hunt', 'preprod-retired', 'suite', 'sync', 'version-tag'].sort());
-});
-
-test("the panel's wake-up line reads the factory's own repository and links to a guide that is in it", () => {
-  const m = /^https:\/\/github\.com\/phoibe\/factory\/blob\/main\/(.+)$/.exec(WAKE_GUIDE_URL);
-  assert.ok(m && existsSync(m[1]), WAKE_GUIDE_URL);
-  const repoIn = (f) => /FACTORY_REPO = '([^']+)'/.exec(text(f))?.[1];
-  assert.equal(repoIn('panel/wake.mjs'), repoIn('panel/common.mjs'));
-  assert.ok(existsSync('.github/workflows/wake.yml'), 'the workflow the line reads the runs of');
 });
