@@ -1,0 +1,279 @@
+{
+  "version": 1,
+  "copiedAt": "2026-12-28T14:38:59.195Z",
+  "repo": "phoibe/factory",
+  "labels": [
+    {
+      "name": "accessibility",
+      "color": "f143ab",
+      "description": "Barrier affecting people with disabilities"
+    },
+    {
+      "name": "bug",
+      "color": "d73a4a",
+      "description": "Something isn't working"
+    },
+    {
+      "name": "documentation",
+      "color": "0075ca",
+      "description": "Improvements or additions to documentation"
+    },
+    {
+      "name": "duplicate",
+      "color": "cfd3d7",
+      "description": "This issue or pull request already exists"
+    },
+    {
+      "name": "enhancement",
+      "color": "a2eeef",
+      "description": "New feature or request"
+    },
+    {
+      "name": "factory:acceptance",
+      "color": "fbca04",
+      "description": "Recette : teste la preview et réponds « ok »"
+    },
+    {
+      "name": "factory:already-done",
+      "color": "ededed",
+      "description": "Fermée par l'agent : déjà réglée. Écrivez dedans pour la rouvrir"
+    },
+    {
+      "name": "factory:audit",
+      "color": "1d76db",
+      "description": "Review générale : critique et correction de tous les écrans, puis revue de tout le code"
+    },
+    {
+      "name": "factory:auto-go",
+      "color": "c2e0c6",
+      "description": "Spec publiée sans validation demandée : la construction démarre seule"
+    },
+    {
+      "name": "factory:auto-picked",
+      "color": "c2e0c6",
+      "description": "La factory a pris cette fiche d'elle-même (place libre)"
+    },
+    {
+      "name": "factory:awaiting-production",
+      "color": "c5def5",
+      "description": "Modification validée et intégrée : elle attend votre « Mise en production »"
+    },
+    {
+      "name": "factory:blocked",
+      "color": "b60205",
+      "description": "Bloqué : l'agent a besoin de vous"
+    },
+    {
+      "name": "factory:bug",
+      "color": "d73a4a",
+      "description": "Bug à corriger par la factory"
+    },
+    {
+      "name": "factory:building",
+      "color": "0e8a16",
+      "description": "En construction"
+    },
+    {
+      "name": "factory:checks",
+      "color": "5319e7",
+      "description": "Contrôles automatiques en cours"
+    },
+    {
+      "name": "factory:close",
+      "color": "ededed",
+      "description": "Le propriétaire abandonne cette fiche : la factory la ferme"
+    },
+    {
+      "name": "factory:duplicate",
+      "color": "ededed",
+      "description": "Fermée par l'agent : en double. Écrivez dedans pour la rouvrir"
+    },
+    {
+      "name": "factory:feature",
+      "color": "1d76db",
+      "description": "Nouvelle feature pour la factory"
+    },
+    {
+      "name": "factory:fixing",
+      "color": "e99695",
+      "description": "Correction en cours après un contrôle rouge"
+    },
+    {
+      "name": "factory:grilling",
+      "color": "fbca04",
+      "description": "Questions en cours pour clarifier la feature"
+    },
+    {
+      "name": "factory:hunt",
+      "color": "1d76db",
+      "description": "Chasse aux erreurs répétées : proposée toutes les 50 demandes livrées, lancée par « Garder »"
+    },
+    {
+      "name": "factory:kept",
+      "color": "c2e0c6",
+      "description": "Idée de l'agent gardée par le propriétaire : la factory peut la prendre"
+    },
+    {
+      "name": "factory:no-pick",
+      "color": "ededed",
+      "description": "Ne jamais piocher cette fiche automatiquement"
+    },
+    {
+      "name": "factory:obsolete",
+      "color": "ededed",
+      "description": "Fermée par l'agent : obsolète. Écrivez dedans pour la rouvrir"
+    },
+    {
+      "name": "factory:pending",
+      "color": "bfdadc",
+      "description": "Message reçu pendant qu'un agent travaillait, traité juste après"
+    },
+    {
+      "name": "factory:production",
+      "color": "0e8a16",
+      "description": "Mise en production demandée depuis le tableau de bord"
+    },
+    {
+      "name": "factory:project",
+      "color": "1d76db",
+      "description": "Cadrage du projet : vision, périmètre et stack"
+    },
+    {
+      "name": "factory:question",
+      "color": "d4c5f9",
+      "description": "Question au sujet du projet : l'agent répond sans rien modifier"
+    },
+    {
+      "name": "factory:queued",
+      "color": "c5def5",
+      "description": "En file d'attente"
+    },
+    {
+      "name": "factory:relaunch",
+      "color": "bfdadc",
+      "description": "Le lancement de l'agent a échoué un instant : la factory le relance toute seule"
+    },
+    {
+      "name": "factory:release",
+      "color": "0e8a16",
+      "description": "Déclarer stable : la version en cours devient celle des projets"
+    },
+    {
+      "name": "factory:resume-queued",
+      "color": "c5def5",
+      "description": "Carte bloquée qui a reçu sa réponse : elle reprend dès qu'une place se libère"
+    },
+    {
+      "name": "factory:running",
+      "color": "bfdadc",
+      "description": "Un agent travaille en ce moment"
+    },
+    {
+      "name": "factory:spec-review",
+      "color": "fbca04",
+      "description": "Spec à valider : réponds « go »"
+    },
+    {
+      "name": "factory:stack",
+      "color": "1d76db",
+      "description": "Fiche stack technique à établir : technologies, bibliothèques et services du projet"
+    },
+    {
+      "name": "factory:ui-polish",
+      "color": "1d76db",
+      "description": "Amélioration UI : jusqu'à 3 tours de critique et correction de tous les écrans"
+    },
+    {
+      "name": "factory:urgent",
+      "color": "e11d48",
+      "description": "Fiche à piocher en premier par la factory"
+    },
+    {
+      "name": "factory:visual-review",
+      "color": "fbca04",
+      "description": "Captures avant/après à valider"
+    },
+    {
+      "name": "feature",
+      "color": "ededed",
+      "description": ""
+    },
+    {
+      "name": "good first issue",
+      "color": "7057ff",
+      "description": "Good for newcomers"
+    },
+    {
+      "name": "help wanted",
+      "color": "008672",
+      "description": "Extra attention is needed"
+    },
+    {
+      "name": "invalid",
+      "color": "e4e669",
+      "description": "This doesn't seem right"
+    },
+    {
+      "name": "question",
+      "color": "d876e3",
+      "description": "Further information is requested"
+    },
+    {
+      "name": "wontfix",
+      "color": "ffffff",
+      "description": "This will not be worked on"
+    }
+  ],
+  "variables": {},
+  "secrets": [
+    {
+      "name": "CLAUDE_CODE_OAUTH_TOKEN",
+      "where": "https://github.com/phoibe/factory/settings/secrets/actions (valeur : la commande « claude setup-token » sur votre ordinateur)"
+    },
+    {
+      "name": "FACTORY_CHAT_KEY",
+      "where": "https://github.com/phoibe/factory/settings/secrets/actions"
+    },
+    {
+      "name": "FACTORY_ROUTINE_TOKEN",
+      "where": "https://github.com/phoibe/factory/settings/secrets/actions (valeur : le déclencheur « API » de la routine du projet)"
+    },
+    {
+      "name": "FACTORY_ROUTINE_URL",
+      "where": "https://github.com/phoibe/factory/settings/secrets/actions (valeur : le déclencheur « API » de la routine du projet)"
+    },
+    {
+      "name": "FACTORY_RUNNERS_TOKEN",
+      "where": "https://github.com/phoibe/factory/settings/secrets/actions (valeur : docs/serveur-de-dev.md de la factory, partie 1)"
+    },
+    {
+      "name": "MODAL_TOKEN_ID",
+      "where": "https://github.com/phoibe/factory/settings/secrets/actions"
+    },
+    {
+      "name": "MODAL_TOKEN_SECRET",
+      "where": "https://github.com/phoibe/factory/settings/secrets/actions"
+    }
+  ],
+  "environments": {
+    "github-pages": {
+      "protectedBranches": false,
+      "customBranches": true,
+      "branches": [
+        "main"
+      ]
+    }
+  },
+  "general": {
+    "machine": "dev-server",
+    "models": {},
+    "efforts": {
+      "think": "medium"
+    }
+  },
+  "routines": [
+    "Les routines Claude ne sont pas visibles depuis GitHub : recréez-les à la main sur https://claude.ai/code/routines.",
+    "Une routine par projet, sur le dépôt du projet, avec le texte de lancement de la factory et un déclencheur « API ».",
+    "Copiez l'adresse et la clé du déclencheur dans les secrets FACTORY_ROUTINE_URL et FACTORY_ROUTINE_TOKEN du projet."
+  ]
+}
