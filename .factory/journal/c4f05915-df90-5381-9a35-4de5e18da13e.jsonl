@@ -1,0 +1,6 @@
+{"t":"2026-12-28T16:02:32.419Z","kind":"run","stage":"build","issue":980,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T16:02:47.251Z","kind":"skill","name":"test-driven-development","id":"toolu_01Ae5P62ugYDYS3wdU2M4ZEB"}
+{"t":"2026-12-28T16:02:47.301Z","kind":"skill","name":"requesting-code-review","id":"toolu_01Y1knys62dVd1UAXFSYPSmA"}
+{"t":"2026-12-28T16:02:47.354Z","kind":"skill","name":"verification-before-completion","id":"toolu_017dNjQAnsbjHdnKKxSKjmpb"}
+{"t":"2026-12-28T16:03:08.923Z","kind":"test","cmd":"cd /home/user/factory; cat >> test/relay-workflow.test.mjs <<'EOF'\n\n// Issue #980: GitHub refuses to start a project's run (startup_failure) when its factory.yml passes by name a secret\n// that relay.","ok":false,"id":"toolu_01WC3ootavfTQHeL8kvd5JL2"}
+{"t":"2026-12-28T16:04:05.123Z","kind":"test","cmd":"cd /home/user/factory; for c in typecheck lint build; do npm run $c >/tmp/$c.txt 2>&1; echo $c $?; done; npm test -- test/relay-workflow.test.mjs test/agent-level.test.mjs test/mix.test.mjs test/engin","ok":true,"id":"toolu_01LNKHbRf8Rzn22RXYfQ98wx"}

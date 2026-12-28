@@ -1,6 +1,8 @@
 # 964 · Notifications : remplacer ntfy, que vous n'utilisez plus, par GitHub
 
 > Demande [#964](https://github.com/phoibe/factory/issues/964) · 2026-12-28
+>
+> Modifiée par la demande n° [#980](https://github.com/phoibe/factory/issues/980)
 
 **En une phrase** : quand la factory a besoin de vous, son robot vous mentionne sur GitHub, le plus souvent directement sur la carte qui vous attend, et ntfy disparaît.
 

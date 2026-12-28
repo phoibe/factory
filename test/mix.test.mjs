@@ -38,12 +38,12 @@ test("the issue form the factory installs is its file; the project's own forms a
 
 test('every path scripts/sync.mjs writes in a project is in FACTORY_FILES (or the factory settings file)', async () => {
   const { readFileSync } = await import('node:fs');
-  const { FACTORY_FILES, CONFIG_FILE } = await import('../scripts/lib/mix.mjs');
+  const { FACTORY_FILES } = await import('../scripts/lib/mix.mjs');
   const src = readFileSync(new URL('../scripts/sync.mjs', import.meta.url), 'utf8');
   const written = [...src.matchAll(/join\(projectDir, '([^']+)'\)/g)].map((m) => m[1]);
   assert.ok(written.includes('.github/ISSUE_TEMPLATE/feature.yml'), JSON.stringify(written));
   for (const path of written) {
-    const covered = path === CONFIG_FILE || FACTORY_FILES.some((p) => (p.endsWith('/') ? `${path}/`.startsWith(p) : path === p || p.startsWith(`${path}/`)));
+    const covered = path === 'factory.config.json' || FACTORY_FILES.some((p) => (p.endsWith('/') ? `${path}/`.startsWith(p) : path === p || p.startsWith(`${path}/`)));
     assert.ok(covered, path);
   }
 });

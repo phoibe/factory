@@ -4,8 +4,6 @@
 // An unknown stage gets the lowest level. A continuation stage (resume, feedback) takes the level of the card's phase.
 import { L } from './labels.mjs';
 
-export const LEVELS = ['answer', 'prepare', 'build'];
-
 export const STAGE_LEVELS = Object.freeze({
   question: 'answer',
   grilling: 'prepare', spec: 'prepare', framing: 'prepare', stack: 'prepare', docs: 'prepare',
