@@ -36,7 +36,7 @@ export function parseCommands(input, warnings = []) {
 // Where a project that deploys itself goes live (issue #962), read by the install command (scripts/dev-server.sh and
 // scripts/factory.sh, same address pattern): the account that receives the releases, never root; the project's own
 // preparation; the key files it used before, under the code account, that the owner is offered to remove.
-export const DEPLOY_ADDRESS = '^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?$';
+export const DEPLOY_ADDRESS = '^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$';
 export function parseDeployServer(input, warnings = []) {
   if (input === undefined) return null;
   const address = typeof input?.address === 'string' ? input.address.trim() : '';

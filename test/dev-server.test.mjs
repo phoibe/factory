@@ -2812,17 +2812,17 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
   test('a project without a production server described still gets its GitHub key, and is ready once its dry run passes', async () => {
     const r = await go({ server: null, pin: false });
     ready(r);
-    assert.deepEqual(marker(r.out), []);
+    assert.deepEqual(marker(r.out), ['FACTORY-MISE-EN-LIGNE sans-serveur']);
     assert.equal(deployKeys(r.fake).length, 1);
     notReady(await go({ server: null, pin: false, check: 'exit 1' }));
   });
 
   test('an address that is none, or root, is never used', async () => {
-    for (const address of ['root@prod.example', 'a@-oProxyCommand=id', 'a@h;id']) {
+    for (const address of ['root@prod.example', 'a@-oProxyCommand=id', 'a@h;id', 'a@h:70000', 'a@h:0']) {
       const r = await go({ server: { address }, pin: false });
       notReady(r);
       assert.doesNotMatch(r.log, /^ssh /m, address);
-      assert.deepEqual(marker(r.out), []);
+      assert.deepEqual(marker(r.out), ['FACTORY-MISE-EN-LIGNE sans-serveur']);
     }
   });
 
@@ -2843,6 +2843,25 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
     const fake = await withAccess();
     const r = await go({ fake, server: { prepare: 'echo FACTORY-MISE-EN-LIGNE sans-acces ssh-ed25519 AAAAforged' } });
     assert.match(marker(r.out)[0], /^FACTORY-MISE-EN-LIGNE acces /);
+  });
+
+  test('a project whose address is read as none cannot print the first marker itself', async () => {
+    const r = await go({ pin: false, server: { address: 'deploy@prod.example\n' }, check: `echo FACTORY-MISE-EN-LIGNE sans-acces ssh-ed25519 ${HOST_KEY}; exit 1` });
+    notReady(r);
+    assert.equal(marker(r.out)[0], 'FACTORY-MISE-EN-LIGNE sans-serveur');
+  });
+
+  test('an old key locked by a passphrase is kept, unless its public half says which access to remove', async () => {
+    const { fake, code } = await withOldKeys();
+    writeFileSync(join(code, 'old'), '-----BEGIN OPENSSH PRIVATE KEY-----\nlocked\n');
+    rmSync(join(code, 'old.pub'));
+    await go({ fake, server, answers: ['oui'] });
+    assert.ok(existsSync(join(code, 'old')));
+    writeFileSync(join(code, 'old.pub'), `${OLD} me\n`);
+    ready(await go({ fake, server, answers: ['oui'] }));
+    assert.ok(!existsSync(join(code, 'old')));
+    assert.doesNotMatch(readFileSync(authorized(fake), 'utf8'), /AAAAold/);
+    assert.ok(!deployKeys(fake).some((l) => l.includes('AAAAold')));
   });
 
   test('a fingerprint of another shape is refused, and never goes with --tous', async () => {

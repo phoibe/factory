@@ -219,7 +219,7 @@ test('the production server of a project comes back unchanged, and the schema kn
 });
 
 test('an administrator account or a wrong address drops the production server, with a warning', () => {
-  for (const address of ['root@prod.example', 'prod.example', 'a@-oProxyCommand=x', 'a@h;x', 'a@h:99999999', 'a@h x', undefined]) {
+  for (const address of ['root@prod.example', 'prod.example', 'a@-oProxyCommand=x', 'a@h;x', 'a@h:70000', 'a@h:0', 'a@h x', undefined]) {
     const { config, warnings } = resolveConfig({ deployServer: { address } }, catalog);
     assert.equal(config.deployServer, undefined, String(address));
     assert.equal(warnings.length, 1, String(address));

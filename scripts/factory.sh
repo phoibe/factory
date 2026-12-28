@@ -318,7 +318,7 @@ server_run() {
 # The access of the project's deploy account (public key $1) on its production server, added from this computer with the
 # owner's own access, used once: shown first, only after « oui », never on an administrator account. What needs the
 # administrator is given to paste, never run. Fails when nothing was added; else FINGERPRINT holds the approved host key.
-ADDRESS_RE='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?$'
+ADDRESS_RE='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'
 # The same line as in scripts/dev-server.sh.
 ACCOUNT_CHECK='[ "$(id -u)" != 0 ] || exit 41; for g in $(id -Gn); do case $g in sudo|wheel|admin|adm|docker|lxd|root|disk|shadow|kmem) exit 41 ;; esac; done; if sudo -n true >/dev/null 2>&1; then exit 41; fi'
 production_access() {

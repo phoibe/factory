@@ -55,7 +55,7 @@ DEPLOY_USER=""
 DEPLOY_HOME=/nonexistent
 # The preparation of a deployment (issue #962). The address « account@host[:port] » of the project's production server:
 # the same pattern as scripts/lib/config-core.mjs. PIN_KEY: the production host key the owner approved on the computer.
-ADDRESS_RE='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?$'
+ADDRESS_RE='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'
 OWNER_TOOL=https://raw.githubusercontent.com/phoibe/factory/stable/scripts/factory.sh
 PIN_KEY=""
 # Room one full copy of the runner software takes (measured at 683 MB: the shared copy, or a runner on another disk),
@@ -2555,7 +2555,8 @@ prepare_deploy() {
   if pub=$(ensure_deploy_key factory-github); then ensure_github_key "$pub"
   else not_ready "La clé GitHub du projet est illisible dans $DEPLOY_SSH : supprimez-la (factory-github), puis relancez."; fi
   write_ssh_config
-  if [ -n "$DEPLOY_SERVER" ]; then check_production; fi
+  # A line of this script comes first in every run, whatever the project prints next.
+  if [ -n "$DEPLOY_SERVER" ]; then check_production; else echo "FACTORY-MISE-EN-LIGNE sans-serveur"; fi
   if [ -z "$MISSING" ]; then
     # In the system's temporary folder: a run cut here leaves nothing in the account's home.
     dir=$(deploy_as mktemp -d /tmp/factory-essai.XXXXXX </dev/null)
@@ -2607,8 +2608,13 @@ EOF
   while IFS= read -r key <&3; do
     [ -n "$key" ] || continue
     left=0
-    # A file that holds no key (a password) has no access to remove: only the file goes.
+    # A key locked by a passphrase is known by its .pub; without it, its access cannot be found: it stays. A file that
+    # holds no key (a password) has no access to remove: only the file goes.
     pub=$(as_user "$RUNNER_USER" ssh-keygen -y -P "" -f "$key" </dev/null 2>/dev/null | awk '{ print $1 " " $2 }') || pub=""
+    if [ -z "$pub" ] && as_user "$RUNNER_USER" grep -q "PRIVATE KEY" "$key" 2>/dev/null; then
+      pub=$(as_user "$RUNNER_USER" cat "$key.pub" 2>/dev/null | awk 'NR == 1 { print $1 " " $2 }') || pub=""
+      if [ -z "$pub" ]; then warn "Gardée : $key. Elle a un mot de passe, je ne peux pas savoir quels accès lui retirer."; continue; fi
+    fi
     body=${pub#* }
     if [[ "$body" =~ ^[A-Za-z0-9+/=]+$ ]]; then
       for id in $(printf '%s\n' "$list" | awk -v k="$body" '$4 == k { print $1 }'); do
