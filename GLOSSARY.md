@@ -45,12 +45,16 @@ L'un des deux runners qu'un projet privé a sur le serveur de dev, sous le compt
 _À éviter_ : runner léger
 
 **Compte de mise en ligne** :
-Le compte du serveur de dev réservé à la commande « Déployer » d'un seul projet privé, où le propriétaire range les clés de mise en ligne de ce projet. Ni le compte du code, ni le compte des clés, ni le compte de mise en ligne d'un autre projet ne peuvent y entrer.
+Le compte du serveur de dev réservé à la commande « Déployer » d'un seul projet privé, où sont rangées les clés de mise en ligne de ce projet. Ni le compte du code, ni le compte des clés, ni le compte de mise en ligne d'un autre projet ne peuvent y entrer.
 _À éviter_ : compte de déploiement, troisième compte (il y en a un par projet)
 
 **Runner de mise en ligne** :
 Le runner d'un projet privé qui a une commande « Déployer », sous son compte de mise en ligne ; il ne prend que cette commande. Éteint ou pas encore installé, la mise en ligne l'attend, jamais ailleurs.
 _À éviter_ : runner de déploiement
+
+**Préparation de la mise en ligne** :
+Ce qui rend un projet privé capable de se mettre en ligne : son runner de mise en ligne, ses clés et son serveur de production. Elle se fait à l'ajout du projet, ou plus tard s'il reçoit sa commande « Déployer » après coup, et reprend à ce qui manque. Le projet n'est dit « prêt » qu'une fois l'essai du déploiement réussi ; pas encore prêt, le propriétaire est prévenu mais jamais bloqué.
+_À éviter_ : provisioning, configuration du serveur
 
 **Projet à sécuriser** :
 Un projet privé installé sur le serveur de dev qui n'a pas encore ses runners des clés. Ses tâches à clés tournent sur les machines GitHub jusqu'à ce que le propriétaire relance la commande d'installation sur le serveur.
