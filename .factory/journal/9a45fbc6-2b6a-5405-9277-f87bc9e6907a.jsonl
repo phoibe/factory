@@ -21,3 +21,5 @@
 {"t":"2026-12-28T10:00:12.461Z","kind":"skill","name":"receiving-code-review","id":"toolu_01B8v9WDTBo3BVrGZ8s5s6Be"}
 {"t":"2026-12-28T10:00:27.182Z","kind":"test","cmd":"cd /home/user/factory; export CHROMIUM_PATH=…\nS=…\nrm -rf … ls test/*.test.mjs > /tmp/l; ls e2e/*.e2e.mjs > /tmp/le\n(npm run lint >/tmp/t2 2>&1; echo l $?; npm run typecheck >/tmp/t1 2>&1; echo t $?; n","ok":true,"id":"toolu_0155xEEKYk4DzWyudk1vpzHV"}
 {"t":"2026-12-28T10:01:17.364Z","kind":"merge-guard","id":"toolu_01BnUojbJJ3oxb8DAJEwkqgx","checks":["lines"],"files":["engine-ceiling.json"],"lost":"469297c0c53c"}
+{"t":"2026-12-28T10:15:02.122Z","kind":"test","cmd":"cd /home/user/factory; grep -nE … /tmp/n | head; L=… -nE … /tmp/n | head -1 | cut -d: -f1); sed -n … /tmp/n | cut -c1-300\n… /tmp/before && git checkout -q … && npm ci >/dev/null 2>&1)\nnpm test -- test","ok":true,"id":"toolu_017h17ULQFrRzdYjReZUr3nZ"}
+{"t":"2026-12-28T10:18:11.600Z","kind":"test","cmd":"cd /home/user/factory; for i in 0 1; do (npm test -- $(awk \"NR%2==$i\" /tmp/l) >/tmp/n$i 2>&1; echo n$i $?) & done; wait; grep -HE … /tmp/n0 /tmp/n1; git status --short","ok":true,"id":"toolu_01PspiBwK38F72T7ve4Jhnmc"}
