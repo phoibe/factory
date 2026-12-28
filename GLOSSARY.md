@@ -395,12 +395,12 @@ L'une des trois choses que la factory fait d'elle-même pour une carte coincée 
 _À éviter_ : relance automatique, nouvel essai, guérison
 
 **Réveil régulier** :
-Le signal que le serveur de discussion envoie à la factory toutes les 5 minutes pour faire passer le gardien sur tous les projets : leur seul réveil en dehors de leurs événements GitHub (les projets n'ont plus de réveil planifié par GitHub, qui sautait souvent).
+Le signal que la factory se donne à elle-même toutes les 5 minutes pour faire passer le gardien sur tous les projets : leur seul réveil en dehors de leurs événements GitHub. Chaque réveil prépare le suivant ; il ne dépend plus du serveur de discussion ni d'une clé à part.
 _À éviter_ : cron, battement, ping
 
-**Clé de réveil** :
-La clé confiée au serveur de discussion pour le réveil régulier : elle ne sert qu'à réveiller la factory et ne permet ni de lire ni de modifier un projet.
-_À éviter_ : jeton de réveil, token du gardien
+**Réveil arrêté** :
+L'état du réveil régulier quand il n'a pas tourné depuis plus de 30 minutes. Le tableau de bord le dit dès l'accueil, et la factory prévient le propriétaire une seule fois par arrêt.
+_À éviter_ : réveil absent, panne du gardien, clé de réveil expirée
 
 ## Tableau de bord
 
