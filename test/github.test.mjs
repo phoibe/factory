@@ -632,3 +632,17 @@ test('a comparison is read on all its pages, files from the first one', async ()
   const missing = github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl: async () => answer(404) });
   assert.equal(await missing.compareAll('m1', 'm2'), null);
 });
+
+// Issue #968: the factory's tags are annotated (a tag object between the tag and its commit), one set by hand may not be.
+test('tagCommit gives the commit a tag is on, null only when there is no such tag', async () => {
+  const answer = (status, data) => new Response(JSON.stringify(data), { status });
+  const read = (routes) => github({ token: 't', repo: 'o/r', sleep: async () => {}, fetchImpl: async (url) => {
+    const key = Object.keys(routes).find((k) => String(url).endsWith(k));
+    return key ? answer(...routes[key]) : answer(404, { message: 'Not Found' });
+  } }).tagCommit('v1.2.0');
+  assert.equal(await read({ '/git/ref/tags/v1.2.0': [200, { object: { type: 'commit', sha: 'c1' } }] }), 'c1');
+  assert.equal(await read({ '/git/ref/tags/v1.2.0': [200, { object: { type: 'tag', sha: 't1' } }], '/git/tags/t1': [200, { object: { type: 'commit', sha: 'c2' } }] }), 'c2');
+  assert.equal(await read({}), null);
+  await assert.rejects(read({ '/git/ref/tags/v1.2.0': [403, { message: 'no' }] }));
+  await assert.rejects(read({ '/git/ref/tags/v1.2.0': [200, { object: { type: 'tag', sha: 't1' } }], '/git/tags/t1': [403, {}] }));
+});

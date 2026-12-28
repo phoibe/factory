@@ -1,11 +1,10 @@
-import { changeTitles, fromBase64, phoneLink, productionRequest, releaseButton, siteLink, stableRequest, stableView, versioned } from './lib.mjs';
+import { changeTitles, fromBase64, fromOwnerOrFactory, phoneLink, productionRequest, releaseButton, releaseFacts, siteLink, stableRequest, stableView, versioned } from './lib.mjs';
 import { gapView, deploymentState, isLiveEnv, tagged } from './production.mjs';
 import { effectiveProduction } from './config-core.mjs';
-import { nextVersion } from './suite-line.mjs';
 import { errorText } from './errors.mjs';
 import { parisMidnight, runsToday, runsText } from './runs.mjs';
 import { parseStack, inlineParts, stackDate, frenchSpaces, deliveryOf, STACK_FILE } from './stack.mjs';
-import { CHANGELOG_PATHS, readChangelog, versionProblem, entriesDir, isEntryFile } from './changelog.mjs';
+import { CHANGELOG_PATHS, readChangelog, releaseCheck, canResume, nextVersion, tagCommitOf, versionOf, entriesDir, isEntryFile } from './changelog.mjs';
 import { FACTORY_REPO, $, app, el, loadScript, toast, onReset, onView, shown, selectTab, boardFirst, provide, call } from './common.mjs';
 import { api, cachedGet, mapLimit } from './github.mjs';
 
@@ -222,7 +221,8 @@ const AWAITING = 'factory:awaiting-production';
 const SENT_MS = 5 * 60_000;
 // `changelog`: the project's versioned CHANGELOG as main holds it ({ text, last, files: its entry files' count }), or null.
 // The dialog always asks for a version number (issue #790): the relay tags it, and cuts the CHANGELOG when there is one.
-const release = { repo: null, pending: [], sent: new Map(), changelog: null };
+// `resume` (issue #968): the last version when it was prepared but never went online, and can still leave as it is.
+const release = { repo: null, pending: [], sent: new Map(), changelog: null, resume: null };
 const wasSent = (key) => Date.now() - (release.sent.get(key) || 0) < SENT_MS;
 // Issue #671: a waiting change is named by the request it delivers (read from the board when it knows it), never by
 // its commit-style title; named when shown or sent, so that a board loaded later still gives the request's title.
@@ -235,11 +235,35 @@ export async function refreshRelease() {
   if (effectiveProduction(project.config, project.delivery) !== 'approval') { release.pending = []; return drawRelease(); }
   const res = await cachedGet(`/repos/${repo}/issues?state=closed&labels=${encodeURIComponent(AWAITING)}&per_page=100`); // one page: this list only names the changes; the relay releases every waiting one (listAwaiting reads all pages)
   if (app.current.repo.full_name !== repo) return;
+  if (release.repo !== repo) release.resume = null;
   release.repo = repo;
   release.pending = awaitingOf(repo, res.data);
-  release.changelog = release.pending.length ? await versionedChangelog(repo, project.repo.default_branch || 'main') : null;
+  const ref = project.repo.default_branch || 'main';
+  release.changelog = release.pending.length ? await versionedChangelog(repo, ref) : null;
   if (app.current.repo.full_name !== repo) return;
   drawRelease();
+  const last = release.changelog?.last || null;
+  const f = release.pending.length ? await readFacts(repo, ref, last, last).catch(() => null) : null;
+  if (app.current?.repo.full_name !== repo) return;
+  release.resume = f && (f.tag || last) && canResume(f, f.head) ? f.version : null;
+  drawVersionHint();
+}
+// Issue #968: what GitHub says today of `version` (none given: the latest one asked for) and of the CHANGELOG's `last`
+// one, for releaseCheck. Throws when a read fails: a failure is never taken for « no such tag ».
+async function readFacts(repo, ref, version, last) {
+  const get = (path) => cachedGet(`/repos/${repo}${path}`).then((r) => r.data, (e) => { if (e.status === 404) return null; throw e; });
+  const cards = [];
+  for (let page = 1; ; page++) {
+    const list = await get(`/issues?state=all&labels=${encodeURIComponent('factory:production')}&per_page=100&page=${page}`);
+    if (!list?.length) break;
+    cards.push(...list.filter((c) => !c.pull_request && fromOwnerOrFactory(c)));
+  }
+  const head = (await get(`/git/ref/heads/${encodeURIComponent(ref)}`))?.object?.sha;
+  if (!head) throw new Error('default branch unreadable');
+  const wanted = version || cards.map((c) => versionOf(c.body)).find(Boolean);
+  if (!wanted) return null;
+  const comments = (n) => get(`/issues/${n}/comments?per_page=100`); // one page: a release card has a few comments: the request and the relay's notes
+  return { version: wanted, ...await releaseFacts({ version: wanted, last, head, cards, comments, tagCommit: (tag) => tagCommitOf(get, tag) }) };
 }
 async function versionedChangelog(repo, ref) {
   for (const path of CHANGELOG_PATHS) {
@@ -253,7 +277,8 @@ async function versionedChangelog(repo, ref) {
 // Issue #701: the changelog entry files waiting beside the CHANGELOG on main, counted by name (none read), so that
 // an empty « Non publié » with an entry file is accepted here as the relay will.
 async function entryFileCount(repo, path, ref) {
-  const res = await cachedGet(`/repos/${repo}/contents/${entriesDir(path)}?ref=${encodeURIComponent(ref)}`).catch(() => null);
+  const res = await cachedGet(`/repos/${repo}/contents/${entriesDir(path)}?ref=${encodeURIComponent(ref)}`).catch((e) => (e.status === 404 ? null : { failed: true }));
+  if (res?.failed) return 1; // unknown: the relay counts them itself
   return Array.isArray(res?.data) ? res.data.filter((f) => f?.type === 'file' && isEntryFile(f.name)).length : 0;
 }
 export function drawRelease() {
@@ -283,39 +308,53 @@ $('release').addEventListener('click', () => {
   $('release-title').textContent = n === 1 ? 'Mettre en production cette modification\u00a0?' : `Mettre en production ces ${n} modifications\u00a0?`;
   $('release-error').hidden = true;
   $('release-list').replaceChildren(...named(release.pending).map((p) => el('li', {}, p.title)));
-  const log = release.repo === app.current.repo.full_name ? release.changelog : null;
   $('release-version-input').value = '';
-  // The next number offered as an example (issue #790): never filled in: the owner always types it.
-  $('release-version-input').placeholder = `ex. ${nextVersion(log?.last)}`;
-  $('release-version-hint').textContent = log?.last ? `Dernière version : ${log.last}` : '';
-  $('release-version-hint').hidden = !log?.last;
+  drawVersionHint();
   $('release-dialog').showModal();
 });
+// The number to give, offered as an example (issue #790), never filled in: the owner always types it. A prepared version
+// that can still leave comes first (issue #968).
+function drawVersionHint() {
+  const here = release.repo === app.current?.repo.full_name;
+  const last = (here && (release.resume || release.changelog?.last)) || null;
+  const resume = here && release.resume;
+  $('release-version-input').placeholder = `ex. ${resume || nextVersion(last)}`;
+  $('release-version-hint').textContent = last ? frenchSpaces(`Dernière version : ${last}${resume ? ', préparée mais jamais mise en ligne. Reprenez ce numéro.' : ''}`) : '';
+  $('release-version-hint').hidden = !last;
+}
 $('release-cancel').addEventListener('click', () => $('release-dialog').close());
 $('release-confirm').addEventListener('click', async () => {
   const btn = $('release-confirm');
   if (btn.disabled) return;
-  // The number is always given, never deduced (issue #790); checked here as the relay will.
-  const log = release.repo === app.current.repo.full_name ? release.changelog : null;
+  const { full_name: repo, default_branch: ref } = app.current.repo;
+  const log = release.repo === repo ? release.changelog : null;
+  const pending = release.pending.slice();
   // A phone keyboard may only offer the comma: « 0,18,0 » reads as « 0.18.0 ».
-  const version = $('release-version-input').value.trim().replace(/,/g, '.');
-  const problem = !version ? 'Indiquez le numéro de version.'
-    : log ? versionProblem(log.text, version, log.files)
-      : /^\d+\.\d+\.\d+$/.test(version) ? null : 'le numéro de version s\'écrit comme 1.4.0.';
-  if (problem) {
-    $('release-error').textContent = problem.charAt(0).toUpperCase() + problem.slice(1);
+  const typed = $('release-version-input').value;
+  const version = typed.trim().replace(/,/g, '.');
+  const refused = (problem) => {
+    if (!problem) return false;
+    $('release-error').textContent = frenchSpaces(problem.charAt(0).toUpperCase() + problem.slice(1));
     $('release-error').hidden = false;
     $('release-version-input').setAttribute('aria-invalid', 'true');
     $('release-version-input').focus();
-    return;
-  }
+    return true;
+  };
+  // The number is always given, never deduced (issue #790). What needs no read is refused at once.
+  if (refused(!version ? 'Indiquez le numéro de version.' : releaseCheck(log?.text, version, 1).problem)) return;
   $('release-version-input').removeAttribute('aria-invalid');
   btn.disabled = true;
   $('release-cancel').disabled = true;
-  btn.textContent = 'Envoi…';
+  btn.textContent = 'Vérification…';
   $('release-error').hidden = true;
   try {
-    await sendRelease(app.current.repo.full_name, release.pending.slice(), version);
+    // Issue #968: then checked on the project as it is now, as the relay will; it decides alone when GitHub does not answer.
+    const facts = await readFacts(repo, ref || 'main', version, log?.last || null).catch(() => null);
+    // Closed meanwhile (even opened again, its field empty): nothing is sent.
+    if (app.current?.repo.full_name !== repo || !$('release-dialog').open || $('release-version-input').value !== typed) return;
+    if (facts && refused(releaseCheck(log?.text, version, log?.files, facts).problem)) return;
+    btn.textContent = 'Envoi…';
+    await sendRelease(repo, pending, version);
     $('release-dialog').close();
     toast('Mise en production lancée : suivez-la dans l\'onglet Suivi.');
   } catch (e) {
@@ -564,7 +603,7 @@ document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; co
 onReset(() => {
   for (const m of [gap.at, gap.busy, gap.again, gap.views]) m.clear();
   clearTimeout(runsTimer); runsTimer = null;
-  Object.assign(release, { repo: null, pending: [], changelog: null }); release.sent.clear();
+  Object.assign(release, { repo: null, pending: [], changelog: null, resume: null }); release.sent.clear();
   stableChanges = []; stackCache.clear();
 });
 onView((e) => { if (e.what === 'screen') placeMenu(); });

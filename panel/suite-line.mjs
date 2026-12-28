@@ -11,9 +11,3 @@ export function suiteLine(state, { head = null, now = Date.now() } = {}) {
   const run = state.state === 'fail' && /^\d+$/.test(String(state.runId || '')) ? String(state.runId) : null;
   return { tone: state.state === 'pass' ? 'ok' : 'bad', text: `Suite complète : ${state.state === 'pass' ? 'verte' : 'rouge'}${which}${when}`, run };
 }
-
-// The number offered in the release dialog: the last version with its middle figure raised, or 1.0.0.
-export function nextVersion(last) {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(last || ''));
-  return m ? `${m[1]}.${Number(m[2]) + 1}.0` : '1.0.0';
-}

@@ -1,4 +1,4 @@
-import { versionLine } from './changelog.mjs';
+import { versionLine, versionOf, versionState } from './changelog.mjs';
 
 // Pure helpers for the panel (tested in test/panel-lib.test.mjs).
 export const COLUMNS = [
@@ -105,6 +105,17 @@ export function releaseOutcome(comments) {
   }
   if ((comments || []).some((c) => fromOwnerOrFactory(c) && /En production ✅/.test(c.body || ''))) return { state: 'live', legacy: true };
   return null;
+}
+
+// Issue #968: what releaseCheck (changelog.mjs) needs to know of `version` and of the CHANGELOG's `last` one. `cards`:
+// the trusted « Mise en production » requests; `comments(n)` and `tagCommit(tag)` read GitHub and throw when it fails.
+export async function releaseFacts({ version, last, head, cards, comments, tagCommit }) {
+  const of = async (v) => {
+    const asked = cards.filter((c) => versionOf(c.body) === v);
+    return { tag: await tagCommit(`v${v}`), state: versionState(await Promise.all(asked.map(async (c) => releaseOutcome(await comments(c.number))))) };
+  };
+  const own = await of(version);
+  return { head, ...own, last: !last ? null : last === version ? own : await of(last) };
 }
 
 // The items to display (the newest `limit`) and how many older ones stay hidden.
