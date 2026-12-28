@@ -24,8 +24,8 @@ sont de trois familles :
 Les familles ne se mélangent jamais : chacune a ses runners, sous son propre compte du serveur. Le **compte du
 code** fait tourner le code des projets ; le **compte des clés** fait les tâches qui utilisent vos clés, et le compte
 du code ne peut pas entrer chez lui. Ainsi, un code de projet qui se comporterait mal ne peut jamais lire vos clés.
-Le **compte de mise en ligne** d'un projet ne sert qu'à la commande « Déployer » de ce projet, et c'est là que vous
-rangez ses clés de mise en ligne : ni le compte du code, ni le compte des clés, ni la mise en ligne d'un autre projet
+Le **compte de mise en ligne** d'un projet ne sert qu'à la commande « Déployer » de ce projet, et c'est là que la
+commande d'installation prépare ses clés de mise en ligne : ni le compte du code, ni le compte des clés, ni la mise en ligne d'un autre projet
 ne peuvent y entrer.
 
 Chaque projet privé a donc **2 runners** sur le serveur : 1 pour le code et 1 pour les clés, plus 1 runner de mise en
@@ -143,9 +143,34 @@ jusqu'à la prochaine fois ; un projet qui ne passe pas est nommé à la fin, le
 5. Elle vérifie elle-même que le compte du code ne peut pas entrer chez le compte des clés, ni aucun autre compte
    chez le compte de mise en ligne, et l'écrit : « Séparation vérifiée ». Si ce n'est pas le cas, elle s'arrête et
    dit pourquoi.
-6. Elle affiche « C'est prêt » avec le lien pour vérifier. Pour un projet qui a une commande « Déployer », elle donne
-   ensuite le dossier exact où ranger ses clés de mise en ligne, et vous rappelle d'effacer celles laissées sous le
-   compte du code (la factory ne peut ni les trouver ni les déplacer pour vous).
+6. Elle affiche « C'est prêt » avec le lien pour vérifier. Pour un projet qui a une commande « Déployer », elle prépare
+   d'abord sa mise en ligne (partie suivante) et ne dit « C'est prêt » qu'après un essai du déploiement réussi.
+
+### Préparer la mise en ligne d'un projet
+
+Pour un projet privé qui a une commande « Déployer », l'installation continue seule :
+
+1. **Clé GitHub** : une clé en lecture seule, réservée à ce projet, est créée dans son compte de mise en ligne. Seule sa
+   partie publique part chez GitHub. L'empreinte de GitHub est comparée à celle que GitHub publie ; une différence
+   arrête tout.
+2. **Serveur de production** : le projet le décrit dans ses réglages (adresse et compte qui reçoit la mise en ligne).
+   Votre ordinateur vous montre le serveur, son empreinte, le compte visé et la ligne ajoutée, puis attend votre
+   « oui ». Votre propre accès ne sert que cette fois. Un compte administrateur est toujours refusé. Si le compte
+   n'existe pas encore, vous recevez les commandes d'administrateur à lancer vous-même.
+3. **Préparation du projet** (dépôt de production, garde-fou, adresse publiée), s'il en a une : elle passe par cet accès
+   réservé. Si elle a besoin de vous, elle dit quoi faire, puis réessaie.
+4. **Essai du déploiement** : rien n'est publié. Réussi : « C'est prêt ». Raté, absent, ou étape sautée : « Pas encore
+   prêt », avec la liste de ce qui manque. Le bouton « Mise en production » reste utilisable.
+5. **Anciennes clés**, si le projet en signale sous le compte du code : la commande propose de les supprimer et de
+   retirer leur accès. Rien n'est effacé sans votre « oui ».
+
+Tout part de votre ordinateur, avec l'outil d'ajout d'un projet. Pour un projet déjà installé, ou pour reprendre une
+préparation interrompue, dans le Terminal de votre ordinateur (remplacez `mon-appli`) :
+
+    bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/factory.sh) mise-en-ligne mon-appli
+
+La commande que donne le tableau de bord, lancée sur le serveur de dev, fait la même chose, sauf l'étape 2 : elle vous
+donne alors cette ligne à lancer sur votre ordinateur.
 
 ### Vérifier que ça marche
 
@@ -489,6 +514,13 @@ même commande.
   (projet public ou réglé sur GitHub), la mise en ligne tourne sur les machines GitHub. Pour un projet qui a une
   commande « Déployer », la vérification écrit aussi `deploy` (`online`, `offline` ou `missing`) dans `status.json` ;
   absent, l'état est inconnu.
+- La préparation de la mise en ligne (`prepare_deploy` de `scripts/dev-server.sh`) lit `commands.deployCheck` et le
+  réglage facultatif `deployServer` du projet : `address` (`compte@serveur` ou `compte@serveur:port`), `prepare`
+  (lancée une fois par adresse et par commande) et `oldKeys` (chemins dans le dossier du compte du code). Tout est écrit
+  par le compte de mise en ligne lui-même, dans son dossier `.ssh` (`factory-github`, `factory-production`,
+  `factory-config`). `prepare` et l'essai tournent sur la branche principale du projet, avec le numéro de sa dernière
+  version (`0.0.0` avant la première), sans rien de l'environnement du propriétaire. Code de sortie 3 : runners
+  installés, mise en ligne pas encore prête. L'accès ajouté en production interdit les redirections de ports.
 - Un projet qui a des runners du code mais aucun runner des clés porte `toSecure: true` dans `status.json` : c'est
   ce qui fait afficher l'avertissement « À sécuriser » dans le panneau.
 - La règle (une tâche à clés ne tourne jamais sur un runner du code, une tâche du code ne porte jamais de clé) est

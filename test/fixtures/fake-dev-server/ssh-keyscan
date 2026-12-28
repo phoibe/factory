@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stand-in for ssh-keyscan: what github.com answers. FAKE_KEYSCAN=other: not a key GitHub publishes; none: no answer.
+echo "ssh-keyscan $*" >> "$FAKE/log"
+case "${FAKE_KEYSCAN:-}" in
+  none) exit 1 ;;
+  other) echo "github.com ssh-ed25519 AAAAsomeoneelse" ;;
+  *) echo "github.com ssh-ed25519 AAAAgithub" ;;
+esac

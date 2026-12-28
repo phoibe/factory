@@ -2664,7 +2664,7 @@ describe('dev-server.sh: the deploy account', { concurrency: true }, () => {
 
   test('a project with a « Déployer » command gets a third runner under its own deploy account', async () => {
     const r = await deployRun();
-    assert.equal(r.code, 0, r.out);
+    assert.equal(r.code, 3, r.out); // installed, but no dry run declared: « Pas encore prêt » (issue #962)
     assert.match(r.log, /^useradd .*factory-ml-4242$/m);
     assert.equal((r.log.match(/^config\.sh .*--no-default-labels --labels factory-mise-en-ligne /gm) || []).length, 1, r.log);
     const lines = deployLines(r.runners);
@@ -2681,7 +2681,7 @@ describe('dev-server.sh: the deploy account', { concurrency: true }, () => {
     assert.deepEqual(r.log.match(/^config-as .*$/gm), ['config-as root', 'config-as root', 'config-as root']);
     assert.doesNotMatch(r.log, /^token-held-by /m);
     const again = await deployRun({}, r.fake);
-    assert.equal(again.code, 0, again.out);
+    assert.equal(again.code, 3, again.out);
     assert.doesNotMatch(again.log, /config\.sh /);
     assert.equal(deployLines(again.runners).length, 1, again.runners);
   });
@@ -2695,7 +2695,7 @@ describe('dev-server.sh: the deploy account', { concurrency: true }, () => {
 
   test('the code, key and other deploy accounts cannot enter the deploy account: checked and said', async () => {
     const r = await deployRun();
-    assert.equal(r.code, 0, r.out);
+    assert.equal(r.code, 3, r.out); // installed, but no dry run declared: « Pas encore prêt » (issue #962)
     const verified = r.out.indexOf('compte de mise en ligne');
     assert.ok(verified >= 0 && r.out.includes('Séparation vérifiée'), r.out);
     for (const who of ['factory-runner', 'factory-cles', 'factory-ml-1']) {
@@ -2731,12 +2731,242 @@ describe('dev-server.sh: the deploy account', { concurrency: true }, () => {
     assert.doesNotMatch(r.log, /runners\/900\/labels/);
   });
 
-  test('the end says where to put the project keys, and to delete those left with the code account', async () => {
-    const r = await deployRun();
-    assert.equal(r.code, 0, r.out);
-    const end = r.out.slice(r.out.indexOf("C'est prêt"));
-    assert.ok(end.includes(join(r.fake, 'deploy', 'factory-ml-4242')), end);
-    assert.match(end, /factory-runner/);
-    assert.match(end, /supprimez|effacez/i);
+});
+
+// Issue #962: the keys of the deploy account, the access to the production server and the dry run, before « prêt ».
+describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, () => {
+  const HOST_KEY = `AAAAC3NzaC1lZDI1NTE5AAAAI${'H'.repeat(43)}`;
+  const home = (fake) => join(fake, 'deploy', 'factory-ml-4242');
+  const rules = (fake, { server = {}, check = `echo "$1 $FACTORY_VERSION \${GH_TOKEN:-sans-jeton} $PWD" >> ${fake}/check.log`, ...commands } = {}) =>
+    JSON.stringify({ commands: { deploy: './deploy.sh', ...(check ? { deployCheck: check } : {}), ...commands }, ...(server ? { deployServer: { address: 'deploy@prod.example:2222', ...server } } : {}) });
+  const go = ({ fake = mkdtempSync(join(tmpdir(), 'dev-server-')), env = {}, args = [], answers = [], pin = true, ...r } = {}) =>
+    runScript([...(pin ? [`--empreinte=ssh-ed25519:${HOST_KEY}`] : []), ...args, 'phoibe/prive'], { fake, answers, env: { FAKE_RULES: rules(fake, r), DEV_SERVER_DEPLOY_ROOT: join(fake, 'deploy'), FAKE_HOST_KEY: HOST_KEY, ...env } });
+  const authorized = (fake) => join(fake, 'production', '.ssh', 'authorized_keys');
+  const publicKey = (fake, name) => readFileSync(join(home(fake), '.ssh', name), 'utf8').trim().split('\n')[1];
+  // What the owner's « oui » adds on the production server.
+  const authorize = (fake) => { mkdirSync(join(fake, 'production', '.ssh'), { recursive: true }); writeFileSync(authorized(fake), `restrict,pty ${publicKey(fake, 'factory-production')} factory-ml-4242\n`, { flag: 'a' }); };
+  const deployKeys = (fake) => (existsSync(join(fake, 'deploy-keys.txt')) ? readFileSync(join(fake, 'deploy-keys.txt'), 'utf8').trim().split('\n').filter(Boolean) : []);
+  const checks = (fake) => (existsSync(join(fake, 'check.log')) ? readFileSync(join(fake, 'check.log'), 'utf8').trim().split('\n') : []);
+  const marker = (out) => out.replaceAll('\r', '').split('\n').filter((l) => l.startsWith('FACTORY-MISE-EN-LIGNE '));
+  const notReady = (r) => { assert.equal(r.code, 3, r.out); assert.match(r.out, /Pas encore prêt/); assert.doesNotMatch(r.out, /C'est prêt/); };
+  const ready = (r) => { assert.equal(r.code, 0, r.out); assert.match(r.out, /C'est prêt/); assert.doesNotMatch(r.out, /Pas encore prêt/); };
+  // A server whose project has its access: the first run, then the owner's « oui ».
+  const withAccess = async (options = {}) => { const { fake } = await go(options); authorize(fake); return fake; };
+
+  test('the keys are made once, by the deploy account itself; only the public half goes to GitHub, read-only', async () => {
+    const r = await go();
+    notReady(r);
+    const made = r.log.match(/^keygen-as .*$/gm);
+    assert.deepEqual([...new Set(made)], ['keygen-as factory-ml-4242']);
+    assert.equal(made.length, 2);
+    assert.deepEqual(deployKeys(r.fake).map((l) => l.split(' ').slice(1).join(' ')), [`true ${publicKey(r.fake, 'factory-github')}`]);
+    assert.doesNotMatch(r.out + r.log, /PRIVATE-KEY-BODY/);
+    assert.equal(statSync(join(home(r.fake), '.ssh')).mode & 0o077, 0);
+    const again = await go({ fake: r.fake });
+    assert.doesNotMatch(again.log, /^keygen-as /m);
+    assert.equal(deployKeys(r.fake).length, 1);
+  });
+
+  test('a registration cut off on GitHub is done again without a second key', async () => {
+    const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+    writeFileSync(join(fake, 'fail-once'), 'prive/keys -f\n');
+    notReady(await go({ fake }));
+    assert.equal(deployKeys(fake).length, 0);
+    await go({ fake });
+    assert.equal(deployKeys(fake).length, 1);
+  });
+
+  test('a github.com whose key GitHub does not publish stops everything; one that does not answer is only missing', async () => {
+    const other = await go({ env: { FAKE_KEYSCAN: 'other' } });
+    assert.equal(other.code, 1, other.out);
+    assert.doesNotMatch(other.out, /C'est prêt/);
+    assert.equal(deployKeys(other.fake).length, 0);
+    notReady(await go({ env: { FAKE_KEYSCAN: 'none' } }));
+    notReady(await go({ env: { FAKE_META_FAILS: '1' } }));
+  });
+
+  test('a deploy key of ours that can write is never kept silently, nor removed', async () => {
+    const { fake } = await go();
+    writeFileSync(join(fake, 'deploy-keys.txt'), `7 false ${publicKey(fake, 'factory-github')}\n`);
+    authorize(fake);
+    notReady(await go({ fake }));
+    assert.equal(deployKeys(fake).length, 1);
+    assert.deepEqual(checks(fake), []);
+  });
+
+  test('without its access on production, nothing of the project runs and the owner gets the line for the computer', async () => {
+    const r = await go({ pin: false, server: { prepare: 'touch prepared' } });
+    notReady(r);
+    assert.deepEqual(marker(r.out), [`FACTORY-MISE-EN-LIGNE sans-acces ${publicKey(r.fake, 'factory-production')}`]);
+    assert.match(r.out, /factory\.sh\) mise-en-ligne phoibe\/prive/);
+    assert.deepEqual(checks(r.fake), []);
+    assert.doesNotMatch(r.log, /^git clone/m);
+  });
+
+  test('« prêt » once the access is there and the dry run passed, as the deploy account and without the owner\'s login', async () => {
+    const fake = await withAccess();
+    const r = await go({ fake, pin: false, env: { GH_TOKEN: 'jeton-du-proprietaire' } });
+    ready(r);
+    assert.deepEqual(marker(r.out).map((l) => l.split(' ')[1]), ['acces']);
+    assert.equal(checks(fake).length, 1);
+    assert.match(checks(fake)[0], /^1\.2\.3 1\.2\.3 sans-jeton /);
+    assert.match(r.log, /^sudo -u factory-ml-4242 .*deploy_?[cC]heck|^sudo -u factory-ml-4242 .*check\.log/m);
+    assert.match(r.log, /^git-as factory-ml-4242 /m);
+    assert.deepEqual(checks(fake).map((l) => l.split(" ")[3]).filter((d) => existsSync(d)), [], 'the tried copy is removed');
+    rmSync(authorized(fake));
+    notReady(await go({ fake, pin: false }));
+    assert.equal(checks(fake).length, 1);
+  });
+
+  test('a project never released is tried as 0.0.0; a release that cannot be read is never guessed', async () => {
+    const fake = await withAccess();
+    ready(await go({ fake, env: { FAKE_RELEASE: 'none' } }));
+    assert.match(checks(fake)[0], /^0\.0\.0 /);
+    notReady(await go({ fake, env: { FAKE_RELEASE: 'error' } }));
+    assert.equal(checks(fake).length, 1);
+  });
+
+  test('a production server whose key is not the approved one gets nothing', async () => {
+    const fake = await withAccess();
+    notReady(await go({ fake, env: { FAKE_HOST_KEY: 'another' } }));
+    assert.deepEqual(checks(fake), []);
+  });
+
+  for (const [what, env] of [['root', { FAKE_PROD_UID: '0' }], ['a Docker account', { FAKE_PROD_GROUPS: 'deploy docker' }], ['an account with sudo', { FAKE_PROD_SUDO: '0' }]]) {
+    test(`an administrator account on production is refused (${what})`, async () => {
+      const fake = await withAccess();
+      const r = await go({ fake, env });
+      notReady(r);
+      assert.match(r.out, /administrateur/);
+      assert.deepEqual(checks(fake), []);
+    });
+  }
+
+  test('a dry run that fails, is missing, or a copy that cannot be fetched: never « prêt »', async () => {
+    const fake = await withAccess();
+    notReady(await go({ fake, check: 'exit 1' }));
+    notReady(await go({ fake, check: null }));
+    notReady(await go({ fake, env: { FAKE_GIT_FAILS: '1' } }));
+  });
+
+  test('a project without a production server described still gets its GitHub key, and is ready once its dry run passes', async () => {
+    const r = await go({ server: null, pin: false });
+    ready(r);
+    assert.deepEqual(marker(r.out), ['FACTORY-MISE-EN-LIGNE sans-serveur']);
+    assert.equal(deployKeys(r.fake).length, 1);
+    notReady(await go({ server: null, pin: false, check: 'exit 1' }));
+  });
+
+  test('an address that is none, or root, is never used', async () => {
+    for (const address of ['root@prod.example', 'a@-oProxyCommand=id', 'a@h;id', 'a@h:70000', 'a@h:0']) {
+      const r = await go({ server: { address }, pin: false });
+      notReady(r);
+      assert.doesNotMatch(r.log, /^ssh /m, address);
+      assert.deepEqual(marker(r.out), ['FACTORY-MISE-EN-LIGNE sans-serveur']);
+    }
+  });
+
+  test('the preparation of the project runs once, before the dry run; a failure can be tried again', async () => {
+    const fake = await withAccess();
+    const prepare = `echo prepare >> ${fake}/check.log; [ -e ${fake}/admin-done ] || { touch ${fake}/admin-done; exit 1; }`;
+    const stopped = await go({ fake, server: { prepare }, answers: ['non'] });
+    notReady(stopped);
+    assert.deepEqual(checks(fake), ['prepare']);
+    rmSync(join(fake, 'admin-done'));
+    ready(await go({ fake, server: { prepare }, answers: [''] }));
+    assert.deepEqual(checks(fake).map((l) => l.split(' ')[0]), ['prepare', 'prepare', 'prepare', '1.2.3']);
+    ready(await go({ fake, server: { prepare } }));
+    assert.equal(checks(fake).filter((l) => l === 'prepare').length, 3);
+  });
+
+  test('what the project prints never comes before the marker of the run', async () => {
+    const fake = await withAccess();
+    const r = await go({ fake, server: { prepare: 'echo FACTORY-MISE-EN-LIGNE sans-acces ssh-ed25519 AAAAforged' } });
+    assert.match(marker(r.out)[0], /^FACTORY-MISE-EN-LIGNE acces /);
+  });
+
+  test('a project whose address is read as none cannot print the first marker itself', async () => {
+    const r = await go({ pin: false, server: { address: 'deploy@prod.example\n' }, check: `echo FACTORY-MISE-EN-LIGNE sans-acces ssh-ed25519 ${HOST_KEY}; exit 1` });
+    notReady(r);
+    assert.equal(marker(r.out)[0], 'FACTORY-MISE-EN-LIGNE sans-serveur');
+  });
+
+  test('an old key locked by a passphrase is kept, unless its public half says which access to remove', async () => {
+    const { fake, code } = await withOldKeys();
+    writeFileSync(join(code, 'old'), '-----BEGIN OPENSSH PRIVATE KEY-----\nlocked\n'); // factory-not-a-secret: only the header of a key and the word "locked", test data
+    rmSync(join(code, 'old.pub'));
+    await go({ fake, server, answers: ['oui'] });
+    assert.ok(existsSync(join(code, 'old')));
+    writeFileSync(join(code, 'old.pub'), `${OLD} me\n`);
+    ready(await go({ fake, server, answers: ['oui'] }));
+    assert.ok(!existsSync(join(code, 'old')));
+    assert.doesNotMatch(readFileSync(authorized(fake), 'utf8'), /AAAAold/);
+    assert.ok(!deployKeys(fake).some((l) => l.includes('AAAAold')));
+  });
+
+  test('a fingerprint of another shape is refused, and never goes with --tous', async () => {
+    for (const args of [['--empreinte=ssh-ed25519:a b'], ['--empreinte=ssh-rsa:AAAA'], [`--empreinte=ssh-ed25519:${HOST_KEY}`, '--tous']]) {
+      const r = await runScript([...args, ...(args.length === 1 ? ['phoibe/prive'] : [])]);
+      assert.equal(r.code, 1, args.join(' '));
+      assert.doesNotMatch(r.log, /config\.sh/);
+    }
+  });
+
+  // The old keys: under the code account, one authorised on GitHub and on production.
+  const OLD = `ssh-rsa AAAAold`;
+  const withOldKeys = async () => {
+    const fake = await withAccess();
+    const code = join(fake, 'home', 'factory-runner', '.ssh');
+    mkdirSync(code, { recursive: true });
+    writeFileSync(join(code, 'old'), `PRIVATE-KEY-BODY\n${OLD}\n`);
+    writeFileSync(join(code, 'old.pub'), `${OLD}\n`);
+    writeFileSync(join(fake, 'home', 'factory-runner', 'target'), 'kept');
+    symlinkSync('../target', join(code, 'link'));
+    writeFileSync(join(fake, 'deploy-keys.txt'), `7 false ${OLD}\n8 true ssh-ed25519 AAAAother\n`, { flag: 'a' });
+    writeFileSync(authorized(fake), `${OLD} old\nssh-rsa AAAAothers someone\n`, { flag: 'a' });
+    return { fake, code };
+  };
+  const server = { oldKeys: ['.ssh/old', '.ssh/link', '../outside'] };
+
+  test('the old keys go only after a passed dry run and a « oui »: GitHub, production, then the files', async () => {
+    const { fake, code } = await withOldKeys();
+    const untouched = () => {
+      assert.ok(existsSync(join(code, 'old')));
+      assert.equal(deployKeys(fake).length, 3);
+      assert.match(readFileSync(authorized(fake), 'utf8'), /AAAAold/);
+    };
+    notReady(await go({ fake, server, check: 'exit 1', answers: ['oui'] }));
+    untouched();
+    for (const answers of [['non'], []]) { ready(await go({ fake, server, answers })); untouched(); }
+    const r = await go({ fake, server, answers: ['oui'] });
+    ready(r);
+    assert.ok(!existsSync(join(code, 'old')) && !existsSync(join(code, 'old.pub')));
+    assert.deepEqual(deployKeys(fake).map((l) => l.split(' ')[3]).sort(), [publicKey(fake, 'factory-github').split(' ')[1], 'AAAAother'].sort());
+    const left = readFileSync(authorized(fake), 'utf8');
+    assert.doesNotMatch(left, /AAAAold/);
+    assert.match(left, /AAAAothers/);
+    assert.ok(left.includes(publicKey(fake, 'factory-production')));
+    assert.equal(readFileSync(join(fake, 'home', 'factory-runner', 'target'), 'utf8'), 'kept');
+    assert.ok(lstatSync(join(code, 'link')).isSymbolicLink());
+    assert.doesNotMatch(r.log, /^sudo (rm|mv) .*\.ssh/m, 'never as root');
+    assert.doesNotMatch(r.out + r.log, /PRIVATE-KEY-BODY/);
+  });
+
+  test('an old key GitHub fails to remove keeps its file, to finish at the next run', async () => {
+    const { fake, code } = await withOldKeys();
+    writeFileSync(join(fake, 'fail-once'), 'DELETE .*/keys/7\n');
+    await go({ fake, server, answers: ['oui'] });
+    assert.ok(existsSync(join(code, 'old')));
+    ready(await go({ fake, server, answers: ['oui'] }));
+    assert.ok(!existsSync(join(code, 'old')));
+  });
+
+  test('--tous names a project that is not ready without counting it as failed', async () => {
+    const r = await go({ pin: false, args: ['--tous'] }).then((x) => x);
+    assert.equal(r.code, 1, 'a project name does not go with --tous');
+    const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
+    const all = await runScript(['--tous'], { fake, env: { FAKE_RULES: rules(fake), DEV_SERVER_DEPLOY_ROOT: join(fake, 'deploy') } });
+    assert.equal(all.code, 0, all.out);
+    assert.match(all.out, /pas encore prête.* prive/i);
   });
 });

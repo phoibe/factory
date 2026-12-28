@@ -1,0 +1,2 @@
+{"t":"2026-12-28T10:28:48.520Z","kind":"run","stage":"fix-checks","issue":962,"pr":971,"repo":"phoibe/factory"}
+{"t":"2026-12-28T10:32:18.075Z","kind":"test","cmd":"cd /home/user/factory; S=…\ngit diff origin/main > $S/d.txt; node --input-type=… -e …\ntimeout 550 npm test -- test/dev-server.test.mjs test/secrets.test.mjs > $S/t.txt 2>&1; echo exit $?; grep -E … $S/","ok":true,"id":"toolu_01U5aLBqh64M5AQL2dtzrXma"}

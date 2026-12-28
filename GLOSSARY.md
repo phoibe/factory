@@ -241,7 +241,7 @@ La commande d'un projet qui vérifie tout, sur la version exacte de `main` : ava
 _À éviter_ : suite de non-régression, full CI, suite de main
 
 **Contrat de la factory** :
-Ce que chaque projet suivi laisse à la factory : il déclare ses commandes (contrôles rapides, suite complète, et « Déployer la version X » s'il se déploie lui-même), ne garde aucun mécanisme à lui qui refait les contrôles, la fusion ou le déploiement, et tient un CLAUDE.md de 300 lignes au plus. La demande « Se conformer au contrat de la factory », ouverte une seule fois par projet, y ramène un projet existant.
+Ce que chaque projet suivi laisse à la factory : il déclare ses commandes (contrôles rapides, suite complète, et « Déployer la version X » s'il se déploie lui-même), ne garde aucun mécanisme à lui qui refait les contrôles, la fusion ou le déploiement, décrit son serveur de production s'il en a un, et tient un CLAUDE.md de 300 lignes au plus. La demande « Se conformer au contrat de la factory », ouverte une seule fois par projet, y ramène un projet existant.
 _À éviter_ : mise aux normes, migration, alignement
 
 **Projet sensible** :

@@ -2,7 +2,7 @@
 // found again only when a trusted author wrote it (open or closed).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONTRACT_TITLE, CONTRACT_MARKER, CONTRACT_PAYLOAD, DECIDED_MARKER, EARLIER_MARKERS, contractCard } from '../scripts/lib/contract.mjs';
+import { CONTRACT_TITLE, CONTRACT_MARKER, CONTRACT_STATE, CONTRACT_PAYLOAD, DECIDED_MARKER, EARLIER_MARKERS, contractCard } from '../scripts/lib/contract.mjs';
 import { contractBody } from '../scripts/relay/contract.mjs';
 import { SHARED } from '../scripts/stamp-panel.mjs';
 
@@ -63,9 +63,18 @@ test("la demande de la révision 2 du contrat est une version précédente, et l
 
 // Issue #929: revision 4, the full suite plays everything the release check asks for, browsers included.
 test('la révision 4 demande une suite complète qui ne saute rien, navigateurs compris', () => {
-  assert.equal(CONTRACT_MARKER, '<!-- factory-contract-4 -->');
   assert.ok(EARLIER_MARKERS.includes('<!-- factory-contract-3 -->'));
   const [owner, agent] = contractBody().split('### For the agent');
   for (const word of ['WebKit', 'Firefox', 'fiche du projet']) assert.ok(owner.includes(word), word);
   for (const word of ['deployCheck', '## Hors suite complète', 'never skips', 'WebKit', 'Firefox']) assert.ok(agent.includes(word), word);
+});
+
+// Issue #962: revision 5, the project describes its production server and its deployment sheet no longer asks for keys by hand.
+test('la révision 5 demande de décrire le serveur de production et de corriger la fiche de déploiement', () => {
+  assert.equal(CONTRACT_MARKER, '<!-- factory-contract-5 -->');
+  assert.equal(CONTRACT_STATE, 'contract-5');
+  assert.ok(EARLIER_MARKERS.includes('<!-- factory-contract-4 -->'));
+  const [owner, agent] = contractBody().split('### For the agent');
+  assert.match(owner, /compte de mise en ligne/);
+  for (const word of ['deployServer', 'prepare', 'oldKeys', 'mise-en-ligne']) assert.ok(agent.includes(word), word);
 });
