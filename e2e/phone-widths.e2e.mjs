@@ -192,7 +192,7 @@ async function sweep({ login = false, screens }) {
   const failures = [];
   const options = login ? { token: false } : {
     issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], config: { commands: { deploy: './deploy.sh' } }, factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES, 'status.json': STATUS }, usage: USAGE,
-    chatServer: { answer: 'Bien reçu.' }, actions: ACTIONS, device: { hasTouch: true, isMobile: true }, stuck: STUCK,
+    chatServer: { answer: 'Bien reçu.' }, wake: { minutes: 9 * 24 * 60 }, actions: ACTIONS, device: { hasTouch: true, isMobile: true }, stuck: STUCK,
     // Issue #801: the longest line, « 12 h 34 »; issue #903: its « Détail », opened on the board, with the longest stage name.
     traversal: { entries: [{ issue: 1, mergedAt: '2026-12-01T10:00:00Z', minutes: 754, stages: { queue: 600, build: 100, checks: 44, merge: 10 } }] },
   };

@@ -1,6 +1,8 @@
 # 754 · Plus aucune carte figée : détecter une étape sans run et la relancer seule
 
 > Demande [#754](https://github.com/phoibe/factory/issues/754) · 2026-12-09
+>
+> Modifiée par la demande n° [#959](https://github.com/phoibe/factory/issues/959)
 
 **En une phrase** : quand une étape faite par des machines est annoncée sur une carte alors que plus rien ne tourne, la factory le voit en 10 minutes, la relance elle-même jusqu'à 3 fois, puis dit clairement que la carte est bloquée et pourquoi, grâce à un gardien réveillé de façon fiable.
 

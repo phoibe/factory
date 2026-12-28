@@ -1,7 +1,8 @@
-# The regular wake-up (scripts/wake.mjs, issue #754): GitHub's own 5-minute schedule of a project's factory.yml
-# skips ticks, sometimes for an hour. A scheduler outside GitHub dispatches this workflow every 5 minutes; it sends
-# each factory project's guard a tick when GitHub's own scheduled tick did not just run. Without the
-# FACTORY_RUNNERS_TOKEN secret, only the factory itself is woken.
+# The regular wake-up (scripts/wake.mjs, issues #754 and #959): GitHub's own schedule skips ticks, sometimes for hours,
+# so each run starts the next one, 5 minutes later, and sends each factory project's guard a tick. The concurrency group
+# keeps one chain: at most one run at work and one waiting. A broken chain is started again by the factory's next pass or
+# by runners.yml (scripts/lib/wake-watch.mjs), or by « Relancer » on the board. Without the FACTORY_RUNNERS_TOKEN
+# secret, only the factory itself is woken.
 name: Réveil régulier
 on:
   workflow_dispatch:
@@ -16,14 +17,28 @@ concurrency:
 jobs:
   wake:
     runs-on: ubuntu-24.04
-    # Never past the next wake-up, 5 minutes later.
-    timeout-minutes: 4
+    timeout-minutes: 10
     steps:
+      - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: node scripts/wake.mjs
+        timeout-minutes: 4
         env:
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_RUNNERS_TOKEN: ${{ secrets.FACTORY_RUNNERS_TOKEN }}
+      # In plain shell, so that it runs even after a failed checkout. 270 s: the next run still has to start.
+      - name: Next wake-up
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          left=$((${STARTED:-$(date +%s)} + 270 - $(date +%s)))
+          if [ "$left" -gt 0 ]; then sleep "$left"; fi
+          for wait in 5 10 20 40 0; do
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/wake.yml/dispatches" -f ref=main; then exit 0; fi
+            sleep "$wait"
+          done
+          exit 1

@@ -16,6 +16,7 @@ import { setChatTemplate } from './screen-chat-key.mjs';
 import { resetChat } from './screen-chat.mjs';
 import { drawSub, drawGap, refreshGap, drawRelease, refreshRelease, loadDelivery, refreshStable, refreshRuns } from './screen-header.mjs';
 import { drawSuite, refreshSuite } from './suite.mjs';
+import { refreshWake } from './wake-banner.mjs';
 import { renderRules, loadMachine, updateTrigger, refreshRunnerAlert } from './screen-rules.mjs';
 import { tellOldLink } from './screen-login.mjs';
 
@@ -144,6 +145,7 @@ async function start() {
       refreshRuns();
       refreshGauges();
       refreshRunnerAlert().catch(() => {});
+      refreshWake().catch(() => {});
       await openProject(store.get(PROJECT_KEY));
       refreshDots();
       return checkProjects();
@@ -169,6 +171,7 @@ async function start() {
   refreshRuns();
   refreshGauges();
   refreshRunnerAlert().catch(() => {});
+  refreshWake().catch(() => {});
   if (!app.projects.length) return show('empty');
   await openProject(store.get(PROJECT_KEY));
   refreshDots(); // after the board: the open project's dot comes from it

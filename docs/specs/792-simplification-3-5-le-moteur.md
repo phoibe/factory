@@ -1,6 +1,8 @@
 # 792 · Simplification 3/5 : le moteur
 
 > Demande [#792](https://github.com/phoibe/factory/issues/792) · 2026-12-11
+>
+> Modifiée par la demande n° [#959](https://github.com/phoibe/factory/issues/959)
 
 **En une phrase** : la factory se réveille d'une seule façon, ne garde que trois réparations automatiques, signale en rouge (avec une seule notification) toute carte coincée, fait passer les contrôles sur la machine dans l'ordre d'arrivée sans horaires, et garde deux runners par projet privé.
 

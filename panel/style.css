@@ -1138,4 +1138,3 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .gauges-status.warn { color: var(--danger); }
 .gauges-status.muted { color: var(--muted); }
 .gauges-status a { white-space: nowrap; }
-.wake-alert { font-weight: 400; } /* review #813: a long sentence in bold red read as shouting; the red carries the warning */
