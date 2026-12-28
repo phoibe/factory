@@ -1,9 +1,12 @@
-// Issue #754: GitHub's own 5-minute schedule skips ticks for long stretches. The factory's wake-up workflow (wake.yml,
-// dispatched every 5 minutes from outside) sends each project's guard a tick when GitHub's schedule did not.
+// Issues #754 and #959: the factory's wake-up workflow (wake.yml) sends each project's guard a tick, then starts its own
+// next run, 5 minutes later.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { wakeAll } from '../scripts/wake.mjs';
+import { readFileSync, mkdtempSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { wakeAll, wakeExit } from '../scripts/wake.mjs';
 import { repoKey } from '../scripts/lib/runners.mjs';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
@@ -107,4 +110,67 @@ test('a key list that throws still wakes the factory', async () => {
   const out = await wakeAll({ keyApi, own, log: () => {} });
   assert.ok(calls.some((c) => c.startsWith('POST') && c.includes('dispatches')), calls.join('\n'));
   assert.equal(out.woken, 1);
+});
+
+// Issue #959: each wake-up starts the next one.
+const WAKE_YML = readFileSync(new URL('../.github/workflows/wake.yml', import.meta.url), 'utf8');
+const LAST = WAKE_YML.split(/\n(?= {6}- )/).at(-1);
+
+test('a project that fails leaves the wake-up a success; nothing woken at all is a failure', async () => {
+  const s = setup({ repos: [repo(1, 'app')], runs: { 'pierre/app': null }, refuse: { 'pierre/app': 500 } });
+  const out = await s.run();
+  assert.equal(out.failed, 1);
+  assert.equal(wakeExit(out), 0);
+  assert.equal(wakeExit({ woken: 0, failed: 2 }), 1);
+});
+
+test('the next wake-up is started last, whatever happened before, and never two chains at once', () => {
+  assert.match(LAST, /if: \$\{\{ !cancelled\(\) \}\}/);
+  assert.match(LAST, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.doesNotMatch(LAST, /secrets\./);
+  assert.match(WAKE_YML, /^concurrency:\n {2}group: factory-wake\n {2}cancel-in-progress: false$/m);
+  // The wake-up itself is stopped well before the job, so a stuck one still starts the next.
+  const step = Number(/ {8}timeout-minutes: (\d+)/.exec(WAKE_YML)[1]), job = Number(/\n {4}timeout-minutes: (\d+)/.exec(WAKE_YML)[1]);
+  assert.ok(job > Math.max(step, 5) + 1, `${step} ${job}`);
+});
+
+// Runs the last step for real, with a fake gh (refused `refused` times) and a fake sleep that notes what it is asked.
+function nextStep({ refused = 0, startedAgo = 20 } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'wake-'));
+  try {
+    const stub = (name, text) => writeFileSync(join(dir, name), `#!/bin/bash\n${text}\n`, { mode: 0o755 });
+    stub('sleep', `echo "$1" >> '${dir}/slept'`);
+    stub('gh', `echo "$*" >> '${dir}/calls'; [ "$(wc -l < '${dir}/calls')" -gt ${refused} ]`);
+    const script = LAST.slice(LAST.indexOf('run: |') + 6).replace(/^ {10}/gm, '');
+    const r = spawnSync('bash', ['-e', '-c', script], { encoding: 'utf8', env: {
+      PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/factory', ...(startedAgo == null ? {} : { STARTED: String(Math.floor(Date.now() / 1000) - startedAgo) }) } });
+    const lines = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8').trim().split('\n') : []);
+    return { status: r.status, calls: lines('calls'), slept: lines('slept').map(Number) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('the next wake-up starts about 5 minutes after this one, on the main branch', () => {
+  const r = nextStep();
+  assert.equal(r.status, 0);
+  assert.equal(r.calls.length, 1);
+  assert.match(r.calls[0], /POST repos\/o\/factory\/actions\/workflows\/wake\.yml\/dispatches -f ref=main/);
+  assert.ok(r.slept[0] > 200 && r.slept[0] < 300, String(r.slept));
+});
+
+test('a dispatch GitHub refuses is tried again; a late or unknown start never waits long', () => {
+  const again = nextStep({ refused: 2 });
+  assert.equal(again.status, 0);
+  assert.equal(again.calls.length, 3);
+  assert.notEqual(nextStep({ refused: 99 }).status, 0);
+  assert.deepEqual(nextStep({ startedAgo: 400 }).slept, []);
+  const unknown = nextStep({ startedAgo: null });
+  assert.equal(unknown.status, 0);
+  assert.ok(unknown.slept.every((s) => s <= 300), String(unknown.slept));
+});
+
+test("GitHub's clock looks after the wake-up too, in a job of its own that holds no key", () => {
+  const job = readFileSync(new URL('../.github/workflows/runners.yml', import.meta.url), 'utf8').split(/\n(?= {2}[\w-]+:\n {4}runs-on)/).find((j) => j.includes('--watch'));
+  assert.ok(job);
+  assert.doesNotMatch(job, /secrets\.|needs:/);
+  for (const right of ['contents', 'issues', 'actions']) assert.match(job, new RegExp(`^ {6}${right}: write\\b`, 'm'));
 });

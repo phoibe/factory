@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // The factory's heartbeat (workflow wake.yml, issues #754 and #792): the only regular wake-up of every project, besides
-// its GitHub events. GitHub's own 5-minute schedule skips ticks, sometimes for an hour, so projects have none: a
-// scheduler outside GitHub dispatches wake.yml every 5 minutes, and this script sends each factory project's guard a
-// tick ({"tick":true}). The projects are read with the owner's key (secret
-// FACTORY_RUNNERS_TOKEN, as scripts/runners.mjs); the factory itself is woken with its own GITHUB_TOKEN.
+// its GitHub events. GitHub's own 5-minute schedule skips ticks, sometimes for an hour, so projects have none: each run
+// of wake.yml starts the next one 5 minutes later (#959), and this script sends each factory project's guard a
+// tick ({"tick":true}). `--watch`: only looks whether that chain still runs (lib/wake-watch.mjs).
+// The projects are read with the owner's key (secret FACTORY_RUNNERS_TOKEN, as scripts/runners.mjs); the factory itself is woken with its own GITHUB_TOKEN.
 import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
 import { repoKey } from './lib/runners.mjs';
 import { keyClient } from './runners.mjs';
 import { TICK_PAYLOAD } from './lib/tick.mjs';
+import { watchWake } from './lib/wake-watch.mjs';
 
 // The factory is public: its logs are too. A project is named by its hash only, and an error by its HTTP status only
 // (GitHub's error texts carry the repository's path), exactly like scripts/runners.mjs.
@@ -63,11 +64,15 @@ export async function wakeAll({ keyApi, own, log = console.log }) {
   return out;
 }
 
+// One project that fails is no failure of the wake-up; nothing woken at all is: such a run does not count as a wake-up.
+export const wakeExit = ({ woken }) => (woken ? 0 : 1);
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const key = (process.env.FACTORY_RUNNERS_TOKEN || '').trim();
   const gh = github({ token: process.env.GITHUB_TOKEN, repo: process.env.GITHUB_REPOSITORY });
   const own = { repo: process.env.GITHUB_REPOSITORY, branch: process.env.GITHUB_REF_NAME || 'main', request: gh.request };
-  wakeAll({ keyApi: key ? keyClient(key) : null, own })
-    .then(({ woken, failed }) => console.log(`woken: ${woken}; failed: ${failed}`))
+  if (process.argv.includes('--watch')) await watchWake({ gh, owner: process.env.GITHUB_REPOSITORY_OWNER });
+  else await wakeAll({ keyApi: key ? keyClient(key) : null, own })
+    .then((out) => { console.log(`woken: ${out.woken}; failed: ${out.failed}`); process.exitCode = wakeExit(out); })
     .catch((e) => { console.error(`wake-up stopped (${status(e)})`); process.exit(1); });
 }

@@ -40,6 +40,8 @@ import { ROOT, rateLimitHandled, checksEndedAt, checksJobMinutes, checksWaitJobM
 export { DELIVERY_MARKER, RATE_LIMIT_STEP, rateLimitHandled, linkedIssue, vercelPreview } from './relay/shared.mjs';
 import { eventFromPayload, strangerMessage, ignoredEvent, withSenderTrust } from './relay/events.mjs';
 import { trustedActor } from './lib/trust.mjs';
+import { FACTORY_REPO } from './relay/launches.mjs';
+import { watchWake } from './lib/wake-watch.mjs';
 export { eventFromPayload, strangerMessage, ignoredEvent };
 
 export function createRelay({ gh, repo, config, env = {}, fetchImpl = fetch, now = () => Date.now(), log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
@@ -124,7 +126,10 @@ async function main() {
     if (strangerMessage(ev)) console.log("decision: ignore (message ou demande de quelqu'un d'autre que le propriétaire)");
     else if (ignoredEvent(ev)) console.log('decision: ignore (le battement de la factory vient de wake.yml)');
     // One decision at a time in the whole repository: see lib/lock.mjs.
-    else await withLock(gh.queueLock, () => relay.handle(ev, { ownerLogin }));
+    else {
+      await withLock(gh.queueLock, () => relay.handle(ev, { ownerLogin }));
+      if (repo === FACTORY_REPO) await watchWake({ gh, owner: ownerLogin }); // issue #959: after the event, whose turn on the lock comes first
+    }
   } else if (command === 'report') {
     // A report may merge and then dequeue: same lock as the decisions. The checks' duration is measured up to the end
     // of the checks job (else now), never after the wait for a runner or for the lock (see report: a cancelled run is a hung test only when it reached the time limit).

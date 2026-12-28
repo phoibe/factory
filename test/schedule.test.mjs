@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-// Issue #792: one heartbeat, the factory's wake.yml dispatched every 5 minutes from outside GitHub. No workflow of the
+// Issue #792: one heartbeat, the factory's wake.yml, whose runs start one another (issue #959). No workflow of the
 // factory keeps a cron of its own for the queue: GitHub's schedule skips ticks, sometimes for an hour.
 test('the factory trigger has no schedule of its own: the heartbeat is wake.yml, dispatched only', () => {
   const yml = readFileSync('.github/workflows/factory.yml', 'utf8');

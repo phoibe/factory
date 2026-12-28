@@ -1,26 +1,24 @@
-// The regular wake-up (issues #754, #792): the factory's « Réveil régulier » workflow (wake.yml), dispatched every 5
-// minutes with the wake key, the only one besides each project's GitHub events. The « Réglages généraux » page says when its newest run is too old, or when there is none.
+// The regular wake-up (issues #754, #792, #959): the factory's « Réveil régulier » workflow (wake.yml), which starts its
+// own next run every 5 minutes. Shared by the board's banner (wake-banner.mjs) and the relay (scripts/lib/wake-watch.mjs).
 import { frenchSpaces } from './stack.mjs';
+import { atText } from './relaunch.mjs';
 
-// FACTORY_REPO of common.mjs, written here so that Node loads this file for its tests (common.mjs reads `location`).
-const FACTORY_REPO = 'phoibe/factory';
+export const WAKE_STALE_MS = 30 * 60_000;
+export const WAKE_RUNS = '/actions/workflows/wake.yml/runs?status=success&per_page=1'; // one page: only the newest run is read
 
-export const WAKE_STALE_MS = 20 * 60_000;
-export const WAKE_GUIDE_URL = 'https://github.com/phoibe/factory/blob/main/docs/cle-de-reveil.md';
-
-// `api(path, init)`: the panel's GitHub call (api() of panel/github.mjs). `at`: when the newest run was created, or
-// null without any run (a 404: the workflow is not there yet). `unreadable`: any other failure, so the page says nothing.
-export async function readWake(api) {
-  try {
-    const data = await api(`/repos/${FACTORY_REPO}/actions/workflows/wake.yml/runs?per_page=1`); // one page: only the newest run is read
-    const at = Date.parse(data?.workflow_runs?.[0]?.created_at);
-    return { at: Number.isFinite(at) ? at : null };
-  } catch (e) {
-    return e?.status === 404 ? { at: null } : { at: null, unreadable: true };
-  }
+// When the last wake-up that worked began: { at: ms }, { at: null } when there never was one, or null when the answer
+// is not a list of runs (never read as « stopped »).
+export function lastWake(data) {
+  if (!Array.isArray(data?.workflow_runs)) return null;
+  const at = Date.parse(data.workflow_runs[0]?.created_at);
+  return { at: Number.isFinite(at) ? at : null };
 }
+export const wakeStopped = ({ at }, now = Date.now()) => at == null || now - at > WAKE_STALE_MS;
 
-export function wakeLine({ at, now = Date.now() }) {
-  if (at != null && now - at < WAKE_STALE_MS) return null;
-  return frenchSpaces("Réveil régulier absent : la clé de réveil n'est pas créée, ou ne marche plus."); // « : » never starts a line on a phone
+// « à 9:26 » the same day, « le 24 décembre à 11:26 » before. Without `timeZone`: the browser's own.
+export function wakeText({ at }, now = Date.now(), timeZone = undefined) {
+  if (at == null) return 'Le réveil régulier de la factory ne tourne pas.';
+  const zone = timeZone ? { timeZone } : {};
+  const day = (ms) => new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...zone });
+  return frenchSpaces(`Le réveil régulier de la factory est arrêté : dernier réveil ${day(at) === day(now) ? '' : `le ${day(at).replace(/ /g, '\u00a0')} `}${atText(at, at, timeZone)}.`);
 }
