@@ -35,7 +35,7 @@ jobs:
   # Issue #959: the regular wake-up starts itself again every 5 minutes; if that stopped, this clock notices it too.
   wake-watch:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: write # the queue lock is a ref of the repository (scripts/lib/lock.mjs)
       issues: write

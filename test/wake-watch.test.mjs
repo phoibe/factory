@@ -2,6 +2,7 @@
 // it again and tell the owner once, on a card that closes by itself.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { markGitHubDown } from '../scripts/lib/ratelimit.mjs';
 import { watchWake, WAKE_STOPPED_MARKER } from '../scripts/lib/wake-watch.mjs';
 
 const MIN = 60_000;
@@ -44,6 +45,7 @@ function world({ lastWake, runs = [], issues = [], refuseDispatch = false } = {}
       if (refuseDispatch) throw new Error('POST dispatches -> 403 refused');
       assert.deepEqual([workflow, ref], ['wake.yml', 'main']);
       w.dispatches++;
+      if (w.relaunchRuns) { w.wakes(); now += 2000; }
     },
     async createIssue(title, body, labels = []) {
       check('POST', '/issues');
@@ -113,6 +115,38 @@ test('the wake-up is back: the card closes by itself, and a later stop is told a
   w.pass(40);
   await w.look();
   assert.equal(w.cards().length, 2);
+});
+
+test('a stop right after the relaunched wake-up is a new stop: the owner is told again', async () => {
+  const w = world({ lastWake: 60 });
+  w.relaunchRuns = true; // GitHub creates the relaunched run just before the card
+  await w.look();
+  w.pass(5);
+  await w.look();
+  assert.equal(w.cards()[0].state, 'closed');
+  w.pass(40);
+  await w.look();
+  assert.equal(w.cards().length, 2);
+});
+
+test('the queue lock held by another run: the pass gives up in seconds, never holding back the event it follows', async () => {
+  const w = world({ lastWake: 60 });
+  await w.gh.queueLock.acquire();
+  let waited = 0;
+  await watchWake({ gh: w.gh, owner: 'phoibe', now: () => w.now() + waited, log: () => {}, sleep: async (ms) => { waited += ms; } });
+  assert.ok(waited < 40_000, String(waited));
+  assert.equal(w.cards().length, 0);
+});
+
+test('GitHub down during the relaunch is no refusal: nothing is said, the next pass does it', async () => {
+  const w = world({ lastWake: 60 });
+  const dispatch = w.gh.dispatch;
+  w.gh.dispatch = async () => { throw markGitHubDown(new Error('POST -> 503')); };
+  await w.look();
+  assert.equal(w.cards().length, 0);
+  w.gh.dispatch = dispatch;
+  await w.look();
+  assert.doesNotMatch(w.cards()[0].body, /refus/);
 });
 
 test('failed runs do not count as wake-ups', async () => {
