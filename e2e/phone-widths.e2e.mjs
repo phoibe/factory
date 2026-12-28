@@ -21,7 +21,7 @@ const GAUGES = { v: 1, at: ago(2 * MIN), error: null, all: { used: 0.43, reset: 
 const ROLES = ['think', 'execute'];
 const SETTINGS = { machine: 'dev-server', models: Object.fromEntries(ROLES.map((r) => [r, 'opus'])), efforts: Object.fromEntries(ROLES.map((r) => [r, 'xhigh'])) };
 // « o/r » on the dev server.
-const STATUS = { key: 'ok', checkedAt: ago(MIN), projects: { [await repoKey(1)]: { machine: 'dev-server', reason: 'online' } } };
+const STATUS = { key: 'ok', checkedAt: ago(MIN), projects: { [await repoKey(1)]: { machine: 'dev-server', reason: 'online', deploy: 'missing' } } }; // issue #958: its deploy runner's banner
 const hourKey = (ms) => new Date(ms).toISOString().slice(0, 13);
 const RUN_AT = Date.now() - 2 * HOUR;
 const USAGE = { 'o/r': { [new Date(RUN_AT).toISOString().slice(0, 7)]: { v: 1, runs: { s0: {
@@ -90,6 +90,7 @@ export const SCREENS = [
   { name: 'Suivi', files: ['screen-board.mjs', 'screen-header.mjs', 'screen-gauges.mjs'], open: async (page, url) => {
     await home(page, url);
     await page.locator('.ticket', { hasText: 'Le bouton Envoyer' }).waitFor();
+    await page.locator('#deploy-alert pre').waitFor();
     await page.locator('.ticket[data-number="3"] .eta.stuck', { hasText: 'Bloquée depuis' }).waitFor();
     await page.locator('.ticket[data-number="4"] .eta', { hasText: 'Plus long que prévu' }).waitFor();
     await page.locator('.ticket[data-number="4"] .step-name', { hasText: 'relecture' }).waitFor();
@@ -190,7 +191,7 @@ function cuts(width) {
 async function sweep({ login = false, screens }) {
   const failures = [];
   const options = login ? { token: false } : {
-    issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES, 'status.json': STATUS }, usage: USAGE,
+    issues: ISSUES, events: EVENTS, comments: COMMENTS, repos: ['o/r', NAMED], config: { commands: { deploy: './deploy.sh' } }, factoryFiles: { 'settings.json': SETTINGS, 'gauges.json': GAUGES, 'status.json': STATUS }, usage: USAGE,
     chatServer: { answer: 'Bien reçu.' }, actions: ACTIONS, device: { hasTouch: true, isMobile: true }, stuck: STUCK,
     // Issue #801: the longest line, « 12 h 34 »; issue #903: its « Détail », opened on the board, with the longest stage name.
     traversal: { entries: [{ issue: 1, mergedAt: '2026-12-01T10:00:00Z', minutes: 754, stages: { queue: 600, build: 100, checks: 44, merge: 10 } }] },

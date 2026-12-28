@@ -80,8 +80,11 @@ Entrée :
 bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) mon-appli
 ```
 
-Les outils Mac « Nouveau projet » et « Adopter un projet » vous donnent cette commande déjà remplie à la fin, pour
-un projet privé : il suffit de la coller.
+Les outils Mac « Nouveau projet » et « Adopter un projet » la lancent eux-mêmes à la fin, pour un projet privé : ils se
+connectent à votre serveur (par `ssh`) et y installent les runners. La première fois, ils vous demandent l'adresse du
+serveur (par exemple `pierre@mon-serveur`) ; elle reste sur votre ordinateur, jamais envoyée à GitHub. Si le serveur
+demande votre mot de passe ou une connexion à GitHub, répondez dans la même fenêtre. S'il ne répond pas, la mise en
+place se termine quand même et l'outil vous donne la ligne à relancer.
 
 Si vous ne mettez pas de nom de projet, la commande vous montre la liste de vos projets privés de la factory et vous
 choisissez par numéro.
@@ -158,9 +161,11 @@ Au plus tard 15 minutes après, le panneau (onglet « Paramètres », « Avancé
   vos clés sur les runners des clés. Si les runners des clés sont éteints, leurs tâches passent sur les machines
   GitHub, jamais sur les runners du code.
 - La mise en ligne d'un projet sur le serveur ne tourne que sur son runner de mise en ligne, jamais ailleurs. S'il
-  est éteint ou pas encore installé, elle attend, et la carte de la mise en production dit :
-  « Mise en ligne en attente : installez (ou rallumez) le runner de mise en ligne de ce projet sur le serveur ».
-  Elle repart toute seule dès qu'il est connecté.
+  est éteint ou pas encore installé, elle attend et repart toute seule dès qu'il est connecté. Le tableau de bord le
+  dit en haut du projet, avec la commande à lancer, avant même un clic sur « Mise en production » (par exemple quand
+  un projet reçoit sa commande « Déployer » après son installation) ; la carte de la mise en production le dit aussi
+  dès que la mise en ligne part. Les deux se fient au dernier contrôle (toutes les 15 minutes environ) ; sans contrôle
+  récent, la carte dit que l'état du runner n'a pas pu être vérifié.
 - Serveur allumé mais occupé : les tâches attendent leur tour sur le serveur.
 - L'agent de secours (un projet réglé pour travailler dans GitHub) tourne toujours sur les machines GitHub, jamais
   sur votre serveur.
@@ -473,7 +478,9 @@ même commande.
   `factory-mise-en-ligne`. Seule la tâche `deploy` de `relay.yml` lit `FACTORY_RUNS_ON_DEPLOY`
   (`["factory-mise-en-ligne"]`) : la vérification du quart d'heure la pose d'après le seul réglage du projet (privé,
   sur le serveur), jamais d'après l'état du runner, et n'annule jamais une tâche qui l'attend. Sans cette variable
-  (projet public ou réglé sur GitHub), la mise en ligne tourne sur les machines GitHub.
+  (projet public ou réglé sur GitHub), la mise en ligne tourne sur les machines GitHub. Pour un projet qui a une
+  commande « Déployer », la vérification écrit aussi `deploy` (`online`, `offline` ou `missing`) dans `status.json` ;
+  absent, l'état est inconnu.
 - Un projet qui a des runners du code mais aucun runner des clés porte `toSecure: true` dans `status.json` : c'est
   ce qui fait afficher l'avertissement « À sécuriser » dans le panneau.
 - La règle (une tâche à clés ne tourne jamais sur un runner du code, une tâche du code ne porte jamais de clé) est

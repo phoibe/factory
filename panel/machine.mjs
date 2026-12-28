@@ -32,8 +32,30 @@ export const SECURE_TEXT = "À sécuriser : relancez la commande d'installation 
 // ---- A project no longer private (issue #866) ---------------------------------------------------------------------------
 export const EXPOSED_TEXT = "Projet public avec des runners encore inscrits sur le serveur de dev : retirez-les. Sur GitHub, ouvrez le projet, puis « Settings », « Actions », « Runners », et supprimez chacun ; ou cochez ce projet dans la clé « factory runners » : la factory les retire au prochain contrôle.";
 export const INSTALL_TEXT = "Aucun runner sur le serveur de dev pour ce projet : lancez la commande d'installation sur le serveur";
-// Same command as dev_server_reminder in scripts/factory.sh.
+// Same script as dev_server_install in scripts/factory.sh.
 export const installCommand = (fullName) => `bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) ${fullName}`;
+
+// ---- The deploy runner of a project that deploys itself (issue #958) ------------------------------------------------
+// A « Déployer » command in the project's rules (its `commands.deploy`).
+export const hasDeploy = (command) => typeof command === 'string' && command.trim() !== '';
+// Shared by the panel (before the click) and the release card (scripts/relay/delivery.mjs). `status`: the check's file.
+// null: its deploys never wait for the server; « unknown »: no recent word of the check, never taken for an absent runner.
+export function deployRunnerState({ status, hash, isPrivate, project, deploy, now = Date.now() }) {
+  if (!isPrivate || !hasDeploy(deploy) || wantedMachine(project, status?.general) === 'github') return null;
+  const state = status?.key === 'ok' && now - Date.parse(status.checkedAt) < FRESH_MS ? status.projects?.[hash]?.deploy : null;
+  return ['online', 'offline', 'missing'].includes(state) ? state : 'unknown';
+}
+const CHECKED = 'contrôle toutes les 15\u00a0minutes environ';
+export function deployAlert(state) {
+  if (state !== 'missing' && state !== 'offline') return null;
+  return { text: "Le runner de mise en ligne de ce projet n'est pas connecté\u00a0: une mise en production attendrait.",
+    help: `${state === 'missing' ? "Il n'est pas installé\u00a0: lancez cette commande sur le serveur" : 'Il est éteint\u00a0: rallumez le serveur, ou relancez-y cette commande'} (${CHECKED}).` };
+}
+export function deployCardLine(state, fullName) {
+  if (state === 'unknown') return "Je n'ai pas pu vérifier l'état du runner de mise en ligne de ce projet : si la mise en ligne ne démarre pas, regardez s'il est allumé sur le serveur.";
+  if (!deployAlert(state)) return '';
+  return `⚠️ Mise en ligne en attente : le runner de mise en ligne de ce projet ${state === 'missing' ? "n'est pas installé" : 'est éteint'} (${CHECKED}). Pour ${state === 'missing' ? "l'installer" : 'le rallumer'}, lancez cette commande sur le serveur :\n\n\`\`\`\n${installCommand(fullName)}\n\`\`\`\n\nLa mise en ligne repartira toute seule dès qu'il sera connecté.`;
+}
 
 // The « Machine des tâches » line of the settings (issue #271), from the dev server check's status file.
 // `hash`: the project's key in that file (repoKey); `project`: its own setting, `default` follows `general`.

@@ -291,18 +291,34 @@ $extra"
 }
 
 # ---- Serveur de dev (projets privés seulement) ----------------------------------------------------
-# A private project runs its automatic tasks on the dev server: remind the owner to add its runners there.
-DEV_SERVER_GUIDE="https://github.com/phoibe/factory/blob/stable/docs/serveur-de-dev.md"
-dev_server_reminder() {
+# A private project runs its automatic tasks on the dev server: its runners are installed there over ssh (issue #958).
+# The server's address is asked once and kept on this computer only; a server that does not answer never stops the setup.
+DEV_SERVER_SCRIPT="https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh"
+dev_server_install() {
   [ "$(gh api "repos/$REPO" --jq .private 2>/dev/null || true)" = true ] || return 0
-  local cmd="bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) $REPO"
+  local file="$CONFIG_DIR/dev-server" server="" remote rc=0
   say "7. Runners sur votre serveur de dev"
-  echo "  Ce projet est privé : ses tâches automatiques tourneront sur votre serveur de dev, pour ne pas consommer"
-  echo "  votre quota GitHub. Ouvrez un terminal sur le serveur et collez-y cette commande (une seule fois) :"
-  printf '\n     %s\n\n' "$cmd"
-  if copy "$cmd"; then echo "  Je viens de la copier pour vous : il suffit de la coller (Cmd+V) dans le terminal du serveur."; fi
-  echo "  Le guide pas à pas : $DEV_SERVER_GUIDE"
-  echo "  Tant que ce n'est pas fait, le projet n'a pas de runner sur le serveur."
+  echo "  Ce projet est privé : ses tâches automatiques tourneront sur votre serveur de dev, pour ne pas consommer votre quota GitHub."
+  [ -f "$file" ] && server=$(cat "$file")
+  [ -n "$server" ] || server=$(ask "  Adresse de votre serveur de dev, par exemple pierre@mon-serveur (Entrée pour passer) :")
+  server=$(printf '%s' "$server" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  case "$server" in
+    '') rc=1 ;;
+    -*|*@-*|*[!A-Za-z0-9@._:-]*) warn "Cette adresse ne ressemble pas à celle d'un serveur."; rc=255 ;;
+    *)
+      echo "  J'installe ses runners sur $server. S'il vous demande un mot de passe ou une confirmation (« yes »), répondez ici."
+      # The script is downloaded first: « bash <(curl …) » would end well with nothing installed when the download fails.
+      remote="s=\$(curl -fsSL $DEV_SERVER_SCRIPT) && bash <(printf '%s\\n' \"\$s\") $REPO"
+      ssh -t -o ConnectTimeout=15 "$server" "bash -lc $(printf %q "$remote")" </dev/tty || rc=$?
+      # 255: ssh itself failed. Any other end means the server answered: its address is right.
+      if [ "$rc" != 255 ]; then mkdir -p "$CONFIG_DIR"; ( umask 077; printf '%s\n' "$server" > "$file" ); fi ;;
+  esac
+  if [ "$rc" = 0 ]; then ok "Runners du projet installés sur le serveur"
+  else
+    if [ "$rc" = 255 ]; then rm -f "$file"; fi
+    warn "Les runners de ce projet n'ont pas pu être installés. Le reste est en place : quand le serveur répond, relancez ceci dans ce Terminal :"
+    printf '\n     %s\n\n' "bash <(curl -fsSL ${DEV_SERVER_SCRIPT%/*}/factory.sh) adopter $REPO"
+  fi
   echo
   echo "  Pensez à cocher ce projet dans la clé factory runners, sinon il tournera sur les machines GitHub payantes :"
   echo "  ouvrez https://github.com/settings/personal-access-tokens, cliquez sur factory runners, cochez le projet,"
@@ -439,7 +455,7 @@ main() {
   alerts
   first_sync
   framing_issue
-  dev_server_reminder
+  dev_server_install
   say "C'est prêt 🎉"
   echo "  L'agent vous pose ses questions dans l'issue de cadrage, dans quelques minutes."
   echo "  Tableau de bord : https://phoibe.github.io/factory/"

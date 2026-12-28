@@ -14,6 +14,7 @@ import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { sendAlert } from './lib/notify.mjs';
 import { isTickRun } from './lib/tick.mjs';
+import { hasDeploy } from '../panel/machine.mjs';
 import { readSettings, onlineRunners, registeredRunners, serverRunners, publicAlert, decideMachine, decideKeys, decideDeploy, runsOnValue, stuckJobs, labelStuckJobs, secureAlert, alertsFor, readDisk, readDiskWhere, readCleanup, diskStep, diskAlerts, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, DEPLOY_LABEL, DEPLOY_VAR, STATUS_BRANCH, EXPIRY_ALERT } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
@@ -79,6 +80,8 @@ async function rerunStopped(api, repo, pending, { sleep, now, log, budget, tag }
 
 // The previous status's cleanup, rebuilt from its two integers only (the status branch is public), else null.
 const carriedCleanup = (c) => (c && Number.isInteger(c.at) && Number.isInteger(c.freed) && c.freed >= 0 ? { at: c.at, freed: c.freed } : null);
+// An entry carried over from the last check, without its deploy runner's state: unknown now (issue #958).
+const carried = ({ deploy, ...entry }) => entry;
 const comparable = (s) => JSON.stringify({ ...s, checkedAt: undefined });
 const parseLabels = (value) => { try { const l = JSON.parse(value); return Array.isArray(l) && l.length ? l : null; } catch { return null; } };
 
@@ -123,12 +126,12 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
       try { file = await api('GET', `/repos/${r}/contents/factory.config.json`); }
       catch (e) {
         log(`${k}: rules unreadable (${status(e)}), left as they were`);
-        if (prev?.projects?.[k]) next.projects[k] = { ...was, error: true };
+        if (prev?.projects?.[k]) next.projects[k] = { ...carried(was), error: true };
         continue;
       }
       if (!file) continue; // not a factory project
       names[k] = repo.name;
-      const project = parseRawConfig(file.content ? Buffer.from(file.content, 'base64').toString('utf8') : null).raw.machine || 'default';
+      const { machine: project = 'default', commands } = parseRawConfig(file.content ? Buffer.from(file.content, 'base64').toString('utf8') : null).raw;
       let online = 0;
       let runners = [];
       let unreadable = false;
@@ -142,7 +145,7 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
         const code = status(e);
         if (code === 'network' || code === 'rate-limit' || Number(code) >= 500) {
           log(`${k}: runners unreadable (${code}), left as they were`);
-          if (prev?.projects?.[k]) next.projects[k] = { ...was, unread: true };
+          if (prev?.projects?.[k]) next.projects[k] = { ...carried(was), unread: true };
           continue;
         }
         unreadable = true;
@@ -256,6 +259,10 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
             if (deployVar === null) await api('POST', `/repos/${r}/actions/variables`, { name: DEPLOY_VAR, value });
             else await api('PATCH', `/repos/${r}/actions/variables/${DEPLOY_VAR}`, { name: DEPLOY_VAR, value });
           }
+          // Issue #958: read by the panel and the release card, only where a deploy does wait for that runner.
+          if (hasDeploy(commands?.deploy) && !unreadable && (deployVar === value || (await canInstallDeploy()))) {
+            entry.deploy = onlineRunners(runners, [DEPLOY_LABEL]) ? 'online' : registeredRunners(runners, [DEPLOY_LABEL]) ? 'offline' : 'missing';
+          }
         } else if (deployVar !== null) await api('DELETE', `/repos/${r}/actions/variables/${DEPLOY_VAR}`);
         if (rerun.length) rerun = await rerunStopped(api, r, rerun, { sleep, now, log, budget, tag: k });
       } catch (e) {
@@ -275,7 +282,7 @@ export async function checkRunners({ keyApi, store, topic, disk, stableScript = 
   // Without a working key nothing can be moved: each project stays where the last check left it, and the panel says
   // the automatic backup is off for those left on the server.
   if (next.key !== 'ok') {
-    for (const [k, p] of Object.entries(prev?.projects || {})) if (p.machine === 'dev-server' || p.stale) next.projects[k] = { ...p, stale: true };
+    for (const [k, p] of Object.entries(prev?.projects || {})) if (p.machine === 'dev-server' || p.stale) next.projects[k] = { ...carried(p), stale: true };
   }
   const named = { ...next, projects: Object.fromEntries(Object.entries(next.projects).map(([k, p]) => [k, { ...p, name: names[k] || 'un projet' }])) };
   const alerts = [...alertsFor(prev, named, now()), ...diskAlerts(prev?.disk, next.disk)];

@@ -776,6 +776,43 @@ test('a run waiting for the deploy runner is never cancelled when the code or ke
   assert.equal(a.state.vars['pierre/app'], undefined);
 });
 
+// Issue #958: the status says whether the deploy runner is connected, for the panel and the release card. Nothing written
+// = unknown, never « absent ».
+const DEPLOYS = { commands: { deploy: './deploy.sh' } };
+const deployRunner = (status) => ({ status, labels: [{ name: 'factory-mise-en-ligne' }] });
+const deployState = async (config, runners, over = {}) => {
+  const a = account({ repos: [{ ...priv('app', config), ...over.repo }], runners: { 'pierre/app': runners } });
+  if (over.request) { const real = a.keyApi.request; a.keyApi.request = (...args) => over.request(real, ...args); }
+  const res = await run({ keyApi: a.keyApi, store: store(over.files), stableScript: over.stable || STABLE_DEPLOY });
+  return res.status.projects[await repoKey('101')]?.deploy;
+};
+
+test('the status tells a deploy runner connected, switched off or never installed', async () => {
+  assert.equal(await deployState(DEPLOYS, [...online, deployRunner('online')]), 'online');
+  assert.equal(await deployState(DEPLOYS, [...online, deployRunner('offline')]), 'offline');
+  assert.equal(await deployState(DEPLOYS, online), 'missing');
+});
+
+test('no deploy state without a deploy command, for a public project, on GitHub, or before its deploys wait for a runner', async () => {
+  assert.equal(await deployState({}, online), undefined);
+  assert.equal(await deployState({ commands: { deploy: '  ' } }, online), undefined);
+  assert.equal(await deployState(DEPLOYS, [], { repo: { private: false } }), undefined);
+  assert.equal(await deployState({ ...DEPLOYS, machine: 'github' }, online), undefined);
+  assert.equal(await deployState(DEPLOYS, online, { stable: STABLE_READY }), undefined);
+});
+
+test('a check that could not read the project never keeps nor invents a deploy state', async () => {
+  const files = { 'status.json': { key: 'ok', projects: { [await repoKey('101')]: { machine: 'dev-server', reason: 'online', deploy: 'missing' } } } };
+  for (const [what, code] of [['/actions/runners', 502], ['/actions/runners', 403], ['/contents/', 502], ['/actions/variables', 403]]) {
+    const request = async (real, method, path, body) => { if (path.includes(what)) throw new Error(`GitHub ${method} ${path} -> ${code}`); return real(method, path, body); };
+    assert.equal(await deployState(DEPLOYS, online, { files, request }), undefined, `${what} ${code}`);
+  }
+  const a = account({ repos: [priv('app', DEPLOYS)], refused: true });
+  const res = await run({ keyApi: a.keyApi, store: store(files) });
+  assert.equal(res.status.projects[await repoKey('101')].stale, true);
+  assert.equal(res.status.projects[await repoKey('101')].deploy, undefined);
+});
+
 // ---- A project that is no longer private (issue #866) -------------------------------------------------------------------
 const pub = (name, config = {}) => ({ ...priv(name, config), private: false });
 const serverRunners = () => [
