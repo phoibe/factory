@@ -72,9 +72,9 @@ DISK_VAR=FACTORY_DEV_DISK
 # only when its bytes have this hash (a module that moved on stable waits for the dev-server.sh of the same commit).
 CLEANUP_URL=${DEV_SERVER_CLEANUP_URL:-https://raw.githubusercontent.com/phoibe/factory/stable/scripts/server-cleanup.mjs}
 CLEANUP_SHA256=42ee1f8096535b9a8c6712f646563e611158c6ac2dcb8f5bdd805d871b3a21e9
-PLAYWRIGHT_VERSION=1.56.1
+PLAYWRIGHT_VERSION=1.66.1
 NODE_MAJOR=22
-SOFTWARE_VERSION=2
+SOFTWARE_VERSION=3
 DEDICATED_USER=factory-runner
 
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
@@ -351,34 +351,47 @@ deploy_account_ok() {
   return 0
 }
 
+# The major version of the system Node.js (the one the administrator sees), not one installed for a single user.
+node_major() { (root node --version 2>/dev/null || echo v0) | sed -E 's/^v([0-9]+).*/\1/'; }
+
+# Only a tool the runners cannot work without stops the command (issue #961). Any other failure is said, and leaves
+# the marker out: the next run tries again.
 install_software() {
-  local marker="$RUNNER_HOME/.factory-software-$SOFTWARE_VERSION" major home cache size
+  local marker="$RUNNER_HOME/.factory-software-$SOFTWARE_VERSION" tool failed="" size=""
   if exists "$marker"; then ok "Logiciels du serveur déjà installés"; return; fi
   say "Installation des logiciels du serveur (une seule fois, quelques minutes)"
-  root apt-get update -qq
-  root apt-get install -y -qq curl git jq tar unzip ca-certificates >/dev/null
-  # The system Node.js (the one the administrator sees), not one installed for a single user.
-  major=$( (root node --version 2>/dev/null || echo v0) | sed -E 's/^v([0-9]+).*/\1/')
-  if [ "$major" -lt "$NODE_MAJOR" ]; then
-    curl -fsSL "https://deb.nodesource.com/setup_$NODE_MAJOR.x" | root bash >/dev/null
-    root apt-get install -y -qq nodejs >/dev/null
+  root apt-get update -qq || true
+  root apt-get install -y -qq curl git jq tar unzip ca-certificates >/dev/null || failed="certains logiciels du serveur"
+  if [ "$(node_major)" -lt "$NODE_MAJOR" ]; then
+    { curl -fsSL "https://deb.nodesource.com/setup_$NODE_MAJOR.x" | root bash >/dev/null && root apt-get install -y -qq nodejs >/dev/null; } || true
+    [ "$(node_major)" -ge "$NODE_MAJOR" ] || die "Node.js $NODE_MAJOR n'a pas pu être installé, et les runners ne marchent pas sans lui. Le message plus haut dit pourquoi ; relancez ensuite la commande."
   fi
-  # System libraries of the three browser engines (issue #929): the « Suite complète » plays Chromium, WebKit and Firefox.
-  root npx -y "playwright@$PLAYWRIGHT_VERSION" install-deps chromium webkit firefox
-  # Their browsers, downloaded once by the code account itself into its own cache, that every one of its runners shares
-  # (never one copy per runner: the disk has been full before), never by root.
-  home=$(getent passwd "$RUNNER_USER" 2>/dev/null | cut -d: -f6 || true)
-  if [ -n "$home" ]; then
-    cache="$home/.cache/ms-playwright"
-    # From the account's home: the folder this command was started from (/root, the owner's home) is closed to it.
-    in_dir_as "$RUNNER_USER" "$home" env HOME="$home" PLAYWRIGHT_BROWSERS_PATH="$cache" npx -y "playwright@$PLAYWRIGHT_VERSION" install chromium webkit firefox
-    size=$(root du -sh "$cache" 2>/dev/null | cut -f1 || true)
-  else
-    # No home known: the first « Suite complète » downloads them into the account's cache itself (scripts/checks.mjs).
-    warn "Dossier du compte $RUNNER_USER introuvable : les navigateurs seront téléchargés par la première suite complète."
+  for tool in curl git jq tar; do
+    root bash -c 'command -v "$1" >/dev/null' _ "$tool" || die "L'outil $tool n'a pas pu être installé, et les runners ne marchent pas sans lui. Le message plus haut dit pourquoi ; relancez ensuite la commande."
+  done
+  install_browsers || failed="${failed:+$failed et }les navigateurs de la « Suite complète »"
+  if [ -n "$failed" ]; then
+    warn "Installation ratée pour $failed (le message plus haut dit pourquoi). Les runners s'installent quand même ; cette étape sera retentée à la prochaine relance de la commande."
+    return
   fi
   as_user "$RUNNER_USER" touch "$marker"
+  as_user "$RUNNER_USER" rm -f "$RUNNER_HOME/.factory-software-1" "$RUNNER_HOME/.factory-software-2"
   ok "Logiciels installés (Node.js $NODE_MAJOR, Git, navigateurs des contrôles : Chromium, WebKit et Firefox, ${size:-taille inconnue})"
+}
+
+# The three browser engines of the « Suite complète » (issue #929): their system libraries, then the browsers, downloaded
+# once by the code account itself into its own cache, that every one of its runners shares (never one copy per runner:
+# the disk has been full before), never by root. Sets size. Called in a condition, where « set -e » is off: each step
+# says itself that it failed.
+install_browsers() {
+  local home cache
+  root npx -y "playwright@$PLAYWRIGHT_VERSION" install-deps chromium webkit firefox || return 1
+  home=$(getent passwd "$RUNNER_USER" 2>/dev/null | cut -d: -f6 || true)
+  [ -n "$home" ] || { warn "Dossier du compte $RUNNER_USER introuvable."; return 1; }
+  cache="$home/.cache/ms-playwright"
+  # From the account's home: the folder this command was started from (/root, the owner's home) is closed to it.
+  in_dir_as "$RUNNER_USER" "$home" env HOME="$home" PLAYWRIGHT_BROWSERS_PATH="$cache" npx -y "playwright@$PLAYWRIGHT_VERSION" install chromium webkit firefox || return 1
+  size=$(root du -sh "$cache" 2>/dev/null | cut -f1 || true)
 }
 
 # ---- Runners ------------------------------------------------------------------------------------

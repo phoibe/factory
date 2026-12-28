@@ -45,7 +45,7 @@ L'un des deux runners qu'un projet privé a sur le serveur de dev, sous le compt
 _À éviter_ : runner léger
 
 **Compte de mise en ligne** :
-Le compte du serveur de dev réservé à la commande « Déployer » d'un seul projet privé, où la commande d'installation prépare les clés de mise en ligne de ce projet. Ni le compte du code, ni le compte des clés, ni le compte de mise en ligne d'un autre projet ne peuvent y entrer.
+Le compte du serveur de dev réservé à la commande « Déployer » d'un seul projet privé, où sont rangées les clés de mise en ligne de ce projet. Ni le compte du code, ni le compte des clés, ni le compte de mise en ligne d'un autre projet ne peuvent y entrer.
 _À éviter_ : compte de déploiement, troisième compte (il y en a un par projet)
 
 **Runner de mise en ligne** :
@@ -53,8 +53,8 @@ Le runner d'un projet privé qui a une commande « Déployer », sous son compte
 _À éviter_ : runner de déploiement
 
 **Préparation de la mise en ligne** :
-Ce que fait la commande d'installation pour un projet privé qui a une commande « Déployer » : créer ses clés dans son compte de mise en ligne, lui ouvrir un accès réservé sur son serveur de production après l'accord du propriétaire, puis essayer son déploiement sans rien publier. Le projet n'est dit « prêt » qu'après cet essai ; sinon il est « pas encore prêt », avec ce qui manque, et « Mise en production » reste utilisable.
-_À éviter_ : configuration du déploiement, provisionnement
+Ce qui rend un projet privé capable de se mettre en ligne : son runner de mise en ligne, ses clés et son serveur de production. Elle se fait à l'ajout du projet, ou plus tard s'il reçoit sa commande « Déployer » après coup, et reprend à ce qui manque. Le projet n'est dit « prêt » qu'une fois l'essai du déploiement réussi ; pas encore prêt, le propriétaire est prévenu mais jamais bloqué.
+_À éviter_ : provisioning, configuration du serveur
 
 **Projet à sécuriser** :
 Un projet privé installé sur le serveur de dev qui n'a pas encore ses runners des clés. Ses tâches à clés tournent sur les machines GitHub jusqu'à ce que le propriétaire relance la commande d'installation sur le serveur.
@@ -399,12 +399,12 @@ L'une des trois choses que la factory fait d'elle-même pour une carte coincée 
 _À éviter_ : relance automatique, nouvel essai, guérison
 
 **Réveil régulier** :
-Le signal que le serveur de discussion envoie à la factory toutes les 5 minutes pour faire passer le gardien sur tous les projets : leur seul réveil en dehors de leurs événements GitHub (les projets n'ont plus de réveil planifié par GitHub, qui sautait souvent).
+Le signal que la factory se donne à elle-même toutes les 5 minutes pour faire passer le gardien sur tous les projets : leur seul réveil en dehors de leurs événements GitHub. Chaque réveil prépare le suivant ; il ne dépend plus du serveur de discussion ni d'une clé à part.
 _À éviter_ : cron, battement, ping
 
-**Clé de réveil** :
-La clé confiée au serveur de discussion pour le réveil régulier : elle ne sert qu'à réveiller la factory et ne permet ni de lire ni de modifier un projet.
-_À éviter_ : jeton de réveil, token du gardien
+**Réveil arrêté** :
+L'état du réveil régulier quand il n'a pas tourné depuis plus de 30 minutes. Le tableau de bord le dit dès l'accueil, et la factory prévient le propriétaire une seule fois par arrêt.
+_À éviter_ : réveil absent, panne du gardien, clé de réveil expirée
 
 ## Tableau de bord
 
