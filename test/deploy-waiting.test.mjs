@@ -1,58 +1,79 @@
-// Issue #868: on the dev server, a project's « Déployer » command waits for its own deploy runner. While it waits, the
-// release request says so once; a deploy that never started (dropped by GitHub after waiting) is not a broken command.
+// Issue #868: on the dev server, a project's « Déployer » command waits for its own deploy runner; a deploy that never
+// started (dropped by GitHub after waiting) is not a broken command. Issue #958: the release request says at once, in the
+// message that announces the deploy, when that runner is known to be absent; the guard no longer does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deployWaiting, DEPLOY_WAIT_TEXT } from '../scripts/relay/delivery.mjs';
 import { createRelay } from '../scripts/relay.mjs';
-import { L, DEPLOY_WAIT_MARKER } from '../scripts/lib/labels.mjs';
+import { L } from '../scripts/lib/labels.mjs';
+import { isGitHubDown, markGitHubDown } from '../scripts/lib/ratelimit.mjs';
+import { installCommand, repoKey } from '../panel/machine.mjs';
 
 const NOW = Date.parse('2026-12-19T12:00:00Z');
-const ago = (min) => new Date(NOW - min * 60_000).toISOString();
-const owner = { login: 'pierre' };
+const STATUS = '/repos/phoibe/factory/contents/status.json?ref=factory-runners';
+const status = async (entry, over = {}) => ({ key: 'ok', general: 'dev-server', checkedAt: new Date(NOW - 5 * 60_000).toISOString(), projects: { [await repoKey('101')]: entry }, ...over });
 
-// A fake GitHub: open runs with their jobs, open issues by label, comments per issue.
-function fakeGh({ jobs = [], issues = [{ number: 50, labels: [{ name: L.production }], user: owner }], comments = {} } = {}) {
-  const posted = [];
-  const store = structuredClone(comments);
-  return {
-    posted,
-    openRuns: async () => [{ id: 1 }],
-    runJobs: async () => jobs,
-    listIssues: async ({ labels }) => issues.filter((i) => i.labels.some((l) => l.name === labels)),
-    listComments: async (n) => store[n] || [],
-    comment: async (n, body) => { posted.push([n, body]); (store[n] ||= []).push({ body, user: { login: 'github-actions[bot]' } }); },
+// « Mise en production » of a project with a « Déployer » command, its suite green on main. Returns what was said on the
+// request, and the deploy job's payload.
+async function releaseWith({ file, repo = {}, config = {}, comment = null, version = '1.0.0' }) {
+  const said = [];
+  const gh = {
+    request: async (method, path) => {
+      assert.deepEqual([method, path], ['GET', STATUS]);
+      if (file instanceof Error) throw file;
+      return file ? { content: Buffer.from(JSON.stringify(file)).toString('base64') } : null;
+    },
+    getRepo: async () => ({ id: 101, private: true, default_branch: 'main', ...repo }),
+    listAwaiting: async () => [{ number: 11, title: 'A', state: 'closed', labels: [{ name: L.awaitingProd }], merged_at: '2026-12-18T10:00:00Z' }],
+    listComments: async () => [], listIssues: async () => [], listPulls: async () => [],
+    getIssue: async (n) => ({ number: n, state: 'open', body: `Version : ${version}`, labels: [{ name: L.production }], user: { login: 'pierre' } }),
+    getState: async () => ({ state: 'pass', sha: 'm2' }), setState: async () => {},
+    getBranch: async (name) => (name === 'main' ? { object: { sha: 'm2' } } : null),
+    getTagRef: async () => null, getContent: async () => null,
+    createTagObject: async () => ({ sha: 't' }), createTagRef: async () => {}, createRelease: async () => {},
+    dispatch: async () => {}, removeLabel: async () => {}, addLabels: async () => {}, closeIssue: async () => {}, updateIssue: async () => {},
+    comment: async (n, body) => { if (comment) comment(); if (n === 50) said.push(body); },
   };
+  const r = createRelay({ gh, repo: 'pierre/app', config: { stages: { checks: true }, checks: {}, production: 'approval', commands: { deploy: './deploy.sh' }, ...config }, env: {}, now: () => NOW, fetchImpl: async () => ({ ok: true, json: async () => [] }), log: () => {}, sleep: async () => {} });
+  await r.handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
+  return { said, deploy: r.outputs.deploy };
 }
-const waitingJob = (over = {}) => ({ name: 'factory / deploy', status: 'queued', labels: ['factory-mise-en-ligne'], created_at: ago(5), ...over });
-const run = (gh) => deployWaiting({ gh, repo: 'pierre/app', now: () => NOW, log: () => {} });
 
-test('a deploy waiting for its runner is told once on the release request', async () => {
-  const gh = fakeGh({ jobs: [waitingJob()] });
-  await run(gh);
-  await run(gh);
-  assert.equal(gh.posted.length, 1);
-  assert.equal(gh.posted[0][0], 50);
-  assert.ok(gh.posted[0][1].includes(DEPLOY_WAIT_MARKER));
-  assert.ok(gh.posted[0][1].includes(DEPLOY_WAIT_TEXT));
-  assert.match(DEPLOY_WAIT_TEXT, /^Mise en ligne en attente : installez \(ou rallumez\) le runner de mise en ligne de ce projet sur le serveur/);
-});
-
-test('a deploy queued for less than 2 minutes, running, or waiting for another runner says nothing', async () => {
-  for (const job of [waitingJob({ created_at: ago(1) }), waitingJob({ status: 'in_progress' }), waitingJob({ labels: ['self-hosted'] }), waitingJob({ name: 'factory / checks' })]) {
-    const gh = fakeGh({ jobs: [job] });
-    await run(gh);
-    assert.equal(gh.posted.length, 0, JSON.stringify(job));
+test('a release whose deploy runner is absent says so at once, in one message, with the command', async () => {
+  for (const state of ['missing', 'offline']) {
+    const { said, deploy } = await releaseWith({ file: await status({ deploy: state }) });
+    assert.ok(deploy, 'the deploy still starts, and waits');
+    assert.equal(said.length, 1);
+    assert.ok(said[0].includes(installCommand('pierre/app')), state);
   }
 });
 
-test("a stranger's request gets nothing, and a stranger's marker does not stop the message", async () => {
-  const stranger = { login: 'someone', };
-  const gh = fakeGh({ jobs: [waitingJob()], issues: [{ number: 51, labels: [{ name: L.production }], user: stranger, author_association: 'NONE' }] });
-  await run(gh);
-  assert.equal(gh.posted.length, 0);
-  const marked = fakeGh({ jobs: [waitingJob()], comments: { 50: [{ body: DEPLOY_WAIT_MARKER, user: stranger, author_association: 'NONE' }] } });
-  await run(marked);
-  assert.equal(marked.posted.length, 1);
+test('no warning when the deploy runner is connected, or when the deploy runs on GitHub machines', async () => {
+  const absent = await status({ deploy: 'missing' });
+  for (const over of [{ file: await status({ deploy: 'online' }) }, { file: absent, repo: { private: false } }, { file: absent, config: { machine: 'github' } }, { file: await status({}, { general: 'github' }) }]) {
+    const { said, deploy } = await releaseWith(over);
+    assert.ok(deploy);
+    assert.equal(said.length, 1);
+    assert.doesNotMatch(said[0], /runner/);
+  }
+});
+
+test('an unknown state is said as such, never as an absent runner, and never stops the release', async () => {
+  const down = markGitHubDown(new Error('GitHub GET -> 502'));
+  assert.ok(isGitHubDown(down));
+  for (const file of [null, down, new Error('network'), await status({ deploy: 'missing' }, { checkedAt: '2026-12-19T08:00:00Z' }), await status({ deploy: 'missing' }, { key: 'refused' })]) {
+    const { said, deploy } = await releaseWith({ file });
+    assert.ok(deploy);
+    assert.equal(said.length, 1);
+    assert.match(said[0], /pas pu vérifier/);
+    assert.ok(!said[0].includes(installCommand('pierre/app')));
+  }
+});
+
+test('the message that fails once is sent again, and the deploy is not lost', async () => {
+  let fails = 1;
+  const { said, deploy } = await releaseWith({ file: await status({ deploy: 'missing' }), comment: () => { if (fails-- > 0) throw markGitHubDown(new Error('GitHub POST -> 502')); } });
+  assert.ok(deploy);
+  assert.equal(said.length, 1);
 });
 
 test('a deploy cancelled before it started ends the release without a bug card', async () => {

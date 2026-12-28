@@ -272,3 +272,42 @@ test('a private project meant for the server without any runner shows the instal
   assert.equal(l.secure, true);
   assert.equal(l.tone, 'warn');
 });
+
+// ---- Issue #958: the deploy runner of a project that deploys itself ------------------------------------------------
+import { deployRunnerState, deployAlert, deployCardLine } from '../panel/machine.mjs';
+
+const deploying = (over = {}) => deployRunnerState({ status: checked({ h: { reason: 'online', deploy: 'missing' } }), hash: 'h', isPrivate: true, project: 'default', deploy: './deploy.sh', now: NOW, ...over });
+
+test('the deploy runner state follows the last check', () => {
+  for (const state of ['online', 'offline', 'missing']) assert.equal(deploying({ status: checked({ h: { deploy: state } }) }), state);
+});
+
+test('a project whose deploys never wait for the server has no deploy runner state', () => {
+  assert.equal(deploying({ isPrivate: false }), null);
+  assert.equal(deploying({ project: 'github' }), null);
+  assert.equal(deploying({ status: checked({ h: {} }, { general: 'github' }) }), null);
+  assert.equal(deploying({ deploy: undefined }), null);
+  assert.equal(deploying({ deploy: '  ' }), null);
+});
+
+test('without a recent check, a working key or a reading, the deploy runner is unknown, never absent', () => {
+  const h = { deploy: 'missing' };
+  for (const status of [null, {}, checked({ h }, { checkedAt: '2026-11-19T09:00:00Z' }), checked({ h }, { key: 'refused' }), checked({}), checked({ h: {} }), checked({ h: { deploy: 'x' } })]) {
+    assert.equal(deploying({ status }), 'unknown', JSON.stringify(status));
+  }
+});
+
+test('the panel warns only about a deploy runner known to be missing or off, and tells them apart', () => {
+  for (const state of [null, 'online', 'unknown']) assert.equal(deployAlert(state), null);
+  assert.notEqual(deployAlert('missing').help, deployAlert('offline').help);
+  assert.equal(deployAlert('missing').text, deployAlert('offline').text);
+});
+
+test('the release card gives the command when the runner is absent, asks to look when unknown, and is silent when connected', () => {
+  const cmd = installCommand('pierre/app');
+  for (const state of [null, 'online']) assert.equal(deployCardLine(state, 'pierre/app'), '');
+  for (const state of ['missing', 'offline']) assert.ok(deployCardLine(state, 'pierre/app').includes(cmd));
+  assert.notEqual(deployCardLine('missing', 'pierre/app'), deployCardLine('offline', 'pierre/app'));
+  assert.ok(deployCardLine('unknown', 'pierre/app'));
+  assert.ok(!deployCardLine('unknown', 'pierre/app').includes(cmd));
+});

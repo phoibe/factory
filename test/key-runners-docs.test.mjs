@@ -57,11 +57,10 @@ test('the key runners are always registered without the default labels, so the c
   assert.equal(runners.onlineRunners([keyRunner], [runners.KEY_LABEL]), 1);
 });
 
-test('the panel and the Mac tools give the same install command', () => {
-  const line = read('scripts/factory.sh').split('\n').find((l) => /^\s*local cmd=/.test(l));
-  assert.ok(line, 'factory.sh builds the command');
-  const built = line.replace(/^\s*local cmd="/, '').replace(/"\s*$/, '').replace('$REPO', 'phoibe/mon-appli');
-  assert.equal(installCommand('phoibe/mon-appli'), built);
+test('the panel and the Mac tools use the same install script', () => {
+  const url = /^DEV_SERVER_SCRIPT="(\S+)"$/m.exec(read('scripts/factory.sh'))?.[1];
+  assert.ok(url, 'factory.sh names the install script');
+  assert.equal(installCommand('phoibe/mon-appli'), `bash <(curl -fsSL ${url}) phoibe/mon-appli`);
 });
 
 test('the stack sheet says 4 runners per private project', () => {
@@ -76,7 +75,7 @@ test('the guide describes the deploy account and no longer puts the deploy among
   assert.match(guide, /compte de mise en ligne/i);
   assert.ok(guide.includes(runners.DEPLOY_VAR));
   assert.ok(guide.includes(runners.DEPLOY_LABEL));
-  assert.ok(guide.includes('Mise en ligne en attente'));
+  assert.doesNotMatch(guide, /collez-y|suffit de la coller/);
   const keyTasks = guide.split('\n').find((l) => l.startsWith('- celles qui utilisent **vos clés**'));
   assert.ok(keyTasks);
   assert.doesNotMatch(keyTasks, /mettre en ligne/);

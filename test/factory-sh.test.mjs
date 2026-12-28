@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -12,6 +12,8 @@ function run(args, answers, extraEnv = {}) {
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   symlinkSync(resolve('test/fixtures/fake-gh.sh'), join(bin, 'gh'));
+  // The dev server: ssh is never the real one. FAKE_SSH_EXIT: what it ends with (255: the server cannot be reached).
+  writeFileSync(join(bin, 'ssh'), '#!/bin/sh\nfor a in "$@"; do printf "ssh<%s>\\n" "$a" >> "$FAKE_GH_LOG"; done\nexit "${FAKE_SSH_EXIT:-0}"\n', { mode: 0o755 });
   const remote = join(dir, 'remote.git');
   execFileSync('git', ['init', '-q', '--bare', remote]);
   const log = join(dir, 'gh.log');
@@ -291,11 +293,63 @@ test('resuming keeps the saved routine by default and never opens a second frami
   assert.doesNotMatch(log, /issue create/);
   assert.match(out, /C'est prêt/);
 });
-test('a private project is reminded to run the dev-server command, filled in for this project', async () => {
-  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', '']);
-  assert.match(out, /serveur de dev/);
-  assert.match(out, /bash <\(curl -fsSL https:\/\/raw\.githubusercontent\.com\/phoibe\/factory\/stable\/scripts\/dev-server\.sh\) phoibe\/mon-appli/);
-  assert.match(out, /docs\/serveur-de-dev\.md/);
+// Issue #958: the setup installs the project's runners on the dev server itself, over ssh.
+const ANSWERS = ['', 'o', 'https://example.test/fire', 'tok', '', ''];
+const sshArgs = (log) => [...log.matchAll(/^ssh<(.*)>$/gm)].map((m) => m[1]);
+const saved = (cfg) => join(cfg, 'factory', 'dev-server');
+
+test('a private project gets its runners over ssh; the server address is asked once and kept on this computer', async () => {
+  const cfg = mkdtempSync(join(tmpdir(), 'factory-cfg-'));
+  const first = await run(['adopter', 'mon-appli'], [...ANSWERS, ' pierre@mon-serveur '], { XDG_CONFIG_HOME: cfg });
+  const args = sshArgs(first.log);
+  assert.ok(args.includes('pierre@mon-serveur'));
+  assert.ok(args.includes('-t'), 'the server can ask its questions in this window');
+  assert.match(args.at(-1), /factory\/stable\/scripts\/dev-server\.sh/);
+  assert.match(args.at(-1), /phoibe\/mon-appli/);
+  assert.equal(readFileSync(saved(cfg), 'utf8').trim(), 'pierre@mon-serveur');
+  assert.equal(statSync(saved(cfg)).mode & 0o077, 0);
+  assert.doesNotMatch(first.log, /^gh .*mon-serveur/m, 'never sent to GitHub');
+  assert.doesNotMatch(first.out, /collez-y|coller/i);
+  const second = await run(['adopter', 'autre-appli'], ANSWERS, { XDG_CONFIG_HOME: cfg });
+  assert.doesNotMatch(second.out, /Adresse de votre serveur/);
+  assert.match(sshArgs(second.log).at(-1), /phoibe\/autre-appli/);
+});
+
+test('the command sent to the server fails when the install script cannot be downloaded, and runs it otherwise', async () => {
+  const { log } = await run(['adopter', 'mon-appli'], [...ANSWERS, 'pierre@mon-serveur']);
+  const remote = sshArgs(log).at(-1);
+  const bin = mkdtempSync(join(tmpdir(), 'factory-remote-'));
+  writeFileSync(join(bin, '.bash_profile'), `PATH="${bin}:$PATH"\n`); // a login shell may reset PATH
+  const curl = (body) => writeFileSync(join(bin, 'curl'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const remotely = () => execFileSync('sh', ['-c', remote], { env: { ...process.env, HOME: bin, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  curl(`echo 'echo "installs $1"'`);
+  assert.equal(remotely().trim(), 'installs phoibe/mon-appli');
+  curl('exit 22');
+  assert.throws(remotely);
+});
+
+test('a server that cannot be reached never stops the setup: it says how to finish, and asks the address again next time', async () => {
+  const { out, cfg } = await run(['adopter', 'mon-appli'], [...ANSWERS, 'pierre@mon-serveur'], { FAKE_SSH_EXIT: '255' });
+  assert.match(out, /factory\.sh\) adopter phoibe\/mon-appli/);
+  assert.match(out, /C'est prêt/);
+  assert.ok(!existsSync(saved(cfg)));
+});
+
+test('an install that stops on the server is said, and the address that answered is kept', async () => {
+  const { out, cfg } = await run(['adopter', 'mon-appli'], [...ANSWERS, 'pierre@mon-serveur'], { FAKE_SSH_EXIT: '1' });
+  assert.match(out, /factory\.sh\) adopter phoibe\/mon-appli/);
+  assert.match(out, /C'est prêt/);
+  assert.ok(existsSync(saved(cfg)));
+});
+
+test('an address that is no address never reaches ssh, and none given skips the install', async () => {
+  for (const address of ['-oProxyCommand=id', 'pierre@-oProxyCommand=id', 'serveur;id', 'pierre@mon serveur', '']) {
+    const { out, log, cfg } = await run(['adopter', 'mon-appli'], [...ANSWERS, address]);
+    assert.deepEqual(sshArgs(log), [], address);
+    assert.ok(!existsSync(saved(cfg)));
+    assert.match(out, /factory\.sh\) adopter phoibe\/mon-appli/);
+    assert.match(out, /C'est prêt/);
+  }
 });
 
 test('a private project is reminded to tick it in the « factory runners » key, with the link (issue #504)', async () => {
@@ -305,7 +359,8 @@ test('a private project is reminded to tick it in the « factory runners » key,
 });
 
 test('a public project gets no dev-server reminder', async () => {
-  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_PUBLIC: 'phoibe/mon-appli' });
+  const { out, log } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_PUBLIC: 'phoibe/mon-appli' });
+  assert.deepEqual(sshArgs(log), []);
   assert.match(out, /C'est prêt/);
   assert.doesNotMatch(out, /dev-server\.sh|serveur de dev|factory runners/);
 });

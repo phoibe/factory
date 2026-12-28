@@ -77,6 +77,6 @@ test('a project « à sécuriser » is not also announced as forgotten above « 
 });
 
 test('the panel gives the same install command as the creation tool (scripts/factory.sh)', () => {
-  const cmd = /local cmd="(bash <\(curl [^"]+)"/.exec(readFileSync('scripts/factory.sh', 'utf8'))[1];
-  assert.equal(installCommand('pierre/app'), cmd.replace('$REPO', 'pierre/app'));
+  const url = /^DEV_SERVER_SCRIPT="(\S+)"$/m.exec(readFileSync('scripts/factory.sh', 'utf8'))[1];
+  assert.equal(installCommand('pierre/app'), `bash <(curl -fsSL ${url}) pierre/app`);
 });

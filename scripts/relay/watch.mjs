@@ -11,7 +11,6 @@ import { isTickRun } from '../lib/tick.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
 import { isDocsBranch } from '../lib/decide.mjs';
 import { ownFingerprint, projectFingerprint, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
-import { deployWaiting } from './delivery.mjs';
 import { trustedActor } from '../lib/trust.mjs';
 
 // A decision whose job stopped while getting ready (GitHub down: the factory's code or Node not downloaded) never
@@ -169,7 +168,6 @@ export function watchPart(ctx) {
     // An error in one part no longer skips the rest of the guard; a rate limit or a lost turn still ends it.
     const goOn = (what) => (e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`${what}: ${e.message}`); };
     await watchStuck(ownerLogin, closed).catch(goOn('stuck cards'));
-    await deployWaiting({ gh, repo, now, log }).catch(goOn('deploy waiting'));
     await syncIfBehind();
     await ensureStackSheet().catch((e) => log(`stack sheet: ${e.message}`));
     await ensureHunt(closed).catch((e) => log(`hunt: ${e.message}`));
