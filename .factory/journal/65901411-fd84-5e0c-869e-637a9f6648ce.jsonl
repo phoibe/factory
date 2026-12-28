@@ -1,0 +1,4 @@
+{"t":"2026-12-28T10:16:16.895Z","kind":"run","stage":"grilling","issue":964,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-28T10:16:31.751Z","kind":"skill","name":"domain-modeling","id":"toolu_01NjXZ5N9fZvGcJj8yq6WTce"}
+{"t":"2026-12-28T10:16:31.803Z","kind":"skill","name":"grilling","id":"toolu_01Prq5jCGNywv2vqQUYQ1bWn"}
+{"t":"2026-12-28T10:17:19.001Z","kind":"test","cmd":"cd /home/user/factory; git fetch -q … main; git switch -q -C … origin/main; ls docs/adr | tail -1\ncat > ….md <<'E'\n# Les notifications passent par GitHub, et ntfy disparaît\n\nDécidé avec le propriétair","ok":true,"id":"toolu_01GLHknTeDnfmMVioaCRYd7P"}
