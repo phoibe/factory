@@ -56,6 +56,10 @@ _À éviter_ : runner de déploiement
 Ce qui rend un projet privé capable de se mettre en ligne : son runner de mise en ligne, ses clés et son serveur de production. Elle se fait à l'ajout du projet, ou plus tard s'il reçoit sa commande « Déployer » après coup, et reprend à ce qui manque. Le projet n'est dit « prêt » qu'une fois l'essai du déploiement réussi ; pas encore prêt, le propriétaire est prévenu mais jamais bloqué.
 _À éviter_ : provisioning, configuration du serveur
 
+**Garde-fou de mise en ligne** :
+Ce qui, sur le serveur de production, limite la clé de mise en ligne d'un projet : envoyer et lire le code de ce projet, lire la version en service, et rien d'autre. Un compte de production qui a accès à Docker n'est accepté que derrière lui.
+_À éviter_ : protection (elle empêche une famille d'erreurs de revenir), accès limité
+
 **Projet à sécuriser** :
 Un projet privé installé sur le serveur de dev qui n'a pas encore ses runners des clés. Ses tâches à clés tournent sur les machines GitHub jusqu'à ce que le propriétaire relance la commande d'installation sur le serveur.
 _À éviter_ : projet non migré, projet à risque

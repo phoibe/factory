@@ -18,7 +18,7 @@ const FINGERPRINT = syncFingerprint(ROOT);
 const started = (w, n) => w.sent.some((s) => JSON.parse(JSON.parse(s.init.body).text.split('\n\n').slice(1).join('\n\n')).issue === n);
 const card = (number, extra = {}) => ({ number, title: CONTRACT_TITLE, body: `${AGENT_MARKER}\n${contractBody()}`, labels: [L.feature, L.kept], user: { login: 'github-actions[bot]' }, author_association: 'NONE', ...extra });
 
-function world({ repo = REPO, issues = [], state = null, synced = true, loseCreate = false, isPrivate = true, commands = null } = {}) {
+function world({ repo = REPO, issues = [], state = null, synced = true, loseCreate = false, isPrivate = true, commands = null, deployServer } = {}) {
   const w = { issues: [...issues], states: { [CONTRACT_STATE]: state }, calls: [], logs: [], sent: [], comments: {}, fail: null, count: 0, synced };
   const counted = (name, fn) => async (...args) => {
     w.count += 1;
@@ -65,7 +65,7 @@ function world({ repo = REPO, issues = [], state = null, synced = true, loseCrea
   };
   const gh = Object.fromEntries(Object.entries(raw).map(([k, fn]) => [k, counted(k, fn)]));
   const fetchImpl = async (url, init) => { w.sent.push({ url, init }); return { ok: true, json: async () => ({ claude_code_session_url: 'https://claude.ai/code/s' }) }; };
-  const relay = () => createRelay({ gh, repo, config: commands ? { ...config, commands } : config, env, fetchImpl, now: () => Date.parse('2026-12-11T10:00:00Z'), log: (m) => w.logs.push(String(m)), sleep: async () => {} });
+  const relay = () => createRelay({ gh, repo, config: { ...config, ...(commands ? { commands } : {}), ...(deployServer ? { deployServer } : {}) }, env, fetchImpl, now: () => Date.parse('2026-12-11T10:00:00Z'), log: (m) => w.logs.push(String(m)), sleep: async () => {} });
   w.tick = () => relay().handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
   w.ask = () => relay().handle(eventFromPayload('workflow_dispatch', { inputs: { payload: CONTRACT_PAYLOAD }, repository: { owner: { login: 'acme' } } }));
   w.created = () => w.calls.filter((c) => c[0] === 'createIssue' && c[1] === CONTRACT_TITLE);
@@ -152,6 +152,18 @@ test('un projet au contrat 3 qui se déploie lui-même reçoit une seule demande
   await w.tick();
   assert.equal(w.created().length, 1);
   assert.match(w.created()[0][2], /## Hors suite complète/);
+});
+
+// Issue #976: revision 6 corrects what a project says of its production server; without one, nothing to correct.
+test('un projet au contrat 5 ne reçoit la révision 6 que s\'il décrit un serveur de production', async () => {
+  for (const deployServer of [undefined, { address: 'deploy@prod.example' }]) {
+    const old = card(7, { open: false, body: `${AGENT_MARKER}\n<!-- factory-contract-5 -->\ncontrat précédent` });
+    const w = world({ issues: [old], commands: { deploy: './deploy.sh' }, deployServer });
+    await w.tick();
+    await w.tick();
+    assert.equal(w.created().length, deployServer ? 1 : 0);
+    if (!deployServer) assert.equal(w.states[CONTRACT_STATE]?.card, 7);
+  }
 });
 
 test('une demande de la révision 2 encore en cours fait attendre la nouvelle', async () => {

@@ -37,11 +37,20 @@ export function parseCommands(input, warnings = []) {
 // scripts/factory.sh, same address pattern): the account that receives the releases, never root; the project's own
 // preparation; the key files it used before, under the code account, that the owner is offered to remove.
 export const DEPLOY_ADDRESS = '^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$';
+// What the key of the deployment may reach there through its guard (issue #976): one production repository to push and
+// read, one file that says the version online. The same pattern in the schema and in both scripts.
+export const PROD_PATH = '^(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$';
 export function parseDeployServer(input, warnings = []) {
   if (input === undefined) return null;
   const address = typeof input?.address === 'string' ? input.address.trim() : '';
   if (!new RegExp(DEPLOY_ADDRESS).test(address) || address.startsWith('root@')) { warnings.push('deployServer invalide (address « compte@serveur » attendue, jamais root), ignoré'); return null; }
   const out = { address };
+  for (const field of ['repository', 'versionFile']) {
+    const path = input[field];
+    if (path === undefined) continue;
+    if (typeof path === 'string' && path.length <= 200 && new RegExp(PROD_PATH).test(path) && path !== out.repository) out[field] = path;
+    else warnings.push(`deployServer.${field} invalide (chemin complet attendu), ignoré`);
+  }
   const prepare = typeof input.prepare === 'string' ? input.prepare.trim() : '';
   if (prepare.length > 500 || /[\r\n]/.test(prepare)) warnings.push('deployServer.prepare invalide, ignorée');
   else if (prepare) out.prepare = prepare;

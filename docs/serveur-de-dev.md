@@ -153,16 +153,24 @@ Pour un projet privé qui a une commande « Déployer », l'installation continu
 1. **Clé GitHub** : une clé en lecture seule, réservée à ce projet, est créée dans son compte de mise en ligne. Seule sa
    partie publique part chez GitHub. L'empreinte de GitHub est comparée à celle que GitHub publie ; une différence
    arrête tout.
-2. **Serveur de production** : le projet le décrit dans ses réglages (adresse et compte qui reçoit la mise en ligne).
-   Votre ordinateur vous montre le serveur, son empreinte, le compte visé et la ligne ajoutée, puis attend votre
-   « oui ». Votre propre accès ne sert que cette fois. Un compte administrateur est toujours refusé. Si le compte
-   n'existe pas encore, vous recevez les commandes d'administrateur à lancer vous-même.
-3. **Préparation du projet** (dépôt de production, garde-fou, adresse publiée), s'il en a une : elle passe par cet accès
-   réservé. Si elle a besoin de vous, elle dit quoi faire, puis réessaie.
+2. **Serveur de production** : le projet le décrit dans ses réglages (adresse et compte qui reçoit la mise en ligne,
+   dépôt de production, fichier qui dit la version en service). Votre ordinateur vous montre tout cela, l'empreinte du
+   serveur et la ligne ajoutée, puis attend votre « oui ». Votre propre accès ne sert que cette fois.
+   - **Garde-fou** : la clé du projet peut seulement envoyer et lire son code, et lire sa version en service. Tout le
+     reste est refusé, y compris ouvrir une session. Le garde-fou est installé s'il n'y en a pas. S'il y en a déjà un
+     d'une autre forme, la commande n'y touche pas : elle vous montre quoi y ajouter.
+   - **Compte** : un administrateur est toujours refusé. Un compte qui a accès à Docker est accepté, grâce au garde-fou,
+     et l'écran vous le dit. Si le compte n'existe pas encore, vous recevez les commandes à lancer vous-même.
+   - **Empreinte** : elle est lue sur le serveur lui-même. Si votre ordinateur ne connaît pas encore ce serveur, vous
+     recevez la commande à y lancer, puis vous collez sa réponse. Une différence arrête tout.
+   - **Copies** : chaque fichier modifié est d'abord copié à côté, avec la date.
+3. **Préparation du projet** (dépôt de production, adresse publiée), s'il en a une. Ce que le garde-fou refuse à la clé
+   du projet, elle vous le donne en commande à lancer, puis réessaie.
 4. **Essai du déploiement** : rien n'est publié. Réussi : « C'est prêt ». Raté, absent, ou étape sautée : « Pas encore
    prêt », avec la liste de ce qui manque. Le bouton « Mise en production » reste utilisable.
 5. **Anciennes clés**, si le projet en signale sous le compte du code : la commande propose de les supprimer et de
-   retirer leur accès. Rien n'est effacé sans votre « oui ».
+   retirer leur accès. Rien n'est effacé sans votre « oui ». Sur le serveur de production, vous les retirez avec votre
+   propre accès, par la commande affichée ; une clé qui y entre encore est gardée.
 
 Tout part de votre ordinateur, avec l'outil d'ajout d'un projet. Pour un projet déjà installé, ou pour reprendre une
 préparation interrompue, dans le Terminal de votre ordinateur (remplacez `mon-appli`) :
@@ -515,12 +523,16 @@ même commande.
   commande « Déployer », la vérification écrit aussi `deploy` (`online`, `offline` ou `missing`) dans `status.json` ;
   absent, l'état est inconnu.
 - La préparation de la mise en ligne (`prepare_deploy` de `scripts/dev-server.sh`) lit `commands.deployCheck` et le
-  réglage facultatif `deployServer` du projet : `address` (`compte@serveur` ou `compte@serveur:port`), `prepare`
+  réglage facultatif `deployServer` du projet : `address` (`compte@serveur` ou `compte@serveur:port`), `repository`
+  et `versionFile` (chemins complets sur le serveur de production ; sans eux, rien n'y est ajouté), `prepare`
   (lancée une fois par adresse et par commande) et `oldKeys` (chemins dans le dossier du compte du code). Tout est écrit
   par le compte de mise en ligne lui-même, dans son dossier `.ssh` (`factory-github`, `factory-production`,
   `factory-config`). `prepare` et l'essai tournent sur la branche principale du projet, avec le numéro de sa dernière
   version (`0.0.0` avant la première), sans rien de l'environnement du propriétaire. Code de sortie 3 : runners
-  installés, mise en ligne pas encore prête. L'accès ajouté en production interdit les redirections de ports.
+  installés, mise en ligne pas encore prête. Sur le serveur de production, le compte garde
+  `~/.factory/garde-fou` et sa liste `garde-fou.liste` (« numéro du projet, dépôt, fichier de version ») ; la ligne de la
+  clé est `restrict,command="~/.factory/garde-fou <numéro>" …`, et les copies s'appellent `<fichier>.avant-<date>-<heure>`.
+  `PRODUCTION_SCRIPT` de `scripts/factory.sh` les pose.
 - Un projet qui a des runners du code mais aucun runner des clés porte `toSecure: true` dans `status.json` : c'est
   ce qui fait afficher l'avertissement « À sécuriser » dans le panneau.
 - La règle (une tâche à clés ne tourne jamais sur un runner du code, une tâche du code ne porte jamais de clé) est
