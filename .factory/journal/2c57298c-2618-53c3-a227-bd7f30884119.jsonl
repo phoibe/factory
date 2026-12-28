@@ -25,3 +25,4 @@
 {"t":"2026-12-28T09:08:24.448Z","kind":"test","cmd":"cd /home/user/factory; S=… date; ps aux | grep -E … | grep -v … | cut -c1-150 … head; tail -3 $S/unit.txt; grep -c … $S/unit.txt $S/e2e.txt; grep \"^not ok\" $S/*.txt; ls -la …","ok":true,"id":"toolu_01PpBMXYMSRKxB3FhwvsmYh4"}
 {"t":"2026-12-28T09:08:47.984Z","kind":"test","cmd":"cd /home/user/factory; export CHROMIUM_PATH=… S=… npm test >$S/unit.txt 2>&1; echo \"unit $?\"; grep -E … $S/unit.txt","ok":true,"id":"toolu_01VkCXz6qGCXJCfBCJcj9jk2"}
 {"t":"2026-12-28T09:08:48.068Z","kind":"test","cmd":"cd /home/user/factory; export CHROMIUM_PATH=… S=… npm run test:a11y >$S/a11y.txt 2>&1; echo \"a11y $?\"; npm run test:e2e >$S/e2e.txt 2>&1; echo \"e2e $?\"; grep -hE … $S/a11y.txt $S/e2e.txt","ok":true,"id":"toolu_01Pfo8ScPYhgFB6oXodop8Pa"}
+{"t":"2026-12-28T09:13:07.829Z","kind":"skill","name":"verification-before-completion","id":"toolu_015svzSoMZN6wwcwywwZEMaS"}
