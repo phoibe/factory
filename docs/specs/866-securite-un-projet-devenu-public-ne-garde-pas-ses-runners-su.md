@@ -1,6 +1,8 @@
 # 866 · Sécurité : un projet devenu public ne garde pas ses runners sur le serveur de dev
 
 > Demande [#866](https://github.com/phoibe/factory/issues/866) · 2026-12-19
+>
+> Modifiée par la demande n° [#964](https://github.com/phoibe/factory/issues/964)
 
 **En une phrase** : dès que le contrôle du serveur de dev voit qu'un projet n'est plus privé, la factory retire ses runners du serveur, arrête ce qui y tourne encore pour ce projet et le relance sur les machines GitHub, puis vous prévient une fois.
 
