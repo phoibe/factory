@@ -1,0 +1,23 @@
+{
+  "files": [
+    "runner-eteint--desktop--sombre.png",
+    "runner-eteint--desktop.png",
+    "runner-eteint--mobile--sombre.png",
+    "runner-eteint--mobile.png",
+    "runner-jamais-installe--desktop--sombre.png",
+    "runner-jamais-installe--desktop.png",
+    "runner-jamais-installe--mobile--sombre.png",
+    "runner-jamais-installe--mobile.png"
+  ],
+  "unchanged": [],
+  "framed": [
+    "runner-eteint--desktop--sombre.png",
+    "runner-eteint--desktop.png",
+    "runner-eteint--mobile--sombre.png",
+    "runner-eteint--mobile.png",
+    "runner-jamais-installe--desktop--sombre.png",
+    "runner-jamais-installe--desktop.png",
+    "runner-jamais-installe--mobile--sombre.png",
+    "runner-jamais-installe--mobile.png"
+  ]
+}
