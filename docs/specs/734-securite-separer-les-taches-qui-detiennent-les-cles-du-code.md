@@ -1,6 +1,8 @@
 # 734 · Sécurité : séparer les tâches qui détiennent les clés du code des projets sur le serveur de développement
 
 > Demande [#734](https://github.com/phoibe/factory/issues/734) · 2026-12-09
+>
+> Modifiée par la demande n° [#964](https://github.com/phoibe/factory/issues/964)
 
 **En une phrase** : sur le serveur de dev, les tâches qui portent les clés de la factory tournent sous un second compte, fermé au compte qui fait tourner le code des projets, pour qu'un code de projet ne puisse jamais atteindre ces clés.
 

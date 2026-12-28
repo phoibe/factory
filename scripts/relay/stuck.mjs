@@ -2,17 +2,17 @@
 // heartbeat. It replaces the frozen stages, the lost reports, the outage retries and the other per-case repairs: a card
 // that does not wait for the owner and has not moved for an hour gets the one repair that fits (relaunch a stopped
 // agent, answer the owner's last message or redo the merge that followed it, release a stale lock, finish a merged
-// card); still unmoved 15 minutes later it is red on the board with its reason, and the owner gets one ntfy alert.
+// card); still unmoved 15 minutes later it is red on the board with its reason, and the owner is told once on it.
 // The clocks live in the factory state `stuck` (lib/github.mjs getState), never on the cards: a write there would be a move.
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
 import { L, AGENT_MARKER, SESSION_MARKER, CHECKS_FAILED_MARKER, UPDATE_BRANCH_MARKER, buildStage, isIdea } from '../lib/labels.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { isLostTurn } from '../lib/lock.mjs';
 import { trustedCard, trustedAuthor } from '../lib/trust.mjs';
-import { sendAlert, NOTIFIED_MARKER } from '../lib/notify.mjs';
+import { tellOnCard, NOTIFIED_MARKER } from '../lib/notify.mjs';
 import { aliveAt } from '../../agent/scripts/alive.mjs';
 import { readRelaunch } from '../lib/relaunch.mjs';
-import { cardPhase, stepSig, stuckStep, jobCause, stuckAlertText, STUCK_STATE, STUCK_REASONS, STUCK_MARKER, ALIVE_START_MS, STUCK_MS, RED_AFTER_MS } from '../lib/stuck.mjs';
+import { cardPhase, stepSig, stuckStep, jobCause, STUCK_STATE, STUCK_REASONS, STUCK_MARKER, ALIVE_START_MS, STUCK_MS, RED_AFTER_MS } from '../lib/stuck.mjs';
 import { humanMinutes } from '../../panel/eta.mjs';
 import { isDocsBranch } from '../lib/decide.mjs';
 import { PROJECT_WORKFLOW, ALIVE_MINUTES, prIssue, names, ownerOf, say, updateMark, inPlace, labelTrusted } from './shared.mjs';
@@ -36,7 +36,7 @@ const mayBeFor = (j, pr) => {
 const aliveOf = (comments, owner) => aliveAt(comments.find((c) => (c.body || '').includes(SESSION_MARKER) && trustedAuthor(c, owner))?.body);
 
 export function stuckPart(ctx) {
-  const { gh, repo, env, now, log, fetchImpl, sleep } = ctx;
+  const { gh, repo, env, now, log, sleep } = ctx;
   const fromFork = (...a) => ctx.fromFork(...a);
   const lockStart = (...a) => ctx.lockStart(...a);
   const launch = (...a) => ctx.launch(...a);
@@ -186,18 +186,8 @@ export function stuckPart(ctx) {
     return cards.map((c) => ({ ...c, issueLabels: held(c.issue), prLabels: held(c.pr), labels: [...held(c.issue), ...held(c.pr)], key: String(c.issue?.number || c.pr.number), lockOn: c.issue?.number || c.pr.number }));
   }
 
-  async function alert(card, entry) {
-    const topic = (env.NTFY_TOPIC || '').trim();
-    if (!topic) return true;
-    const project = repo.split('/')[1] || repo;
-    const n = card.issue?.number || card.pr.number;
-    const minutes = humanMinutes((now() - entry.since) / 60_000);
-    const url = card.issue?.html_url || card.pr?.html_url || `https://github.com/${repo}/issues/${n}`;
-    return sendAlert({ topic, message: stuckAlertText(project, n, minutes, STUCK_REASONS[entry.reason] || STUCK_REASONS.agent), click: url, fetchImpl });
-  }
-
-  // One heartbeat of the detector. The state is written once at the end when it changed; an alert is noted (and the
-  // state written) before it is sent, so a run stopped in between never rings twice.
+  // One heartbeat of the detector. The state is written once at the end when it changed; the
+  // robot's message on a red card is looked for before it is written, so a run stopped in between never tells twice.
   async function watchStuck(ownerLogin, closed = []) {
     if (!gh.getState || !gh.setState) return;
     const before = (await gh.getState(STUCK_STATE)) || {};
@@ -220,8 +210,8 @@ export function stuckPart(ctx) {
         let comments = null;
         if (quiet && entry.raw !== raw) {
           comments = await threadOf(card);
-          const trusted = comments.filter((c) => trustedAuthor(c, ownerOf(repo))).length;
-          entry = entry.trusted === trusted ? { ...entry, raw } : { sig, since: now(), raw, trusted, ...(card.pr ? { pr: card.pr.number } : {}) };
+          const moved = comments.some((c) => trustedAuthor(c, ownerOf(repo)) && !(c.body || '').includes(NOTIFIED_MARKER) && Date.parse(c.created_at) > entry.since);
+          entry = moved ? { sig, since: now(), raw, ...(card.pr ? { pr: card.pr.number } : {}) } : { ...entry, raw };
           if (entry.since === now()) { state[card.key] = entry; continue; }
         }
         if (now() - entry.since < STUCK_MS && !entry.red) { state[card.key] = entry; continue; }
@@ -256,14 +246,15 @@ export function stuckPart(ctx) {
           entry = { ...entry, reason: entry.reason || await reasonOf(card, phase) };
           log(`stuck: #${card.key} red (${entry.reason})`);
         }
-        // Its one alert, at the heartbeat it turns red, or at a later one when the send failed.
-        if (entry.red) {
-          if (!entry.told) {
-            gh.assertTurn?.();
+        // The owner is told once, at the heartbeat it turns red, or at a later one when the message did not leave.
+        if (entry.red && !entry.told) {
+          try {
+            const text = `Cette carte est bloquée depuis ${humanMinutes((now() - entry.since) / 60_000)} : ${STUCK_REASONS[entry.reason] || STUCK_REASONS.agent}. Écrivez « réessaie » ici.`;
+            await tellOnCard({ gh, n: card.lockOn, owner: ownerOf(repo), key: `stuck@${entry.since}`, text, comments });
             entry = { ...entry, told: true };
-            state[card.key] = entry;
-            await gh.setState(STUCK_STATE, { ...before, ...state });
-            if (!(await alert(card, entry))) { entry = { ...entry, told: false }; log(`stuck: alert of #${card.key} not sent`); }
+          } catch (e) {
+            if (isLostTurn(e)) throw e;
+            log(`stuck: #${card.key} not told (${String(e.message || e).slice(0, 80)})`);
           }
         }
         state[card.key] = entry;
@@ -311,5 +302,5 @@ export function stuckPart(ctx) {
     return true;
   }
 
-  return { watchStuck, stuckRetry, openRunJobs, busy, lastMove, threadOf, ownerSpokeLast, relaunchStage, repairOf, reasonOf, cardsOf, alert };
+  return { watchStuck, stuckRetry, openRunJobs, busy, lastMove, threadOf, ownerSpokeLast, relaunchStage, repairOf, reasonOf, cardsOf };
 }

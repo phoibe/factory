@@ -206,6 +206,13 @@ test('a build whose agent last spoke 28 min ago keeps its lock: no second agent 
   assert.equal(sent.length, 0);
 });
 
+test('the robot\'s message that tells the owner is not the agent speaking: the stuck card is freed all the same (issue #964)', async () => {
+  const told = { id: 3, user: { login: 'github-actions[bot]' }, created_at: minutesAgo(3), body: '<!-- factory-notified -->\n<!-- factory-agent -->\n@phoibe Cette carte est bloquée' };
+  const gh = stuck({ extra: [told] });
+  await onTick(gh).relay.handle(tick, { ownerLogin: 'phoibe' });
+  assert.ok(lockRemoved(gh), JSON.stringify(gh.calls));
+});
+
 test('a blocked card whose agent asked its question and stopped is freed too (issue #658)', async () => {
   const gh = stuck({ labels: [L.feature, L.building, L.blocked, L.running], body: '<!-- factory-agent -->\nIl me manque la clé du service : pouvez-vous la créer ?' });
   await onTick(gh).relay.handle(tick, { ownerLogin: 'phoibe' });

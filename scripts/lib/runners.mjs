@@ -18,7 +18,6 @@ export const DEPLOY_VAR = 'FACTORY_RUNS_ON_DEPLOY';
 // Where the factory keeps the general setting and the last check (a branch of the factory, never main).
 export const STATUS_BRANCH = 'factory-runners';
 export const EXPIRY_WARN_MS = 7 * 24 * 3600_000;
-export const EXPIRY_ALERT = "La clé d'accès des runners expire le";
 
 const lower = (s) => String(s).toLowerCase();
 
@@ -48,9 +47,6 @@ export function serverRunners(runners, labels) {
   const code = labels.map(lower);
   return (runners || []).filter((r) => carries(r, code) || carries(r, [KEY_LABEL]));
 }
-
-// The one alert sent when a project gone public has lost its runners (issue #866).
-export const publicAlert = (name) => `Projet devenu public : ses runners ont été retirés du serveur de dev (${name}).`;
 
 // The free space of the dev server (#745, docs/adr/0076): the server writes `{"free":<0-100>,"at":<epoch s>}` in
 // this Actions variable of the factory every 5 minutes; the check reads it as an env value (runners.yml).
@@ -104,17 +100,6 @@ export function diskStep(prev, free, where = 'disk') {
   return { free, low: free < DISK_LOW, full: free < DISK_FULL || (full && free <= DISK_BACK), where: where === 'tmp' ? 'tmp' : 'disk' };
 }
 
-const onWhat = (where) => (where === 'tmp' ? 'dans /tmp' : 'sur le disque');
-
-// The space alerts between two checks (owner-fixed wordings): almost full wins over low; one per crossing.
-export function diskAlerts(prev, next) {
-  if (next.free === null) return [];
-  if (next.full && !prev?.full) return [`Serveur de dev presque plein (${next.free} % de place libre ${onWhat(next.where)}) : les tâches passent sur les machines GitHub.`];
-  if (next.low && !prev?.low) return [`Serveur de dev : il reste ${next.free} % de place libre ${onWhat(next.where)}.`];
-  if (!next.low && prev?.low) return [`Serveur de dev : la place est revenue (${next.free} % de place libre).`];
-  return [];
-}
-
 // `project`: the project's own setting (`default` follows `general`). `key`: ok, missing or refused.
 // `full`: the dev server is almost full (diskStep): its runners stay online but take no new job.
 export function decideMachine({ isPrivate, project, general, key, online, full = false }) {
@@ -163,34 +148,45 @@ export function labelStuckJobs(jobs, label) {
   return (jobs || []).filter((j) => UNFINISHED.includes(j.status) && (j.labels || []).map(lower).includes(lower(label)));
 }
 
-// The one-time phone alert for the projects whose key jobs wait for the key runners. Never names a project.
-export function secureAlert(prev, next) {
-  if (prev?.secureNotified) return null;
-  if (!Object.values(next?.projects || {}).some((p) => p.toSecure)) return null;
-  return "Des projets privés sont à sécuriser : leurs tâches qui utilisent vos clés tournent sur les machines GitHub en attendant. Relancez la commande d'installation sur le serveur de dev : elle est dans le panneau, « Paramètres », « Avancé », « Machine des tâches ».";
-}
+export const plural = (n, one = 'projet', many = 'projets') => (n > 1 ? `${n} ${many}` : `${n} ${one}`);
+// How many projects could not get their own card, said in the factory's (which never names them).
+export const unsaidText = (n) => (n ? ` Je n'ai pas pu l'écrire dans ${plural(n)} : la clé d'accès des runners n'y a sans doute pas la permission « Issues ».` : '');
+const TITLE = 'Serveur de dev : ';
+const SECURE = "Relancez la commande d'installation sur le serveur de dev : elle est dans le panneau, « Paramètres », « Avancé », « Machine des tâches ».";
 
-// The phone alerts between two checks: a project losing or getting back its server, a key lost or about to expire.
-export function alertsFor(prev, next, now = Date.now()) {
-  const out = [];
-  if (prev && prev.key === 'ok' && next.key !== 'ok') {
-    out.push("La clé d'accès des runners ne marche plus : vos projets privés ne basculent plus tout seuls sur les machines GitHub si le serveur s'éteint. Créez-en une nouvelle (voir le guide du serveur de dev).");
+// What is wrong now, for problemCards: null once settled, left out when it cannot be judged (without a working key, all but
+// the key and the space). The factory is public: never a project's name. `gone`: how many projects gone public just lost
+// their runners (issue #866); `unsaid`: how many private ones could not get their own card (projectProblems).
+export function serverProblems(next, now, { gone = 0, unsaid = 0 } = {}) {
+  const { disk } = next;
+  const where = disk.where === 'tmp' ? 'dans /tmp' : 'sur le disque';
+  const out = {
+    key: next.keyLost ? { level: 'lost', title: `${TITLE}la clé d'accès ne marche plus`, text: "La clé d'accès des runners ne marche plus : vos projets privés ne basculent plus tout seuls sur les machines GitHub si le serveur s'éteint. Créez-en une nouvelle (voir le guide du serveur de dev)." } : null,
+  };
+  // An unknown reading keeps the last decision, but tells nothing new (diskStep).
+  if (disk.free !== null) {
+    out.disk = disk.full ? { level: 'full', title: `${TITLE}presque plein`, text: `Serveur de dev presque plein (${disk.free} % de place libre ${where}) : les tâches passent sur les machines GitHub.` }
+      : disk.low ? { level: 'low', title: `${TITLE}la place baisse`, text: `Serveur de dev : il reste ${disk.free} % de place libre ${where}.` } : null;
   }
-  if (next.key === 'ok' && next.keyExpires && !(prev?.expiryAlerted && prev.keyExpires === next.keyExpires) && Date.parse(next.keyExpires) - now < EXPIRY_WARN_MS) {
-    out.push(`${EXPIRY_ALERT} ${new Date(next.keyExpires).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })} : renouvelez-la avant, sinon vos projets privés repasseront sur les machines GitHub.`);
-  }
-  if (!prev) return out;
-  for (const [k, p] of Object.entries(next.projects || {})) {
-    const before = prev.projects?.[k]?.reason;
-    // `down`: a « hors ligne » not yet followed by « de nouveau en ligne ». A server back but almost full keeps it
-    // (the entry's `outage`, set by the check): its jobs stay on GitHub, so « y retournent » would be untrue.
-    // Between online and full the space alerts speak (diskAlerts).
-    const down = before === 'offline' || Boolean(prev.projects?.[k]?.outage);
-    if ((before === 'online' || before === 'full') && !down && p.reason === 'offline') out.push(`Serveur de dev hors ligne pour ${p.name} : ses tâches passent sur les machines GitHub en secours.`);
-    if (down && p.reason === 'online') out.push(`Serveur de dev de nouveau en ligne pour ${p.name} : ses tâches y retournent.`);
-  }
+  if (next.key !== 'ok') return out;
+  const count = (f) => Object.values(next.projects).filter(f).length;
+  const [down, exposed, secure] = [count((p) => p.outage), count((p) => p.exposed), count((p) => p.toSecure)];
+  const detail = `Chaque projet concerné a sa propre carte.${unsaidText(unsaid)}`;
+  out.expiry = next.keyExpires && Date.parse(next.keyExpires) - now < EXPIRY_WARN_MS ? { level: next.keyExpires, title: `${TITLE}la clé d'accès expire bientôt`, text: `La clé d'accès des runners expire le ${new Date(next.keyExpires).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })} : renouvelez-la avant, sinon vos projets privés repasseront sur les machines GitHub.` } : null;
+  out.offline = down ? { level: 'offline', title: `${TITLE}hors ligne`, text: `Serveur de dev hors ligne pour ${plural(down)} : les tâches passent sur les machines GitHub en secours, et y restent jusqu'à son retour. ${detail}` } : null;
+  out.secure = secure ? { level: 'secure', title: `${TITLE}des projets à sécuriser`, text: `${plural(secure, 'projet privé est', 'projets privés sont')} à sécuriser : les tâches qui utilisent vos clés tournent sur les machines GitHub en attendant. ${SECURE} ${detail}` } : null;
+  out.public = exposed || gone ? { level: 'public', done: !exposed, title: `${TITLE}projet devenu public`, text: [
+    ...(gone ? [`${plural(gone, 'projet est devenu public : ses', 'projets sont devenus publics : leurs')} runners ont été retirés du serveur de dev.`] : []),
+    ...(exposed ? [`${plural(exposed, 'projet devenu public a', 'projets devenus publics ont')} encore des runners sur le serveur de dev, que je n'ai pas pu retirer : j'essaie encore à chaque contrôle. Le panneau dit lesquels, dans « Paramètres », « Avancé », « Machine des tâches ».`] : []),
+  ].join(' ') } : null;
   return out;
 }
+
+// The same for one project, on its own card (issue #964).
+export const projectProblems = (p) => ({
+  offline: p.outage ? { level: 'offline', title: `${TITLE}hors ligne`, text: 'Le serveur de dev est hors ligne pour ce projet : ses tâches passent sur les machines GitHub en secours.' } : null,
+  secure: p.toSecure ? { level: 'secure', title: `${TITLE}projet à sécuriser`, text: `Ce projet est à sécuriser : ses tâches qui utilisent vos clés tournent sur les machines GitHub en attendant. ${SECURE}` } : null,
+});
 
 // A project's key in the status file (on a public branch): a hash, shared with the panel.
 export { repoKey } from '../../panel/machine.mjs';

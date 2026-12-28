@@ -1,6 +1,8 @@
 # 905 · Sauvegarde et test de restauration de la factory
 
 > Demande [#905](https://github.com/phoibe/factory/issues/905) · 2026-12-23
+>
+> Modifiée par la demande n° [#964](https://github.com/phoibe/factory/issues/964)
 
 **En une phrase** : chaque semaine, chaque projet garde chez lui une copie de ses réglages (jamais les secrets) ; chaque mois, la factory vérifie que ces copies suffisent pour tout reconstruire, et un bouton dans GitHub recrée ce qui a disparu.
 

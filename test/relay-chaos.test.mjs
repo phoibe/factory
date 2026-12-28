@@ -76,14 +76,14 @@ const PASSAGES = [
     await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
   } },
   // Issue #792: checks GitHub loses (`lost`, test/sim/world.mjs) are never relaunched by the factory on its own: the
-  // card stays in its checks, turns red 75 minutes later with its reason and one phone alert, and the owner's
+  // card stays in its checks, turns red 75 minutes later with its reason and one notification, and the owner's
   // « réessaie » starts the checks again, which then pass and merge.
   ...[
     ['a failed report', 'report-failed'],
     ['a checks label with no run', 'no-run'],
     ['a vanished run', 'vanished'],
   ].map(([name, how]) => ({
-    name: `${name}: red after 75 minutes with one alert, « réessaie » starts the checks again`, world: () => ({ config: base, ntfy: true, lost: (pr, attempt) => (attempt <= 2 ? how : null) }), stuck: true, run: async (w, step) => {
+    name: `${name}: red after 75 minutes with one alert, « réessaie » starts the checks again`, world: () => ({ config: base, lost: (pr, attempt) => (attempt <= 2 ? how : null) }), stuck: true, run: async (w, step) => {
       const n = await step(() => w.owner.openIssue({ title: 'Le bouton plante', labels: [L.bug] }));
       await w.wait(90); // red after 75 minutes; a heartbeat whose read fails puts it 5 minutes later
       await step(() => w.owner.say(n, 'réessaie'));
@@ -92,7 +92,7 @@ const PASSAGES = [
 ];
 
 // The end state the owner sees: every card's labels, open or closed, merged or not; the cards the stuck-card detector
-// turned red (its state, issue #792) and the phone alerts sent.
+// turned red (its state, issue #792) and the notifications sent.
 function endState(w) {
   const out = {};
   for (const i of w.items.values()) out[`${i.pr ? 'PR' : 'issue'} #${i.number}`] = `${i.open ? 'open' : i.merged_at ? 'merged' : 'closed'} [${[...i.labels].sort().join(', ')}]`;

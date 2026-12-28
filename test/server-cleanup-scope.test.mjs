@@ -1,13 +1,14 @@
 // Scope of issue #749 outside the files it changed: what else reads the free-space reading and status.json `disk`,
 // and the machine reservation of the check passes (#740) that the cleanup waits for.
 import { test } from 'node:test';
+import { hub } from './cards.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync, readdirSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readDisk, diskStep, diskAlerts } from '../scripts/lib/runners.mjs';
+import { readDisk, diskStep } from '../scripts/lib/runners.mjs';
 import { checkRunners } from '../scripts/runners.mjs';
 import { diskBanner, diskCardNote, machineLine, diskOf } from '../panel/machine.mjs';
 import { machineHeld, inventory, plan, removeAll, LIST_VERSION } from '../scripts/server-cleanup.mjs';
@@ -22,26 +23,27 @@ function store(files) {
   const writes = [];
   return { writes, read: async (p) => files[p] ?? null, write: async (p, json) => { writes.push([p, json]); files[p] = json; } };
 }
-const quiet = { fetchImpl: async () => ({ ok: true }), log: () => {}, now: () => NOW };
+const quiet = { owner: 'pierre', log: () => {}, now: () => NOW };
 
 test('every reader of the free-space reading takes the new cleanup field and an old reading alike', async () => {
   // The check's reading: the same percentage with or without the cleanup.
   assert.equal(readDisk(NEW, NOW), 4);
   assert.equal(readDisk(OLD, NOW), 4);
-  // The status written, its switch to GitHub's machines and its phone alerts do not depend on the cleanup.
+  // The status written, its switch to GitHub's machines and the card that tells the owner do not depend on the cleanup.
   const prev = { key: 'missing', checkedAt: new Date(NOW - 3_600_000).toISOString(), disk: { free: 20, low: false, full: false }, projects: {} };
-  const withC = await checkRunners({ keyApi: null, store: store({ 'status.json': structuredClone(prev) }), disk: NEW, ...quiet });
-  const without = await checkRunners({ keyApi: null, store: store({ 'status.json': structuredClone(prev) }), disk: OLD, ...quiet });
+  const [a, b] = [hub('pierre'), hub('pierre')];
+  const withC = await checkRunners({ keyApi: null, store: store({ 'status.json': structuredClone(prev) }), disk: NEW, cards: a.cards, ...quiet });
+  const without = await checkRunners({ keyApi: null, store: store({ 'status.json': structuredClone(prev) }), disk: OLD, cards: b.cards, ...quiet });
   const { cleanup, ...rest } = withC.status.disk;
   const { cleanup: noCleanup, ...restWithout } = without.status.disk;
   assert.deepEqual(rest, restWithout);
   assert.deepEqual(rest, diskStep(prev.disk, 4));
-  assert.deepEqual(withC.alerts, without.alerts);
-  assert.deepEqual(withC.alerts, diskAlerts(prev.disk, diskStep(prev.disk, 4)));
+  assert.equal(a.factory.messages.length, 1);
+  assert.deepEqual(a.factory.messages, b.factory.messages);
   assert.deepEqual(cleanup, { at: (at - 3600) * 1000, freed: 5 * 1024 ** 3 });
   assert.equal(noCleanup, null);
   // No reading at all (the variable unset, a server not yet updated): unknown, as before.
-  const none = await checkRunners({ keyApi: null, store: store({ 'status.json': structuredClone(prev) }), disk: undefined, ...quiet });
+  const none = await checkRunners({ keyApi: null, store: store({ 'status.json': structuredClone(prev) }), disk: undefined, cards: hub('pierre').cards, ...quiet });
   assert.equal(none.status.disk.free, null);
 });
 

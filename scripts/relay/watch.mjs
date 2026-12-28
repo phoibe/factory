@@ -4,13 +4,13 @@ import { L, closeReason, CLOSE_REASONS, AGENT_MARKER, UPDATE_BRANCH_MARKER } fro
 import { isRateLimited } from '../lib/ratelimit.mjs';
 import { isLostTurn } from '../lib/lock.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
-import { WAIT_LABELS, waitingCards, alertText, sendAlert, NOTIFIED_STATE } from '../lib/notify.mjs';
+import { WAIT_LABELS, waitingCards, waitText, openRound, tellOnCard, problemCards, NOTIFIED_STATE } from '../lib/notify.mjs';
 import { syncStep } from '../lib/outage.mjs';
 import { waitedFor } from '../lib/waits.mjs';
 import { isTickRun } from '../lib/tick.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
 import { isDocsBranch } from '../lib/decide.mjs';
-import { ownFingerprint, projectFingerprint, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode } from './shared.mjs';
+import { ownFingerprint, projectFingerprint, PROJECT_WORKFLOW, MAX_BRANCH_UPDATES, updateMark, branchUpdates, RATE_LIMIT_STEP, MAX_RATE_LIMIT_ATTEMPTS, REOPEN_MARKER, REOPEN_LABELS, REOPEN_PR_LABELS, stripReopen, CLOSE_STATE, branchIssue, prIssue, say, names, linkedIssue, errorCode, ownerOf } from './shared.mjs';
 import { trustedActor } from '../lib/trust.mjs';
 
 // A decision whose job stopped while getting ready (GitHub down: the factory's code or Node not downloaded) never
@@ -20,7 +20,7 @@ const SETUP_STEP = /^(Set up job|Run actions\/(checkout|setup-node)@)/;
 const RELEASE_HOLD_MS = 6 * 3600_000;
 
 export function watchPart(ctx) {
-  const { gh, repo, env, fetchImpl, now, log } = ctx;
+  const { gh, repo, now, log } = ctx;
   const liveLabels = (...a) => ctx.liveLabels(...a);
   const fromFork = (...a) => ctx.fromFork(...a);
   const cardComments = (...a) => ctx.cardComments(...a);
@@ -168,7 +168,7 @@ export function watchPart(ctx) {
     // An error in one part no longer skips the rest of the guard; a rate limit or a lost turn still ends it.
     const goOn = (what) => (e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`${what}: ${e.message}`); };
     await watchStuck(ownerLogin, closed).catch(goOn('stuck cards'));
-    await syncIfBehind();
+    await syncIfBehind().catch(goOn('sync check'));
     await ensureStackSheet().catch((e) => log(`stack sheet: ${e.message}`));
     await ensureHunt(closed).catch((e) => log(`hunt: ${e.message}`));
     await retirePreprod().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`preprod: ${e.message}`); });
@@ -243,18 +243,15 @@ export function watchPart(ctx) {
     // A held sync is not a failed one: it returns before the retry state, so it counts no try and raises no alert.
     if (theirs !== mine && await versionWaiting()) { log('sync held: the latest version is still the tip of main (issue #615)'); return; }
     // A sync that cannot be pushed used to be started again every 5 minutes forever: the retries are spaced out and
-    // the owner gets one alert after a day for the same version (issue #213). The state lives in a ref, see github.mjs.
-    const state = gh.getState ? await gh.getState('sync').catch(() => null) : null;
+    // the owner is told after a day, by a card of the project that closes once it goes through (issue #213). The state lives in a ref, see github.mjs.
+    const state = gh.getState ? await gh.getState('sync') : null; // unreadable: the next pass (never taken for « no state »)
     const step = syncStep(state, { mine, theirs, now: now() });
-    // A phone alert is not a GitHub write: the turn is asked explicitly, before the alert is marked sent (a run stopped
-    // in between would lose it for good).
-    if (step.alert) gh.assertTurn?.();
-    if (step.changed && gh.setState) await gh.setState('sync', step.state).catch((e) => { if (isLostTurn(e)) throw e; log(`sync state: ${e.message}`); });
-    if (step.alert) {
-      const project = repo.split('/')[1] || repo;
-      const sent = await sendAlert({ topic: (env.NTFY_TOPIC || '').trim(), message: `La mise à jour du projet ${project} ne passe pas depuis hier. Je continue à réessayer une fois par jour.`, click: `https://github.com/${repo}/actions/workflows/factory-sync.yml`, fetchImpl });
-      log(`sync failing for a day: alert ${sent ? 'sent' : 'not sent'}`);
-    }
+    const { sync } = await problemCards({
+      gh, owner: ownerOf(repo), log, told: state?.alerted ? { sync: 'late' } : {},
+      problems: theirs === mine ? { sync: null } : step.late ? { sync: { level: 'late', title: 'La mise à jour de la factory ne passe pas', text: `La mise à jour de ce projet vers la dernière version de la factory ne passe pas depuis hier. Je réessaie une fois par jour, et cette carte se fermera seule quand elle sera passée. Le détail est dans [ses derniers essais](https://github.com/${repo}/actions/workflows/factory-sync.yml).` } } : {},
+    });
+    const next = step.state ? { ...step.state, ...(sync ? { alerted: true } : {}) } : null;
+    if (JSON.stringify(next) !== JSON.stringify(state) && gh.setState) await gh.setState('sync', next).catch((e) => { if (isLostTurn(e)) throw e; log(`sync state: ${e.message}`); });
     if (!step.dispatch) return;
     const ref = (await gh.getRepo())?.default_branch || 'main';
     try { await gh.dispatch('factory-sync.yml', ref, {}); log(`sync started: project at ${theirs || 'unknown'}, factory at ${mine}`); }
@@ -319,17 +316,13 @@ export function watchPart(ctx) {
     return all.length ? all.map((m) => m.body).join('\n\n') : null;
   }
 
-  // Phone alert (ntfy) for each card that starts waiting for the owner: the factory's only channel (issue #792). One per
-  // wait, no reminder: the wait is identified by the label's latest « labeled » event, kept in the factory state
-  // NOTIFIED_STATE (never on the card: a message there would mail the owner a second time). Without NTFY_TOPIC in the
-  // project, nothing happens. Never throws.
+  // Tells the owner of each card that starts waiting for him, by a message of the robot on it (issue #964). One per
+  // wait, no reminder: a wait is its label's latest « labeled » event, or the round of questions. Never throws.
   async function notifyWaiting() {
-    const topic = (env.NTFY_TOPIC || '').trim();
-    if (!topic || !gh.getState || !gh.setState) return;
+    if (!gh.getState || !gh.setState) return;
     try {
       const items = [];
       for (const label of WAIT_LABELS) items.push(...((await gh.listIssues({ labels: label })) || []));
-      const project = repo.split('/')[1] || repo;
       const cards = waitingCards(items);
       const sent = (await gh.getState(NOTIFIED_STATE)) || {};
       const kept = {};
@@ -337,30 +330,26 @@ export function watchPart(ctx) {
       const recent = cards.length && gh.listRepoEvents ? ((await gh.listRepoEvents().catch((e) => { if (isRateLimited(e)) throw e; return null; })) || []) : [];
       const isWait = (card) => (e) => e.event === 'labeled' && e.label?.name === card.label;
       for (const card of cards) {
+        const keys = Array.isArray(sent[card.number]) ? sent[card.number] : [];
+        kept[card.number] = keys;
         try {
-          const keys = Array.isArray(sent[card.number]) ? sent[card.number] : [];
-          kept[card.number] = keys;
           // A card that only waits for another request's merge needs nothing from the owner (issue #298). If that
-          // request is abandoned the link is used up, and this same wait is announced then.
+          // request is abandoned the link is used up, and this same wait is told then.
           if (card.label === L.blocked && waitedFor(await cardComments(card)).length) continue;
+          const round = card.label === L.grilling && openRound(await cardComments(card), ownerOf(repo));
+          if (round === null) continue;
           const newest = (list) => list.reduce((a, e) => (!a || Number(e.id) > Number(a.id) ? e : a), null);
-          const wait = newest(recent.filter((e) => e.issue?.number === card.number && isWait(card)(e)))
-            || newest(((await gh.listEvents(card.number)) || []).filter(isWait(card)));
-          const key = `${card.label}@${wait?.id ?? 'x'}`;
+          const wait = round || (newest(recent.filter((e) => e.issue?.number === card.number && isWait(card)(e)))
+            || newest(((await gh.listEvents(card.number)) || []).filter(isWait(card))))?.id;
+          const key = `${card.label}@${wait ?? 'x'}`;
           if (keys.includes(key)) continue;
-          // The key is written first: a run stopped after the send would otherwise repeat the alert forever.
-          gh.assertTurn?.();
+          await tellOnCard({ gh, n: card.number, owner: ownerOf(repo), key, text: waitText(card.label), comments: await cardComments(card) });
           kept[card.number] = [...keys, key].slice(-10);
-          await gh.setState(NOTIFIED_STATE, { ...sent, ...kept });
-          if (!(await sendAlert({ topic, message: alertText(project, card.label), click: card.url, fetchImpl }))) {
-            log(`alert #${card.number} not sent`);
-            kept[card.number] = keys; // retried at the next heartbeat
-          }
-        } catch (e) { if (isLostTurn(e)) throw e; log(`alert #${card.number}: ${e.message}`); }
+        } catch (e) { if (isLostTurn(e)) throw e; log(`#${card.number} not told: ${e.message}`); }
       }
       // Only the cards still waiting keep their keys.
       if (JSON.stringify(kept) !== JSON.stringify(sent)) await gh.setState(NOTIFIED_STATE, Object.keys(kept).length ? kept : null);
-    } catch (e) { log(`alerts: ${e.message}`); }
+    } catch (e) { log(`notifications: ${e.message}`); }
   }
 
   return { unstickConflicts, dropCard, reopenCard, heal, retryRateLimited, releaseOver, noteWatch, syncIfBehind, versionWaiting, closeMerged, releaseStaleLocks, deferredMessage, notifyWaiting };

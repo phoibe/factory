@@ -688,11 +688,11 @@ jobs:
 
 Chaque lundi, chaque projet range une copie de ses réglages (étiquettes, variables, noms des secrets, jamais leur
 valeur) sur sa propre branche `factory-settings`, jamais fusionnée. Le 1er du mois, la factory vérifie avec cette clé
-que chaque copie a moins de deux semaines et suffit pour tout reconstruire, et vous prévient sur le téléphone
-seulement s'il manque quelque chose. Si un réglage a disparu : onglet **Actions** de la factory, « Reconstruction des
-réglages », **Run workflow**. Elle ne fait qu'ajouter ce qui manque et vous envoie la liste de ce qui reste à refaire à
+que chaque copie a moins de deux semaines et suffit pour tout reconstruire, et ouvre une carte qui vous mentionne
+seulement s'il manque quelque chose (le détail est dans une carte du projet concerné). Si un réglage a disparu : onglet **Actions** de la factory, « Reconstruction des
+réglages », **Run workflow**. Elle ne fait qu'ajouter ce qui manque et écrit dans une carte de chaque projet ce qui reste à refaire à
 la main (les secrets, les règles de publication du tableau de bord). La clé ne voit que les projets que vous lui avez
 donnés : un projet public qu'elle ne voit pas garde sa copie, mais n'est ni vérifié ni reconstruit par ce bouton.
 Sur un projet public, sa branche de copie est publique comme le reste du projet : n'y mettez en variable que ce que
 vous accepteriez de voir publié (ce qui est secret va dans un secret). Les règles de publication ne se recréent pas
-seules : la clé ne peut pas créer un environnement, la liste reçue dit lesquelles remettre.
+seules : la clé ne peut pas créer un environnement, la carte dit lesquelles remettre.

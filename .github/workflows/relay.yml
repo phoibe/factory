@@ -14,8 +14,6 @@ on:
         required: false
       CLAUDE_CODE_OAUTH_TOKEN:
         required: false
-      NTFY_TOPIC:
-        required: false
 
 # Two families of jobs, never mixed (issue #734, ADR 0048; held by test/job-families.test.mjs).
 # - Key jobs hold a factory secret or a right to change the project (decide, report, the final merge…). They run on
@@ -73,7 +71,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
       - name: 'Rate limited: retried at the next tick'
         if: steps.relay.outputs.ratelimited == 'true'
@@ -590,7 +587,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
       - name: 'Rate limited: retried at the next tick'
         if: steps.report.outputs.ratelimited == 'true'
@@ -691,7 +687,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       - name: 'Rate limited: retried at the next tick'
         if: steps.report.outputs.ratelimited == 'true'
         run: exit 1
@@ -800,7 +795,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       - name: 'Rate limited: retried at the next tick'
         if: steps.report.outputs.ratelimited == 'true'
         run: exit 1
@@ -916,7 +910,6 @@ jobs:
           CHECK: ${{ needs.decide.outputs.preview }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       # GitHub's rate limit or an outage stopped the relay: this run fails here and the next tick re-runs it (scripts/relay.mjs).
       - name: 'Rate limited: retried at the next tick'
         if: steps.report.outputs.ratelimited == 'true'
@@ -1062,4 +1055,3 @@ jobs:
           CHECK: ${{ needs.decide.outputs.production }}
           FACTORY_ROUTINE_URL: ${{ secrets.FACTORY_ROUTINE_URL }}
           FACTORY_ROUTINE_TOKEN: ${{ secrets.FACTORY_ROUTINE_TOKEN }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}

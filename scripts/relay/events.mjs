@@ -269,9 +269,10 @@ export function eventsPart(ctx) {
   };
 
   // A project has previews when something other than GitHub Pages (Vercel, Netlify…) deploys it, or when the
-  // Vercel bot already comments. The factory itself, for one, has none: nothing to wait for or to test there.
+  // Vercel bot already comments. The factory itself, for one, has none: nothing to wait for or to test there. GitHub down
+  // is no « none »: the PR would be merged without its recette (the report is replayed).
   async function hasPreviews(prNumber) {
-    const envs = ((await gh.recentDeployments?.().catch(() => null)) || []).map((d) => d.environment);
+    const envs = ((await gh.recentDeployments?.().catch((e) => { if (isRateLimited(e) || isGitHubDown(e)) throw e; return null; })) || []).map((d) => d.environment);
     if (envs.some((e) => e && e !== 'github-pages')) return true;
     return Boolean(vercelPreview((await gh.listComments(prNumber)) || []));
   }

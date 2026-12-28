@@ -65,14 +65,14 @@ test('adopter installs the factory files, secrets, sync and framing issue', asyn
 });
 
 test('adopting a project that already has the factory says so once, never « ajoutés »', async () => {
-  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_ALREADY_INSTALLED: '1' });
+  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { FAKE_ALREADY_INSTALLED: '1' });
   assert.equal(out.match(/déjà installée/g)?.length, 1, 'exactly one message about the install');
   assert.doesNotMatch(out, /Fichiers de la factory ajoutés/);
   assert.match(out, /C'est prêt/);
 });
 
 test('when GitHub refuses the push (protected branch), it explains in French what to do and stops', async () => {
-  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_PUSH_REJECTED: '1' }).then(() => null, (e) => e);
+  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { FAKE_PUSH_REJECTED: '1' }).then(() => null, (e) => e);
   assert.ok(err, 'the install must stop');
   const out = err.stdout + err.stderr;
   assert.match(out, /GitHub a refusé l'envoi : la branche main de phoibe\/mon-appli est protégée\. Rien n'a été modifié/);
@@ -84,7 +84,7 @@ test('when GitHub refuses the push (protected branch), it explains in French wha
 });
 
 test('when the push fails for another reason, it never blames branch protection', async () => {
-  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_PUSH_REJECTED: 'other' }).then(() => null, (e) => e);
+  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { FAKE_PUSH_REJECTED: 'other' }).then(() => null, (e) => e);
   assert.ok(err, 'the install must stop');
   const out = err.stdout + err.stderr;
   assert.match(out, /L'envoi des fichiers de la factory vers GitHub a échoué\. Rien n'a été modifié/);
@@ -95,7 +95,7 @@ test('when the push fails for another reason, it never blames branch protection'
 // Review #556 (D7): an empty repository has no default branch to clone.
 test('adopting an empty repository says so in French, with no raw git error, and leaves no temporary folder', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'factory-sh-tmp-'));
-  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_EMPTY_REPO: '1', TMPDIR: tmp }).then(() => null, (e) => e);
+  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { FAKE_EMPTY_REPO: '1', TMPDIR: tmp }).then(() => null, (e) => e);
   assert.ok(err, 'the install must stop');
   const out = err.stdout + err.stderr;
   assert.match(out, /Le dépôt phoibe\/mon-appli est vide/);
@@ -105,19 +105,19 @@ test('adopting an empty repository says so in French, with no raw git error, and
 
 test('an adoption that stops on an error leaves no temporary folder', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'factory-sh-tmp-'));
-  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_CLONE_FAILS: '1', TMPDIR: tmp }).then(() => null, (e) => e);
+  const err = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { FAKE_CLONE_FAILS: '1', TMPDIR: tmp }).then(() => null, (e) => e);
   assert.ok(err, 'the install must stop');
   assert.deepEqual(readdirSync(tmp), []);
 });
 
 test('nouveau creates the repository from the template', async () => {
-  const { log } = await run(['nouveau', 'nouveau-projet'], ['', '', 'o', 'https://example.test/fire', 'tok', '', 'Une appli de recettes']);
+  const { log } = await run(['nouveau', 'nouveau-projet'], ['', '', 'o', 'https://example.test/fire', 'tok', 'Une appli de recettes']);
   assert.match(log, /repo create phoibe\/nouveau-projet --private --template phoibe\/factory-template/);
   assert.match(log, /issue create .*--body Une appli de recettes/);
 });
 
 test('with no arguments, it asks what to do and lists only projects without the factory', async () => {
-  const { out, log } = await run([], ['2', '2', '', 'o', 'https://example.test/fire', 'tok', '', '', '']);
+  const { out, log } = await run([], ['2', '2', '', 'o', 'https://example.test/fire', 'tok', '', '']);
   assert.match(out, /1\) Créer un nouveau projet/);
   assert.match(out, / 1\) factory/); // the factory itself can be adopted
   assert.match(out, / 2\) vieux-site/);
@@ -132,7 +132,7 @@ test('answering no to the confirmation changes nothing', async () => {
 });
 
 test('without a routine, it guides the creation of a routine for this project only', async () => {
-  const { out } = await run(['adopter', 'mon-appli'], ['', 'n', '', '', '', '', '', '', 'https://example.test/fire', 'tok', '', '']);
+  const { out } = await run(['adopter', 'mon-appli'], ['', 'n', '', '', '', '', '', '', 'https://example.test/fire', 'tok', '']);
   assert.match(out, /Création de la routine de ce projet, pas à pas/);
   assert.match(out, /Nom : Factory - mon-appli/);
   assert.match(out, /Repositories : ajoute phoibe\/mon-appli, et seulement lui/);
@@ -145,7 +145,7 @@ test('a routine saved for another project is never reused', async () => {
   const cfg = mkdtempSync(join(tmpdir(), 'factory-cfg-'));
   mkdirSync(join(cfg, 'factory', 'routines'), { recursive: true });
   writeFileSync(join(cfg, 'factory', 'routines', 'phoibe_habitudes'), 'FACTORY_ROUTINE_URL=https://habitudes.test/fire\nFACTORY_ROUTINE_TOKEN=habitudes-token\n');
-  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { XDG_CONFIG_HOME: cfg });
+  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { XDG_CONFIG_HOME: cfg });
   assert.match(out, /Avez-vous déjà créé la routine « Factory - mon-appli »/);
   assert.match(readFileSync(join(cfg, 'factory', 'routines', 'phoibe_mon-appli'), 'utf8'), /FACTORY_ROUTINE_TOKEN=tok/);
 });
@@ -159,7 +159,7 @@ test('choice 3 updates the routine of the one project picked', async () => {
 });
 
 test('the install never connects a host: it says the host comes with the stack, at framing', async () => {
-  const { out, log } = await run(['nouveau', 'nouveau-projet'], ['', '', 'o', 'https://example.test/fire', 'tok', '', 'Une appli']);
+  const { out, log } = await run(['nouveau', 'nouveau-projet'], ['', '', 'o', 'https://example.test/fire', 'tok', 'Une appli']);
   assert.match(out, /L'hébergeur sera choisi avec la stack, au cadrage : je vous dirai alors quoi cliquer\./);
   assert.doesNotMatch(out, /Vercel|Appuyez sur Entrée/);
   assert.doesNotMatch(log, /vercel/i);
@@ -172,13 +172,13 @@ test('installing works on a Mac without Node.js, even when npx would be found', 
   for (const tool of ['npx', 'node']) {
     writeFileSync(join(dir, tool), '#!/bin/sh\necho "$0 must not be called" >&2; exit 97\n', { mode: 0o755 });
   }
-  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { PATH_PREFIX: dir });
+  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', ''], { PATH_PREFIX: dir });
   assert.doesNotMatch(out, /must not be called/);
   assert.match(out, /C'est prêt/);
 });
 
 test('adopting the factory itself finishes without any host step', async () => {
-  const { out, log } = await run(['adopter', 'factory'], ['', 'o', 'https://example.test/fire', 'tok', '', '']);
+  const { out, log } = await run(['adopter', 'factory'], ['', 'o', 'https://example.test/fire', 'tok', '']);
   assert.doesNotMatch(out, /Vercel|L'hébergeur sera choisi/);
   assert.match(out, /C'est prêt/);
   assert.match(log, /issue create -R phoibe\/factory --title Cadrage : factory/);
@@ -219,33 +219,21 @@ test('choice 3 replaces the saved token once the new one is valid', async () => 
 
 test('a failed first sync is reported even if an older sync succeeded', async () => {
   // The fake lists run 6 (an old green one) before the dispatch, then 7 (the new one) after.
-  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_RUN_WATCH_FAILS: '7' });
+  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { FAKE_RUN_WATCH_FAILS: '7' });
   assert.match(out, /La synchro n'a pas fini en vert/);
   assert.doesNotMatch(out, /Labels créés et skills installés/);
 });
 
 test('first sync waits for the run it just started, not an older one', async () => {
-  const { log } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', '']);
+  const { log } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '']);
   assert.match(log, /run watch 7 /);
   assert.doesNotMatch(log, /run watch 6 /);
 });
 
-test('phone alerts: the ntfy channel is asked once, kept, then set in every project', async () => {
-  const cfg = mkdtempSync(join(tmpdir(), 'factory-cfg-'));
-  const first = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', ' canal-secret-xyz ', '', ''], { XDG_CONFIG_HOME: cfg });
-  assert.match(first.out, /Nom du canal ntfy/);
-  assert.match(first.log, /secret set NTFY_TOPIC -R phoibe\/mon-appli/);
-  assert.equal(readFileSync(join(cfg, 'factory', 'ntfy'), 'utf8'), 'canal-secret-xyz\n');
-  const second = await run(['adopter', 'autre-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { XDG_CONFIG_HOME: cfg });
-  assert.doesNotMatch(second.out, /Nom du canal ntfy/);
-  assert.match(second.log, /secret set NTFY_TOPIC -R phoibe\/autre-appli/);
-});
-
-test('phone alerts can be skipped: no secret, nothing saved, the install goes on', async () => {
-  const { out, log, cfg } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', '']);
-  assert.match(out, /Pas d'alerte pour ce projet/);
-  assert.doesNotMatch(log, /NTFY_TOPIC/);
-  assert.ok(!existsSync(join(cfg, 'factory', 'ntfy')));
+test('adding a project asks nothing about alerts and sets no secret for them (issue #964)', async () => {
+  const { out, log } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '']);
+  assert.doesNotMatch(out, /alerte|canal/i);
+  assert.deepEqual([...log.matchAll(/secret set (\w+)/g)].map((m) => m[1]).filter((n) => !/^FACTORY_ROUTINE_/.test(n)), []);
   assert.match(out, /C'est prêt/);
 });
 
@@ -311,7 +299,7 @@ test('resuming keeps the saved routine by default and never opens a second frami
   assert.match(out, /C'est prêt/);
 });
 // Issue #958: the setup installs the project's runners on the dev server itself, over ssh.
-const ANSWERS = ['', 'o', 'https://example.test/fire', 'tok', '', ''];
+const ANSWERS = ['', 'o', 'https://example.test/fire', 'tok', ''];
 const sshArgs = (log) => [...log.matchAll(/^ssh<(.*)>$/gm)].map((m) => m[1]);
 const saved = (cfg) => join(cfg, 'factory', 'dev-server');
 
@@ -370,13 +358,13 @@ test('an address that is no address never reaches ssh, and none given skips the 
 });
 
 test('a private project is reminded to tick it in the « factory runners » key, with the link (issue #504)', async () => {
-  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', '']);
+  const { out } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '']);
   assert.match(out, /Pensez à cocher ce projet dans la clé factory runners, sinon il tournera sur les machines GitHub payantes/);
   assert.match(out, /https:\/\/github\.com\/settings\/personal-access-tokens/);
 });
 
 test('a public project gets no dev-server reminder', async () => {
-  const { out, log } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', '', ''], { FAKE_PUBLIC: 'phoibe/mon-appli' });
+  const { out, log } = await run(['adopter', 'mon-appli'], ['', 'o', 'https://example.test/fire', 'tok', '', ''], { FAKE_PUBLIC: 'phoibe/mon-appli' });
   assert.deepEqual(sshArgs(log), []);
   assert.match(out, /C'est prêt/);
   assert.doesNotMatch(out, /dev-server\.sh|serveur de dev|factory runners/);

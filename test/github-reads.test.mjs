@@ -81,7 +81,10 @@ test('the counted reads of each typical passage stay within their measured budge
   // 3 refreshes: 6 reads more for « go ».
   // #792: the stuck-card detector reads its clocks (one factory state) at every heartbeat; the guard note and the
   // per-event label repair are gone: 1 read more for the idle tick and for the tick with a PR waiting.
+  // #964: the owner is told of every card that waits for him, in every project (it was off without a phone topic): the
+  // state of what was told, the label's events and the messages of a card just put in wait: 3 reads more for an idle tick or one with a PR waiting, and 25
+  // more for « go » (10 relay runs, the ends of the checks now counted too), what a project with alerts already paid.
   // A change that reads more must raise these on purpose, with its reason.
-  const budget = { idle: 9, message: 86, waiting: 7 };
+  const budget = { idle: 12, message: 111, waiting: 10 };
   for (const [name, max] of Object.entries(budget)) assert.ok(p[name].counted <= max, `${name}: ${p[name].counted} counted reads, budget ${max} (${p[name].calls} calls)`);
 });

@@ -1,7 +1,8 @@
 // Part of the relay engine (scripts/relay.mjs): the state of one relay run (outputs, comment cache, places in use, card locks).
 // Its functions reach the other parts through the shared context `ctx` built by createRelay.
-import { L, AGENT_MARKER, SESSION_MARKER } from '../lib/labels.mjs';
+import { L, AGENT_MARKER, SESSION_MARKER, ROUND_RE } from '../lib/labels.mjs';
 import { trustedAuthor } from '../lib/trust.mjs';
+import { NOTIFIED_MARKER } from '../lib/notify.mjs';
 import { SHOTS_BRANCH, LOCK_MINUTES, ALIVE_MINUTES, LOCK_MAX_MINUTES, HANDOVER_MINUTES, prIssue, names } from './shared.mjs';
 import { aliveAt } from '../../agent/scripts/alive.mjs';
 import { agentReply } from '../../agent/scripts/release.mjs';
@@ -107,9 +108,9 @@ export function statePart(ctx) {
     if (!waits) return false;
     const owner = String(repo || '').split('/')[0];
     const comments = ((await gh.listComments(number)) || []).filter((c) => trustedAuthor(c, owner));
-    const last = comments.filter((c) => (c.body || '').includes(AGENT_MARKER) && !(c.body || '').includes(SESSION_MARKER) && Date.parse(c.created_at) >= start).pop();
+    const last = comments.filter((c) => (c.body || '').includes(AGENT_MARKER) && !(c.body || '').includes(SESSION_MARKER) && !c.body.includes(NOTIFIED_MARKER) && Date.parse(c.created_at) >= start).pop();
     if (!last) return false;
-    if (!labels.includes(L.blocked) && !/<!-- factory-(round -->|upstream stage=)/.test(last.body)) return false;
+    if (!labels.includes(L.blocked) && !ROUND_RE.test(last.body)) return false;
     const alive = aliveAt(comments.find((c) => (c.body || '').includes(SESSION_MARKER))?.body);
     const moved = Math.max(Date.parse(last.created_at), alive !== null && alive >= start ? alive : 0);
     return now() - moved >= HANDOVER_MINUTES * 60_000;

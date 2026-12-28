@@ -2,6 +2,7 @@
 // (an action made with the workflow's own token starts no workflow, a PR's labels are issue labels, the issue
 // list also lists PRs), the project's factory.yml filter, the relay jobs, a routine and a well-behaved agent.
 // Scenarios in test/rehearsal.test.mjs drive the owner; the world runs everything else until it settles.
+import { NOTIFIED_MARKER } from '../../scripts/lib/notify.mjs';
 import { createRelay, eventFromPayload, retriedLater, RATE_LIMIT_STEP } from '../../scripts/relay.mjs';
 import { markGitHubDown, isGitHubDown, RateLimited } from '../../scripts/lib/ratelimit.mjs';
 import { L, AGENT_MARKER } from '../../scripts/lib/labels.mjs';
@@ -44,9 +45,8 @@ function passes(eventName, p) {
 // step, no report), 'queued' (a checks job still queued for a runner, no step yet, in a run that stays open) or
 // 'report-failed' (the checks job failed on its disk step, the dev server's disk being full, and the report job failed
 // too: nothing reported).
-// `ntfy`: the project has a phone-alert topic (NTFY_TOPIC); the alerts sent land in `alerts`. Off by default: the
-// alerts for waiting cards read more and write a comment on each card.
-export function createWorld({ config, agent = {}, previews = false, spy = (gh) => gh, checks = () => 'success', previewResult = { result: 'passed', detail: 'ok' }, chaos = null, hunt = null, lost = () => null, ntfy = false } = {}) {
+// `alerts`: the robot's messages that tell the owner of a card (issue #964).
+export function createWorld({ config, agent = {}, previews = false, spy = (gh) => gh, checks = () => 'success', previewResult = { result: 'passed', detail: 'ok' }, chaos = null, hunt = null, lost = () => null } = {}) {
   let now = Date.parse('2026-11-04T08:00:00Z');
   let seq = 0;
   let num = 0; // issue and PR numbers
@@ -64,7 +64,6 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   const calls = []; // with `chaos`: every GitHub call of the relay, in order ({ index, method, arg })
   const runs = []; // the relay's workflow runs, as GitHub Actions lists them (every run with `chaos`; else the lost ones)
   const jobRuns = new Map(); // the checks and report jobs of each commit (gh.checkRuns, gh.commitJobs)
-  const alerts = []; // phone alerts sent to ntfy
   const checksAsked = new Map(); // checks passes asked for, per PR (for `lost`)
   const committed = new Map(); // when each PR commit was made (gh.getCommit)
   // The factory's states. The simulated project was brought to the contract long ago (issue #794: its card, opened once,
@@ -234,7 +233,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
     jobAnnotations: async () => [],
     getJob: async (id) => [...jobRuns.values()].flat().find((j) => j.id === id) || null,
     checkRuns: async (sha) => jobRuns.get(sha) || [],
-    // The factory's states (lib/github.mjs getState): the guard's last pass, the phone alerts of a common outage
+    // The factory's states (lib/github.mjs getState): the guard's last pass, the notifications sent
     // (issue #754), the hunt counter.
     getState: async (name) => refs[name] ?? null,
     setState: async (name, value) => { if (value) refs[name] = value; else delete refs[name]; },
@@ -291,13 +290,12 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
   }));
 
   const fetchImpl = async (url, init) => {
-    if (String(url).startsWith('https://ntfy.sh')) { alerts.push(JSON.parse(init.body)); return { ok: true, json: async () => ({}), text: async () => '' }; }
     const payload = JSON.parse(JSON.parse(init.body).text.split('\n\n').slice(1).join('\n\n'));
     fires.push(payload);
     pendingRuns.push(payload);
     return { ok: true, json: async () => ({ claude_code_session_url: `https://claude.ai/code/s${fires.length}` }), text: async () => '' };
   };
-  const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/routine/fire', FACTORY_ROUTINE_TOKEN: 'tok', ...(ntfy ? { NTFY_TOPIC: 'topic' } : {}) };
+  const env = { FACTORY_ROUTINE_URL: 'https://api.anthropic.com/routine/fire', FACTORY_ROUTINE_TOKEN: 'tok' };
   // Each relay run is a job with its own GitHub client: `spy` may wrap it (issue #491 counts its reads).
   const relayFor = () => createRelay({ gh: spy(withChaos(gh)), repo: 'phoibe/app', config, env, fetchImpl, now: () => now, log: (m) => log.push(m), sleep: async () => {} });
 
@@ -373,7 +371,7 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       // The checks ran on the PR mixed with the target's tip of that moment (relay.yml, step « mix »).
       if (result) {
         const sha = pr.sha;
-        const done = await job(run, 'report', 'report', async () => { await relayFor().report({ result, pr: pr.number, sha, started: Math.floor(now / 1000), now, base: tipSha() }); return true; });
+        const done = await job(run, 'report', 'report', async () => { const relay = relayFor(); await relay.report({ result, pr: pr.number, sha, started: Math.floor(now / 1000), now, base: tipSha() }); await relay.notifyWaiting(); return true; });
         jobRun(sha, { name: 'report', conclusion: done ? 'success' : 'failure' });
       }
     }
@@ -383,9 +381,11 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
       previewChecks.push(check);
       // It first waits for the preview (outside the queue lock), then opens it.
       await job(run, 'preview', 'preview-report', async () => {
+        const relay = relayFor();
         const url = await relayFor().previewWait(check);
         const res = url ? (typeof previewResult === 'function' ? previewResult(check) : previewResult) : { result: 'skipped' };
-        await relayFor().report({ result: 'success', pr: check.pr, sha: check.sha, now, preview: { ...res, url } });
+        await relay.report({ result: 'success', pr: check.pr, sha: check.sha, now, preview: { ...res, url } });
+        await relay.notifyWaiting();
       });
     }
     if (outputs.production) liveChecks.push(JSON.parse(fromJobOutput(outputs.production)));
@@ -499,7 +499,8 @@ export function createWorld({ config, agent = {}, previews = false, spy = (gh) =
 
   return {
     get now() { return now; },
-    items, fires, log, get, previewChecks, liveChecks, calls, runs, refs, alerts,
+    items, fires, log, get, previewChecks, liveChecks, calls, runs, refs,
+    get alerts() { return [...items.values()].flatMap((i) => i.comments.filter((c) => c.body.includes(NOTIFIED_MARKER)).map((c) => ({ n: i.number, message: c.body }))); },
     owner: {
       openIssue: async (o) => { const n = openIssue('owner', o); await settle(); return n; },
       say: async (n, text) => { comment('owner', n, text); await settle(); },
