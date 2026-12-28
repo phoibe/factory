@@ -1,4 +1,5 @@
 // Minimal GitHub REST client on fetch. `request` is the only network call, so tests can fake it.
+import { tagCommitOf } from '../../panel/changelog.mjs';
 import { rateLimitDelay, RateLimited, MAX_PAUSE_MS, markGitHubDown, isGitHubDown, isRateLimited } from './ratelimit.mjs';
 import { trustNotes, trustBodies, writersOnly, canWrite } from './trust.mjs';
 import { LIVE_REF } from './version-tag.mjs';
@@ -361,7 +362,8 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     getCommit: (sha) => request('GET', `/repos/{repo}/git/commits/${sha}`),
     // A release's tag (alignment of the followed projects: « Mise en production » with a version number): read, then an annotated tag
     // on the commit that went live, and its GitHub release with the CHANGELOG section as notes.
-    getTagRef: (tag) => request('GET', `/repos/{repo}/git/ref/tags/${enc(tag)}`),
+    // The commit a tag is on (issue #968), through the tag object of an annotated one; null: no such tag.
+    tagCommit: async (tag) => tagCommitOf((path) => request('GET', `/repos/{repo}${path}`), tag),
     createTagObject: (tag, message, sha) => request('POST', '/repos/{repo}/git/tags', { tag, message, object: sha, type: 'commit' }),
     createTagRef: (tag, sha) => request('POST', '/repos/{repo}/git/refs', { ref: `refs/tags/${tag}`, sha }),
     createRelease: (tag, name, body) => request('POST', '/repos/{repo}/releases', { tag_name: tag, name, body }),

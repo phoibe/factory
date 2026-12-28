@@ -8,7 +8,7 @@ import { checksJobMinutes, inPlace, PROJECT_WORKFLOW, names } from './shared.mjs
 import { isGitHubDown, isRateLimited } from '../lib/ratelimit.mjs';
 
 // A state read that fails on GitHub's side stops the step (it is replayed); anything else reads as no state.
-const stopOnOutage = (e) => { if (isGitHubDown(e) || isRateLimited(e)) throw e; return null; };
+export const stopOnOutage = (e) => { if (isGitHubDown(e) || isRateLimited(e)) throw e; return null; };
 
 export const SUITE_STATE = 'suite';
 // The invisible line of the urgent request, so that a second red result never opens a second one.

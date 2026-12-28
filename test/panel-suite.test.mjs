@@ -1,7 +1,8 @@
 // Issue #790: the « Suite complète » line under the project's name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { suiteLine, nextVersion } from '../panel/suite-line.mjs';
+import { suiteLine } from '../panel/suite-line.mjs';
+import { nextVersion } from '../panel/changelog.mjs';
 
 const now = Date.parse('2026-12-11T12:00:00Z');
 const head = 'abcdef1234567';

@@ -28,7 +28,7 @@ async function releaseWith({ file, repo = {}, config = {}, comment = null, versi
     getIssue: async (n) => ({ number: n, state: 'open', body: `Version : ${version}`, labels: [{ name: L.production }], user: { login: 'pierre' } }),
     getState: async () => ({ state: 'pass', sha: 'm2' }), setState: async () => {},
     getBranch: async (name) => (name === 'main' ? { object: { sha: 'm2' } } : null),
-    getTagRef: async () => null, getContent: async () => null,
+    tagCommit: async () => null, getContent: async () => null,
     createTagObject: async () => ({ sha: 't' }), createTagRef: async () => {}, createRelease: async () => {},
     dispatch: async () => {}, removeLabel: async () => {}, addLabels: async () => {}, closeIssue: async () => {}, updateIssue: async () => {},
     comment: async (n, body) => { if (comment) comment(); if (n === 50) said.push(body); },
