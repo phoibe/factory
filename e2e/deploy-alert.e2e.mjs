@@ -77,3 +77,16 @@ test("l'avertissement suit le projet ouvert et disparaît à la déconnexion", a
     assert.equal((await alert(page).textContent()).trim(), '');
   });
 });
+
+test("l'avertissement disparaît dès que le projet est réglé sur les machines GitHub", async () => {
+  await withPanel({ config, factoryFiles: checked({ [H1]: entry('missing') }) }, async ({ page, url }) => {
+    await page.goto(url);
+    await alert(page).getByText(ABSENT).waitFor({ timeout: 15000 });
+    await settled(page);
+    await page.getByText('Avancé', { exact: true }).click();
+    await page.locator('#machine-project-github').check();
+    assert.equal(await alert(page).isVisible(), true, 'not saved yet');
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await alert(page).waitFor({ state: 'hidden', timeout: 15000 });
+  });
+});

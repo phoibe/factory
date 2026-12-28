@@ -164,8 +164,8 @@ export async function refreshRunnerAlert() {
     // status waits until the focus leaves the form (focusout below), then shows at once.
     if ($('rules').contains(document.activeElement)) machine.held = status.json;
     else showMachineStatus(status.json);
-    showDeploy(app.current, status.json, machine.hash);
   }
+  if (app.current && machine.repo === app.current.repo.full_name) showDeploy(app.current, status.json, machine.hash);
   if (!status.unreadable) showDisk(status.json);
   // Rebuilt only when the names change: a screen reader does not hear it again, a focused link keeps the focus.
   if (names.join('\n') === [...forgotten].join('\n')) return;
@@ -417,6 +417,7 @@ async function writeProjectRules(project) {
   const before = JSON.parse(project.saved || '{}').maxParallel;
   project.file = { ...res.content, content: toBase64(body) };
   project.saved = written;
+  if (app.current === project && machine.repo === project.repo.full_name) showDeploy(project, machine.held || machine.status, machine.hash);
   // The next visit opens with these settings, and reads the file again (its push date is not known yet).
   call('settingsSaved', project);
   // More places: ask the factory to look at the queue now instead of at its next regular check.
