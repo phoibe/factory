@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for id on the fake production server: the account that receives the releases (issue #962).
+case "$1" in -u) echo "${FAKE_PROD_UID:-1001}" ;; *) echo "${FAKE_PROD_GROUPS:-deploy}" ;; esac

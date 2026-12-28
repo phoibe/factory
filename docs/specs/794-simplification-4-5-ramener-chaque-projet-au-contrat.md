@@ -1,6 +1,8 @@
 # 794 · Simplification 4/5 : ramener chaque projet au contrat
 
 > Demande [#794](https://github.com/phoibe/factory/issues/794) · 2026-12-11
+>
+> Modifiée par la demande n° [#962](https://github.com/phoibe/factory/issues/962)
 
 **En une phrase** : la factory ouvre une seule fois, dans chaque projet qu'elle suit, la même demande « Se conformer au contrat de la factory », qui ramène le projet à ses règles communes, et tout nouveau projet naît déjà conforme.
 

@@ -4,7 +4,8 @@
 #   bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/main/scripts/factory.sh)
 #
 # Le script pose ses questions (nouveau projet ou projet existant, nom…) puis fait tout.
-# Raccourcis possibles : « … factory.sh) nouveau mon-appli », « … adopter mon-appli » ou « … retirer mon-appli ».
+# Raccourcis possibles : « … factory.sh) nouveau mon-appli », « … adopter mon-appli », « … mise-en-ligne mon-appli »
+# ou « … retirer mon-appli ».
 #
 # Il faut seulement l'outil GitHub `gh` (connecté). Aucun hébergeur n'est branché ici : il est choisi avec la
 # stack, au cadrage, et la fiche projet dit alors quoi cliquer.
@@ -12,6 +13,8 @@
 set -euo pipefail
 # The adoption's temporary copy is removed however the script ends (an error, a « die »).
 WORK_DIR=
+# Set when a project that deploys itself is installed but its deployment is not ready (issue #962).
+DEPLOY_LEFT=
 trap '[ -n "$WORK_DIR" ] && rm -rf "$WORK_DIR"; :' EXIT
 
 TEMPLATE="${FACTORY_TEMPLATE:-phoibe/factory-template}"
@@ -32,6 +35,7 @@ Utilisation :
   factory.sh                   pose ses questions puis fait tout (le plus simple)
   factory.sh nouveau <nom>     crée un nouveau projet depuis le modèle de la factory
   factory.sh adopter <nom>     fait entrer dans la factory un projet déjà commencé
+  factory.sh mise-en-ligne [nom]  prépare la mise en ligne d'un projet privé qui a une commande « Déployer »
   factory.sh retirer [nom]     retire un projet de la factory (son dépôt est archivé, rien n'est effacé)
 <nom> peut être « mon-appli » (sur votre compte) ou « compte/mon-appli ».
 EOF
@@ -275,35 +279,117 @@ $extra"
 # A private project runs its automatic tasks on the dev server: its runners are installed there over ssh (issue #958).
 # The server's address is asked once and kept on this computer only; a server that does not answer never stops the setup.
 DEV_SERVER_SCRIPT="https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh"
-dev_server_install() {
-  [ "$(gh api "repos/$REPO" --jq .private 2>/dev/null || true)" = true ] || return 0
-  local file="$CONFIG_DIR/dev-server" server="" remote rc=0
-  say "6. Runners sur votre serveur de dev"
-  echo "  Ce projet est privé : ses tâches automatiques tourneront sur votre serveur de dev, pour ne pas consommer votre quota GitHub."
-  [ -f "$file" ] && server=$(cat "$file")
-  [ -n "$server" ] || server=$(ask "  Adresse de votre serveur de dev, par exemple pierre@mon-serveur (Entrée pour passer) :")
-  server=$(printf '%s' "$server" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-  case "$server" in
-    '') rc=1 ;;
-    -*|*@-*|*[!A-Za-z0-9@._:-]*) warn "Cette adresse ne ressemble pas à celle d'un serveur."; rc=255 ;;
-    *)
-      echo "  J'installe ses runners sur $server. S'il vous demande un mot de passe ou une confirmation (« yes »), répondez ici."
-      # The script is downloaded first: « bash <(curl …) » would end well with nothing installed when the download fails.
-      remote="s=\$(curl -fsSL $DEV_SERVER_SCRIPT) && bash <(printf '%s\\n' \"\$s\") $REPO"
-      ssh -t -o ConnectTimeout=15 "$server" "bash -lc $(printf %q "$remote")" </dev/tty || rc=$?
-      # 255: ssh itself failed. Any other end means the server answered: its address is right.
-      if [ "$rc" != 255 ]; then mkdir -p "$CONFIG_DIR"; ( umask 077; printf '%s\n' "$server" > "$file" ); fi ;;
-  esac
-  if [ "$rc" = 0 ]; then ok "Runners du projet installés sur le serveur"
-  else
-    if [ "$rc" = 255 ]; then rm -f "$file"; fi
-    warn "Les runners de ce projet n'ont pas pu être installés. Le reste est en place : quand le serveur répond, relancez ceci dans ce Terminal :"
-    printf '\n     %s\n\n' "bash <(curl -fsSL ${DEV_SERVER_SCRIPT%/*}/factory.sh) adopter $REPO"
+# Installs the project's runners (and prepares its deployment, issue #962) on the dev server $SERVER, with option $1 when
+# given. Sets SERVER_RC (3: runners installed, deployment not ready) and ACCESS, the first line the server printed for
+# this computer, before anything of the project ran there: a later one could come from the project's own code.
+server_run() {
+  local remote log
+  # The script is downloaded first: « bash <(curl …) » would end well with nothing installed when the download fails.
+  remote="s=\$(curl -fsSL $DEV_SERVER_SCRIPT) && bash <(printf '%s\\n' \"\$s\") ${1:+$1 }$REPO"
+  [ -d "$WORK_DIR" ] || WORK_DIR=$(mktemp -d)
+  log="$WORK_DIR/server"
+  set +e
+  ssh -t -o ConnectTimeout=15 "$SERVER" "bash -lc $(printf %q "$remote")" </dev/tty | tee "$log"
+  SERVER_RC=${PIPESTATUS[0]}
+  set -e
+  ACCESS=$(tr -d '\r' < "$log" | grep '^FACTORY-MISE-EN-LIGNE ' | head -1 || true)
+  rm -f "$log"
+}
+
+# The access of the project's deploy account (public key $1) on its production server, added from this computer with the
+# owner's own access, used once: shown first, only after « oui », never on an administrator account. What needs the
+# administrator is given to paste, never run. Fails when nothing was added; else FINGERPRINT holds the approved host key.
+ADDRESS_RE='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'
+# The same line as in scripts/dev-server.sh.
+ACCOUNT_CHECK='[ "$(id -u)" != 0 ] || exit 41; for g in $(id -Gn); do case $g in sudo|wheel|admin|adm|docker|lxd|root|disk|shadow|kmem) exit 41 ;; esac; done; if sudo -n true >/dev/null 2>&1; then exit 41; fi'
+production_access() {
+  local key=$1 address account host port=22 name seen known body line add rc=0
+  say "Accès au serveur de production"
+  address=$(gh api "repos/$REPO/contents/factory.config.json" --jq '.content | gsub("\n"; "") | @base64d | fromjson | .deployServer.address // empty' 2>/dev/null || true)
+  if [[ ! "$address" =~ $ADDRESS_RE ]] || [ "${address%%@*}" = root ]; then warn "L'adresse du serveur de production du projet n'a pas pu être lue, ou n'est pas valable : rien n'est ajouté."; return 1; fi
+  account=${address%%@*}; host=${address#*@}
+  case "$host" in *:*) port=${host##*:}; host=${host%%:*} ;; esac
+  if [ "$port" = 22 ]; then name=$host; else name="[$host]:$port"; fi
+  seen=$(ssh-keyscan -T 10 -t ed25519 -p "$port" "$host" 2>/dev/null | awk '$2 == "ssh-ed25519" { k = $3 } END { print k }' || true)
+  if [[ ! "$seen" =~ ^[A-Za-z0-9+/=]{68}$ ]]; then warn "Le serveur de production ($host) ne répond pas, ou n'a pas d'empreinte ed25519 : rien n'est ajouté."; return 1; fi
+  known=$(ssh-keygen -F "$name" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $3 }' || true)
+  if [ -n "$known" ] && ! printf '%s\n' "$known" | grep -qxF -- "$seen"; then
+    warn "$host n'a plus l'empreinte que cet ordinateur connaît : ce n'est peut-être pas votre serveur. Rien n'est ajouté."
+    return 1
   fi
+  printf '%s ssh-ed25519 %s\n' "$name" "$seen" > "$WORK_DIR/hosts"
+  line="restrict,pty $key factory-ml-$(gh api "repos/$REPO" --jq .id 2>/dev/null | tr -cd '0-9' || true)"
+  echo "  Serveur : $host (port $port)"
+  echo "  Empreinte : $(ssh-keygen -lf "$WORK_DIR/hosts" | awk '{ print $2 }')"
+  echo "  Compte visé : $account"
+  echo "  Je vais ajouter une seule ligne à ses accès (.ssh/authorized_keys), la clé réservée à ce projet :"
+  echo "     $line"
+  case "$(ask "  Votre accès à ce serveur ne sert que cette fois. D'accord ? (oui/non)")" in oui|Oui|OUI) ;; *) echo "  Rien n'est ajouté sur le serveur de production."; return 1 ;; esac
+  # No single quote in it: it is also given to paste between two.
+  body=${key#* }
+  add="cd || exit 1; $ACCOUNT_CHECK; umask 077; mkdir -p .ssh && touch .ssh/authorized_keys || exit 1; grep -qF $body .ssh/authorized_keys || { [ -z \"\$(tail -c1 .ssh/authorized_keys)\" ] || echo >> .ssh/authorized_keys; echo \"$line\" >> .ssh/authorized_keys; }"
+  ssh -p "$port" -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$WORK_DIR/hosts" "$account@$host" "$add" </dev/tty || rc=$?
+  if [ "$rc" = 41 ]; then warn "Le compte $account est administrateur de ce serveur : je n'y ajoute rien. Choisissez un compte sans droits d'administrateur dans les réglages du projet."; return 1; fi
+  if [ "$rc" != 0 ]; then
+    echo "  Je n'ai pas pu entrer avec le compte $account. Sur le serveur de production, avec votre compte administrateur :"
+    echo "  si le compte $account n'existe pas encore, créez-le avec cette commande :"
+    printf '\n%s\n\n' "sudo useradd --create-home --shell /bin/bash $account"
+    echo "  puis, dans tous les cas, lancez celle-ci (elle n'ajoute que la ligne ci-dessus) :"
+    printf '\n%s\n\n' "sudo -u $account -H sh -c '$add'"
+    ask "  Appuyez sur Entrée quand c'est fait : je vérifie." >/dev/null
+  else ok "Accès du projet ajouté pour $account sur $host"; fi
+  FINGERPRINT="ssh-ed25519:$seen"
+}
+
+dev_server_install() {
+  if [ "$(gh api "repos/$REPO" --jq .private 2>/dev/null || true)" != true ]; then
+    [ "$MODE" != mise-en-ligne ] || echo "  $REPO n'est pas un projet privé que je peux lire : rien à préparer sur votre serveur de dev."
+    return 0
+  fi
+  local file="$CONFIG_DIR/dev-server" again=adopter
+  SERVER="" SERVER_RC=0 ACCESS="" FINGERPRINT=""
+  if [ "$MODE" = mise-en-ligne ]; then again=mise-en-ligne; say "Mise en ligne du projet, depuis votre serveur de dev"
+  else
+    say "6. Runners sur votre serveur de dev"
+    echo "  Ce projet est privé : ses tâches automatiques tourneront sur votre serveur de dev, pour ne pas consommer votre quota GitHub."
+  fi
+  [ -f "$file" ] && SERVER=$(cat "$file")
+  [ -n "$SERVER" ] || SERVER=$(ask "  Adresse de votre serveur de dev, par exemple pierre@mon-serveur (Entrée pour passer) :")
+  SERVER=$(printf '%s' "$SERVER" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  case "$SERVER" in
+    '') SERVER_RC=1 ;;
+    -*|*@-*|*[!A-Za-z0-9@._:-]*) warn "Cette adresse ne ressemble pas à celle d'un serveur."; SERVER_RC=255 ;;
+    *)
+      echo "  J'installe ses runners sur $SERVER. S'il vous demande un mot de passe ou une confirmation (« yes »), répondez ici."
+      server_run
+      # 255: ssh itself failed. Any other end means the server answered: its address is right.
+      if [ "$SERVER_RC" != 255 ]; then mkdir -p "$CONFIG_DIR"; ( umask 077; printf '%s\n' "$SERVER" > "$file" ); fi
+      if [ "$SERVER_RC" = 3 ] && [[ "$ACCESS" =~ ^FACTORY-MISE-EN-LIGNE\ sans-acces\ (ssh-ed25519\ [A-Za-z0-9+/=]{68})$ ]] && production_access "${BASH_REMATCH[1]}"; then
+        server_run "--empreinte=$FINGERPRINT"
+        if [ "$SERVER_RC" = 255 ]; then SERVER_RC=3; fi
+      fi ;;
+  esac
+  case "$SERVER_RC" in
+    0) ok "Runners du projet installés sur le serveur" ;;
+    3) ok "Runners du projet installés sur le serveur"; DEPLOY_LEFT=1 ;;
+    *)
+      if [ "$SERVER_RC" = 255 ]; then rm -f "$file"; fi
+      if [ "$MODE" = mise-en-ligne ]; then DEPLOY_LEFT=1; fi
+      warn "Les runners de ce projet n'ont pas pu être installés. Le reste est en place : quand le serveur répond, relancez ceci dans ce Terminal :"
+      printf '\n     %s\n\n' "bash <(curl -fsSL ${DEV_SERVER_SCRIPT%/*}/factory.sh) $again $REPO" ;;
+  esac
+  [ "$MODE" != mise-en-ligne ] || return 0
   echo
   echo "  Pensez à cocher ce projet dans la clé factory runners, sinon il tournera sur les machines GitHub payantes :"
   echo "  ouvrez https://github.com/settings/personal-access-tokens, cliquez sur factory runners, cochez le projet,"
   echo "  puis enregistrez. Le panneau vous le rappellera s'il reste oublié."
+}
+
+# The last words of an install whose deployment is not ready (its dry run has not passed): never « prêt ».
+deploy_left() {
+  say "La mise en ligne de ${REPO#*/} n'est pas encore prête"
+  echo "  Ce qui manque est écrit plus haut. Le bouton « Mise en production » reste utilisable. Pour reprendre, dans ce Terminal :"
+  printf '\n     %s\n\n' "bash <(curl -fsSL ${DEV_SERVER_SCRIPT%/*}/factory.sh) mise-en-ligne $REPO"
 }
 
 # Questions posées quand le script est lancé sans arguments.
@@ -419,11 +505,17 @@ remove_project() {
 
 main() {
   MODE=${1:-}; NAME=${2:-}
-  case "$MODE" in nouveau|adopter|jeton|retirer|'') ;; *) usage ;; esac
+  case "$MODE" in nouveau|adopter|mise-en-ligne|jeton|retirer|'') ;; *) usage ;; esac
   need_gh
   [ -n "$MODE" ] || choose_mode
   if [ "$MODE" = jeton ]; then update_token; exit 0; fi
   if [ "$MODE" = retirer ]; then remove_project "$NAME"; exit 0; fi
+  if [ "$MODE" = mise-en-ligne ]; then
+    if [ -n "$NAME" ]; then REPO=$(full_name "$NAME"); else choose_project sans-factory; fi
+    dev_server_install
+    if [ -n "$DEPLOY_LEFT" ]; then deploy_left; fi
+    exit 0
+  fi
   if [ -z "$NAME" ]; then
     if [ "$MODE" = nouveau ]; then choose_name; else choose_existing; fi
   fi
@@ -436,7 +528,7 @@ main() {
   first_sync
   framing_issue
   dev_server_install
-  say "C'est prêt 🎉"
+  if [ -n "$DEPLOY_LEFT" ]; then deploy_left; say "Le projet, lui, est dans la factory"; else say "C'est prêt 🎉"; fi
   echo "  L'agent vous pose ses questions dans l'issue de cadrage, dans quelques minutes."
   echo "  Tableau de bord : https://phoibe.github.io/factory/"
 }

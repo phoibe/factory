@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stand-in for git: « git clone … <dir> » makes the project's folder, unless FAKE_GIT_FAILS.
+echo "git $*" >> "$FAKE/log"
+echo "git-as ${FAKE_AS:-owner} ${GIT_SSH_COMMAND:-}" >> "$FAKE/log"
+[ -z "${FAKE_GIT_FAILS:-}" ] || exit 128
+mkdir -p "${!#}"

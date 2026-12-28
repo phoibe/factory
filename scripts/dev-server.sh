@@ -5,12 +5,14 @@
 #   - 1 runner pour les clés (les petites étapes de la factory, qui tiennent les clés du projet et ne lancent jamais
 #     son code), sous le compte « factory-cles », dont le dossier est fermé à tous les autres comptes ;
 #   - pour un projet qui a une commande « Déployer », 1 runner de mise en ligne, sous un compte réservé à ce seul
-#     projet (« factory-ml-<numéro du projet> »), où vous rangez ses clés de mise en ligne : aucun autre compte du
+#     projet (« factory-ml-<numéro du projet> »), où il prépare ses clés de mise en ligne : aucun autre compte du
 #     serveur ne peut y entrer.
 # Les autres runners du projet que cette commande a mis sur ce serveur (un deuxième runner du code ou des clés, un
 # ancien runner « léger ») sont retirés : un runner occupé par une tâche reste jusqu'à la prochaine relance.
 # À la fin, il vérifie que le compte du code ne peut pas entrer chez le compte des clés, ni aucun autre compte chez le
-# compte de mise en ligne (« Séparation vérifiée »), et dit où ranger les clés de mise en ligne.
+# compte de mise en ligne (« Séparation vérifiée »). Pour un projet qui a une commande « Déployer », il prépare ensuite
+# sa mise en ligne (clés, serveur de production) et ne dit « prêt » qu'après un essai du déploiement réussi ; sinon la
+# commande finit avec le code 3, runners installés, et dit ce qui manque.
 # À lancer dans un terminal du serveur de dev (Linux), pas sur le Mac :
 #
 #   bash <(curl -fsSL https://raw.githubusercontent.com/phoibe/factory/stable/scripts/dev-server.sh) mon-appli
@@ -51,6 +53,11 @@ DEPLOY_ROOT=${DEV_SERVER_DEPLOY_ROOT:-/home}
 DEPLOY_WANTED=0
 DEPLOY_USER=""
 DEPLOY_HOME=/nonexistent
+# The preparation of a deployment (issue #962). The address « account@host[:port] » of the project's production server:
+# the same pattern as scripts/lib/config-core.mjs. PIN_KEY: the production host key the owner approved on the computer.
+ADDRESS_RE='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'
+OWNER_TOOL=https://raw.githubusercontent.com/phoibe/factory/stable/scripts/factory.sh
+PIN_KEY=""
 # Room one full copy of the runner software takes (measured at 683 MB: the shared copy, or a runner on another disk),
 # a new runner's own folder before its first job (its bin and externals are links to the shared copy, issue #748), the
 # archive downloaded once (counted only when the cache holds none), and the share of the disk always left free (#745).
@@ -95,11 +102,11 @@ root_keep_key() {
   if [ "$(id -u)" = 0 ]; then "$@"; else sudo --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN,RUNNER_ALLOW_RUNASROOT "$@"; fi
 }
 # Commands run as account $1, that owns runners (runuser as root: a root-only server may have no sudo). Never with
-# the registration key: it is taken out of their environment.
+# the registration key nor the owner's GitHub token: they are taken out of their environment.
 as_user() {
   local user=$1
   shift
-  if [ "$(id -u)" = 0 ]; then runuser -u "$user" -- env -u ACTIONS_RUNNER_INPUT_TOKEN HOME="$(getent passwd "$user" | cut -d: -f6)" "$@"
+  if [ "$(id -u)" = 0 ]; then runuser -u "$user" -- env -u ACTIONS_RUNNER_INPUT_TOKEN -u GH_TOKEN -u GITHUB_TOKEN HOME="$(getent passwd "$user" | cut -d: -f6)" "$@"
   else sudo -u "$user" "$@"; fi
 }
 # The dedicated user's home is closed to the owner (0750 on Ubuntu): every look inside it goes through root.
@@ -268,6 +275,19 @@ EOF
   cmd=$(gh api "repos/$REPO/contents/factory.config.json" --jq '.content | try (gsub("\n"; "") | @base64d | fromjson | .commands.deploy | strings | select(test("\\S"))) catch empty' 2>/dev/null) \
     || die "Je n'arrive pas à lire les règles de $REPO chez GitHub : rien n'a été installé. Relancez la commande."
   if [ -n "$cmd" ]; then DEPLOY_WANTED=1; else DEPLOY_WANTED=0; fi
+  DEPLOY_CHECK="" DEPLOY_SERVER="" DEPLOY_PREPARE="" OLD_KEYS=""
+  [ "$DEPLOY_WANTED" = 1 ] || return 0
+  # Issue #962: one value per line, empty when absent or not one line: dry run, address, preparation, then the old keys.
+  cmd=$(gh api "repos/$REPO/contents/factory.config.json" --jq '.content | (try (gsub("\n"; "") | @base64d | fromjson) catch {}) as $r | def one: if type == "string" and (test("[\r\n]") | not) and test("\\S") then . else "" end; ((try $r.commands.deployCheck catch "") | one), ((try $r.deployServer.address catch "") | one), ((try $r.deployServer.prepare catch "") | one), (try ($r.deployServer.oldKeys[:10][] | one) catch empty)' 2>/dev/null) \
+    || die "Je n'arrive pas à lire les règles de $REPO chez GitHub : rien n'a été installé. Relancez la commande."
+  {
+    IFS= read -r DEPLOY_CHECK || true
+    IFS= read -r DEPLOY_SERVER || true
+    IFS= read -r DEPLOY_PREPARE || true
+    OLD_KEYS=$(cat)
+  } <<EOF
+$cmd
+EOF
 }
 
 # ---- Logiciels (une fois par serveur) -----------------------------------------------------------
@@ -2318,6 +2338,10 @@ main() {
     case "$arg" in
       --sans-menage) NO_CLEANUP=1 ;;
       --tous) all=1 ;;
+      --empreinte=*)
+        # The key of the production server the owner approved (scripts/factory.sh): one ed25519 key, nothing else.
+        [[ "$arg" =~ ^--empreinte=ssh-ed25519:[A-Za-z0-9+/=]{68}$ ]] || die "Empreinte de serveur illisible : rien n'a été fait."
+        PIN_KEY="ssh-ed25519 ${arg#--empreinte=ssh-ed25519:}" ;;
       -*) die "Option inconnue : $arg (la commande se lance avec le nom du projet, --tous pour tous vos projets privés, et --sans-menage pour arrêter le ménage automatique)" ;;
       *) REPO=$arg ;;
     esac
@@ -2331,8 +2355,8 @@ main() {
   # Issue #792: every private factory project brought to its two runners, one after another (the run lock is taken
   # once). Each in a subshell of its own: a project that stops (refused, not admin) never stops the others.
   if [ "$all" = 1 ]; then
-    [ -z "$REPO" ] || die "--tous se lance sans nom de projet"
-    local line rc
+    [ -z "$REPO$PIN_KEY" ] || die "--tous se lance sans nom de projet"
+    local line rc unready=""
     for line in $(private_projects); do
       say "Projet ${line#*/}"
       # Not « ( … ) || … »: bash would then turn « set -e » off inside the subshell, and a failed step would go on.
@@ -2340,8 +2364,9 @@ main() {
       ( set -e; REPO=$line; one_project )
       rc=$?
       set -e
-      [ "$rc" = 0 ] || failed="$failed ${line#*/}"
+      case "$rc" in 0) ;; 3) unready="$unready ${line#*/}" ;; *) failed="$failed ${line#*/}" ;; esac
     done
+    if [ -n "$unready" ]; then warn "Runners en place, mais mise en ligne pas encore prête pour :$unready (ce qui manque est plus haut)."; fi
     if [ -n "$failed" ]; then warn "Pas terminé pour :$failed (le message de chacun est plus haut). Relancez la commande avec son nom."; exit 1; fi
     return
   fi
@@ -2393,7 +2418,9 @@ one_project() {
   local here missing=$((WANTED_KEYS - KEYS_HERE))
   here=$(runners_here)
   if [ "$CHANGED" = 0 ]; then ok "Rien à ajouter : le projet a déjà ses $here runners sur ce serveur"; fi
-  say "C'est prêt 🎉 $here runners prêts sur ce serveur pour ${REPO#*/}"
+  # « Prêt » is said of a project that deploys itself only after its dry run (issue #962).
+  if [ "$DEPLOY_WANTED" = 1 ]; then say "$here runners en place sur ce serveur pour ${REPO#*/}"
+  else say "C'est prêt 🎉 $here runners prêts sur ce serveur pour ${REPO#*/}"; fi
   if [ "$missing" -gt 0 ]; then
     if [ "$missing" = 1 ]; then
       warn "Il en manque 1 sur $((WANTED + WANTED_KEYS)) : un runner des clés du même nom est déjà installé sur une autre machine, je n'y ai pas touché. Si cette machine n'existe plus, supprimez-le dans les réglages du projet (lien ci-dessous), puis relancez la commande."
@@ -2403,23 +2430,224 @@ one_project() {
   fi
   echo "  Ils apparaissent « Idle » (connectés) dans les réglages du projet : https://github.com/$REPO/settings/actions/runners"
   echo "  Ils redémarrent tout seuls avec le serveur. Pour un autre projet privé, relancez la même commande avec son nom (ou --tous)."
-  deploy_keys_message
+  if [ "$DEPLOY_WANTED" = 1 ]; then prepare_deploy; fi
 }
 
-# Issue #868: where the owner puts the project's deploy credentials, and the copies to delete. The factory can neither
-# find nor move them.
-deploy_keys_message() {
-  [ "$DEPLOY_WANTED" = 1 ] || return 0
-  local code_home
+# ---- Préparation de la mise en ligne (issue #962) -------------------------------------------------
+# Everything in the deploy account's home is made, read and removed by that account itself, never by root (a link planted
+# there leads nowhere else). No private key is ever read by this script nor printed: ssh-keygen gives the public half.
+MISSING=""
+not_ready() { MISSING="$MISSING
+     - $1"; }
+deploy_as() { in_dir_as "$DEPLOY_USER" "$DEPLOY_ROOT/$DEPLOY_USER" "$@"; }
+# Writes stdin into file $1 of the deploy account, whole or not at all.
+deploy_write() { deploy_as bash -c 'umask 077; cat > "$1.new" && mv -f "$1.new" "$1"' _ "$1"; }
+
+# Prints the public half of the deploy account's key $1, made the first time (whole or not at all).
+ensure_deploy_key() {
+  local key="$DEPLOY_SSH/$1" pub
+  deploy_as test -s "$key" || deploy_as bash -c 'umask 077; rm -f "$1.new"; ssh-keygen -q -t ed25519 -N "" -C "$2" -f "$1.new" && mv -f "$1.new.pub" "$1.pub" && mv "$1.new" "$1"' _ "$key" "$DEPLOY_USER" </dev/null >/dev/null || return 1
+  pub=$(deploy_as ssh-keygen -y -P "" -f "$key" </dev/null 2>/dev/null | awk '{ print $1 " " $2 }') || return 1
+  [[ "$pub" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]{68}$ ]] || return 1
+  printf '%s' "$pub"
+}
+
+# GitHub's host keys as GitHub publishes them (over https), once github.com answers with one of them. A key that GitHub
+# does not publish means something stands between this server and GitHub: everything stops.
+trust_github() {
+  local published seen
+  published=$(gh api meta --jq '.ssh_keys[]' 2>/dev/null) || published=""
+  if [ -z "$published" ]; then not_ready "Les empreintes publiées par GitHub n'ont pas pu être lues : relancez la commande."; return 0; fi
+  seen=$(ssh-keyscan -T 10 -t ed25519 github.com 2>/dev/null | awk '$1 == "github.com" { k = $2 " " $3 } END { print k }') || true
+  if [ -z "$seen" ]; then not_ready "GitHub ne répond pas en SSH depuis ce serveur (port 22) : vérifiez sa connexion, puis relancez."; return 0; fi
+  printf '%s\n' "$published" | grep -qxF -- "$seen" || die "Le serveur qui répond au nom de github.com n'a pas l'empreinte que GitHub publie : quelqu'un se place peut-être entre ce serveur et GitHub. Je m'arrête, aucune clé n'a été envoyée."
+  printf '%s\n' "$published" | sed 's/^/github.com /' | deploy_write "$DEPLOY_SSH/factory-github-hosts"
+}
+
+# The project's deploy keys on GitHub, one « id read_only type body » line each.
+deploy_keys() { gh api "repos/$REPO/keys?per_page=100" --paginate --jq '.[] | "\(.id) \(.read_only) \(.key)"' 2>/dev/null; }
+
+# Public half $1 is a read-only deploy key of the project: found by its body, added once.
+ensure_github_key() {
+  local list ro
+  list=$(deploy_keys) || { not_ready "Les clés de déploiement du projet n'ont pas pu être lues chez GitHub : relancez la commande."; return 0; }
+  ro=$(printf '%s\n' "$list" | awk -v k="${1#* }" '$4 == k { r = $2 } END { print r }')
+  if [ "$ro" = true ]; then ok "Clé de lecture du projet déjà chez GitHub"; return 0; fi
+  if [ -n "$ro" ]; then not_ready "La clé de ce projet peut aussi écrire chez GitHub : supprimez-la sur https://github.com/$REPO/settings/keys, puis relancez."; return 0; fi
+  if gh api "repos/$REPO/keys" -f title=factory-mise-en-ligne -f key="$1" -F read_only=true >/dev/null 2>&1; then ok "Clé de lecture du projet ajoutée chez GitHub (sa partie publique seulement)"
+  else not_ready "GitHub a refusé la clé de lecture du projet : relancez la commande."; fi
+}
+
+# What ssh uses in the deploy account: its own keys, and only the host keys checked above or approved by the owner.
+write_ssh_config() {
+  {
+    printf 'Host github.com\n  User git\n  IdentityFile %s\n  UserKnownHostsFile %s\n' "$DEPLOY_SSH/factory-github" "$DEPLOY_SSH/factory-github-hosts"
+    printf '  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n'
+    if [ -n "$DEPLOY_SERVER" ]; then
+      printf 'Host %s\n  User %s\n  Port %s\n  IdentityFile %s\n  UserKnownHostsFile %s\n' "$PROD_HOST" "${DEPLOY_SERVER%%@*}" "$PROD_PORT" "$DEPLOY_SSH/factory-production" "$DEPLOY_SSH/factory-production-hosts"
+      printf '  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n'
+    fi
+  } | deploy_write "$DEPLOY_SSH/factory-config"
+  deploy_as bash -c 'umask 077; touch "$1" && { grep -qx "Include factory-config" "$1" || { { echo "Include factory-config"; cat "$1"; } > "$1.new" && mv -f "$1.new" "$1"; }; }' _ "$DEPLOY_SSH/config" </dev/null
+}
+
+# Run on the production server: 41 for an administrator account, whose access would not be limited to the project. The
+# same line as in scripts/factory.sh.
+ACCOUNT_CHECK='[ "$(id -u)" != 0 ] || exit 41; for g in $(id -Gn); do case $g in sudo|wheel|admin|adm|docker|lxd|root|disk|shadow|kmem) exit 41 ;; esac; done; if sudo -n true >/dev/null 2>&1; then exit 41; fi'
+production() { deploy_as ssh -F "$DEPLOY_SSH/factory-config" -o BatchMode=yes -o ConnectTimeout=10 "${DEPLOY_SERVER%:*}" "$1" </dev/null; }
+
+# The project's own access to its production server. Prints, before anything of the project runs, the one line
+# scripts/factory.sh reads on the owner's computer (the first of the run only: the project cannot forge it).
+check_production() {
+  local pub rc=0
+  pub=$(ensure_deploy_key factory-production) || { not_ready "La clé du serveur de production est illisible dans $DEPLOY_SSH : supprimez-la (factory-production), puis relancez."; return 0; }
+  if [ -n "$PIN_KEY" ]; then
+    if [ "$PROD_PORT" = 22 ]; then printf '%s %s\n' "$PROD_HOST" "$PIN_KEY"; else printf '[%s]:%s %s\n' "$PROD_HOST" "$PROD_PORT" "$PIN_KEY"; fi | deploy_write "$DEPLOY_SSH/factory-production-hosts"
+  fi
+  production "$ACCOUNT_CHECK" >/dev/null 2>&1 || rc=$?
+  case "$rc" in
+    0) printf 'FACTORY-MISE-EN-LIGNE acces %s\n' "$pub"; ok "Le compte de mise en ligne entre sur $DEPLOY_SERVER" ;;
+    41) printf 'FACTORY-MISE-EN-LIGNE acces %s\n' "$pub"
+      not_ready "Le compte ${DEPLOY_SERVER%%@*} du serveur de production est administrateur : retirez-lui l'accès « $DEPLOY_USER » (fichier .ssh/authorized_keys), puis choisissez un compte sans droits d'administrateur dans les réglages du projet." ;;
+    *) printf 'FACTORY-MISE-EN-LIGNE sans-acces %s\n' "$pub"
+      NEEDS_COMPUTER=1
+      not_ready "Le compte de mise en ligne n'entre pas encore sur le serveur de production ($DEPLOY_SERVER)." ;;
+  esac
+}
+
+# Command $3 of the project, in folder $1, as the deploy account, with version $2 as the deploy job gives it, and nothing
+# of the owner's environment.
+of_project() {
+  in_dir_as "$DEPLOY_USER" "$1" env -i HOME="$DEPLOY_ROOT/$DEPLOY_USER" USER="$DEPLOY_USER" LOGNAME="$DEPLOY_USER" SHELL=/bin/bash \
+    PATH=/usr/local/bin:/usr/bin:/bin TERM="${TERM:-dumb}" LANG="${LANG:-C.UTF-8}" FACTORY_VERSION="$2" timeout --foreground 30m bash -c "$3" deploy "$2"
+}
+
+# In folder $1: the project's preparation (once per address and command), then its dry run, on what its default branch
+# holds (what the next release deploys), with the number of its last release.
+try_deploy() {
+  local dir=$1 tag version=0.0.0 mark done_mark answer
+  tag=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>&1) || case "$tag" in
+    *"HTTP 404"*) tag="" ;;
+    *) not_ready "La dernière version du projet n'a pas pu être lue chez GitHub : relancez la commande."; return 0 ;;
+  esac
+  if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then version=${tag#v}; fi
+  deploy_as env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -F $DEPLOY_SSH/factory-config -o BatchMode=yes" git clone --quiet --depth 1 "git@github.com:$REPO.git" "$dir/projet" </dev/null \
+    || { not_ready "Le projet n'a pas pu être lu avec sa clé GitHub : relancez la commande."; return 0; }
+  if [ -n "$DEPLOY_PREPARE" ] && [ -n "$DEPLOY_SERVER" ]; then
+    mark=$(printf '%s\n%s\n' "$DEPLOY_SERVER" "$DEPLOY_PREPARE" | sha256sum | cut -d' ' -f1)
+    done_mark=$(deploy_as cat "$DEPLOY_SSH/factory-prepared" </dev/null 2>/dev/null) || true
+    if [ "$done_mark" != "$mark" ]; then
+      say "Préparation du serveur de production par le projet"
+      until of_project "$dir/projet" "$version" "$DEPLOY_PREPARE"; do
+        printf '%s ' "  Cette préparation n'est pas finie. Faites ce qu'elle demande ci-dessus, puis appuyez sur Entrée pour réessayer (ou répondez « non » pour arrêter) :" >&2
+        read -r answer || answer=non
+        case "${answer,,}" in n|no|non) not_ready "La préparation du serveur de production par le projet n'est pas finie."; return 0 ;; esac
+      done
+      printf '%s\n' "$mark" | deploy_write "$DEPLOY_SSH/factory-prepared"
+    fi
+  fi
+  if [ -z "$DEPLOY_CHECK" ]; then not_ready "Le projet n'a pas d'essai du déploiement (commande « Tester le déploiement ») : demandez-le à l'agent du projet."; return 0; fi
+  say "Essai du déploiement (rien n'est publié)"
+  of_project "$dir/projet" "$version" "$DEPLOY_CHECK" </dev/null || not_ready "L'essai du déploiement a échoué (son message est plus haut)."
+}
+
+prepare_deploy() {
+  local pub dir where
+  say "Préparation de la mise en ligne de ${REPO#*/}"
+  MISSING="" NEEDS_COMPUTER=0
+  DEPLOY_SSH=$DEPLOY_ROOT/$DEPLOY_USER/.ssh
+  if [ -n "$DEPLOY_SERVER" ] && { [[ ! "$DEPLOY_SERVER" =~ $ADDRESS_RE ]] || [ "${DEPLOY_SERVER%%@*}" = root ]; }; then
+    DEPLOY_SERVER=""
+    not_ready "L'adresse du serveur de production, dans les réglages du projet, n'est pas valable (« compte@serveur », jamais root)."
+  fi
+  where=${DEPLOY_SERVER#*@}
+  PROD_HOST=${where%%:*} PROD_PORT=22
+  case "$where" in *:*) PROD_PORT=${where##*:} ;; esac
+  deploy_as bash -c 'umask 077; mkdir -p "$1" && chmod 700 "$1"' _ "$DEPLOY_SSH" </dev/null
+  trust_github
+  if pub=$(ensure_deploy_key factory-github); then ensure_github_key "$pub"
+  else not_ready "La clé GitHub du projet est illisible dans $DEPLOY_SSH : supprimez-la (factory-github), puis relancez."; fi
+  write_ssh_config
+  # A line of this script comes first in every run, whatever the project prints next.
+  if [ -n "$DEPLOY_SERVER" ]; then check_production; else echo "FACTORY-MISE-EN-LIGNE sans-serveur"; fi
+  if [ -z "$MISSING" ]; then
+    # In the system's temporary folder: a run cut here leaves nothing in the account's home.
+    dir=$(deploy_as mktemp -d /tmp/factory-essai.XXXXXX </dev/null)
+    [[ "$dir" =~ ^/tmp/factory-essai\.[A-Za-z0-9]+$ ]] || die "Je n'arrive pas à créer le dossier de l'essai. Relancez la commande."
+    try_deploy "$dir"
+    deploy_as rm -rf -- "/tmp/factory-essai.${dir#/tmp/factory-essai.}" </dev/null
+  fi
+  if [ -z "$MISSING" ]; then
+    offer_old_keys
+    say "C'est prêt 🎉 L'essai du déploiement a réussi : ${REPO#*/} peut se mettre en ligne"
+    return 0
+  fi
+  if [ -z "$DEPLOY_SERVER" ]; then not_ready "Si ce projet se met en ligne sur un serveur, ses réglages ne le décrivent pas encore (adresse et compte) : demandez-le à l'agent du projet."; fi
+  say "Pas encore prêt : les runners sont installés, mais il manque pour la mise en ligne de ${REPO#*/} :$MISSING"
+  if [ "$NEEDS_COMPUTER" = 1 ]; then
+    echo "  L'accès au serveur de production s'ajoute depuis votre ordinateur, avec votre accord. Si cette commande n'y tourne pas déjà, lancez-y :"
+    printf '\n     bash <(curl -fsSL %s) mise-en-ligne %s\n\n' "$OWNER_TOOL" "$REPO"
+  fi
+  echo "  Le bouton « Mise en production » reste utilisable. Une fois ce point réglé, relancez cette commande : elle reprend à ce qui manque."
+  return 3
+}
+
+# The keys the deployment used before, under the code account that every project shares (paths given by the project's
+# rules: plain files only, seen and removed by the code account itself). Offered once the dry run passed, never removed
+# without « oui »; their access goes first, the file last, so that a cut run can be finished.
+offer_old_keys() {
+  local code_home rel key found="" pub body id list left rc
   code_home=$(getent passwd "$RUNNER_USER" 2>/dev/null | cut -d: -f6 || true)
-  [ -n "$code_home" ] || code_home="/home/$RUNNER_USER"
-  say "Clés de mise en ligne de ${REPO#*/}"
-  echo "  La commande « Déployer » de ce projet tourne désormais sous le compte $DEPLOY_USER, que nul autre compte du serveur ne peut ouvrir."
-  echo "  Rangez les clés dont elle a besoin (fichiers de connexion, mots de passe) dans ce dossier, et nulle part ailleurs :"
-  echo "    $DEPLOY_ROOT/$DEPLOY_USER"
-  echo "  Par exemple : sudo cp -r <dossier de vos clés> $DEPLOY_ROOT/$DEPLOY_USER/ && sudo chown -R $DEPLOY_USER: $DEPLOY_ROOT/$DEPLOY_USER"
-  warn "Puis supprimez celles qui sont encore sous le compte du code ($RUNNER_USER, dossier $code_home) : le code de tous vos projets peut les y lire."
-  echo "  Tant que ce runner est éteint, la mise en ligne de ce projet attend : elle repart toute seule dès qu'il est connecté."
+  [ -n "$OLD_KEYS" ] && [ -n "$code_home" ] || return 0
+  # The lists come on fd 3: sudo, runuser and the owner's answer never eat them.
+  while IFS= read -r rel <&3; do
+    [[ "$rel" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] || continue
+    case "/$rel/" in */../*) continue ;; esac
+    key=$code_home/$rel
+    if as_user "$RUNNER_USER" test -f "$key" && ! as_user "$RUNNER_USER" test -L "$key"; then found="$found$key
+"; fi
+  done 3<<EOF
+$OLD_KEYS
+EOF
+  [ -n "$found" ] || return 0
+  say "Anciennes clés de mise en ligne, encore sous le compte du code"
+  printf '%s' "$found" | sed 's/^/     /'
+  warn "Le code de tous vos projets peut les lire. Vérifiez qu'aucun autre projet ne s'en sert encore."
+  if ! ask_yes "  Les supprimer, et retirer leur accès chez GitHub (ce projet) et sur le serveur de production ? (oui/non)"; then
+    echo "  Rien n'est supprimé : relancez la commande pour y revenir."
+    return 0
+  fi
+  list=$(deploy_keys) || { warn "Les clés du projet n'ont pas pu être lues chez GitHub : rien n'est supprimé, relancez la commande."; return 0; }
+  while IFS= read -r key <&3; do
+    [ -n "$key" ] || continue
+    left=0
+    # A key locked by a passphrase is known by its .pub; without it, its access cannot be found: it stays. A file that
+    # holds no key (a password) has no access to remove: only the file goes.
+    pub=$(as_user "$RUNNER_USER" ssh-keygen -y -P "" -f "$key" </dev/null 2>/dev/null | awk '{ print $1 " " $2 }') || pub=""
+    if [ -z "$pub" ] && as_user "$RUNNER_USER" grep -q "PRIVATE KEY" "$key" 2>/dev/null; then
+      pub=$(as_user "$RUNNER_USER" cat "$key.pub" 2>/dev/null | awk 'NR == 1 { print $1 " " $2 }') || pub=""
+      if [ -z "$pub" ]; then warn "Gardée : $key. Elle a un mot de passe, je ne peux pas savoir quels accès lui retirer."; continue; fi
+    fi
+    body=${pub#* }
+    if [[ "$body" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+      for id in $(printf '%s\n' "$list" | awk -v k="$body" '$4 == k { print $1 }'); do
+        gh api -X DELETE "repos/$REPO/keys/$id" >/dev/null 2>&1 || left=1
+      done
+      if [ -n "$DEPLOY_SERVER" ]; then
+        rc=0
+        production "umask 077; f=.ssh/authorized_keys; grep -qF '$body' \$f || exit 44; grep -vF '$body' \$f > \$f.new; mv -f \$f.new \$f" >/dev/null 2>&1 || rc=$?
+        case "$rc" in
+          0) ;;
+          44) warn "${key##*/} n'est pas parmi les accès du compte ${DEPLOY_SERVER%%@*} : si un autre compte du serveur de production l'accepte, retirez-la vous-même ($(printf '%s\n' "$pub" | ssh-keygen -lf - 2>/dev/null || true))." ;;
+          *) left=1 ;;
+        esac
+      fi
+    fi
+    if [ "$left" = 0 ] && as_user "$RUNNER_USER" rm -f -- "$key" "$key.pub"; then ok "Supprimée : $key"
+    else warn "Pas supprimée jusqu'au bout : $key. Relancez la commande pour finir."; fi
+  done 3<<EOF
+$found
+EOF
 }
 
 if [ "${DEV_SERVER_TEST:-}" != 1 ]; then main "$@"; fi

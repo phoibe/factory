@@ -33,6 +33,25 @@ export function parseCommands(input, warnings = []) {
   return out;
 }
 
+// Where a project that deploys itself goes live (issue #962), read by the install command (scripts/dev-server.sh and
+// scripts/factory.sh, same address pattern): the account that receives the releases, never root; the project's own
+// preparation; the key files it used before, under the code account, that the owner is offered to remove.
+export const DEPLOY_ADDRESS = '^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$';
+export function parseDeployServer(input, warnings = []) {
+  if (input === undefined) return null;
+  const address = typeof input?.address === 'string' ? input.address.trim() : '';
+  if (!new RegExp(DEPLOY_ADDRESS).test(address) || address.startsWith('root@')) { warnings.push('deployServer invalide (address « compte@serveur » attendue, jamais root), ignoré'); return null; }
+  const out = { address };
+  const prepare = typeof input.prepare === 'string' ? input.prepare.trim() : '';
+  if (prepare.length > 500 || /[\r\n]/.test(prepare)) warnings.push('deployServer.prepare invalide, ignorée');
+  else if (prepare) out.prepare = prepare;
+  const listed = Array.isArray(input.oldKeys) ? input.oldKeys : [];
+  const oldKeys = listed.filter((p) => typeof p === 'string' && /^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$/.test(p) && !p.split('/').includes('..')).slice(0, 10);
+  if (oldKeys.length < listed.length) warnings.push('deployServer.oldKeys : chemins invalides ignorés');
+  if (oldKeys.length) out.oldKeys = oldKeys;
+  return out;
+}
+
 const isPosInt = (v) => Number.isInteger(v) && v >= 1;
 
 // A project's own checks (issue: alignment of the followed projects), set from the panel: a name, the command run in the project after
@@ -104,6 +123,8 @@ export function resolveConfig(raw, catalog, DEFAULTS) {
   if (extra.length) config.extraChecks = extra;
   const commands = parseCommands(input.commands, warnings);
   if (Object.keys(commands).length) config.commands = commands;
+  const deployServer = parseDeployServer(input.deployServer, warnings);
+  if (deployServer) config.deployServer = deployServer;
   if (input.maxParallel !== undefined) {
     if (isPosInt(input.maxParallel)) config.maxParallel = input.maxParallel;
     else warnings.push(`maxParallel invalide (${JSON.stringify(input.maxParallel)}), ${DEFAULTS.maxParallel} utilisé`);
