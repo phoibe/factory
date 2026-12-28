@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { L } from '../scripts/lib/labels.mjs';
-import { levelOf, LEVELS, STAGE_LEVELS } from '../scripts/lib/agent-level.mjs';
+import { levelOf, STAGE_LEVELS } from '../scripts/lib/agent-level.mjs';
 
 const root = new URL('..', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
 
-test('the three levels, lowest first', () => {
-  assert.deepEqual(LEVELS, ['answer', 'prepare', 'build']);
+test('the stages are ranked in the three levels only, or follow the phase of the card', () => {
+  assert.deepEqual([...new Set(Object.values(STAGE_LEVELS))].sort(), ['answer', 'build', 'phase', 'prepare']);
 });
 
 test('every stage file is ranked', () => {

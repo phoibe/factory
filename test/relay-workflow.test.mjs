@@ -407,3 +407,20 @@ test('the checks job first checks the dev server has 1 GB free, on the dev serve
   assert.match(first, /df -Pk \. \| awk 'NR==2 \{ exit \(\$4 < 1048576\) \}'/);
   assert.doesNotMatch(first, /uses:|secrets\.|github\.token/);
 });
+
+// Issue #980: GitHub refuses to start a project's run (startup_failure) when its factory.yml passes by name a secret
+// that relay.yml does not declare, or misses a required one. A secret accepted once stays accepted: only add here.
+const ACCEPTED_SECRETS = ['FACTORY_ROUTINE_URL', 'FACTORY_ROUTINE_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'NTFY_TOPIC'];
+
+test('every secret the relay ever accepted is still accepted, and none is required', () => {
+  const block = /^    secrets:\n((?:(?: {5,}.*)?\n)*)/m.exec(yml);
+  assert.ok(block, 'on.workflow_call.secrets');
+  const declared = [...block[1].matchAll(/^      ([A-Za-z_]\w*):/gm)].map((m) => m[1]);
+  assert.deepEqual([...declared].sort(), [...ACCEPTED_SECRETS].sort());
+  const optional = block[1].match(/^        required: false$/gm) ?? [];
+  assert.equal(optional.length, declared.length, 'a required secret stops every project that does not have it');
+});
+
+test('the retired ntfy secret is accepted but never read', () => {
+  assert.doesNotMatch(yml, /secrets\.NTFY_TOPIC|secrets\[/);
+});

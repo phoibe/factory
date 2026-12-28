@@ -3,10 +3,8 @@ import { readChecked } from './checked.mjs';
 // What the factory installs in a project, and the documents it merges alone. Pure helpers.
 // Issue #790: a push that only brings these files to a green PR keeps it green (scripts/relay/events.mjs stillGreen).
 
-// All that scripts/sync.mjs writes in a project besides factory.config.json.
+// All that scripts/sync.mjs writes in a project besides factory.config.json, which is never without effect (a project's checks may depend on it).
 export const FACTORY_FILES = ['.factory/', '.claude/skills/', '.claude/settings.json', '.claude/settings.local.json', '.github/ISSUE_TEMPLATE/feature.yml'];
-// The project's factory settings: never without effect (a project's checks may depend on them).
-export const CONFIG_FILE = 'factory.config.json';
 // GitHub lists at most 300 files in a comparison, without saying it cut the list.
 export const COMPARE_MAX_FILES = 300;
 

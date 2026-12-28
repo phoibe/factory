@@ -27,7 +27,10 @@ test('no file of the factory sends anything to the old phone-alert service any m
   const old = ['nt', 'fy'].join('');
   const files = execFileSync('git', ['ls-files', 'scripts', 'agent', 'panel', '.github', 'server', 'defaults', 'STACK.md', 'README.md'], { encoding: 'utf8' }).split('\n').filter((f) => /\.(mjs|js|sh|md|ya?ml|json|py)$/.test(f));
   assert.ok(files.length > 100);
-  assert.deepEqual(files.filter((f) => readFileSync(f, 'utf8').toLowerCase().includes(old)), []);
+  // Issue #980: relay.yml still declares the retired secret, unread, for the projects that pass it. Only that declaration is let through.
+  const declaration = `      ${old.toUpperCase()}_TOPIC:\n        required: false\n`;
+  const text = (f) => (f === '.github/workflows/relay.yml' ? readFileSync(f, 'utf8').replace(declaration, '') : readFileSync(f, 'utf8'));
+  assert.deepEqual(files.filter((f) => text(f).toLowerCase().includes(old)), []);
 });
 
 // Issue #964: the factory's robot mentions the owner on the card itself. `fail`: the next posts that break, 'before'
