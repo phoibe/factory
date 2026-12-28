@@ -19,3 +19,4 @@
 {"t":"2026-12-28T08:22:36.749Z","kind":"test","cmd":"cat ….output; grep -n … -B6 -A22 … grep -n … -A10 … cat >> e2e/deploy-alert.e2e.mjs <<'E'\n\ntest(\"l'avertissement disparaît dès que le projet est réglé sur les machines GitHub\", async () => {\n  await w","ok":false,"id":"toolu_0141TEJHT4iSRLCPWUhP8e2C"}
 {"t":"2026-12-28T08:22:58.641Z","kind":"test","cmd":"export CHROMIUM_PATH=… set -o … (npm test > /tmp/unit.log 2>&1; echo unit $?) & (npm run test:a11y > /tmp/a11y.log 2>&1; echo a11y $?; npm run test:e2e > /tmp/e2e.log 2>&1; echo e2e $?) & wait; grep -","ok":true,"id":"toolu_01N4vehPjz5vFyEXouJq9Lzw"}
 {"t":"2026-12-28T08:22:58.704Z","kind":"skill","name":"verification-before-completion","id":"toolu_01CdKQAsWedVd5knxkgrxHqJ"}
+{"t":"2026-12-28T08:37:29.399Z","kind":"shots","step":"publish","id":"toolu_012HwZxKnb7BxNF8ryUHLfHQ"}
