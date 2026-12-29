@@ -90,6 +90,7 @@ export const SCREENS = [
   { name: 'Suivi', files: ['screen-board.mjs', 'screen-header.mjs', 'screen-gauges.mjs'], open: async (page, url) => {
     await home(page, url);
     await page.locator('.ticket', { hasText: 'Le bouton Envoyer' }).waitFor();
+    await page.locator('#more-alerts').click(); // issue #993: the deploy runner's warning is folded behind the first one
     await page.locator('#deploy-alert pre').waitFor();
     await page.locator('.ticket[data-number="3"] .eta.stuck', { hasText: 'Bloquée depuis' }).waitFor();
     await page.locator('.ticket[data-number="4"] .eta', { hasText: 'Plus long que prévu' }).waitFor();
