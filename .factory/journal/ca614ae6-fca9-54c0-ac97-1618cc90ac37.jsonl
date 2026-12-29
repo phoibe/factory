@@ -15,3 +15,4 @@
 {"t":"2026-12-29T12:41:23.712Z","kind":"test","cmd":"export CHROMIUM_PATH=… && git checkout --theirs … && node .factory/scripts/specs.mjs index; ! grep -nE … docs/specs/README.md && git diff origin/main -- docs/specs/README.md && git add -A … git commit","ok":true,"id":"toolu_01FoV4RyuhuxuFuDAkeGpJac"}
 {"t":"2026-12-29T12:41:37.423Z","kind":"gate","event":"PreToolUse","id":"toolu_01DhDpkoyb495msLs1nhswjW"}
 {"t":"2026-12-29T12:41:39.689Z","kind":"skill","name":"writing-plans","id":"toolu_01H2x8uDxHcrFwx3r3vMesLX"}
+{"t":"2026-12-29T12:42:01.123Z","kind":"test","cmd":"python3 - <<'E'\np=…; s=…\ni=… On resume (PR A merged)\"); a,b=…\nj=… Task B3\"); k=… Task B4\")\nb3=…\ndone=… t:t.replace(\"- [ ]\",\"- [x]\")\nb3=… Task B3: the old round marker\\n\",\"### Task B3: the old round ma","ok":true,"id":"toolu_01E58BpEseiZQPKsUhV5nKnh"}
