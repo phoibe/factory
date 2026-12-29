@@ -71,11 +71,13 @@ test('après « Se déconnecter », ni alerte, ni image jointe, ni message d\'é
     await page.getByRole('tab', { name: /^Agent/ }).click();
     await page.locator('#chat-file').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
     const src = await page.locator('#chat-pending img').getAttribute('src');
+    const readable = () => page.evaluate((u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = u; }), src);
+    assert.equal(await readable(), true);
     await page.evaluate(() => document.getElementById('logout').click());
     await page.getByRole('heading', { name: 'Connectez le panneau à GitHub' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.outerHTML.includes('projet-tres-prive')), false);
     assert.equal(await page.locator('#chat-pending img').count(), 0);
-    assert.equal(await page.evaluate((u) => fetch(u).then(() => true, () => false), src), false, 'the image is still readable');
+    assert.equal(await readable(), false, 'the image is still readable');
     // An action refused by GitHub once the owner has signed out says it here: never on the login page (#945).
     await page.evaluate(async () => (await import('./common.mjs')).toast('Échec'));
     assert.equal(await page.locator('#toast.show').count(), 0, 'a message without a session');

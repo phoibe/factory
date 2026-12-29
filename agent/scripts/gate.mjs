@@ -69,7 +69,7 @@ export const THREAD_REFUSAL = "Verrou de la factory : les messages d'une demande
 // One path segment, a $(…) in it included. The alternatives never match the same text (a `$` starts a $(…) or stands
 // alone), so a failed match does not try every way of splitting many $(…): no exponential time.
 const SEGMENT = String.raw`(?:\$\([^)]*\)|\$(?!\()|[^/\s'"?$])+`;
-const THREAD_ADDRESS = new RegExp(String.raw`\/(issues|pulls|commits|\$[\w{}]+)\/(?:comments|${SEGMENT}\/(?:comments|timeline|ccr\/review_threads|\{[^}\s]*(?:comments|timeline|reviews)[^}\s]*\}|reviews(?:\/${SEGMENT}\/comments)?))(?:\/(?!["']?[\w%.$<{(-])|(?![\w/%.-]))`, 'i');
+const THREAD_ADDRESS = new RegExp(String.raw`\/(issues|pulls|commits|\$[\w{}]+|\{[^}\s]*\})\/(?:comments|${SEGMENT}\/(?:comments|timeline|ccr\/review_threads(?:\/\d+)?|\{[^}\s]*(?:comments|timeline|reviews)[^}\s]*\}|reviews(?:\/${SEGMENT}\/comments)?))(?:\/(?!["']?[\w%.$<{(-])|(?![\w/%.-]))`, 'i');
 const WRITES = new RegExp(`(${SENDS_FIELDS.source}|(-X\\s*|--method[\\s=]+|--request[\\s=]+)(POST|PATCH|PUT|DELETE)\\b)`, 'i');
 // The address as GitHub reads it (review #865): no quotes nor backslashes, %XX decoded, no `//`, `/./` nor `x/../`.
 function plainAddress(c) {
@@ -127,7 +127,7 @@ function otherWays(raw, cmd, calls) {
   const bare = cmd.replace(/"[^"]*\s[^"]*"|'[^']*\s[^']*'/g, '""');
   const where = new RegExp(String.raw`(?:^|[\s;&|(])(?:python3?|perl|ruby|${NODE_EVAL})\b`).test(bare) ? cmd : bare;
   if (FETCHERS.test(bare) && ((/api\.github\.com/i.test(where) && THREAD_ADDRESS.test(where.replace(/["']/g, ''))) || WEB_THREAD_ANYWHERE.test(where.replace(/api\.github\.com/gi, '')))) return true;
-  return calls.some((c) => /^gh\s+api\b/.test(c) && (/^["']?[$`{]/.test(ghAddress(c)) || (!ghAddress(c) && /\bxargs\b/.test(cmd))) && reads(c));
+  return calls.some((c) => /^gh\s+api\b/.test(c) && (/^["']?[$`{]/.test(ghAddress(c)) || (!ghAddress(c).includes('/') && /\bxargs\b/.test(cmd))) && reads(c));
 }
 
 export function readsThread(tool, input = {}) {

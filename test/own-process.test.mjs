@@ -22,7 +22,7 @@ test('no test stops a process by a bare number: its own child (`child.kill`), it
   for (const dir of ['test', 'e2e', 'a11y']) {
     for (const f of readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((x) => x.endsWith('.mjs') && !x.startsWith('own-process'))) {
       readFileSync(new URL(`../${dir}/${f}`, import.meta.url), 'utf8').split('\n').forEach((l, i) => {
-        if (/\bprocess\.kill\((?!-?\w+\.pid\b)[^)]*'SIG/.test(l)) bad.push(`${dir}/${f}:${i + 1}`);
+        if (/\bprocess\.kill\((?!-?\w+\.pid\b)[^,]+?(?:\)|,(?!\s*0\)))/.test(l)) bad.push(`${dir}/${f}:${i + 1}`);
       });
     }
   }
