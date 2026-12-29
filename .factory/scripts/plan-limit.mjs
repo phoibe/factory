@@ -352,7 +352,6 @@ export function main(argv, { stdin, gh = defaultGh, git, cwd = process.cwd(), en
     const transcript = findTranscript(repo, projectsDir ? { projectsDir } : {});
     const run = transcript ? fromTranscript(readFileSync(transcript, 'utf8').split('\n')).find((e) => e.kind === 'run') : null;
     if (run && !run.repo) run.repo = repo;
-    if (run?.stage === 'question') return 0;
     const journalFile = transcript ? join(cwd, '.factory/journal', `${sessionId(basename(transcript, '.jsonl'))}.jsonl`) : null;
     stopForPlanLimit({ limit, run, root: cwd, gh, git: gitRun, now, journalFile });
   } catch { /* silent: the pilot still ends its run */ }
