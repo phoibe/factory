@@ -148,6 +148,8 @@ check_machine() {
   PROC_DIR=${DEV_SERVER_PROC:-/proc}
   # /tmp, read by the free-space reading and cleaned of the runners' leftovers of tests (issue #931).
   TMP_DIR=${DEV_SERVER_TMP:-/tmp}
+  # Where systemd makes the reporter's own folder (its state, issue #1003): in memory, writable on a full disk.
+  RUN_DIR=${DEV_SERVER_RUN:-/run}
   # The cleanup (issue #749): root's parent of each account's trace folder, the machine reservation of the check passes
   # (issue #740), and the system's node, that the cleanup's timers run.
   TRACE_DIR=${DEV_SERVER_CLEANUP_TRACE:-/var/lib/factory-dev-cleanup}
@@ -1142,13 +1144,14 @@ disk_reporter() {
 # Written by dev-server.sh of the software factory (issue #745). Sends the free space of the disk that holds the
 # runners, or of /tmp when it is on a disk of its own and fuller (issue #931), to the factory, as
 # {"free":<percent>,"at":<epoch seconds>,"where":"disk"|"tmp"}, plus "cleanup":{"at":<epoch s>,"freed":<bytes>}
-# when the automatic cleanup (issue #749) has run: numbers only, nothing else leaves the server.
+# when the automatic cleanup (issue #749) has run: numbers only, nothing else leaves the server. A clear change of
+# the free space then starts the factory's runners check, which the panel's banner follows (issue #1003).
 # Run every 5 minutes by factory-dev-disk.timer, under the account logged in with gh. Takes no argument.
 set -euo pipefail
-MOUNT=""; REPO=""; VAR=""; TRACE=""; TMP=""
+MOUNT=""; REPO=""; VAR=""; TRACE=""; TMP=""; STATE=""
 # The settings are read line by line, never run.
 while IFS='=' read -r key value; do
-  case "$key" in MOUNT) MOUNT=$value ;; REPO) REPO=$value ;; VAR) VAR=$value ;; TRACE) TRACE=$value ;; TMP) TMP=$value ;; esac
+  case "$key" in MOUNT) MOUNT=$value ;; REPO) REPO=$value ;; VAR) VAR=$value ;; TRACE) TRACE=$value ;; TMP) TMP=$value ;; STATE) STATE=$value ;; esac
 done < "$(dirname "$0")/disk-report.conf"
 used=$(df -Pk "$MOUNT" 2>/dev/null | awk 'NR==2 { sub(/%$/, "", $5); print $5 }') || used=""
 case "$used" in ''|*[!0-9]*) exit 1 ;; esac
@@ -1185,6 +1188,35 @@ if [ -n "$TRACE" ] && cleanup=$(last_cleanup) \
   body=$full
 fi
 gh variable set "$VAR" --repo "$REPO" --body "$body" >/dev/null
+# Starts the check when the space crossed 15, 5 or (once almost full) 10 %, or moved by 5 points, since the last start;
+# one try per quarter hour. State: « <last try, epoch s> <free at the last start, or -> <almost full 0|1> <ok|failed> »;
+# missing or broken, the check starts. A failure here never fails the reading, which is already sent.
+note() { printf '%s\n' "$*" 2>/dev/null > "$STATE.new" && mv -fT "$STATE.new" "$STATE"; }
+start_check() {
+  local line="" tried=0 base=- full=0 result=failed was next
+  [ -n "$STATE" ] || return 0
+  if [ "$free" -le 10 ]; then full=1; fi
+  if [ -f "$STATE" ]; then line=$(head -c 100 "$STATE"); fi
+  if [[ "$line" =~ ^[1-9][0-9]{0,11}\ (-|[1-9]?[0-9]|100)\ [01]\ (ok|failed)$ ]]; then
+    set -- $line # four plain words, just checked
+    tried=$1 base=$2 full=$3 result=$4
+  fi
+  was=$full
+  # Remembered until a start above 10 %: a scheduled check may have seen the dip and sent the jobs to GitHub.
+  if [ "$free" -lt 5 ]; then full=1; fi
+  if { [ "$base" = - ] || [ $((base < 15)) != $((free < 15)) ] || [ $((base >= 5 && free < 5)) = 1 ] \
+      || [ $((full == 1 && free > 10)) = 1 ] || [ $((free - base >= 5 || base - free >= 5)) = 1 ]; } \
+    && [ $((now - tried >= 900 || tried > now)) = 1 ]; then
+    # Noted before the try: without a note there is no try, so never two in a quarter hour.
+    note "$now $base $full failed" || return 0
+    timeout 30 gh api -X POST "repos/$REPO/actions/workflows/runners.yml/dispatches" -f ref=main >/dev/null 2>&1 || return 0
+    next=$full; if [ "$free" -gt 10 ]; then next=0; fi
+    note "$now $free $next ok"
+  elif [ "$full" != "$was" ]; then
+    note "$tried $base $full $result"
+  fi
+}
+start_check 2>/dev/null || true
 REPORTER
 }
 
@@ -1192,16 +1224,22 @@ REPORTER
 # running this command (the one logged in with gh), then sends a first reading. Never stops the command: the runners
 # matter more than the reading.
 install_disk_report() {
-  local mount me service=factory-dev-disk
+  local mount me tried=0 result ago service=factory-dev-disk state=$RUN_DIR/factory-dev-disk/launch
   say "Relevé de la place libre du serveur"
   me=$(id -un)
+  # The first reading below starts the check, which proves this server may (issue #1003): only a start of the last
+  # quarter hour is proof enough.
+  read -r tried _ _ result 2>/dev/null < "$state" || result=""
+  [[ "$tried" =~ ^[1-9][0-9]{0,11}$ ]] || tried=0
+  ago=$(($(date +%s) - tried))
+  if [ "$result" != ok ] || [ "$ago" -lt 0 ] || [ "$ago" -ge 900 ]; then rm -f "$state" 2>/dev/null || true; fi
   mount=$(root df -Pk "$(space_target)" 2>/dev/null | awk 'NR==2 { m=$6; for (i = 7; i <= NF; i++) m = m " " $i; print m }') || mount=""
   case "$mount" in /*) ;; *) warn "Je n'arrive pas à trouver le disque des runners : le panneau affichera « place libre inconnue »."; return 0 ;; esac
   if ! { root mkdir -p "$LIB_DIR" && root chown root:root "$LIB_DIR" && root chmod 755 "$LIB_DIR" \
     && disk_reporter | root tee "$LIB_DIR/disk-report.sh" >/dev/null && root chmod 755 "$LIB_DIR/disk-report.sh" \
-    && printf 'MOUNT=%s\nREPO=%s\nVAR=%s\nTRACE=%s\nTMP=%s\n' "$mount" "$FACTORY_REPO" "$DISK_VAR" "$TRACE_DIR" "$TMP_DIR" | root tee "$LIB_DIR/disk-report.conf" >/dev/null \
+    && printf 'MOUNT=%s\nREPO=%s\nVAR=%s\nTRACE=%s\nTMP=%s\nSTATE=%s\n' "$mount" "$FACTORY_REPO" "$DISK_VAR" "$TRACE_DIR" "$TMP_DIR" "$state" | root tee "$LIB_DIR/disk-report.conf" >/dev/null \
     && root chmod 644 "$LIB_DIR/disk-report.conf" \
-    && printf '[Unit]\nDescription=Software factory: free space of the dev server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nTimeoutStartSec=2min\nUser=%s\nExecStart="%s/disk-report.sh"\n' \
+    && printf '[Unit]\nDescription=Software factory: free space of the dev server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nTimeoutStartSec=2min\nRuntimeDirectory=factory-dev-disk\nRuntimeDirectoryPreserve=yes\nUser=%s\nExecStart="%s/disk-report.sh"\n' \
       "$me" "$LIB_DIR" | root tee "$SYSTEMD_DIR/$service.service" >/dev/null \
     && printf '[Unit]\nDescription=Software factory: free space of the dev server, every 5 minutes\n\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=5min\n\n[Install]\nWantedBy=timers.target\n' \
       | root tee "$SYSTEMD_DIR/$service.timer" >/dev/null \
@@ -1215,6 +1253,8 @@ install_disk_report() {
   # variables): a GitHub login that only works in this terminal is caught now, not after 30 minutes of silence.
   if root systemctl start "$service.service" >/dev/null 2>&1; then
     ok "La place libre du serveur est envoyée à la factory toutes les 5 minutes"
+    read -r _ _ _ result 2>/dev/null < "$state" || result=""
+    [ "$result" = ok ] || warn "Le serveur n'a pas pu lancer le contrôle de la factory : le bandeau de place du panneau peut avoir plusieurs heures de retard. Relancez la commande ; si ce message revient, renouvelez la connexion GitHub du serveur (gh auth login), puis relancez-la."
   else
     warn "La place libre n'a pas pu être envoyée : le panneau affichera « place libre inconnue » jusqu'à ce que la connexion GitHub du serveur soit renouvelée (gh auth login) et la commande relancée."
   fi
@@ -2529,7 +2569,7 @@ trust_github() {
   if [ -z "$published" ]; then not_ready "Les empreintes publiées par GitHub n'ont pas pu être lues : relancez la commande."; return 0; fi
   seen=$(ssh-keyscan -T 10 -t ed25519 github.com 2>/dev/null | awk '$1 == "github.com" { k = $2 " " $3 } END { print k }') || true
   if [ -z "$seen" ]; then not_ready "GitHub ne répond pas en SSH depuis ce serveur (port 22) : vérifiez sa connexion, puis relancez."; return 0; fi
-  printf '%s\n' "$published" | grep -qxF -- "$seen" || die "Le serveur qui répond au nom de github.com n'a pas l'empreinte que GitHub publie : quelqu'un se place peut-être entre ce serveur et GitHub. Je m'arrête, aucune clé n'a été envoyée."
+  grep -qxF -- "$seen" <<< "$published" || die "Le serveur qui répond au nom de github.com n'a pas l'empreinte que GitHub publie : quelqu'un se place peut-être entre ce serveur et GitHub. Je m'arrête, aucune clé n'a été envoyée."
   printf '%s\n' "$published" | sed 's/^/github.com /' | deploy_write "$DEPLOY_SSH/factory-github-hosts"
 }
 

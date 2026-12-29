@@ -3,6 +3,8 @@
 > Demande [#745](https://github.com/phoibe/factory/issues/745) · 2026-12-09
 >
 > Modifiée par la demande n° [#964](https://github.com/phoibe/factory/issues/964)
+>
+> Modifiée par la demande n° [#1003](https://github.com/phoibe/factory/issues/1003)
 
 **En une phrase** : la factory surveille la place libre du serveur de dev, vous prévient avant qu'il soit plein, envoie les tâches sur les machines GitHub quand il est presque plein, et la commande d'installation n'ajoute plus un runner là où il n'y a pas la place.
 

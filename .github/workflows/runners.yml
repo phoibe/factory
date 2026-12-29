@@ -5,7 +5,7 @@ name: Dev server
 on:
   schedule:
     - cron: '7,22,37,52 * * * *'
-  # Started by the panel right after a change of the machine setting.
+  # Started by the panel right after a change of the machine setting, and by the dev server when its free space changes.
   workflow_dispatch:
 
 permissions:

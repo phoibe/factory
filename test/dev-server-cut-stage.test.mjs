@@ -14,7 +14,7 @@ const STUBS = resolve('test/fixtures/fake-dev-server');
 
 function run(fake, env) {
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${join(fake, 'wrap')}:${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), ...env };
+  const fullEnv = { PATH: `${join(fake, 'wrap')}:${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_RUN: join(fake, 'run'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), ...env };
   return new Promise((done) => {
     const child = execFile('bash', [SCRIPT, 'phoibe/prive'], { env: fullEnv, encoding: 'utf8', timeout: 240_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}` });

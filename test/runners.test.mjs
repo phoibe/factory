@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, serverProblems, repoKey, readDisk, readDiskWhere, readCleanup, diskStep, decideDeploy, DEPLOY_LABEL, DEPLOY_VAR, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, decideMachine, decideKeys, runsOnValue, stuckJobs, labelStuckJobs, serverProblems, repoKey, readDisk, readDiskWhere, readDiskAt, readCleanup, diskStep, decideDeploy, DEPLOY_LABEL, DEPLOY_VAR, DEFAULT_LABELS, KEY_LABEL, KEYS_VAR, DISK_VAR, DISK_FRESH_MS, DISK_LOW, DISK_FULL, DISK_BACK } from '../scripts/lib/runners.mjs';
 
 const runner = (status, labels) => ({ status, labels: labels.map((name) => ({ name })) });
 
@@ -208,4 +208,11 @@ test('a job waiting for the deploy runner is never stuck', () => {
   assert.deepEqual(stuckJobs([{ status: 'queued', labels: ['factory-mise-en-ligne'] }]), []);
   assert.deepEqual(stuckJobs([{ status: 'queued', labels: ['factory-mise-en-ligne', 'self-hosted'] }]), []);
   assert.deepEqual(stuckJobs([{ status: 'queued', labels: ['factory-mise-en-ligne', 'factory-dev'] }], ['factory-dev']), []);
+});
+
+test('the time of a reading is known exactly when its figure is', () => {
+  const now = 1_800_000_000_000;
+  const raw = (at, free = 8) => JSON.stringify({ free, at });
+  assert.equal(readDiskAt(raw(now / 1000 - 60), now), now - 60_000);
+  for (const bad of [raw(now / 1000 - 3600), raw(now / 1000 + 3600), raw('x'), raw(now / 1000, 101), 'x', '', undefined]) assert.equal(readDiskAt(bad, now), null, String(bad));
 });

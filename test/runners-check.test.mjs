@@ -570,7 +570,23 @@ test('almost full: new jobs go to GitHub, nothing running or queued on the serve
   assert.equal(res.status.projects[key].rerun, undefined);
   assert.equal(sent.length, 1);
   assert.match(sent[0].message, FULL_ALERT);
-  assert.deepEqual(res.status.disk, { free: 4, low: true, full: true, where: 'disk', cleanup: null });
+  assert.deepEqual(res.status.disk, { free: 4, low: true, full: true, where: 'disk', at: NOW, cleanup: null });
+});
+
+// Issue #1003: the banner says when the space was measured.
+test('the status holds the time of the measure, written again only while a banner shows it', async () => {
+  const after = async (free, prevAge, age) => {
+    const s = store({});
+    await runDisk({ keyApi: null, store: s, disk: disk(free, prevAge) });
+    s.data['status.json'].checkedAt = new Date(NOW - 60_000).toISOString();
+    await runDisk({ keyApi: null, store: s, disk: disk(free, age) });
+    return s.data['status.json'].disk.at;
+  };
+  assert.equal(await after(12, 1_200_000, 60_000), NOW - 60_000);
+  assert.equal(await after(4, 1_200_000, 60_000), NOW - 60_000);
+  assert.equal(await after(40, 1_200_000, 60_000), NOW - 1_200_000);
+  const lost = await runDisk({ keyApi: null, store: store({ 'status.json': { key: 'ok', disk: { free: 4, low: true, full: true, at: NOW }, projects: {} } }) });
+  assert.equal('at' in lost.status.disk, false);
 });
 
 // The last cleanup (#749): carried from FACTORY_DEV_DISK into status.json, kept when a reading has none.

@@ -70,6 +70,9 @@ export function readDisk(raw, now) {
   return free;
 }
 
+// When that figure was measured (issue #1003), in ms: null exactly when the figure is unknown.
+export const readDiskAt = (raw, now) => (readDisk(raw, now) === null ? null : JSON.parse(raw).at * 1000);
+
 // Which is low in a reading (issue #931): `tmp` when the server said its /tmp, on a disk of its own, is the fuller;
 // anything else (an older reading without `where`, a broken one) is the disk of the runners.
 export function readDiskWhere(raw) {
