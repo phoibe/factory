@@ -13,3 +13,4 @@
 {"t":"2026-12-29T11:53:00.443Z","kind":"test","cmd":"S=… export CHROMIUM_PATH=…\npython3 - <<'EOF'\np=…; s=…\ni=… entre-temps\")\nb=… entre-temps, même reconnecté avec un autre jeton, rien ne part et rien n\\\\'est annoncé'\",\"for (const [which, token] of [['un","ok":false,"id":"toolu_01CUrNJBbGxNZNoz2D5kYWqg"}
 {"t":"2026-12-29T11:53:18.512Z","kind":"test","cmd":"S=… export CHROMIUM_PATH=… timeout 280 npm run test:a11y >$S/a11y.log 2>&1; echo a11y $?; grep -E … $S/a11y.log; sed -n … .claude/skills/verification-before-completion/SKILL.md; gh api \"repos/phoibe/f","ok":false,"id":"toolu_01UPsL9xuxuQX51tVoaGztoT"}
 {"t":"2026-12-29T11:53:18.575Z","kind":"skill","name":"verification-before-completion","id":"toolu_01PNzhuCeyCRTBcH154hL819"}
+{"t":"2026-12-29T11:54:15.218Z","kind":"shots","step":"publish","id":"toolu_01UvM7Kjyr8bBoKMwFuCxZ7A"}
