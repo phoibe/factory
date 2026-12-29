@@ -21,3 +21,4 @@
 {"t":"2026-12-29T13:36:11.977Z","kind":"test","cmd":"cd /home/user/factory; git checkout origin/main -- engine-ceiling.json; npm test -- test/engine-ceiling.test.mjs >/tmp/g 2>&1; echo $?; node scripts/engine-size.mjs --base … | sed \"s/<à écrire>/aucun ","ok":true,"id":"toolu_011EZVWsCv2PShgvQwdV5a2Q"}
 {"t":"2026-12-29T13:54:23.744Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'E'\nexec(open('/tmp/ed.py').read().split(\"T=…scripts/dev-server.sh',[('''\\\\ (-|[1-9]?[0-9]|100)\\\\ ([01])\\\\ (ok|failed)$ ]]; then\n    tried=… base=… full=… result=…\n'","ok":true,"id":"toolu_01Ji7bi8b676PZXMFe4w5xu7"}
 {"t":"2026-12-29T13:54:23.864Z","kind":"test","cmd":"cd /home/user/factory; S=… npm test > $S/unit.log 2>&1; echo unit $?; grep -E … $S/unit.log","ok":true,"id":"toolu_01FX4sD9EpaHgquRvxrBoqPc"}
+{"t":"2026-12-29T13:59:42.154Z","kind":"shots","step":"publish","id":"toolu_01W7Eq1pWC3NYFnYjsZTm6XH"}
