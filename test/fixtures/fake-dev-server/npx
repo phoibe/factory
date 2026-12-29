@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
-# Stand-in for npx: logs its call; fails when its arguments hold $FAKE_NPX_FAILS (« install-deps », « install chromium »).
+# Stand-in for npx: logs its call, prints $FAKE_NPX_SAYS on both outputs as the code account; fails when its arguments hold $FAKE_NPX_FAILS (« install-deps », « install chromium »).
 echo "${0##*/} $*" >> "$FAKE/log"
 case " $* " in *" ${FAKE_NPX_FAILS:-no such call} "*) echo "Playwright does not support chromium on this system" >&2; exit 1 ;; esac
+if [ -n "${FAKE_NPX_SAYS:-}" ] && [ "${FAKE_AS:-}" = factory-runner ]; then printf '%s\n' "$FAKE_NPX_SAYS"; printf '%s\n' "$FAKE_NPX_SAYS" >&2; fi

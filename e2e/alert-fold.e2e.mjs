@@ -101,6 +101,16 @@ test('un avertissement qui arrive au-dessus déplace la ligne sans lui faire per
   });
 });
 
+test("dans l'onglet « Agent », ni avertissement ni ligne", async () => {
+  await withPanel({ ...three(), viewport: phone }, async ({ page, url }) => {
+    await open(page, url);
+    await page.getByRole('tab', { name: 'Agent' }).click();
+    await more(page).waitFor({ state: 'hidden' });
+    await page.getByRole('tab', { name: 'Suivi' }).click();
+    await more(page).waitFor();
+  });
+});
+
 test('se déconnecter replie la ligne', async () => {
   await withPanel({ ...three(), viewport: phone }, async ({ page, url }) => {
     await open(page, url);

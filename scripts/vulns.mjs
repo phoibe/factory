@@ -12,13 +12,11 @@ import { repoKey } from './lib/runners.mjs';
 import { keyClient } from './runners.mjs';
 import { L, AGENT_MARKER } from './lib/labels.mjs';
 import { trustedAuthor } from './lib/trust.mjs';
-import { isRateLimited } from './lib/ratelimit.mjs';
+import { errorStatus as status, isRateLimited } from './lib/ratelimit.mjs';
 import { plainField } from './relay/shared.mjs';
 
 export const VULNS_NOTE = '<!-- factory-vulns';
 const SEVERITY = { high: 'élevée', critical: 'critique' };
-// The factory is public: its logs are too. A project is named by its hash only, an error by its HTTP status only.
-const status = (e) => (isRateLimited(e) ? 'rate-limit' : /-> (\d{3})/.exec(String(e?.message || e))?.[1] || 'network');
 const idsOf = (body) => (new RegExp(`${VULNS_NOTE}([^>]*)-->`).exec(String(body || ''))?.[1] || '').split(/\s+/).filter((x) => /^GHSA-[\w-]+$/.test(x));
 
 function ideaBody(alerts, ids) {

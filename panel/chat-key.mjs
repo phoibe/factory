@@ -41,8 +41,6 @@ export const keyAnswer = (status, headers, message = '') => {
   return 'down';
 };
 
-// The rights a token needs to read the key and write its secret (the login page's link asks for them too).
-export const TOKEN_RIGHTS = 'environments=write&secrets=write';
 // A new name (GitHub refuses two tokens with the same name, and the old « factory panneau » still exists).
 const pad = (n) => String(n).padStart(2, '0');
 export const newTokenName = (now = new Date()) => `factory panneau ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;

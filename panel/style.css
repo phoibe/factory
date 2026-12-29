@@ -88,10 +88,6 @@ legend { font-weight: 700; padding: 0 6px; }
 .extra-fields label.extra-switch { padding: 10px 0 2px; margin: 0; }
 .extra-fields input[type=text] { width: 100%; font-size: 16px; color: inherit; background: var(--surface); border: 1px solid var(--field); border-radius: 6px; padding: 8px 10px; min-height: 44px; }
 .extra-fields input.mono { font-family: var(--mono); }
-/* Issue #779: the files without effect on the checks, one per line. */
-.no-effect-paths { display: block; width: 100%; box-sizing: border-box; font-size: 16px; font-family: var(--mono); color: inherit; background: var(--surface); border: 1px solid var(--field); border-radius: 6px; padding: 8px 10px; min-height: 88px; resize: vertical; }
-.no-effect-paths[aria-invalid="true"] { border-color: var(--danger); }
-.field-error { margin: 6px 0 0; overflow-wrap: anywhere; }
 .extra-fields button { margin-top: 10px; }
 .sub-setting[aria-disabled=true] { opacity: .7; }
 .pack-skills[aria-disabled=true] { opacity: .7; }
@@ -104,8 +100,9 @@ details summary { cursor: pointer; color: var(--accent); margin-top: 6px; paddin
 #toast button:focus-visible { outline: 2px solid currentColor; outline-offset: 0; }
 /* On the Agent tab the message box sits at the bottom: the toast goes above it, never over what I type (issue #516).
    app.mjs measures the composer and sets --toast-bottom (issue #580); the fixed offset is the fallback. */
+body:has(#rules-panel:not([hidden]) .savebar, #general-view:not([hidden]) .savebar) #toast { bottom: calc(81px + env(safe-area-inset-bottom)); } /* never over « Enregistrer », the button to press again */
 body:has(#chat:not([hidden])) #toast { bottom: var(--toast-bottom, calc(96px + env(safe-area-inset-bottom))); }
-@media (max-width: 600px) { .top { flex-wrap: wrap; } nav { width: 100%; } }
+@media (max-width: 600px) { .top { flex-wrap: wrap; row-gap: 0; } nav { width: 100%; } nav:has(> :not([hidden])) { margin-top: 12px; } }
 /* The new-version banner (issue #572): a neutral strip under the top bar, inside it so it stays on every screen. */
 .top:has(.new-version:not([hidden])) { flex-wrap: wrap; row-gap: 0; padding-bottom: 0; }
 .new-version { flex: 1 0 100%; display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 12px -16px 0; padding: 6px 16px; border-top: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: .8125rem; }
@@ -342,6 +339,7 @@ html { touch-action: manipulation; }
 .bubble > :last-child { margin-bottom: 0; }
 .bubble p, .bubble ul, .bubble ol, .bubble blockquote, .bubble pre { margin: 0 0 8px; }
 .bubble ul, .bubble ol { padding-left: 20px; }
+.bubble ul { list-style-type: disc; }
 .bubble li + li { margin-top: 3px; }
 .bubble blockquote { padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
 .bubble code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--track); padding: 1px 5px; border-radius: 6px; }
@@ -538,6 +536,7 @@ main { max-width: 1100px; padding: 24px 16px 96px; }
 .lane-yours h2, .lane h2 { color: var(--text); }
 .you-card { background: var(--you-bg); border: 1px solid var(--you-line); border-radius: 14px; padding: 24px; margin: 0 0 48px; display: flex; flex-direction: column; gap: 16px; }
 .you-card.calm { background: var(--surface); border-color: var(--line); }
+.you-card.calm .headline.headline { font-size: 1.125rem; }
 .you-card .headline { font-size: 1.75rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; color: var(--text); }
 button.go { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-size: 1.125rem; min-height: 48px; padding: 12px 24px; }
 button.go:hover { filter: brightness(1.08); border-color: var(--accent); }
@@ -593,6 +592,8 @@ a:not(.main):focus-visible { outline: 2px solid var(--text); outline-offset: 2px
 .ticket.yours:hover, .ticket:hover, .issue-chip:hover { border-color: var(--muted); }
 .track li.done { background: var(--muted); }
 .track li.now, .ticket.yours .track li.now { background: var(--text); }
+.ticket.yours .track li:not(.done, .now) { background: var(--you-line); }
+.ticket.blocked .track li:not(.done, .now) { background: color-mix(in srgb, var(--danger) 25%, var(--danger-bg)); }
 .cta { color: var(--text); }
 .lane-yours .count { background: var(--text); color: var(--bg); }
 .issue-chip { border-color: var(--line); background: var(--surface-2); }
@@ -602,15 +603,18 @@ button.go:focus-visible { outline-color: var(--text); }
 
 /* « Plus » menu (issue #924): a folding menu at every width, floating over the board (review #338). */
 .more { display: block; flex: none; position: relative; }
-.more > summary { display: flex; align-items: center; justify-content: center; gap: 6px; list-style: none; cursor: pointer; }
+.more > summary { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 6px; list-style: none; cursor: pointer; }
 .more-chevron { flex: none; color: var(--muted); }
 .more[open] .more-chevron { transform: rotate(180deg); }
 .more > summary::-webkit-details-marker { display: none; }
-.more-menu { display: flex; flex-direction: column; gap: 8px; position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(320px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
-.more-menu .button, .more-menu button { width: 100%; text-align: center; }
+.more-menu { display: flex; flex-direction: column; position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(320px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+.actions .more-menu :is(.button, button) { width: 100%; text-align: left; justify-content: flex-start; border-color: transparent; }
+.actions .more-menu :is(.button, button):hover { background: var(--surface-2); }
+.more-menu #site { font-weight: 400; }
+@media (max-width: 340px) { .project-head > .actions { gap: 6px; } .project-head .more > summary, .project-head .actions #release { padding-inline: 8px; } }
 @media (max-width: 600px) {
   .more-menu .ghost { color: var(--text); } /* review #813: in the menu a muted label read as a disabled button */
-  .more-menu .site-line { flex-direction: column; align-items: stretch; }
+  .more-menu .site-line { flex-direction: column; align-items: stretch; padding-inline: 15px; }
   /* The name and « Plus » share the top line. With « Mise en production », whatever its count, the two buttons take
      their own line under the name, filling it: the first card's « go » never moves (#343). */
   .project-head > .head-title { flex: 1 1 0; min-width: 5rem; }
@@ -622,7 +626,7 @@ button.go:focus-visible { outline-color: var(--text); }
 }
 
 /* Calm loading: grey card shapes, no animation. */
-.skeleton { display: grid; gap: 12px; }
+.skeleton { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
 .sk-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .sk-bar { display: block; height: 12px; border-radius: 6px; background: var(--track); }
 .sk-chat { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
@@ -632,7 +636,7 @@ button.go { min-width: 9.5em; font-variant-numeric: tabular-nums; }
 .chat-error { border-color: var(--line); }
 @media (max-width: 600px) {
   .more-menu #logout, .more-menu .site-line { position: relative; margin-top: 9px; } .more-menu .site-line { margin: 0 0 4px; }
-  .more-menu #logout::before, .more-menu .site-line::after { content: ''; position: absolute; left: -12px; right: -12px; top: -9px; border-top: 1px solid var(--line); } .more-menu .site-line::after { top: auto; bottom: -6px; } /* #863: rules that show */
+  .more-menu #logout::before, .more-menu .site-line::after { content: ''; position: absolute; left: -12px; right: -12px; top: -9px; border-top: 1px solid var(--line); } .more-menu .site-line::after { top: auto; bottom: -5px; } /* #863: rules that show */
 }
 .ticket:has(.main:focus-visible) { outline-color: var(--text); }
 details summary { color: var(--text); }
@@ -675,9 +679,9 @@ details summary { color: var(--text); }
 .lane-ideas h2 { color: var(--muted); }
 .ticket.idea { box-shadow: none; }
 .ticket.idea .card-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
-.ticket.idea .card-actions button { position: relative; min-height: 32px; padding: 5px 12px; border-radius: 10px; font-size: .8125rem; font-weight: 500; line-height: 1.25; }
+.ticket.idea .card-actions button, .eta.stuck + .card-actions .button { position: relative; min-height: 32px; padding: 5px 12px; border-radius: 10px; font-size: .8125rem; font-weight: 500; line-height: 1.25; }
 /* Small like the « go » / « Ok » of the cards (32 px seen), 44 px under the finger: 32 px - 2 px of border + 2 x 7 px. */
-.ticket.idea .card-actions button::after { content: ""; position: absolute; inset: -7px -4px; }
+.ticket.idea .card-actions button::after, .eta.stuck + .card-actions .button::after { content: ""; position: absolute; inset: -7px -4px; }
 /* GitHub refused the sort: the card came back, this line says why until the next click on it. */
 .ticket.idea .idea-error { margin: 0; font-size: .8125rem; color: var(--danger); }
 ::placeholder { color: var(--muted); opacity: 1; }
@@ -761,7 +765,7 @@ dialog#release-dialog::backdrop, dialog#gap-dialog::backdrop { background: rgb(0
 .project-sub-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
 .project-sub-line .sep { color: var(--muted); }
 /* Not on the « Agent » tab, whose conversation fills the height left under the head (issue #790). */
-body:has(#tab-chat[aria-selected="true"]) .suite-line { display: none; }
+body:has(#tab-chat[aria-selected="true"]) :is(.suite-line, .runner-alert, .more-alerts) { display: none; } /* the conversation gets the height */
 .suite-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; color: var(--muted); }
 .suite-line[data-tone="ok"] #suite-state { color: var(--ok); }
 .suite-line[data-tone="bad"] #suite-state { color: var(--danger); font-weight: 650; }
@@ -776,14 +780,15 @@ body:has(#tab-chat[aria-selected="true"]) :is(.traversal-detail, .traversal-stag
 :is(#suite-why, #traversal-detail) { min-width: 44px; text-align: center; } /* a thumb-wide target for a short word */
 #release { position: relative; z-index: 1; } /* its whole height stays its own above the links that spill over it */
 .savebar button { white-space: nowrap; }
+.savebar button:not(:disabled) { background: var(--text); border-color: var(--text); color: var(--bg); }
 .row input:disabled + label { color: var(--muted); }
 .command-field input { width: 100%; min-height: 44px; font-size: 16px; padding: 8px 10px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: inherit; font-family: var(--mono); }
 .suite-run:disabled { opacity: .6; color: var(--muted); text-decoration: none; cursor: default; }
 .prod-gap { min-height: 44px; padding: 0; border: none; background: none; color: inherit; font: inherit; font-weight: 400; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .prod-gap:hover { color: var(--text); }
 .prod-gap.failed { color: var(--danger); }
-.gap-list a { display: inline-block; padding-block: 12px; margin-block: -10px; }
-.gap-list .gap-date { color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.gap-list a { display: inline-block; padding-block: 12px; margin-block: -10px 0; }
+.gap-list .gap-date { display: block; margin-top: -10px; color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 #release-version-input { width: 100%; font: inherit; font-size: 16px; color: inherit; background: var(--surface); border: 1px solid var(--field); border-radius: 6px; padding: 8px 10px; min-height: 44px; }
 #release-version-input[aria-invalid="true"] { border-color: var(--danger); }
 #release-version-hint { margin-top: 6px; }
@@ -863,6 +868,7 @@ details.advanced fieldset > legend { font-weight: 600; }
 .pile-since { margin: 0; flex: none; color: var(--muted); font-size: .8125rem; }
 .pile-now.late { border-color: var(--warn-line); background: var(--warn-soft); } .pile-now.late .dot.on, .pile-now.late .dot.on::after { background: var(--warn); } /* #863: no green dot on a late banner */
 .pile-late { margin: 4px 0 0; font-size: .8125rem; }
+.pile-late a { display: inline-block; padding-block: 14px; margin-block: -14px; }
 .pile-next { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 1.125rem; }
 .pile-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .pile-row { display: flex; align-items: center; gap: 4px 8px; padding: 8px 12px 8px 4px; border-top: 1px solid var(--line); background: var(--surface); }
@@ -896,7 +902,7 @@ details.advanced fieldset > legend { font-weight: 600; }
   .pile-title, .pile-now-title { white-space: normal; overflow-wrap: anywhere; }
   .pile-main { flex-basis: calc(100% - 44px - 1.5ch - 16px); }
   .pile-off .pile-main { flex-basis: 100%; }
-  .pile-top { margin-left: calc(4px + 44px + 8px + 1.5ch + 8px - 12px); }
+  .pile-top { margin-left: calc(4px + 44px + 8px + 1.5ch + 8px); }
 }
 #general { padding-bottom: 8px; }
 .model-row > div { flex: 1 1 auto; min-width: 0; }
@@ -947,6 +953,7 @@ body.chat-fullscreen .chat-full .icon-collapse { display: block; }
   body.chat-fullscreen #chat:not([hidden]):not(.needs-token) { height: max(240px, calc(100dvh - var(--chat-top, 300px))); border: 0; border-radius: 0; box-shadow: none; }
 }
 @media (max-width: 700px) { .chat-full { display: none; } }
+@media (min-width: 701px) and (max-width: 900px) { .chat-head h2 { flex: 1 1 0; } .chat-full { order: 1; } .chat-tools { order: 2; flex-basis: 100%; } } /* the title and the full screen on one row */
 .messages, .composer, .pending-images, .chat-public { padding-inline: max(16px, calc((100% - 860px) / 2)); }
 .shot { cursor: zoom-in; }
 dialog.lightbox { max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 0; border: 0; background: transparent; overflow: visible; }
@@ -961,6 +968,13 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .runner-alert-text { margin: 0 0 2px; font-weight: 500; } /* review #813: a quieter notice above the project, one weight */
 .runner-alert-text:last-child { margin-bottom: 0; } /* the free space banner: one sentence (issue #745) */
 .runner-alert-help { margin: 0 0 8px; }
+.runner-alert-text + button { margin-top: 6px; }
+@media (min-width: 601px) { /* one row on a computer: the cards stay on the first screen */
+  .runner-alert:not(:has(pre)) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+  .runner-alert:not(:has(pre)) > .runner-alert-text { flex: 1 1 60%; margin: 0; }
+  .runner-alert:not(:has(pre)) > .runner-alert-text + button { margin-top: 0; }
+  .runner-alert:not(:has(pre)) > .runner-alert-help { order: 1; flex: 1 1 100%; margin: 0; }
+}
 /* Issue #734: the install command wraps inside the box, never widens the page (360 px). */
 .runner-alert-command { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--warn-line); border-radius: 6px; background: var(--surface); font: .8125rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .contract-box p { margin: 0; overflow-wrap: anywhere; }

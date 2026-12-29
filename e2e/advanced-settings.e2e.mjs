@@ -1,6 +1,7 @@
 // Journeys of issue #342: the technical settings are folded under « Avancé ».
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { withPanel } from './fixture.mjs';
 import { repoKey } from '../panel/machine.mjs';
 import { ADVANCED_KEY } from '../panel/settings.mjs';
@@ -16,6 +17,9 @@ const savedRules = (writes) => {
   return put && JSON.parse(Buffer.from(put.body.content, 'base64').toString('utf8'));
 };
 
+// The number of checks a project has, from its rules (written by hand here, it broke twice in a day, hunt #990).
+const CHECKS = Object.keys(JSON.parse(readFileSync(new URL('../defaults/factory.config.json', import.meta.url), 'utf8')).checks).length;
+
 test('en ouvrant « Paramètres », je vois les cinq choix et un bloc « Avancé » replié avec sa ligne de résumé', async () => {
   await withPanel({}, async ({ page, url }) => {
     await openSettings(page, url);
@@ -24,7 +28,7 @@ test('en ouvrant « Paramètres », je vois les cinq choix et un bloc « Avancé
     assert.equal(await page.getByRole('checkbox', { name: 'Prendre une demande ouverte quand une place se libère' }).isVisible(), true);
     assert.equal(await page.getByLabel('Fonctionnalités construites en même temps').isVisible(), true);
     assert.equal(await advanced(page).evaluate((d) => d.open), false);
-    assert.match(await advanced(page).locator(':scope > summary').innerText(), /Avancé[\s\S]*Serveur de dev · \d+ contrôles? sur 10 · /);
+    assert.match(await advanced(page).locator(':scope > summary').innerText(), new RegExp(`Avancé[\\s\\S]*Serveur de dev · \\d+ contrôles? sur ${CHECKS} · `));
     assert.equal(await page.getByRole('group', { name: 'Moteur des agents' }).isVisible(), false);
   });
 });

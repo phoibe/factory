@@ -26,6 +26,7 @@ export function drawSuite() {
   const project = app.current;
   if (!project) return;
   const mine = suite.repo === project.repo.full_name;
+  line.hidden = !mine;
   const view = suiteLine(mine ? suite.state : null, { head: mine ? suite.head : null });
   $('suite-state').textContent = view.text;
   line.dataset.tone = view.tone;
@@ -54,20 +55,21 @@ export async function refreshSuite() {
   if (!project) return;
   const repo = project.repo.full_name;
   clearTimeout(suite.timer);
+  // While the suite runs, a read that failed is tried again too (review #990).
+  const again = () => { if (suite.state?.state === 'running') suite.timer = setTimeout(() => { if (app.current === project) refreshSuite().catch(() => {}); }, POLL_MS); };
   let state;
   // A failed read never shows a false « jamais lancée »: the line stays hidden until it is read.
-  try { state = await readState(repo); } catch { if (app.current === project && suite.repo !== repo) $('suite-line').hidden = true; return; }
+  try { state = await readState(repo); } catch { if (app.current === project && suite.repo === repo) again(); return; }
   const head = state?.sha ? await readHead(repo, project.repo.default_branch || 'main') : null;
   // An unreadable traversal only hides its line.
   const traversal = await readState(repo, TRAVERSAL_STATE).catch(() => null);
   if (app.current !== project) return;
-  $('suite-line').hidden = false;
   suite.repo = repo;
   suite.state = state;
   suite.head = head;
   suite.traversal = traversal;
   drawSuite();
-  if (state?.state === 'running') suite.timer = setTimeout(() => { if (app.current === project) refreshSuite().catch(() => {}); }, POLL_MS);
+  again();
 }
 
 $('suite-run').addEventListener('click', async () => {

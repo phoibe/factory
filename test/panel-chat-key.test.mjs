@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CHAT_KEY_NAME, CHAT_KEY_ENV, isChatKey, drawChatKey, keyPaths, keyAnswer, TOKEN_RIGHTS, panelTokenUrl, newTokenName,
+  CHAT_KEY_NAME, CHAT_KEY_ENV, isChatKey, drawChatKey, keyPaths, keyAnswer, panelTokenUrl, newTokenName,
   KEY_OTHER_ACCOUNT, KEY_NO_RIGHT, KEY_TOKEN_REFUSED, KEY_GITHUB_DOWN, ensureChatKey, checkNewToken,
 } from '../panel/chat-key.mjs';
 import { tokenCreateUrl } from '../panel/lib.mjs';
@@ -421,7 +421,6 @@ test('the messages are the spec copy', () => {
 });
 
 test('panelTokenUrl carries the new rights and a new name', () => {
-  assert.equal(TOKEN_RIGHTS, 'environments=write&secrets=write');
   assert.equal(newTokenName(new Date(2026, 11, 10)), 'factory panneau 2026-12-10');
   assert.equal(newTokenName(new Date(2027, 0, 5, 23, 59)), 'factory panneau 2027-01-05');
   const url = new URL(panelTokenUrl(false, new Date(2026, 11, 10, 12)));

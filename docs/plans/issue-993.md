@@ -1,7 +1,7 @@
 # Folded warnings on a phone Implementation Plan
 
-> Written after the code: the request started as a small one (no plan) and grew past three source files when the engine's
-> ceiling had to be raised. It records the decisions, so a later change knows them.
+> Written after the code: the request started as a small one (no plan) and passed three source files when the engine's
+> ceiling was first raised (no longer needed once `main` was merged). It records the decisions, so a later change knows them.
 
 **Goal:** on a phone, only the first orange warning shows above the project; the others fold behind « 2 autres avertissements ».
 
@@ -19,6 +19,7 @@ observer of their `hidden` attribute counts them and places the line under the f
 ## Review Focus
 
 - The observer must never wake itself: write `hidden` only when it changes.
+- On the « Agent » tab, neither the warnings nor the line show.
 - The line moved under a new first warning keeps the keyboard focus.
 
 ### Task 1: the folded line
@@ -30,6 +31,6 @@ observer of their `hidden` attribute counts them and places the line under the f
 
 ### Task 2: what the change touches
 
-**Files:** `e2e/phone-widths.e2e.mjs` (unfolds the line before measuring), `DESIGN.md`, `engine-ceiling.json` (`node scripts/engine-size.mjs --write`).
+**Files:** `e2e/phone-widths.e2e.mjs` (unfolds the line before measuring), `DESIGN.md`.
 
 - [x] The journeys of each warning, the phone widths, the panel's unit tests and a11y pass.

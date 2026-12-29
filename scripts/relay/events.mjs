@@ -7,7 +7,7 @@ import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
 import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
 import { FABRICATION_MARKER, changelogDone, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
 import { readOutage, writeOutage, isRetry } from '../lib/outage.mjs';
-import { toJobOutput } from '../lib/job-output.mjs';
+import { siteAddress, toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
 import { readChecked, writeChecked } from '../lib/checked.mjs';
@@ -263,11 +263,6 @@ export function eventsPart(ctx) {
     return shots >= 0 && comments.map((c) => (c.body || '').includes(VISUAL_OK_MARKER)).lastIndexOf(true) > shots;
   };
 
-  const lastRunningAt = async (n) => {
-    const last = ((await gh.listEvents(n)) || []).filter((e) => ['labeled', 'unlabeled'].includes(e.event) && e.label?.name === L.running).pop();
-    return last ? Date.parse(last.created_at) : null;
-  };
-
   // A project has previews when something other than GitHub Pages (Vercel, Netlify…) deploys it, or when the
   // Vercel bot already comments. The factory itself, for one, has none: nothing to wait for or to test there. GitHub down
   // is no « none »: the PR would be merged without its recette (the report is replayed).
@@ -284,7 +279,7 @@ export function eventsPart(ctx) {
       for (const d of deployments) {
         const statuses = (await gh.deploymentStatuses(d.id)) || [];
         const ok = statuses.find((s) => s.state === 'success');
-        if (ok) return ok.environment_url || ok.target_url;
+        if (ok) return siteAddress(ok.environment_url) || siteAddress(ok.target_url);
         // Newest first: a deployment whose last word is a failure will bring no preview (a project's own
         // previews say « aperçu indisponible » that way).
         if (PREVIEW_ENDED.has(statuses[0]?.state)) ended += 1;
@@ -988,5 +983,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, secretsFound, blockOnRed, retrySoon, relaunchSoon, dispatchLater, refilling, refill, outageBlockedPr };
+  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, visualApproved, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, secretsFound, blockOnRed, retrySoon, relaunchSoon, dispatchLater, refilling, refill, outageBlockedPr };
 }

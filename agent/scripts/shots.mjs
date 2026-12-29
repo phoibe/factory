@@ -7,7 +7,6 @@
 //        [--set-aside aside.json]  ({"screener": "seule l'heure du dernier passage diffère"}: changed screens not shown, issue #422)
 //   node .factory/scripts/shots.mjs run -- sh -c 'npm run build && exec npm run start -- -p 3000'   (app on the fixed time)
 //   eval "$(node .factory/scripts/shots.mjs env)"   (the same environment, for a shell that launches the app itself)
-//   node .factory/scripts/shots.mjs check comment.md   (exit 1 when a table row is not a displayed image)
 // Capture takes light shots, then dark ones; dark shots are kept only if the page really differs from light.
 // Publish builds one side-by-side image (before left, after right) per screen, size and theme; red frames (« cadres
 // rouges ») drawn over it surround what changed. The captures themselves are never modified.
@@ -359,11 +358,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const cmd = args._[0];
   if (cmd === 'capture') {
     await capture({ baseUrl: args['base-url'], routes: String(args.routes || '/').split(','), out: args.out, toggle: darkToggle(args), cookies: cookiesFor(args.cookie, args['base-url']), ...(args.second === undefined ? {} : { second: args.second }) });
-  } else if (cmd === 'check') {
-    // node .factory/scripts/shots.mjs check comment.md : refuses a screenshots message whose table is broken.
-    const broken = brokenShotRows(readFileSync(args._[1], 'utf8'));
-    for (const row of broken) console.error(`ligne cassée : ${row}`);
-    if (broken.length) process.exit(1);
   } else if (cmd === 'run') {
     // One command, so that the fixed time cannot be lost between two shell calls (the app then runs on the real clock).
     const at = process.argv.indexOf('--');
@@ -389,7 +383,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     }
     console.log(await publish({ pr: args.pr, before: args.before, after: args.after, aside, also: typeof args.also === 'string' ? args.also : '', local: args.local === true }));
   } else {
-    console.error('usage: shots.mjs capture|publish|check|run|env ...');
+    console.error('usage: shots.mjs capture|publish|run|env ...');
     process.exit(2);
   }
 }

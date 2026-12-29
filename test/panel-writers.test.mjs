@@ -83,9 +83,7 @@ test("every read of the panel asks GitHub who can write before trust is looked a
   const cached = fn('cachedGet');
   assert.match(cached, /await guardRead\(path, /);
   assert.match(cached, /status === 304[^]*?guardRead\(path, hit\.raw\)/, 'a 304 is checked again');
-  const chat = fn('chatGet');
-  assert.match(chat, /await guardRead\(path, /);
-  assert.match(chat, /status === 304[^]*?guardRead\(path, hit\.raw\)/, 'a 304 is checked again');
+  assert.match(files['screen-chat.mjs'], /const chatGet = \(path\) => cachedGet\(path, chat\.etags\)/, 'the chat reads through cachedGet');
   assert.ok(resets.some((r) => r.includes('writers.clear()') && github.includes(r)), 'the memo is cleared at logout');
   assert.match(fn('askWriter'), /fetch\(API \+ /, 'the token only goes to the API');
 });
