@@ -106,6 +106,34 @@ test('the other ways around the lock found by review #865 are spotted', () => {
   ]) assert.ok(!bash(c), c);
 });
 
+test('the ways around the lock found by review #990 are spotted, and ordinary commands next to them go through', () => {
+  for (const c of [
+    'gh api repos/o/r/pulls/5/ccr/review_threads',
+    'gh issue -R o/r view 5 --comments',
+    'gh pr --repo o/r view 5 --json comments',
+    'gh pr status --json comments,reviews',
+    'gh api repos/o/r/issues/5 --jq .comments_url | xargs gh api',
+    'echo x | xargs -I{} gh api {}',
+    'gh api repos/o/r/$KIND/5/comments',
+    'gh api repos/o/r/${KIND}/5/reviews',
+    'gh api repos/o/r/issues/5/{comments,labels}',
+    'gh api repos/o/r/commits/abc123/comments',
+    `gh api graphql -f query='{ repository(owner:"o", name:"r") { issue(number:5) { comments,(first:10) { nodes { body } } } } }'`,
+    `gh api graphql -f query='{ repository(owner:"o", name:"r") { issue(number:5) { comments #x\n(first:10) { nodes { body } } } } }'`,
+  ]) assert.ok(bash(c), c);
+  for (const c of [
+    'gh api -X PUT repos/o/r/pulls/5/ccr/comments/7/resolve',
+    'gh pr -R o/r view 5 --json state',
+    'gh pr status',
+    'gh api repos/o/r/commits/abc123',
+    'gh api repos/$R/issues/5/labels',
+    'gh api repos/$R/issues/comments/123',
+    'echo 5 | xargs -I{} gh api repos/o/r/issues/{}/labels',
+    'echo a | xargs -n1 gh api -X DELETE',
+    'gh api repos/o/r/commits/abc123/comments -f body=x',
+  ]) assert.ok(!bash(c), c);
+});
+
 test('the lock judges a command with many options in a moment', () => {
   const start = Date.now();
   bash(`node ${Array.from({ length: 40 }, (_, i) => `--opt${i}`).join(' ')} script.mjs; curl -s https://api.github.com/repos/o/r/issues/5/comments`);
