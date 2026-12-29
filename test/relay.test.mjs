@@ -176,6 +176,21 @@ test('a release that GitHub interrupts once after production moved still ends in
   }
 });
 
+// Hunt #990: production that cannot be read was taken for « no production branch »: the message was false, and nothing could be put back.
+test('a production branch that GitHub fails to give is never taken for a missing one', async () => {
+  const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const out = () => { throw Object.assign(new Error('GitHub 502'), { githubDown: true }); };
+  const one = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+  const read = one.gh.getBranch;
+  one.gh.getBranch = async (name) => (name === 'production' ? out() : read(name));
+  await assert.rejects(one.relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true }));
+  assert.ok(!one.gh.calls.some((c) => c[0] === 'createRef' || c[0] === 'updateRef' || c[0] === 'tag'));
+  const two = prodGh({ branches: { main: 'm2', production: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  two.gh.getBranch = async () => out();
+  await assert.rejects(two.relay().prodReport({ pr: 10, sha: 'm2', result: 'failed', detail: 'x', release: { from: 'm1', prs: [10], issue: 50, version: '1.0.0' }, git: () => '' }));
+  assert.ok(!two.gh.calls.some((c) => c[0] === 'comment' && /pas de branche/.test(c[2])));
+});
+
 // Review #990: a release with nothing to go back to (first version, or a project that deploys itself) undid the last commit of main alone.
 test('a broken site after a release with no version before it: no change is undone, one urgent request, the release ends', async () => {
   const { gh, relay } = prodGh({ branches: { main: 'm2', production: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });

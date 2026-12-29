@@ -364,7 +364,7 @@ export function deliveryPart(ctx) {
     const deploy = Boolean(version && config.commands?.deploy);
     try {
       if (!head) throw new Error(`branche ${plainField(ref)} introuvable`);
-      from = (await gh.getBranch(PROD_BRANCH).catch(() => null))?.object?.sha || null;
+      from = (await gh.getBranch(PROD_BRANCH).catch(stopOnOutage))?.object?.sha || null;
       // A host that publishes a branch: `production` moves forward to the released commit (created the first time).
       if (!deploy && (from || version)) { created = !from; await moveProduction(head); }
       // `from`: what was live before, for a rollback. A branch created now had nothing before: null, no rollback.
@@ -518,11 +518,11 @@ export function deliveryPart(ctx) {
   async function rollbackRelease({ release, sha, detail, runId }) {
     const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
     const def = (await gh.getRepo())?.default_branch || 'main';
-    const legacy = await gh.getBranch(PROD_BRANCH).catch(() => null);
+    const legacy = await gh.getBranch(PROD_BRANCH).catch(stopOnOutage);
     const ref = legacy ? PROD_BRANCH : def;
     const prs = release.prs || [];
     // Production is only put back when it is still at the released commit: a delivery made since would be erased.
-    const head = (await gh.getBranch(ref).catch(() => null))?.object?.sha;
+    const head = (await gh.getBranch(ref).catch(stopOnOutage))?.object?.sha;
     if (!legacy || !release.from || (head && sha && head !== sha)) {
       const body = [AGENT_MARKER,
         `Après la mise en production${release.issue ? ` (#${release.issue})` : ''}, la version en ligne ne marchait plus : ${detail}${link}.`, '',
