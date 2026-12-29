@@ -4,6 +4,8 @@
 # and returns its result.
 # « stop <unit> » of a runner (« actions.runner.<slug>.<name>.service ») makes it offline in the fake GitHub's list,
 # « start <unit> » online again, unless its name is a line of $FAKE/never-online (« * »: every runner).
+# A runner started without any label (« - ») is refused by GitHub (« Failed to create broker session: Bad Request »,
+# issue #1005): it stays offline ($FAKE/refused/<name>) until the gh stand-in gives it a label, as systemd restarts it.
 # A call matching the regex in $FAKE/fail-once fails, once.
 echo "${0##*/} $*" >> "$FAKE/log"
 if [ -f "$FAKE/fail-once" ] && printf '%s\n' "${0##*/} $*" | grep -Eq -f "$FAKE/fail-once"; then rm -f "$FAKE/fail-once"; exit 1; fi
@@ -15,7 +17,9 @@ case "${1:-} ${2:-}" in
     name=${2%.service}; name=${name##*.}
     # $FAKE/on-stop, $FAKE/on-start: what a job of the runner's account does at that moment (run with the runner's name).
     if [ -f "$FAKE/on-$1" ]; then bash "$FAKE/on-$1" "$name"; fi
+    rm -f "$FAKE/refused/$name"
     if [ "$1" = stop ]; then status "$name" offline
+    elif [ "$(awk -v n="$name" '$2==n { print $3 }' "$FAKE/runners.txt")" = - ]; then mkdir -p "$FAKE/refused"; : > "$FAKE/refused/$name"
     elif ! { [ -f "$FAKE/never-online" ] && grep -qxF -e "$name" -e '*' "$FAKE/never-online"; }; then status "$name" online; fi
     exit 0 ;;
 esac

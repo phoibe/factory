@@ -376,8 +376,13 @@ propre copie, elle les fait passer à la copie partagée :
   regard et l'arrêt. Cette tâche apparaît alors en échec (croix rouge) ; il suffit de la relancer, elle ira sur un
   autre runner ou sur celui-ci une fois revenu.
 - Une fois le runner passé, elle vérifie qu'il est de nouveau connecté chez GitHub. S'il ne l'est pas au bout de
-  quelques minutes, elle le remet exactement comme avant, avec sa propre copie, et s'arrête en disant lequel et s'il
-  est de nouveau connecté. Les runners déjà passés le restent.
+  quelques minutes, elle le remet exactement comme avant, avec sa propre copie, le nomme, et **continue** : les
+  autres runners, les vérifications, puis la préparation de la mise en ligne. Les runners déjà passés le restent.
+- Un runner qui n'a pas pu passer garde son propre logiciel et marche comme avant. Les fois suivantes, la commande le
+  rappelle en une ligne sans l'arrêter ; elle ne réessaie que lorsqu'une nouvelle version du logiciel des runners sort.
+- S'il n'est toujours pas connecté une fois remis comme avant, la commande va quand même au bout et le redit en
+  dernier, avec le lien vers les réglages du projet. Si c'est le runner des clés ou celui de mise en ligne, elle
+  n'annonce pas la mise en ligne prête, car elle en a besoin.
 - À la fin, elle dit combien de runners sont passés et la place gagnée.
 - Si la commande est coupée en route (terminal fermé, connexion perdue), relancez-la : elle termine ou défait
   d'abord le passage qui était en cours, puis continue.
@@ -485,23 +490,28 @@ même commande.
   par nouveau runner, + 5 % du disque. Un runner dont le dossier est sur un autre disque que `$SHARED_DIR` ne peut
   pas y être lié : un nouveau reçoit une copie complète à root (700 Mo comptés), un ancien garde la sienne.
 - Passage d'un runner (`switch_one`) : fichier d'état `/var/lib/factory-dev-server/switch-<id>` (root, 600 : le
-  projet, le nom, les étiquettes) ; étiquettes propres retirées (les tâches qui les demandent vont ailleurs, mais
-  cela n'empêche pas GitHub de lui en donner une autre : les tâches du code ne demandent que `self-hosted`, étiquette
-  par défaut qu'on ne peut pas retirer) ; ce qui protège une tâche, c'est l'attente : deux relevés de suite où GitHub
-  le montre `busy=false` et où aucun processus `Runner.Worker` lancé depuis son dossier ne tourne sur le serveur
+  projet, le nom, les étiquettes) ; étiquettes propres retirées (les tâches qui les demandent vont ailleurs, mais cela
+  n'empêche pas GitHub de lui en donner une autre : les tâches du code ne demandent que `self-hosted`, étiquette par
+  défaut qu'on ne peut pas retirer) ; ce qui protège une tâche, c'est l'attente : deux relevés de suite où GitHub le
+  montre `busy=false` et où aucun processus `Runner.Worker` lancé depuis son dossier ne tourne sur le serveur
   (`job_running`, lu par root dans `/proc`), le dernier juste avant l'arrêt (au plus `IDLE_WAIT`, 30 min, sinon
   étiquettes rendues et runner sauté). Fenêtre acceptée : une tâche `self-hosted` donnée par GitHub entre ce dernier
-  relevé et l'arrêt (quelques secondes) est annulée par l'arrêt et se relance à la main ; la fermer demanderait
-  l'aide du runner lui-même ; arrêt du service ; attente que GitHub le montre hors ligne ; l'ancien
-  `bin`, `externals` et les scripts partent dans `$SHARED_DIR/.switch/<id>` (root, 700, même disque : de simples
-  renommages, jamais d'écriture à travers un lien posé par une tâche) ; mise en place des arbres liés ; démarrage ;
-  attente qu'il soit en ligne (au plus `ONLINE_WAIT`, 3 min). En ligne : ancienne copie effacée (d'abord renommée
-  d'un coup en `<id>.gone`, nom que la reprise ne lit jamais, puis supprimée ; un `.gone` laissé par une commande
-  coupée est supprimé au début de la suivante : une copie à moitié effacée n'est jamais prise pour un passage en
-  cours), étiquettes rendues,
-  fichier d'état retiré. Sinon : arrêt, ancienne copie remise, `.runner` d'origine, démarrage, étiquettes rendues,
-  et la commande s'arrête en nommant le runner. Un runner encore montré en ligne après son arrêt est redémarré sans
-  rien changer et laissé pour la prochaine relance.
+  relevé et l'arrêt (quelques secondes) est annulée par l'arrêt et se relance à la main ; la fermer demanderait l'aide
+  du runner lui-même ; arrêt du service ; attente que GitHub le montre hors ligne ; l'ancien `bin`, `externals` et les
+  scripts partent dans `$SHARED_DIR/.switch/<id>` (root, 700, même disque : de simples renommages, jamais d'écriture à
+  travers un lien posé par une tâche) ; mise en place des arbres liés ; étiquettes rendues, puis démarrage
+  (`start_runner` ; #1005 : un runner des clés ou de mise en ligne n'a que son étiquette propre, et GitHub semble
+  refuser la session d'un runner qui n'en a aucune, « Failed to create broker session: Bad Request ») ; attente qu'il
+  soit en ligne (au plus `ONLINE_WAIT`, 3 min ; une tâche à lui en cours à la fin de l'attente compte comme « en ligne
+  »). En ligne : ancienne copie effacée (d'abord renommée d'un coup en `<id>.gone`, nom que la reprise ne lit jamais,
+  puis supprimée ; un `.gone` laissé par une commande coupée est supprimé au début de la suivante : une copie à moitié
+  effacée n'est jamais prise pour un passage en cours), fichier d'état retiré. Sinon : arrêt, ancienne copie remise,
+  `.runner` d'origine, étiquettes rendues, démarrage, et note `/var/lib/factory-dev-server/kept-<projet>-<id>` (root, 600 : le
+  projet, le nom, la version refusée) ; la commande continue. Tant que la note porte la dernière version,
+  `switch_candidates` laisse ce runner de côté ; elle part quand il passe ou qu'il est retiré (pour réessayer avant,
+  l'administrateur supprime ce fichier). Un service qui n'a pas démarré (au passage ou une fois remis) ne laisse pas de note : nouvel essai à
+  la relance. Une erreur pendant le déplacement des fichiers arrête toujours la commande. Un runner encore montré en
+  ligne après son arrêt est redémarré sans rien changer et laissé pour la prochaine relance.
 - Reprise : à la relance, avant tout, chaque fichier `switch-<id>` de ce projet (ceux des autres ne sont jamais
   touchés) est terminé (passage fini et runner en ligne) ou défait (ancienne copie remise depuis
   `$SHARED_DIR/.switch/<id>`), puis les étiquettes sont rendues. Le service ainsi arrêté puis démarré doit avoir

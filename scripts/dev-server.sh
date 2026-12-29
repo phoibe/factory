@@ -531,6 +531,7 @@ remove_runner() {
   remove_unit "$3"
   gh api -X DELETE "repos/$REPO/actions/runners/$1" >/dev/null
   root rm -rf "$3"
+  root rm -f "$(kept_note "$1")"
   ok "${4:-Runner $2 retiré (numéro en trop)}"
   CHANGED=1
 }
@@ -1967,6 +1968,30 @@ wait_online() {
   done
 }
 
+# Sets ONLINE=1 when runner $1 of folder $2 connected after its start: GitHub lists it online or, once the wait is over, a
+# job of its own runs here (GitHub only gives a job to a runner that connected). A runner with a job is never stopped.
+came_online() {
+  wait_online "$1"
+  if [ "$ONLINE" != 1 ] && job_running "$2"; then ONLINE=1; fi
+}
+
+# Starts runner $1 (GitHub id) again with its service $2 (empty: none), its custom labels $3 given back first: a key or
+# deploy runner has no other label, and a runner without any label seems to be refused by GitHub when it connects
+# (« Failed to create broker session: Bad Request », issue #1005). Labels that cannot be given back never leave it
+# stopped: they are asked again once it is started. STARTED=0 when its service did not start.
+start_runner() {
+  local given=1
+  STARTED=1
+  restore_labels "$1" "$3" || given=0
+  if [ -n "$2" ]; then root systemctl start "$2" || STARTED=0; fi
+  [ "$given" = 1 ] || restore_labels "$1" "$3"
+}
+
+# The note of runner $1 (GitHub id) that could not move to the shared copy (issue #1005), root's: « <project> <name>
+# <version> ». It keeps its own software, and is not tried again before another version of the runner software is out.
+kept_note() { printf '%s/kept-%s-%s' "$STATE_DIR" "${REPO//\//-}" "$1"; }
+is_kept() { [ "$(root cat "$(kept_note "$1")" 2>/dev/null || true)" = "$REPO $2 $(latest_version)" ]; }
+
 # Runner $1 of folder $2 was installed by this command (« factory »: code runner « <prefix><n> » in « <slug>-<n> », key
 # runner in its key folder), or by hand (« hand »).
 runner_kind() {
@@ -2003,8 +2028,8 @@ runs_folder() {
 # The runners of this project with a folder here that are not on the current shared copy, one tab-separated line each:
 # « switch <id> <name> <dir> <unit> <owner> <factory|hand> », or « skip <name> <reason> » for one that is left exactly
 # as it is (root: the administrator's folder; rootrun: its service runs it as the administrator; nounit: no service
-# known; account: an account with too many rights; disk: another disk than the shared copy). A folder without the
-# runner program is not a runner: no line. The old light runners are not switched: ensure_key_runners removes them.
+# known; account: an account with too many rights; disk: another disk than the shared copy; kept: it could not move
+# to this version, is_kept). A folder without the runner program is not a runner: no line. The old light runners are not switched: ensure_key_runners removes them.
 switch_candidates() {
   local id name labels status busy dir owner unit user
   while read -r id name labels status busy <&4; do
@@ -2026,6 +2051,7 @@ switch_candidates() {
       *) if ! isolated "$user"; then printf 'skip\t%s\taccount\n' "$name"; continue; fi ;;
     esac
     if ! same_disk "$dir" "$SHARED_DIR"; then printf 'skip\t%s\tdisk\n' "$name"; continue; fi
+    if is_kept "$id" "$name"; then printf 'skip\t%s\tkept\n' "$name"; continue; fi
     printf 'switch\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$dir" "$unit" "$owner" "$(runner_kind "$name" "$dir")"
   done 4<<EOF
 $RUNNER_LIST
@@ -2158,19 +2184,24 @@ finish_switch() {
   in_dir_as "$2" "$1" rm -f .runner.factory-old
 }
 
-# The runner whose switch is under way: a run that stops on an unexpected error names it (on_exit).
+# The runner whose switch is under way: a run that stops on an unexpected error names it (on_exit). OFFLINE_LEFT: the
+# runners that could not move to the shared copy and are still offline, named last, however the command ends.
 SWITCHING=""
+OFFLINE_LEFT=""
 on_exit() {
   if [ "$1" != 0 ] && [ -n "$SWITCHING" ]; then
     printf '\n❌ Le passage du runner %s au logiciel partagé a été interrompu : relancez la commande, elle le remettra en ordre (ou le finira) avant toute autre chose.\n' "$SWITCHING" >&2
   fi
+  if [ -n "$OFFLINE_LEFT" ]; then
+    printf '\n'
+    warn "Remis avec leur propre logiciel, mais toujours pas en ligne :$OFFLINE_LEFT. Regardez dans les réglages du projet : https://github.com/$REPO/settings/actions/runners"
+  fi
 }
 
-# The switch of runner $1 (GitHub id) ends without change: started again if it was stopped ($2 = its service), labels
-# $3 back, state file gone.
+# The switch of runner $1 (GitHub id) ends without change: labels $3 back, started again if it was stopped ($2 = its
+# service), state file gone.
 leave_unchanged() {
-  if [ -n "$2" ]; then root systemctl start "$2" || true; fi
-  restore_labels "$1" "$3"
+  start_runner "$1" "$2" "$3"
   root rm -f "$STATE_DIR/switch-$1"
   SWITCHING=""
 }
@@ -2178,9 +2209,10 @@ leave_unchanged() {
 # Moves runner $2 (GitHub id $1, folder $3, service $4, account $5) to the shared copy. SWITCH_RESULT: « switched »;
 # « busy » when it is still busy with a job after IDLE_WAIT, « stale » when GitHub still lists it online after its stop
 # (both: labels back, started, nothing else changed). A runner that does not come back online is put back as it was and
-# started again, then the command stops naming it.
+# started again: « kept » when it is online again, « offline » when it is not, « unstarted »
+# when the service itself did not start on the shared copy. Noted (kept_note) only when both starts worked.
 switch_one() {
-  local id=$1 name=$2 dir=$3 unit=$4 owner=$5 labels shared stage items e others=()
+  local id=$1 name=$2 dir=$3 unit=$4 owner=$5 labels shared stage items e started others=()
   SWITCH_RESULT=""
   shared=$(shared_copy)
   RUNNER_LIST=$(list_runners)
@@ -2222,12 +2254,12 @@ switch_one() {
   fi
   no_self_update "$dir" "$owner"
   root touch "$(old_copy "$id")/.done"
-  root systemctl start "$unit" || true
-  wait_online "$name"
+  start_runner "$id" "$unit" "$labels"
+  started=$STARTED
+  came_online "$name" "$dir"
   if [ "$ONLINE" = 1 ]; then
     finish_switch "$dir" "$owner" "$id"
-    restore_labels "$id" "$labels"
-    root rm -f "$STATE_DIR/switch-$id"
+    root rm -f "$STATE_DIR/switch-$id" "$(kept_note "$id")"
     SWITCHING=""
     SWITCH_RESULT=switched
     return 0
@@ -2235,16 +2267,22 @@ switch_one() {
   root systemctl stop "$unit" || true
   undo_switch "$dir" "$owner" "$id"
   leave_unchanged "$id" "$unit" "$labels"
-  wait_online "$name"
-  if [ "$ONLINE" = 1 ]; then
-    die "Le runner $name n'est pas revenu en ligne avec le logiciel partagé : je l'ai remis comme avant, il est de nouveau en ligne, et je m'arrête là. Les runners déjà passés le restent. Relancez la commande ; si cela recommence, signalez-le."
+  # No note when either start failed on the server itself: the next run tries again, and so starts it.
+  if [ "$started$STARTED" = 11 ]; then
+    printf '%s %s %s\n' "$REPO" "$name" "$(latest_version)" | root tee "$(kept_note "$id")" >/dev/null
+    root chmod 600 "$(kept_note "$id")"
   fi
-  die "Le runner $name n'est pas revenu en ligne avec le logiciel partagé : je l'ai remis comme avant et redémarré, mais il n'est toujours pas en ligne. Je m'arrête là, les runners déjà passés le restent. Regardez-le dans les réglages du projet (https://github.com/$REPO/settings/actions/runners) ; si cela dure, signalez-le."
+  came_online "$name" "$dir"
+  if [ "$ONLINE" != 1 ]; then SWITCH_RESULT=offline
+  elif [ "$started" = 1 ]; then SWITCH_RESULT=kept
+  else SWITCH_RESULT=unstarted; fi
 }
 
 # Finishes or undoes the switch of runner $2 (GitHub id $1) that a run cut off, then gives its custom labels $3 back.
 resume_one() {
   local id=$1 name=$2 labels=$3 dir owner unit state now
+  # GitHub no longer lists it: there is nothing to give labels to.
+  if [ -z "$(github_line "$name")" ]; then labels=""; fi
   dir=$(local_dir "$name")
   owner=""
   if [ -n "$dir" ]; then owner=$(root stat -c %U "$dir" 2>/dev/null || true); fi
@@ -2252,6 +2290,7 @@ resume_one() {
   if [ -z "$dir" ] || [ -z "$owner" ] || [ "$owner" = root ]; then
     # Nothing to put back into: its folder is gone (or no longer an account's).
     drop_old_copy "$id"
+    restore_labels "$id" "$labels"
     warn "Runner $name : passage au logiciel partagé interrompu la dernière fois, son dossier n'est plus là"
   else
     unit=$(runner_unit "$dir" "$name")
@@ -2259,21 +2298,22 @@ resume_one() {
     now=$(runner_now "$name")
     if [ "$state" = done ] && [ "${now% *}" = online ]; then
       finish_switch "$dir" "$owner" "$id"
+      restore_labels "$id" "$labels"
       ok "Runner $name : passage au logiciel partagé interrompu la dernière fois, terminé"
     elif [ "$state" != none ]; then
       if [ -n "$unit" ]; then root systemctl stop "$unit" || true; fi
       undo_switch "$dir" "$owner" "$id"
-      if [ -n "$unit" ]; then root systemctl start "$unit" || true; fi
+      start_runner "$id" "$unit" "$labels"
       warn "Runner $name : passage au logiciel partagé interrompu la dernière fois, remis comme avant"
     else
       # Cut before its software was touched, or after its old software was deleted.
       in_dir_as "$owner" "$dir" rm -f .runner.factory-old
-      if [ "${now% *}" != online ] && [ -n "$unit" ]; then root systemctl start "$unit" || true; fi
+      if [ "${now% *}" = online ]; then unit=""; fi
+      start_runner "$id" "$unit" "$labels"
       if on_current "$dir"; then ok "Runner $name : passage au logiciel partagé interrompu la dernière fois, terminé"
       else warn "Runner $name : passage au logiciel partagé interrompu la dernière fois, remis comme avant"; fi
     fi
   fi
-  if [ -n "$(github_line "$name")" ]; then restore_labels "$id" "$labels"; fi
 }
 
 # Switches a run cut off: first thing after GitHub's list is read, before anything else is changed. Only root's own
@@ -2298,6 +2338,13 @@ EOF
   RUNNER_LIST=$(list_runners)
 }
 
+# Runner $1 keeps its own software: named at the end of the run (OFFLINE_LEFT) when GitHub does not list it online now.
+left_offline() {
+  local now
+  now=$(runner_now "$1")
+  if [ "${now% *}" != online ]; then OFFLINE_LEFT="$OFFLINE_LEFT $1"; fi
+}
+
 # Moves the project's runners that are not on the current shared copy to it, one at a time: code runners, then key
 # runners, then, only when the owner answered « oui » to the question asked before anything is switched, the runners
 # installed by hand (their service is only stopped and started, never written; nothing else of the server changes).
@@ -2317,6 +2364,9 @@ switch_runners() {
           nounit) warn "Runner $id sans démarrage automatique connu : je n'y touche pas, il garde son propre logiciel" ;;
           account) warn "Runner $id sous un compte qui a trop de droits : je n'y touche pas, il garde son propre logiciel" ;;
           disk) warn "Runner $id sur un autre disque que le logiciel partagé : il garde son propre logiciel" ;;
+          kept)
+            warn "Runner $id garde son propre logiciel : il n'a pas pu passer au logiciel partagé (version $(latest_version)). Nouvel essai à la prochaine version."
+            left_offline "$id" ;;
         esac ;;
       switch)
         g=$(gain_kb "$dir")
@@ -2354,22 +2404,32 @@ EOF
       fi
       g=$(gain_kb "$dir")
       switch_one "$id" "$name" "$dir" "$unit" "$owner"
-      if [ "$SWITCH_RESULT" = switched ]; then
-        switched=$((switched + 1)); gain=$((gain + g)); CHANGED=1
-        ok "Runner $name passé à la copie partagée"
-      elif [ "$SWITCH_RESULT" = stale ]; then
-        left="$left $name"
-        warn "Runner $name : GitHub le montre encore connecté après son arrêt, je l'ai redémarré sans rien changer, ce sera fait à la prochaine relance"
-      else
-        left="$left $name"
-        warn "Runner $name occupé par une tâche depuis trop longtemps : je n'y ai pas touché, ce sera fait à la prochaine relance"
-      fi
+      case "$SWITCH_RESULT" in
+        switched)
+          switched=$((switched + 1)); gain=$((gain + g)); CHANGED=1
+          ok "Runner $name passé à la copie partagée" ;;
+        kept)
+          CHANGED=1
+          warn "Runner $name : GitHub ne l'a pas reconnecté avec le logiciel partagé. Je l'ai remis comme avant, il est de nouveau en ligne et garde son propre logiciel. Nouvel essai à la prochaine version." ;;
+        offline)
+          CHANGED=1 OFFLINE_LEFT="$OFFLINE_LEFT $name"
+          warn "Runner $name : il n'est pas revenu en ligne avec le logiciel partagé. Je l'ai remis comme avant, mais il n'est toujours pas en ligne." ;;
+        unstarted)
+          left="$left $name"
+          warn "Runner $name : son service n'a pas démarré avec le logiciel partagé. Je l'ai remis comme avant, il est de nouveau en ligne, ce sera refait à la prochaine relance" ;;
+        stale)
+          left="$left $name"
+          warn "Runner $name : GitHub le montre encore connecté après son arrêt, je l'ai redémarré sans rien changer, ce sera fait à la prochaine relance" ;;
+        *)
+          left="$left $name"
+          warn "Runner $name occupé par une tâche depuis trop longtemps : je n'y ai pas touché, ce sera fait à la prochaine relance" ;;
+      esac
     done 4<<EOF
 $plan
 EOF
   done
   if [ "$switched" = 1 ]; then ok "1 runner passé à la copie partagée, $(in_go "$gain") gagnés"
-  else ok "$switched runners passés à la copie partagée, $(in_go "$gain") gagnés"; fi
+  elif [ "$switched" -gt 1 ]; then ok "$switched runners passés à la copie partagée, $(in_go "$gain") gagnés"; fi
   if [ -n "$left" ]; then warn "À faire à la prochaine relance de la commande :$left"; fi
 }
 
@@ -2423,6 +2483,8 @@ main() {
 # The whole install of one project ($REPO): its two runners on this server, nothing more, nothing less.
 one_project() {
   local additions key_additions switches
+  # Set here too: with --tous, this runs in a subshell, which does not keep the trap of main.
+  trap 'on_exit $?' EXIT
   check_project
   CHANGED=0
   pick_user
@@ -2465,7 +2527,8 @@ one_project() {
   here=$(runners_here)
   if [ "$CHANGED" = 0 ]; then ok "Rien à ajouter : le projet a déjà ses $here runners sur ce serveur"; fi
   # « Prêt » is said of a project that deploys itself only after its dry run (issue #962).
-  if [ "$DEPLOY_WANTED" = 1 ]; then say "$here runners en place sur ce serveur pour ${REPO#*/}"
+  # Nor when one of its runners was left offline by a switch.
+  if [ "$DEPLOY_WANTED" = 1 ] || [ -n "$OFFLINE_LEFT" ]; then say "$here runners en place sur ce serveur pour ${REPO#*/}"
   else say "C'est prêt 🎉 $here runners prêts sur ce serveur pour ${REPO#*/}"; fi
   if [ "$missing" -gt 0 ]; then
     if [ "$missing" = 1 ]; then
@@ -2631,6 +2694,11 @@ prepare_deploy() {
     try_deploy "$dir"
     deploy_as rm -rf -- "/tmp/factory-essai.${dir#/tmp/factory-essai.}" </dev/null
   fi
+  # The deployment needs the project's keys runner and its deploy runner.
+  local name
+  for name in $OFFLINE_LEFT; do
+    if key_named "$name" || deploy_named "$name"; then not_ready "Le runner $name n'est pas en ligne : la mise en ligne en a besoin."; fi
+  done
   if [ -z "$MISSING" ]; then
     offer_old_keys
     say "C'est prêt 🎉 L'essai du déploiement a réussi : ${REPO#*/} peut se mettre en ligne"

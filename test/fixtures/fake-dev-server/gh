@@ -65,7 +65,10 @@ case "$*" in
         labels=$({ defaults "$labels"; for a in "$@"; do case "$a" in 'labels[]='*) printf '%s\n' "${a#labels[]=}" ;; esac; done; } | joined) ;;
       *) labels="$labels,factory-dev" ;;
     esac
-    awk -v id="$id" -v l="$labels" '$1==id { $3 = l } { print }' "$FAKE/runners.txt" > "$FAKE/r.tmp" && mv "$FAKE/r.tmp" "$FAKE/runners.txt" ;;
+    # A runner refused for want of a label (systemctl stand-in) connects once it has one.
+    on=""
+    if [ "$labels" != - ] && [ -n "$name" ] && [ -f "$FAKE/refused/$name" ]; then on=1; rm -f "$FAKE/refused/$name"; fi
+    awk -v id="$id" -v l="$labels" -v on="$on" '$1==id { $3 = l; if (on) $4 = "online" } { print }' "$FAKE/runners.txt" > "$FAKE/r.tmp" && mv "$FAKE/r.tmp" "$FAKE/runners.txt" ;;
   "api -X DELETE "*"actions/runners/"*)
     id=${!#}; id=${id##*/}
     awk -v id="$id" '$1!=id' "$FAKE/runners.txt" > "$FAKE/r.tmp" && mv "$FAKE/r.tmp" "$FAKE/runners.txt" ;;
