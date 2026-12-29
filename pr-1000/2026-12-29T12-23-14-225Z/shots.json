@@ -1,0 +1,18 @@
+{
+  "files": [
+    "suivi-avertissements--mobile--sombre.png",
+    "suivi-avertissements--mobile.png",
+    "suivi-avertissements-deplies--mobile--sombre.png",
+    "suivi-avertissements-deplies--mobile.png"
+  ],
+  "unchanged": [
+    "suivi-avertissements--desktop--sombre.png",
+    "suivi-avertissements--desktop.png"
+  ],
+  "framed": [
+    "suivi-avertissements--mobile--sombre.png",
+    "suivi-avertissements--mobile.png",
+    "suivi-avertissements-deplies--mobile--sombre.png",
+    "suivi-avertissements-deplies--mobile.png"
+  ]
+}
