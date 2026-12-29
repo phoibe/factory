@@ -15,3 +15,4 @@
 {"t":"2026-12-29T14:37:54.217Z","kind":"test","cmd":"cd /home/user/factory; sed -n … test/dev-server.test.mjs; python3 - <<'E'\np=…; s=…\na=…\nassert s.count(a)==1\ns=…  test('a runner that could not even be started again once put back gets no note: the nex","ok":false,"id":"toolu_01Tx4Qmbg7fcSknUwc23SreM"}
 {"t":"2026-12-29T14:37:54.291Z","kind":"skill","name":"verification-before-completion","id":"toolu_012i44UTYXUZzUcokhFZBJhj"}
 {"t":"2026-12-29T14:37:54.361Z","kind":"skill","name":"receiving-code-review","id":"toolu_01Vkva4x4JMRzTZG5s3ZeYAY"}
+{"t":"2026-12-29T14:47:43.379Z","kind":"test","cmd":"cd /home/user/factory; git checkout --theirs … && node .factory/scripts/specs.mjs index && ! grep -n … docs/specs/README.md && grep -c … docs/specs/README.md && git add -A … git commit -qm …; git log ","ok":true,"id":"toolu_01WeyPEUyMA8CB7dJ7jLrrwh"}
