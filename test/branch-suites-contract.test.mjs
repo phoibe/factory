@@ -1,5 +1,6 @@
 // #783: the suites a project starts itself (branch suites, suites before going live) wait their turn for the dev server
 // like the PRs (agent/scripts/machine-turn.mjs). Their names show in the PR summary, in the owner's language.
+import { stopKeeper } from './own-process.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -21,9 +22,9 @@ const servers = new Set();
 const groups = new Set();
 after(() => {
   // #937: a keeper's group goes whole (flock and its sleep), or the sleep outlives the tests.
-  for (const pid of groups) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
+  for (const k of groups) if (k.exitCode === null && k.signalCode === null) { try { process.kill(-k.pid, 'SIGKILL'); } catch { /* gone */ } }
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
-  for (const pid of holders) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  for (const pid of holders) stopKeeper(pid);
   for (const s of servers) s.close();
 });
 
@@ -274,7 +275,7 @@ function forgedTicket(m, data) {
   const tmp = join(`${m.lock}.d`, 'queue', `.${data.id}.json`);
   writeFileSync(tmp, JSON.stringify(data));
   const keeper = spawn('flock', ['-n', tmp, 'sh', '-c', 'mv "$0" "$1" && exec sleep 600', tmp, file], { stdio: 'ignore', detached: true });
-  groups.add(keeper.pid);
+  groups.add(keeper);
   keeper.kill = (signal) => { try { process.kill(-keeper.pid, signal); } catch { /* gone */ } return true; };
   return keeper;
 }
