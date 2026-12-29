@@ -330,7 +330,7 @@ test('une version préparée mais jamais mise en ligne est proposée, et part av
 test('le projet a changé depuis : l\'ancien numéro est refusé dans la fenêtre, le suivant part même sans rien de neuf', async () => {
   await withPanel(release('failed', 'c1', { viewport: { width: 320, height: 700 } }), async ({ page, url, writes }) => {
     const dialog = await openDialog(page, url);
-    assert.equal(await page.locator('#release-version-input').getAttribute('placeholder'), 'ex. 1.4.0');
+    await page.locator('#release-version-input[placeholder="ex. 1.4.0"]').waitFor();
     await confirm(dialog, '1.3.0');
     await dialog.getByRole('alert').filter({ hasText: '1.4.0' }).waitFor();
     assert.equal(await page.evaluate(() => { const d = document.getElementById('release-dialog'); return d.scrollWidth > d.clientWidth; }), false);
@@ -385,5 +385,128 @@ test('fenêtre fermée puis rouverte pendant la vérification : l\'ancien numér
     await dialog.getByRole('button', { name: 'Confirmer' }).waitFor();
     assert.equal(requests(writes).length, 0);
     assert.equal(await dialog.isVisible(), true);
+  });
+});
+
+// ---- Issue #994: the window's help (CHANGELOG, former releases) is read only when it is useful ----
+// `lists`: the reads of the waiting changes (one per board update); `helps`: the reads of the CHANGELOG. The page's clock
+// is the journey's, so that a board update never waits for its 8 seconds.
+async function watchReads(page) {
+  await page.clock.install();
+  const seen = { lists: 0, helps: 0 };
+  page.on('request', (r) => {
+    if (r.url().includes('awaiting-production')) seen.lists++;
+    if (r.url().includes('/contents/docs/CHANGELOG.md')) seen.helps++;
+  });
+  return seen;
+}
+async function until(check, what) {
+  for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((ok) => setTimeout(ok, 50))) if (await check()) return;
+  assert.fail(`never happened: ${what}`);
+}
+// `n` more board updates. The last one read the list, so the ones before it are over.
+async function boardUpdates(page, seen, n) {
+  for (let i = 0; i < n; i++) {
+    const before = seen.lists;
+    await until(async () => { await page.clock.fastForward(9000); return seen.lists > before; }, 'a board update');
+  }
+}
+const readyButton = (page, n) => page.getByRole('button', { name: `Mise en production (${n})` });
+
+test('modifications en attente inchangées : le tableau se met à jour sans relire le journal des changements ; une de plus : une seule lecture', async () => {
+  const awaiting = pending.slice(0, 1);
+  await withPanel({ config: approval, awaiting, files: { ...changelog }, branches: { main: 'c1' } }, async ({ page, url }) => {
+    const seen = await watchReads(page);
+    await page.goto(url);
+    await readyButton(page, 1).waitFor();
+    await boardUpdates(page, seen, 4);
+    assert.equal(seen.helps, 1);
+    awaiting.push(pending[1]);
+    await boardUpdates(page, seen, 4);
+    await readyButton(page, 2).waitFor();
+    assert.equal(seen.helps, 2);
+  });
+});
+
+test('une lecture qui échoue est retentée à la mise à jour suivante du tableau', async () => {
+  const failing = new Set(['/repos/o/r/contents/docs/CHANGELOG.md']);
+  await withPanel({ config: approval, awaiting: pending, files: { ...changelog }, branches: { main: 'c1' }, failing }, async ({ page, url }) => {
+    const seen = await watchReads(page);
+    await page.goto(url);
+    await until(() => seen.helps > 0, 'the first read');
+    failing.clear();
+    const before = seen.helps;
+    await boardUpdates(page, seen, 4);
+    assert.ok(seen.helps > before, 'read again');
+    const after = seen.helps;
+    await boardUpdates(page, seen, 3);
+    assert.equal(seen.helps, after, 'then no more');
+  });
+});
+
+test('à l\'ouverture, la fenêtre montre ce qui est connu puis se corrige sur place, sans toucher au numéro commencé', async () => {
+  const files = { ...changelog };
+  await withPanel({ config: approval, awaiting: pending, files, branches: { main: 'c1' } }, async ({ page, url }) => {
+    const seen = await watchReads(page);
+    await page.goto(url);
+    await readyButton(page, 2).waitFor();
+    await boardUpdates(page, seen, 3);
+    let answer;
+    const held = new Promise((ok) => { answer = ok; });
+    await page.route('**/contents/docs/CHANGELOG.md*', async (route) => { await held; await route.fallback(); });
+    files['docs/CHANGELOG.md'] = changelog['docs/CHANGELOG.md'].replace('## [0.17.0]', '## [0.18.0] - 2026-11-05\n\n- Menu\n\n## [0.17.0]');
+    await readyButton(page, 2).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Dernière version : 0.17.0', { exact: true }).waitFor();
+    const field = dialog.getByRole('textbox', { name: 'Numéro de version' });
+    await field.fill('0.1');
+    answer();
+    await dialog.getByText('Dernière version : 0.18.0', { exact: true }).waitFor();
+    assert.equal(await field.inputValue(), '0.1');
+    assert.equal(await field.getAttribute('placeholder'), 'ex. 0.19.0');
+  });
+});
+
+test('le journal des changements bouge pendant que la fenêtre est ouverte : « Confirmer » juge sur celui du moment', async () => {
+  const files = { ...changelog };
+  await withPanel({ config: approval, awaiting: pending, files, branches: { main: 'c1' } }, async ({ page, url, writes }) => {
+    const seen = await watchReads(page);
+    const dialog = await openDialog(page, url);
+    await dialog.getByText('Dernière version : 0.17.0', { exact: true }).waitFor();
+    await boardUpdates(page, seen, 3);
+    files['docs/CHANGELOG.md'] = changelog['docs/CHANGELOG.md'].replace('## [0.17.0]', '## [0.19.0] - 2026-11-05\n\n- Menu\n\n## [0.17.0]');
+    await confirm(dialog, '0.18.0');
+    await dialog.getByRole('alert').filter({ hasText: '0.19.0' }).waitFor();
+    assert.equal(requests(writes).length, 0);
+  });
+});
+
+test('projet changé pendant la lecture : sa réponse n\'apparaît jamais dans la fenêtre de l\'autre projet', async () => {
+  await withPanel({ config: approval, awaiting: pending, files: { ...changelog }, branches: { main: 'c1' }, repos: ['o/r', 'o/alpha'], viewport: { width: 1280, height: 800 } }, async ({ page, url }) => {
+    const seen = await watchReads(page);
+    const reply = (body) => (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(body) });
+    // The other project waits for the owner's approval too, with one change and no CHANGELOG.
+    await page.route('**/repos/o/alpha/contents/factory.config.json*', reply({ content: Buffer.from(JSON.stringify(approval)).toString('base64'), encoding: 'base64', sha: 's' }));
+    await page.route('**/repos/o/alpha/issues?*awaiting-production*', reply([pending[0]]));
+    let answer;
+    const held = new Promise((ok) => { answer = ok; });
+    await page.route('**/repos/o/r/contents/docs/CHANGELOG.md*', async (route) => { await held; await route.fallback(); });
+    await page.addInitScript(() => localStorage.setItem('factory.project', 'o/r'));
+    await page.goto(url);
+    await until(() => seen.helps > 0, 'the read of the first project');
+    await page.locator('#projects .project-item', { hasText: 'alpha' }).click();
+    await readyButton(page, 1).click();
+    // Even for an instant: every line the window shows from now on.
+    await page.evaluate(() => {
+      const hint = document.getElementById('release-version-hint');
+      window.__hints = [hint.textContent];
+      new MutationObserver(() => window.__hints.push(hint.textContent)).observe(hint, { childList: true, characterData: true, subtree: true });
+    });
+    const answered = page.waitForResponse('**/repos/o/r/contents/docs/CHANGELOG.md*');
+    answer();
+    await (await answered).finished();
+    await boardUpdates(page, seen, 2);
+    assert.deepEqual((await page.evaluate(() => window.__hints)).filter(Boolean), []);
+    assert.equal(await page.locator('#release-version-input').getAttribute('placeholder'), 'ex. 1.0.0');
   });
 });
