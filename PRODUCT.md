@@ -24,7 +24,7 @@ Le panneau montre d'un coup d'œil ce qui attend la réponse de Pierre, et le re
 
 ## Operating Context
 
-Issues et pull requests GitHub, labels `factory:*` comme machine à états, routines Claude Code dans le cloud, GitHub Actions pour les étapes déterministes (contrôles, fusion, file d'attente de 2 tâches en parallèle), sur le serveur de dev pour les projets privés avec les machines GitHub en secours, skills figés avec une mise à jour proposée chaque mois, branche `stable` promue depuis le panneau, deux outils Mac pour créer ou adopter un projet.
+Issues et pull requests GitHub, labels `factory:*` comme machine à états, routines Claude Code dans le cloud, GitHub Actions pour les étapes déterministes (contrôles, fusion, file d'attente de 2 tâches en parallèle), sur le serveur de dev pour les projets privés avec les machines GitHub en secours, skills figés avec une mise à jour proposée chaque mois, branche `stable` promue depuis le panneau, trois outils Mac pour créer, adopter ou retirer un projet.
 
 ## Capabilities and Constraints
 
@@ -35,15 +35,15 @@ Issues et pull requests GitHub, labels `factory:*` comme machine à états, rout
 - Les projets appartiennent au compte personnel (pas à une organisation).
 - Pas de compte multiple, pas de service payant, pas d'hébergement hors solutions gratuites.
 - Le jeton GitHub du panneau reste dans le navigateur. Le lien du téléphone n'emporte aucun jeton : le téléphone a son propre jeton, valable 90 jours. Le serveur de discussion ne reçoit qu'un jeton de lecture seule, créé une fois sur chaque appareil depuis l'onglet « Agent » : il ne peut rien modifier, et la discussion refuse tout jeton qui peut écrire, lancer des tâches automatiques, changer les réglages, les secrets, les variables, les webhooks, les déploiements ou le site publié (Pages), poser une fausse coche verte sur une modification, ou ajouter une clé SSH au compte, ainsi que tout jeton qui n'est pas du nouveau type (« fine-grained »), sans jamais se rabattre sur le jeton complet. C'est le panneau qui enregistre les conversations et crée les demandes proposées par l'agent, seulement quand le propriétaire clique « Créer cette demande » sur la carte de la proposition. Avec le serveur de discussion, l'agent ne peut rien créer (jeton de lecture) ; par le chemin lent, il a la consigne de seulement proposer. Le serveur garde seulement son propre jeton Claude dans les secrets de Modal. Aucune donnée d'autres personnes.
-- L'onglet « Agent » répond par la discussion en direct, en quelques secondes, avec une ligne qui dit chaque étape. Quand elle ne répond pas, le message repart tout seul par le chemin lent (environ 1 à 2 min) et l'écran le dit, dans le projet où il a été écrit même si un autre projet est ouvert entre-temps (si ce chemin échoue aussi, un petit message nomme le projet) ; au message suivant, le direct est réessayé. Les conversations des deux chemins sont listées ensemble par date ; une conversation passée par le chemin lent se continue au même endroit, par ce chemin ; « Nouvelle conversation » repart en direct. Aucun service permanent : le serveur de discussion s'endort après 10 minutes sans message.
+- L'onglet « Agent » répond par la discussion en direct, en quelques secondes, avec une ligne qui dit chaque étape. Quand elle ne répond pas, le message repart tout seul par le chemin lent (environ 1 à 2 min) et l'écran le dit, dans le projet où il a été écrit même si un autre projet est ouvert entre-temps (si ce chemin échoue aussi, un petit message nomme le projet) ; au message suivant, le direct est réessayé. Les conversations des deux chemins sont listées ensemble par date ; une conversation passée par le chemin lent se continue au même endroit, par ce chemin ; « Nouvelle conversation » repart en direct. Aucun service permanent : le serveur de discussion s'endort après 2 minutes sans message.
 
 ## Brand Commitments
 
-Nom « factory » conservé, rien d'autre à garder du look actuel. Ton discret et sérieux, textes courts, en français, **vouvoiement** (le panneau actuel tutoie : à corriger lors du nouveau design).
+Nom « factory » conservé, rien d'autre à garder du look actuel. Ton discret et sérieux, textes courts, en français, **vouvoiement**.
 
 ## Première version
 
-Déjà en place (voir ci-dessus). Prochaines features : à définir au fil de l'eau, une issue à la fois. Première décidée : **refaire le design du panneau** selon `DESIGN.md`.
+Déjà en place (voir ci-dessus). Prochaines features : à définir au fil de l'eau, une issue à la fois.
 
 ## Hors sujet
 

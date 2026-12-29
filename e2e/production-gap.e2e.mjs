@@ -38,7 +38,7 @@ test('sur un projet « sur accord » avec 2 modifications en attente, le texte d
     const items = dialog.locator('#gap-list li');
     assert.equal(await items.count(), 2);
     assert.match(await items.nth(0).textContent(), /Ajout du mode sombre/);
-    assert.match(await items.nth(0).textContent(), /8 nov/);
+    assert.match(await items.nth(0).textContent(), /8\snov/);
     assert.match(await items.nth(1).textContent(), /Correction du menu/);
     assert.equal(await items.nth(0).locator('a').getAttribute('href'), 'https://github.com/o/r/issues/11');
   });

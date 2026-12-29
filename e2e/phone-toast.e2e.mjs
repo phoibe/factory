@@ -86,14 +86,14 @@ test('le petit message ne recouvre jamais ce que j\'écris, même sur plusieurs 
   }
 });
 
-test('sur ordinateur, les petits messages s\'affichent comme avant', async () => {
+test('sur ordinateur, les petits messages ne cachent ni la saisie ni « Enregistrer »', async () => {
   await withPanel({ issues: [question], comments: thread, viewport: DESK }, async ({ page, url }) => {
     await openConversation(page, url);
     await page.locator('#chat-file').setInputFiles(pics(5));
     const t = await shownToast(page);
     assert.ok(t.shown && t.onTop, `petit message caché : ${JSON.stringify(t)}`);
     assert.ok(t.bottom <= t.composerTop, `petit message sur la saisie : ${JSON.stringify(t)}`);
-    // Elsewhere, the toast keeps its place 24 px from the bottom.
+    // In the settings, it stands above the bar of « Enregistrer », the button to press again after a failure (#990).
     await page.getByRole('tab', { name: 'Paramètres' }).click();
     await page.check('#autoPick');
     await page.fill('#maxQuestions', '11');
@@ -101,7 +101,8 @@ test('sur ordinateur, les petits messages s\'affichent comme avant', async () =>
     await page.locator('#toast.show', { hasText: 'Entre 1 et 10.' }).waitFor();
     await page.waitForTimeout(300);
     const s = await toastState(page);
-    assert.equal(Math.round(s.bottom), DESK.height - 24);
+    const bar = await page.locator('.savebar').boundingBox();
+    assert.ok(s.bottom <= bar.y && s.bottom > bar.y - 40, `${s.bottom} / ${bar.y}`);
   });
 });
 

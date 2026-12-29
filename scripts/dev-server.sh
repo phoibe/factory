@@ -394,8 +394,9 @@ install_browsers() {
   home=$(getent passwd "$RUNNER_USER" 2>/dev/null | cut -d: -f6 || true)
   [ -n "$home" ] || { warn "Dossier du compte $RUNNER_USER introuvable."; return 1; }
   cache="$home/.cache/ms-playwright"
-  # From the account's home: the folder this command was started from (/root, the owner's home) is closed to it.
-  in_dir_as "$RUNNER_USER" "$home" env HOME="$home" PLAYWRIGHT_BROWSERS_PATH="$cache" npx -y "playwright@$PLAYWRIGHT_VERSION" install chromium webkit firefox || return 1
+  # From the account's home: the folder this command was started from (/root, the owner's home) is closed to it. Its words are indented (never a
+  # line of ours) and it gets no terminal to type into: any project's job may have changed that home (#990).
+  in_dir_as "$RUNNER_USER" "$home" env HOME="$home" PLAYWRIGHT_BROWSERS_PATH="$cache" setsid -w npx -y "playwright@$PLAYWRIGHT_VERSION" install chromium webkit firefox 2>&1 | sed 's/^/    /' || return 1
   size=$(root du -sh "$cache" 2>/dev/null | cut -f1 || true)
 }
 
@@ -2529,7 +2530,7 @@ check_production() {
 # of the owner's environment.
 of_project() {
   in_dir_as "$DEPLOY_USER" "$1" env -i HOME="$DEPLOY_ROOT/$DEPLOY_USER" USER="$DEPLOY_USER" LOGNAME="$DEPLOY_USER" SHELL=/bin/bash \
-    PATH=/usr/local/bin:/usr/bin:/bin TERM="${TERM:-dumb}" LANG="${LANG:-C.UTF-8}" FACTORY_VERSION="$2" timeout --foreground 30m bash -c "$3" deploy "$2"
+    PATH=/usr/local/bin:/usr/bin:/bin TERM="${TERM:-dumb}" LANG="${LANG:-C.UTF-8}" FACTORY_VERSION="$2" setsid -w timeout 30m bash -c "$3" deploy "$2"
 }
 
 # In folder $1: the project's preparation (once per address and command), then its dry run, on what its default branch

@@ -197,6 +197,13 @@ test('the rebuild adds only what is missing, never replaces a value and never wr
   assert.ok(['urgent', 'REGION', 'FACTORY_ROUTINE_URL'].every((x) => H.project('o/p').messages[0].message.includes(x)));
 });
 
+test('the rebuild never takes a runner variable from the copy: the 15-minute check sets them', async () => {
+  cards();
+  const a = project({ copy: fresh({ labels: [], variables: { FACTORY_RUNS_ON_KEYS: '["self-hosted"]', FACTORY_RUNS_ON_DEPLOY: '["x"]', REGION: 'eu' } }), labels: [], variables: {} });
+  await rebuildAll({ targets: [a.target], ...who() });
+  assert.deepEqual(a.state.variables, { REGION: 'eu' });
+});
+
 test('a label created past the first page (422) is taken as present, and a write refused to the key goes to the by-hand list', async () => {
   cards();
   const a = project({ repo: 'o/a', name: 'a', copy: fresh({ labels: [{ name: 'old', color: '111111', description: '' }], variables: { X: '1' } }), refuse: { variables: 403 } });

@@ -31,7 +31,6 @@ const mayBeFor = (j, pr) => {
   return !pr || !marks.length || marks.some((m) => Number(m[1]) === Number(pr));
 };
 
-// The project's owner, from « owner/name ».
 // The agent's last sign of life on the card (its « Dernier lancement » note, by a trusted author only), or null.
 const aliveOf = (comments, owner) => aliveAt(comments.find((c) => (c.body || '').includes(SESSION_MARKER) && trustedAuthor(c, owner))?.body);
 

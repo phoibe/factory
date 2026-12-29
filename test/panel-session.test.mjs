@@ -19,7 +19,8 @@ test('jeton expiré, déconnexion et refus au démarrage passent tous par resetS
 });
 
 test('chaque lecture de GitHub renvoie à la connexion quand le jeton est refusé', () => {
-  for (const name of ['api', 'cachedGet', 'chatGet', 'loadProjects']) assert.match(fn(name), /res\.status === 401\) sessionExpired\(\)/, name);
+  for (const name of ['api', 'cachedGet', 'loadProjects']) assert.match(fn(name), /res\.status === 401\) sessionExpired\(\)/, name);
+  assert.match(files['screen-chat.mjs'], /const chatGet = \(path\) => cachedGet\(path, chat\.etags\)/, 'the chat reads through cachedGet');
 });
 
 test('le compteur des lancements du jour relit les événements avec leur ETag (un « 304 » ne coûte rien)', () => {

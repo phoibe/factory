@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchFiles, report } from '../agent/scripts/journal-check.mjs';
+import { branchFiles, problems } from '../agent/scripts/journal-check.mjs';
+
+const report = (...args) => problems(...args).join('\n');
 
 const j = (...entries) => entries.map((e) => JSON.stringify(e)).join('\n');
 const stages = { plan: true, tdd: true, review: true, designPass: true };
@@ -16,22 +18,12 @@ test('lists the steps the journal does not show, with how to do them', () => {
 
 test('says nothing is missing once every step is in the journal', () => {
   const journal = j({ t: '1', kind: 'run', stage: 'build' }, ...['writing-plans', 'test-driven-development', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name })));
-  assert.match(report(['lib/x.ts', '.factory/journal/s1.jsonl'], () => journal, stages), /rien ne manque/);
+  assert.equal(report(['lib/x.ts', '.factory/journal/s1.jsonl'], () => journal, stages), '');
 });
 
 test('branchFiles joins the diff with main and the new untracked files', () => {
   const git = (args) => ({ 'merge-base': 'base\n', diff: 'app/a.tsx\n.factory/journal/old.jsonl\n', 'ls-files': '.factory/journal/new.jsonl\n' })[args[0]];
   assert.deepEqual(branchFiles(git), ['app/a.tsx', '.factory/journal/old.jsonl', '.factory/journal/new.jsonl']);
-});
-
-test('the command line checks the latest run with its own stage', async () => {
-  const { runOptions } = await import('../agent/scripts/journal-check.mjs');
-  const old = j({ t: '2026-11-01T10:00:00Z', kind: 'run', stage: 'build' });
-  const now = j({ t: '2026-11-02T10:00:00Z', kind: 'run', stage: 'bugfix' });
-  const files = ['.factory/journal/a.jsonl', '.factory/journal/b.jsonl', 'x.js'];
-  const read = (f) => (f.endsWith('a.jsonl') ? old : f.endsWith('b.jsonl') ? now : null);
-  assert.deepEqual(runOptions(files, read), { stage: 'bugfix', current: now });
-  assert.deepEqual(runOptions(['x.js'], read), {});
 });
 
 test('branchFiles diffs against the closest of origin/preprod, origin/HEAD and origin/main', async () => {
@@ -62,7 +54,7 @@ test('the lock no longer asks for the design pass on a declared petite retouche,
   const files = ['app/page.tsx', '.factory/journal/s1.jsonl'];
   const done = [{ t: '1', kind: 'run', stage: 'build' }, ...['test-driven-development', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name }))];
   assert.match(report(files, () => j(...done), stages), /passe design : suis `.factory\/stages\/design-pass.md`[^\n]*design-scope\.mjs retouche/);
-  assert.match(report(files, () => j(...done, { t: '9', kind: 'design', scope: 'retouche' }), stages), /rien ne manque/);
+  assert.equal(report(files, () => j(...done, { t: '9', kind: 'design', scope: 'retouche' }), stages), '');
 });
 
 test('baseRef names the closest base branch, and throws when none exists (issue #731)', async () => {
@@ -78,11 +70,11 @@ test('baseRef names the closest base branch, and throws when none exists (issue 
   assert.throws(() => baseRef(fake({})));
 });
 
-test('report() asks for neither the saved spec nor an end note any more', () => {
+test('the lock asks for neither the saved spec nor an end note any more', () => {
   const journal = j({ t: '1', kind: 'run', stage: 'bugfix', issue: 12 }, ...['systematic-debugging', 'requesting-code-review'].map((name, i) => ({ t: `${i + 2}`, kind: 'skill', name })),
     { t: '5', kind: 'test', ok: false }, { t: '6', kind: 'test', ok: true });
   const read = (f) => (f.endsWith('.jsonl') ? journal : null);
-  assert.match(report(['lib/x.ts', '.factory/journal/s1.jsonl'], read, stages, { stage: 'bugfix', current: journal }), /rien ne manque/);
+  assert.equal(report(['lib/x.ts', '.factory/journal/s1.jsonl'], read, stages, { stage: 'bugfix', current: journal }), '');
 });
 
 // Issue #788 (review M5): the changelog entry goes to changelog.d/<n>.md only in a project that gathers its entries

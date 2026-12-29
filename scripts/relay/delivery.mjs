@@ -12,6 +12,7 @@ import { deliveryOf, offSuiteOf, DELIVERY_SECTION } from '../../panel/stack.mjs'
 import { CHANGELOG_PATHS, readChangelog, releaseCheck, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink, releaseFacts } from '../../panel/lib.mjs';
+import { siteAddress } from '../lib/job-output.mjs';
 import { stopOnOutage } from './suite.mjs';
 import { deployRunnerState, deployCardLine, repoKey } from '../../panel/machine.mjs';
 import { plainField, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
@@ -78,7 +79,7 @@ export function deliveryPart(ctx) {
     // « Mise en production », which tags a version. An undo of a broken delivery goes live at once, unless other
     // changes already wait: publishing them without the owner's accord is worse.
     const isUndo = String(pr?.body || '').includes(REVERT_MARKER);
-    const othersWait = async () => ((await gh.listAwaiting?.().catch(() => [])) || []).some((p) => p.number !== prNumber && names(p.labels).includes(L.awaitingProd));
+    const othersWait = async () => ((await gh.listAwaiting?.().catch(stopOnOutage)) ?? [{ labels: [L.awaitingProd] }]).some((p) => p.number !== prNumber && names(p.labels).includes(L.awaitingProd));
     const mode = effectiveProduction(config, config.production ? null : await readDelivery());
     // Already merged (the replay of an « ok » stopped by a GitHub outage right after its merge, issue #490): only the
     // end of the delivery is left to do.
@@ -129,7 +130,7 @@ export function deliveryPart(ctx) {
     } else {
       await followMain(prNumber).catch((e) => log(`production branch: ${e.message}`));
       // The live site is opened after the merge only when the project switched that check on (issue #790).
-      if (config.checks?.liveCheck === true) await checkLive(prNumber).catch((e) => log(`live check not started: ${e.message}`));
+      if (config.checks?.liveCheck === true) await inPlace(ctx, `live check of #${prNumber}`, () => checkLive(prNumber)).catch((e) => log(`live check not started: ${e.message}`));
     }
     await redoAfterRevert(pr).catch((e) => log(`redo after revert: ${e.message}`));
     if (!held) await done('told', () => gh.comment(prNumber, say("C'est fusionné ✅. La version en ligne se met à jour automatiquement dans quelques minutes.")));
@@ -363,7 +364,7 @@ export function deliveryPart(ctx) {
     const deploy = Boolean(version && config.commands?.deploy);
     try {
       if (!head) throw new Error(`branche ${plainField(ref)} introuvable`);
-      from = (await gh.getBranch(PROD_BRANCH).catch(() => null))?.object?.sha || null;
+      from = (await gh.getBranch(PROD_BRANCH).catch(stopOnOutage))?.object?.sha || null;
       // A host that publishes a branch: `production` moves forward to the released commit (created the first time).
       if (!deploy && (from || version)) { created = !from; await moveProduction(head); }
       // `from`: what was live before, for a rollback. A branch created now had nothing before: null, no rollback.
@@ -378,7 +379,9 @@ export function deliveryPart(ctx) {
     // Issue #968: a version taken up keeps its tag; one whose tag could not be set the first time gets it now.
     const tagged = [plan?.resume ? `Je reprends la version ${version}, déjà préparée mais jamais mise en ligne : rien n'est préparé une deuxième fois.` : null,
       version && !plan?.tag ? await tagRelease(version, head, ref) : null].filter(Boolean).join('\n\n');
-    for (const p of pending) await gh.removeLabel(p.number, L.awaitingProd);
+    // Production has moved (review #990): what follows is tried again in place, a replay would find nothing waiting any more.
+    const done = (what, write) => inPlace(ctx, `release #${issueNumber}, ${what}`, write);
+    for (const p of pending) await done('no longer waiting', () => gh.removeLabel(p.number, L.awaitingProd));
     const release = { from, prs: pending.map((p) => p.number), issue: issueNumber || null, ...(version ? { version } : {}) };
     if (deploy) {
       // Issue #859: the deploy command skips its own tests only when the full suite is green on this commit (or just before its
@@ -391,12 +394,12 @@ export function deliveryPart(ctx) {
       const tried = config.commands?.deployCheck ? " Elle est d'abord essayée sans rien publier." : '';
       const off = issueNumber ? await offSuiteLine() : '';
       const runner = issueNumber ? await deployRunnerLine(info) : '';
-      if (issueNumber) await inPlace(ctx, `release #${issueNumber}, deploy told`, () => gh.comment(issueNumber, say(`Je lance votre commande de déploiement pour la version ${version}.${tried} ${tests} Je vous dis ici quand elle a fini.${off}${runner ? `\n\n${runner}` : ''}${tagged ? `\n\n${tagged}` : ''}`)));
+      if (issueNumber) await done('deploy told', () => gh.comment(issueNumber, say(`Je lance votre commande de déploiement pour la version ${version}.${tried} ${tests} Je vous dis ici quand elle a fini.${off}${runner ? `\n\n${runner}` : ''}${tagged ? `\n\n${tagged}` : ''}`)));
       return;
     }
     const firstTime = created ? `\n\nLa branche « production » vient d'être créée : réglez votre hébergeur pour qu'il publie cette branche (et non plus « ${plainField(ref)} »), sinon chaque fusion part en ligne sans votre accord.` : '';
     const checking = config.checks?.liveCheck === true
-      ? await checkLive(pending.at(-1).number, head, { release }).catch((e) => { log(`live check not started: ${e.message}`); return false; })
+      ? await done('live check', () => checkLive(pending.at(-1).number, head, { release })).catch((e) => { log(`live check not started: ${e.message}`); return false; })
       : false;
     const n = pending.length;
     const prs = pending.map((p) => ({ number: p.number, title: p.title }));
@@ -407,12 +410,12 @@ export function deliveryPart(ctx) {
     if (checking) {
       // Noted on the request, so that the tick checks the site again if that check never reports (issue #396).
       await noteWatch(issueNumber, { kind: 'production', check: checking, at: now(), tries: 0 }).catch((e) => log(`release watch: ${e.message}`));
-      await gh.comment(issueNumber, say(`${sentLine(n, version)}\n\n${list}\n\nLe site se met à jour dans quelques minutes ; je le vérifie ensuite, et je vous dis ici quand c'est fait.${tagged ? `\n\n${tagged}` : ''}${firstTime}\n\n${releaseNote({ state: 'deploying', prs, ...extra })}`));
+      await done('told', () => gh.comment(issueNumber, say(`${sentLine(n, version)}\n\n${list}\n\nLe site se met à jour dans quelques minutes ; je le vérifie ensuite, et je vous dis ici quand c'est fait.${tagged ? `\n\n${tagged}` : ''}${firstTime}\n\n${releaseNote({ state: 'deploying', prs, ...extra })}`)));
       return;
     }
     // Nothing tells when the new version is online (no deployment, no site address): it cannot be checked.
-    await endRelease(issueNumber, `${sentLine(n, version)}\n\n${list}\n\nJe ne peux pas vérifier le site moi-même. ${CHECK_IT_YOURSELF}${tagged ? `\n\n${tagged}` : ''}${firstTime}`,
-      { state: 'live', prs, ...extra, unchecked: true });
+    await done('ended', () => endRelease(issueNumber, `${sentLine(n, version)}\n\n${list}\n\nJe ne peux pas vérifier le site moi-même. ${CHECK_IT_YOURSELF}${tagged ? `\n\n${tagged}` : ''}${firstTime}`,
+      { state: 'live', prs, ...extra, unchecked: true }));
   }
 
   // A release waiting for the full suite, which came back red (or not at all): nothing goes live, the request ends.
@@ -459,7 +462,7 @@ export function deliveryPart(ctx) {
       return;
     }
     const checking = config.checks?.liveCheck === true && release.prs?.length
-      ? await checkLive(release.prs.at(-1), sha, { release }).catch((e) => { log(`live check not started: ${e.message}`); return false; })
+      ? await done('live check', () => checkLive(release.prs.at(-1), sha, { release })).catch((e) => { log(`live check not started: ${e.message}`); return false; })
       : false;
     const list = await releaseList(prs);
     if (checking) {
@@ -515,11 +518,11 @@ export function deliveryPart(ctx) {
   async function rollbackRelease({ release, sha, detail, runId }) {
     const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
     const def = (await gh.getRepo())?.default_branch || 'main';
-    const legacy = await gh.getBranch(PROD_BRANCH).catch(() => null);
+    const legacy = await gh.getBranch(PROD_BRANCH).catch(stopOnOutage);
     const ref = legacy ? PROD_BRANCH : def;
     const prs = release.prs || [];
     // Production is only put back when it is still at the released commit: a delivery made since would be erased.
-    const head = (await gh.getBranch(ref).catch(() => null))?.object?.sha;
+    const head = (await gh.getBranch(ref).catch(stopOnOutage))?.object?.sha;
     if (!legacy || !release.from || (head && sha && head !== sha)) {
       const body = [AGENT_MARKER,
         `Après la mise en production${release.issue ? ` (#${release.issue})` : ''}, la version en ligne ne marchait plus : ${detail}${link}.`, '',
@@ -554,7 +557,7 @@ export function deliveryPart(ctx) {
   // A host that tells GitHub nothing (Vercel without deployments, as on demo-app2) is still checked when the site's
   // address is known (siteUrl, or the repository's website) and the host builds the project (it comments the PRs).
   async function checkLive(prNumber, releasedSha = null, extra = {}) {
-    const envs = ((await gh.recentDeployments?.().catch(() => null)) || []).map((d) => d.environment);
+    const envs = ((await gh.recentDeployments?.().catch(stopOnOutage)) || []).map((d) => d.environment);
     let url = null;
     if (!envs.some(isLiveEnv)) {
       const repoInfo = await gh.getRepo().catch(() => null);
@@ -600,7 +603,7 @@ export function deliveryPart(ctx) {
     const outcome = async (d) => {
       const statuses = (await gh.deploymentStatuses(d.id)) || [];
       const ok = statuses.find((s) => s.state === 'success');
-      if (ok) return ok.environment_url || ok.target_url || config.siteUrl || null;
+      if (ok) return siteAddress(ok.environment_url) || siteAddress(ok.target_url) || config.siteUrl || null;
       const bad = statuses.find((s) => ['failure', 'error'].includes(s.state));
       if (!bad) return undefined;
       const detail = plainField(bad.description).slice(0, 300); // the host's text, written by the project's own settings
@@ -680,7 +683,7 @@ export function deliveryPart(ctx) {
     if (release?.issue && await releaseOver(release.issue)) return log(`live check of release #${release.issue} reported late: already ended`);
     if (result !== 'failed' && release?.issue) return releaseLive({ release, url, result, detail });
     if (result !== 'failed') return log(`live site ${result} after #${prNumber}: ${detail}`);
-    if (release?.from) return rollbackRelease({ release, sha, detail, runId });
+    if (release) return rollbackRelease({ release, sha, detail, runId });
     const pr = await gh.getPr(prNumber);
     const link = runId ? ` ([détail](https://github.com/${repo}/actions/runs/${runId}))` : '';
     if (String(pr?.body || '').includes(REVERT_MARKER)) {

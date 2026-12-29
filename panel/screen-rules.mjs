@@ -19,7 +19,7 @@ provide('forgotten', () => forgotten);
 
 const STAGES = [
   ['grilling', 'Questions préalables'],
-  ['specReview', 'Valider chaque spec par « go »'],
+  ['specReview', 'Valider chaque spec par «\u00a0go\u00a0»'],
   ['plan', 'Plan de construction'],
   ['tdd', 'Tests avant le code'],
   ['review', 'Revue de code par un second agent'],
@@ -151,7 +151,7 @@ export async function refreshRunnerAlert() {
   await boardFirst(); // the board's cards first (review #556)
   if (app.token !== session || round !== runnerRound) return;
   const [settings, status] = await runnersFiles();
-  const list = await Promise.all(app.projects.map(async (p) => {
+  const list = await Promise.all(app.projects.map(async (p) => { // on screen now: this session's list, empty once signed out
     let own = 'default';
     try { own = JSON.parse(fromBase64(p.file?.content || '')).machine || 'default'; } catch { /* unreadable rules: the general setting */ }
     return { name: p.repo.name, hash: await repoKey(String(p.repo.id)), isPrivate: Boolean(p.repo.private), created: p.repo.created_at || null, project: own };

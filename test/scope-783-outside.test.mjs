@@ -2,6 +2,7 @@
 // Each test runs the real code of a neighbour of the change: the relay's PR checks job (`reserve --kind pr`), a
 // project still holding the copy of machine-turn.mjs from before #783, the agent's thread, and the relay's GitHub client.
 // (The alignment card and its check were removed by #794: the contract card replaces them.)
+import { stopKeeper } from './own-process.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -27,7 +28,7 @@ const holders = new Set();
 const servers = new Set();
 after(() => {
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
-  for (const pid of holders) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  for (const pid of holders) stopKeeper(pid);
   for (const s of servers) s.close();
 });
 

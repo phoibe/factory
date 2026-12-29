@@ -445,3 +445,22 @@ test('the hook lets a push through when the guard cannot read git', () => {
   assert.equal(res.stdout, '');
   assert.equal(jr.guards().length, 0);
 });
+
+// Review #990: a build blocked before its first commit is done whole by the « resume » run that follows the merge it waited for.
+test('a resumed build cannot open its PR while a step is missing; a resumed card without code, or already proven, goes through', () => {
+  const reason = (text, files) => decide(bash('gh pr create --fill'), env(text, files))?.out.hookSpecificOutput.permissionDecisionReason || '';
+  assert.match(reason(j(run('resume'))), /TDD[\s\S]*revue de code[\s\S]*passe design/);
+  assert.equal(reason(j(run('resume')), ['GLOSSARY.md', 'docs/adr/0001-x.md', '.factory/journal/s.jsonl']), '', 'the documents PR of the questions');
+  assert.match(reason(j(run('resume'), skill('systematic-debugging'))), /preuve TDD/, 'a resumed bug fix');
+  assert.doesNotMatch(reason(j(run('resume'), skill('systematic-debugging'))), /writing-plans|test-driven-development/);
+  const done = ['test-driven-development', 'requesting-code-review', 'impeccable'].map(skill);
+  assert.equal(reason(j(run('build'), ...done, { t: '3', kind: 'test', ok: false }, { t: '4', kind: 'test', ok: true }, { ...run('resume'), t: '5' })), '', 'proven by the run before it');
+});
+test('a resumed run that only hands its PR back to the checks is not judged as a build', () => {
+  assert.equal(decide(bash("gh api repos/o/r/issues/14/labels -f 'labels[]=factory:checks'"), env(j(run('resume')))), null);
+});
+test('a general review is never told to declare a « petite retouche », which would not be taken', () => {
+  const said = decide(bash('gh pr create'), env(j(run('audit')))).out.hookSpecificOutput.permissionDecisionReason;
+  assert.match(said, /passe design/);
+  assert.doesNotMatch(said, /design-scope/);
+});

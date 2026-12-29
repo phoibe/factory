@@ -46,7 +46,7 @@ Issue / commentaire / PR ──► GitHub Actions (relay.yml) ──► decide()
 
 | Dossier | Rôle |
 | --- | --- |
-| `agent/` | Instructions de l'agent (`AGENT.md`, une fiche par étape) et script de captures |
+| `agent/` | Instructions de l'agent (`AGENT.md`, une fiche par étape) et ses outils (verrou, journal, lecture des demandes, captures) |
 | `packs/` | Skills figés, `catalog.json` (liste et descriptions), licences |
 | `defaults/`, `schema/` | Règles par défaut d'un projet et leur schéma |
 | `scripts/` | Orchestrateur (`relay.mjs`), décisions (`lib/decide.mjs`), synchro, contrôles, mise à jour des skills |
@@ -57,7 +57,7 @@ Issue / commentaire / PR ──► GitHub Actions (relay.yml) ──► decide()
 ## Mise en route de la factory elle-même (une seule fois)
 
 1. **Settings** → **Pages** → *Build and deployment* → *Source* : **GitHub Actions**. Le panneau se publie à
-   chaque modification de `panel/`.
+   chaque modification de `panel/` ou de ce qu'il utilise.
 2. **Settings** → **Actions** → **General** → coche **Allow GitHub Actions to create and approve pull
    requests**, pour la PR mensuelle des skills.
 3. Facultatif, pour un chat qui répond en quelques secondes : secrets `MODAL_TOKEN_ID` et `MODAL_TOKEN_SECRET`
@@ -73,8 +73,8 @@ Issue / commentaire / PR ──► GitHub Actions (relay.yml) ──► decide()
 
 - Le jeton du panneau est stocké dans le navigateur, sur `phoibe.github.io`. Ce domaine est partagé par tous
   les sites GitHub Pages du compte : n'y publie pas de site tiers.
-- Les projets doivent appartenir au compte personnel (pas à une organisation) : seul le propriétaire du
-  dépôt peut déclencher l'agent.
+- Les projets doivent appartenir au compte personnel (pas à une organisation) : seuls le propriétaire du
+  dépôt et les personnes qui peuvent y écrire peuvent déclencher l'agent.
 
 ## Développement
 
