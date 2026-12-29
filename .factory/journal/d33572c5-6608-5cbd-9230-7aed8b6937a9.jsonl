@@ -1,0 +1,9 @@
+{"t":"2026-12-29T14:02:59.009Z","kind":"run","stage":"build","issue":1005,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-29T14:04:45.333Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"plan","label":"Plan","id":"toolu_01XrynNLAGgGSBnGCjpResKT"}
+{"t":"2026-12-29T14:04:46.464Z","kind":"skill","name":"writing-plans","id":"toolu_01PW2tXjWsuoQECme9GFUgj6"}
+{"t":"2026-12-29T14:06:46.957Z","kind":"skill","name":"test-driven-development","id":"toolu_01JZEq1HJd6w895oDVzzTjUL"}
+{"t":"2026-12-29T14:06:47.111Z","kind":"skill","name":"systematic-debugging","id":"toolu_0171gdwkBKxi4gNsV5CyqfAY"}
+{"t":"2026-12-29T14:10:02.062Z","kind":"test","cmd":"cd /home/user/factory; cat ….md; (time npm test -- test/dev-server.test.mjs) > /tmp/base.log 2>&1; tail -25 /tmp/base.log","ok":false,"id":"toolu_01PvFAjEvmh6GPa6JWGLkZUB"}
+{"t":"2026-12-29T14:15:56.939Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'E'\np=…; s=…\ns=… A call matching the regex in $FAKE/fail-once''','''# A runner started without any label (« - ») is refused by GitHub (« Failed to create broker sess","ok":false,"id":"toolu_015G2Vbbsqj9yQ7M5a3LUFuQ"}
+{"t":"2026-12-29T14:19:47.969Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'E'\np=…; s=…\ndef r(a,b,n=…\n    global s\n    assert s.count(a)>=1,a\n    s=…\nr(\"// Per runner: drained, stopped, started, labels back; the next one is stopped only onc","ok":false,"id":"toolu_015fouVLqu5BFWs2NgYnZqHu"}
+{"t":"2026-12-29T14:20:17.907Z","kind":"skill","name":"requesting-code-review","id":"toolu_01GbZyU2dWbc81AbC7cFMmXK"}
