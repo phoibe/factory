@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from '../a11y/browser.mjs';
+import { CONTRACT_STATE } from '../scripts/lib/contract.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PANEL = join(ROOT, 'panel');
@@ -389,8 +390,8 @@ export async function withPanel({ wake = null, root = null, tags = {}, releases 
       // Issue #801: the traversals the relay keeps in refs/factory/state-traversal (commit message = JSON).
       if (path === '/repos/o/r/git/ref/factory/state-traversal') return traversal ? json({ object: { sha: 'traversal-state' } }) : json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/git/commits/traversal-state') return json({ message: JSON.stringify(traversal) });
-      // Issue #794: the contract card the relay remembers in refs/factory/state-contract-6 (commit message = JSON).
-      if (path === '/repos/o/r/git/ref/factory/state-contract-6') return contract ? json({ object: { sha: 'contract-state' } }) : json({ message: 'Not Found' }, 404);
+      // Issue #794: the contract card the relay remembers in refs/factory/state-<CONTRACT_STATE> (commit message = JSON).
+      if (path === `/repos/o/r/git/ref/factory/state-${CONTRACT_STATE}`) return contract ? json({ object: { sha: 'contract-state' } }) : json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/git/commits/contract-state') return json({ message: JSON.stringify(contract) });
       // Issue #792: the stuck-card detector's clocks, in refs/factory/state-stuck (commit message = JSON).
       if (path === '/repos/o/r/git/ref/factory/state-stuck') return stuck ? json({ object: { sha: 'stuck-state' } }) : json({ message: 'Not Found' }, 404);

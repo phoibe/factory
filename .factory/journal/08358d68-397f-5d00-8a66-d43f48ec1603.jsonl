@@ -1,0 +1,14 @@
+{"t":"2026-12-29T11:16:53.897Z","kind":"run","stage":"build","issue":991,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-29T11:18:55.747Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"plan","label":"Plan issue 991","id":"toolu_01DCLr5SVUfMsLBng7cQTKEj"}
+{"t":"2026-12-29T11:18:58.599Z","kind":"skill","name":"writing-plans","id":"toolu_01NRvYfzqAdpMBMDTHa6w5hE"}
+{"t":"2026-12-29T11:23:20.703Z","kind":"skill","name":"test-driven-development","id":"toolu_01U48EyfoBW4aXyFB3FMWGs8"}
+{"t":"2026-12-29T11:23:48.234Z","kind":"test","cmd":"cd /home/user/factory; grep -n … scripts/lib/github.mjs scripts/lib/ratelimit.mjs scripts/lib/outage.mjs | head\ncat > test/legacy-check.test.mjs <<'EOF'\n// Issue #991: the one-off, read-only check of ","ok":false,"id":"toolu_01JYGVKmGZ4evMYF2gWoieRH"}
+{"t":"2026-12-29T11:26:07.030Z","kind":"test","cmd":"cd /home/user/factory; cat > tools/legacy-check.mjs <<'EOF'\n#!/usr/bin/env node\n// One-off check of issue #991, removed with the code it clears: on every project the owner's key sees, are the three\n//","ok":true,"id":"toolu_018iPJhQFsMZo7sgKkZVUDe8"}
+{"t":"2026-12-29T11:26:07.112Z","kind":"skill","name":"requesting-code-review","id":"toolu_01RzSS9tJvahezRe9cdj2VpT"}
+{"t":"2026-12-29T11:26:12.620Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"final-review","label":"Relecture finale","id":"toolu_0136YKTbTQXLEQKKCQ2q4rhq"}
+{"t":"2026-12-29T11:28:25.090Z","kind":"test","cmd":"set -o … npm test -- test/legacy-check.test.mjs test/vulns.test.mjs test/pages-install.test.mjs test/workflow-pins.test.mjs test/workflow-test-scope.test.mjs test/job-families.test.mjs test/no-project","ok":true,"id":"toolu_01UgxEEf7rfNzsoKhQi8HiVX"}
+{"t":"2026-12-29T11:29:30.383Z","kind":"test","cmd":"S=…; cp .git/index $S/index && export GIT_INDEX_FILE=… && git add -N … test/legacy-check.test.mjs ….md && git ls-files | grep -c …; set -o … npm test -- test/no-project-names.test.mjs > $S/n.log 2>&1;","ok":true,"id":"toolu_01GS5TbLgWMRFGK8DrmfdyrT"}
+{"t":"2026-12-29T11:30:14.646Z","kind":"test","cmd":"cd /home/user/factory; python3 - <<'EOF'\np=…; s=…\na=…\nassert s.count(a)==1\ns=…  for (const other of [\"on: { schedule: [{ cron: '1 * * * *' }], issues: {} }\\\\n\", \"on:\\\\n  \\\\\"schedule\\\\\":\\\\n    - cron: ","ok":false,"id":"toolu_017Mp6CWLFzG1jY79K3e5jzx"}
+{"t":"2026-12-29T11:30:14.704Z","kind":"skill","name":"verification-before-completion","id":"toolu_01MFNZYnu4TR132e3adDJzQC"}
+{"t":"2026-12-29T11:30:14.766Z","kind":"skill","name":"receiving-code-review","id":"toolu_0121MiVGSj98gQDKSFoausRV"}
+{"t":"2026-12-29T11:35:07.117Z","kind":"test","cmd":"cd /home/user/factory; sed -i … tools/legacy-check.mjs; sed -i … test/legacy-check.test.mjs\nnode /tmp/real.mjs\nnpm test -- test/legacy-check.test.mjs 2>&1 | grep -E …\ngit add tools test\n(timeout 580 n","ok":true,"id":"toolu_01A8cj1v52CrvYqqqBUVtPBM"}

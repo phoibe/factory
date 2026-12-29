@@ -288,11 +288,11 @@ async function refresh() {
     });
     // Issue #792: the cards the stuck-card detector turned red, from the project's factory state. Unreadable: the cards
     // keep what they showed.
-    const stuck = readStuck(api, repo).catch(() => null).then((s) => {
+    const stuck = readStuck((path) => cachedGet(path).then((r) => r.data), repo).catch(() => null).then((s) => {
       if (!same() || s === null) return;
       if (JSON.stringify(s) !== JSON.stringify(live.stuck)) { live.stuck = s; previewsChanged = true; }
     });
-    const release = project.config.production === 'approval' ? call('refreshRelease').catch(soft(null)) : null;
+    const release = call('refreshRelease').catch(soft(null)); // it reads nothing when the project is not on approval
     const [eventsChanged] = await Promise.all([deepEvents(), comments, release, doneRead.then(() => Promise.all([doneReleases(), doneSizes()])), call('refreshGap'), turns, stuck]);
     if (!same()) return;
     call('setDot', repo, projectDot(live.issues, live.waits));
@@ -349,7 +349,7 @@ async function readTurns(repo, same) {
   if (Date.now() - live.turnsAt < HOLDER_EVERY_MS) return { byPr, branches, holder: live.turns.holder };
   live.turnsAt = Date.now();
   let holder = null;
-  for (const p of app.projects) {
+  for (const p of app.projects) { // on screen now: this session's list, empty once signed out
     if (p.repo.full_name === repo || !same()) continue;
     if (!onServerQueue(status.projects?.[await repoKey(String(p.repo.id))])) continue;
     const held = (await turnsOf(p.repo.full_name)).find((t) => t.state === 'holding');
@@ -389,7 +389,7 @@ function stepTrack(c, phase = null) {
 }
 
 // The button names what it asks for, not a generic « Répondre ».
-const REPLY_LABELS = { spec: 'Valider la spec', visual: 'Voir les captures', acceptance: 'Voir la recette', blocked: 'Débloquer' };
+const REPLY_LABELS = { spec: 'Lire la spec', visual: 'Voir les captures', acceptance: 'Voir la recette', blocked: 'Débloquer' };
 const replyLabel = (column) => REPLY_LABELS[column] || 'Répondre';
 // The card's answer: a « go » (spec), « Ok » (captures, recette) or « Oui pour tout » (questions whose round proposes
 // « oui à tout », issue #620) button that sends at the touch (issue #450), or the link to the message to answer.
@@ -431,13 +431,13 @@ function cannotRead(c) {
 }
 // In « À vous de jouer » the card is narrow: the quiet buttons say it in one word (their spoken name keeps the full label),
 // so that « Ok » and its two quiet buttons fit on one row.
-const SHORT_LABELS = { visual: 'Captures', acceptance: 'Recette' };
+const SHORT_LABELS = { spec: 'Lire', visual: 'Captures', acceptance: 'Recette' };
 const replyLink = (c, short = false) => el('a', { class: 'button secondary', href: live.targets.get(c.number) || c.html_url, target: '_blank', rel: 'noopener',
   'aria-label': short && SHORT_LABELS[c.column] ? replyLabel(c.column) : null }, short && SHORT_LABELS[c.column] || replyLabel(c.column));
 // The buttons of a card waiting for the owner, in order. In « À vous de jouer » the blue « go » or « Ok » comes first, then the
 // preview and the page to read; a card waiting for GitHub keeps its former order (« go » after the preview).
 const answerButtons = (c, previewLink, waiting = false) => (holdsAfterSend(c) ? [goButton(c), previewLink, replyLink(c, !waiting)]
-  : c.reply === 'go' ? (waiting ? [previewLink, goButton(c)] : [goButton(c), previewLink]) : [previewLink, replyLink(c, !waiting)]);
+  : c.reply === 'go' ? (waiting ? [previewLink, goButton(c)] : [goButton(c), previewLink, replyLink(c, true)]) : [previewLink, replyLink(c, !waiting)]);
 
 // The titles of the project's requests, open or done, to name the one a card waits for.
 const requestTitles = () => new Map([...(live.done || []).map((d) => [d.issue, d.title]), ...(live.issues || []).map((i) => [i.number, i.title])]);
@@ -590,7 +590,7 @@ function card(c, lane, hist, now, moved) {
         : e.since != null ? el('span', { class: 'since', 'data-time': '' }, `depuis ${humanMinutes(e.since)}`) : null),
     el('h3', {}, waiting ? c.title : el('a', { class: 'main', href: live.targets.get(c.number) || c.html_url, target: '_blank', rel: 'noopener', 'data-key': String(c.number) }, c.title)),
     asks && c.column === 'blocked' ? el('span', { class: 'blocked-tag' }, 'Bloqué') : null,
-    testIt && preview && !asks ? null : status,
+    (testIt && preview && !asks) || stuck ? null : status, // a stuck card does not also say « en cours »
     diskLine(c, lane),
     c.column === 'release' ? changeList(releaseChanges(c)) : null,
     // On a card that waits for an answer the buttons sit together on one row (within reach, without taking over the card).
@@ -599,7 +599,7 @@ function card(c, lane, hist, now, moved) {
       : asks ? el('div', { class: 'card-actions' }, answerButtons(c, previewLink, waiting)) : previewLink,
     c.column === 'release' ? null : stepTrack(c, e.phase),
     // No agent works on a card whose launch waits: no estimate of its work until it starts.
-    stuck ? el('p', { class: 'eta stuck', 'data-time': '' }, stuck)
+    stuck ? [el('p', { class: 'eta stuck', 'data-time': '' }, stuck), el('div', { class: 'card-actions' }, replyLink({ ...c, column: 'blocked' }))]
       : c.column === 'release' || relaunch || planLimit ? null : el('p', { class: 'eta', 'data-time': '' }, c.waits?.length ? waitsEta(c) : timeLine(e)),
     c.labels.includes('factory:auto-picked') ? el('p', { class: 'eta' }, 'Piochée automatiquement') : null);
   article.dataset.sig = withoutTimes(article.outerHTML); // the moved halo is not part of the signature

@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
 import { parseRawConfig } from './lib/config-core.mjs';
 import { problemCards } from './lib/notify.mjs';
+import { errorStatus as status } from './lib/ratelimit.mjs';
 import { isTickRun } from './lib/tick.mjs';
 import { hasDeploy } from '../panel/machine.mjs';
 import { readSettings, onlineRunners, registeredRunners, serverRunners, decideMachine, decideKeys, decideDeploy, runsOnValue, stuckJobs, labelStuckJobs, serverProblems, projectProblems, readDisk, readDiskWhere, readCleanup, diskStep, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, DEPLOY_LABEL, DEPLOY_VAR, STATUS_BRANCH } from './lib/runners.mjs';
@@ -22,9 +23,7 @@ const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
 const STOP_POLLS = 6; // 6 × 10 s for a cancelled run to stop, then force-cancel
 
-// The factory is public: its logs are too. A project is named in them by its hash only, never by its name, and
-// GitHub's error texts (which carry the repository's path) are never printed, only their HTTP status.
-const status = (e) => (e?.rateLimited || /rate limit/i.test(String(e?.message)) ? 'rate-limit' : /-> (\d{3})/.exec(String(e?.message || e))?.[1] || 'network');
+// The factory is public: its logs are too. A project is named in them by its hash only, an error by errorStatus.
 
 // Cancels the runs of a project whose jobs wait for (or are held by) one of its self-hosted runners. Returns their ids.
 // `pick`: the jobs of a run that make it stuck (stuckJobs by default).
@@ -321,7 +320,7 @@ export function keyClient(token, fetchImpl = fetch) {
       const exp = res.headers.get('github-authentication-token-expiration');
       if (exp) { const t = Date.parse(exp.replace(' UTC', 'Z').replace(' ', 'T')); if (!Number.isNaN(t)) expires = new Date(t).toISOString(); }
       const batch = await res.json();
-      out.push(...batch);
+      out.push(...batch.filter((r) => !r.archived)); // an archived project refuses every write
       if (!batch.length) break;
     }
     return { ok: true, status: 200, repos: out, expires };

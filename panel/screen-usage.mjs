@@ -78,7 +78,7 @@ async function openUsage() {
   const quota = quotaFrom(settings.json?.quota);
   const now = new Date();
   const months = monthsBetween(readFrom(now, quota), now);
-  const repos = app.projects.map((p) => p.repo);
+  const repos = app.projects.map((p) => p.repo); // on screen now: this session's list, empty once signed out
   if (!repos.some((r) => r.full_name === FACTORY_REPO)) repos.push({ full_name: FACTORY_REPO, name: FACTORY_REPO.split('/')[1] });
   loadQuality(repos); // issue #711: the « Qualité » block loads on its own, the page never waits for it
   const read = await mapLimit(repos, 4, (repo) => readProject(repo.full_name, months).then((runs) => ({ runs }), () => ({ failed: repo.name })));

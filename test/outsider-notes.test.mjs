@@ -234,14 +234,14 @@ import { readFileSync } from 'node:fs';
 import { readRelaunch as panelReadRelaunch, relaunchLine } from '../panel/relaunch.mjs';
 import { all } from './panel-source.mjs';
 
-test("the panel's three GitHub readers clean every answer, and no other read of issues or PRs skips them", () => {
+test("the panel's two GitHub readers clean every answer, and no other read of issues or PRs skips them", () => {
   const src = all;
   const bodyOf = (head) => {
     const start = src.indexOf(head);
     assert.ok(start >= 0, head);
     return src.slice(start, src.indexOf('\n}\n', start));
   };
-  for (const head of ['async function api(', 'async function cachedGet(', 'async function chatGet(']) assert.match(bodyOf(head), /guardRead\(path, /, head);
+  for (const head of ['async function api(', 'async function cachedGet(']) assert.match(bodyOf(head), /guardRead\(path, /, head);
   const others = src.split('\n').filter((l) => /\bfetch\(/.test(l) && /\/(issues|pulls)\b/.test(l));
   assert.deepEqual(others, []);
 });

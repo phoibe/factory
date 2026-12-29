@@ -1,5 +1,6 @@
 // #740: the three checks of the spec, between the relay workflow and the machine reservation
 // (agent/scripts/machine-turn.mjs). Their names show in the PR summary, in the owner's language.
+import { stopKeeper } from './own-process.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -38,7 +39,7 @@ const children = new Set();
 const holders = new Set();
 after(() => {
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
-  for (const pid of holders) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  for (const pid of holders) stopKeeper(pid);
 });
 
 async function until(fn, limit = 30_000) {

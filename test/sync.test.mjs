@@ -72,6 +72,16 @@ test('installs the journal hook and keeps the project settings', () => {
   assert.ok(!existsSync(join(dir, '.factory/scripts/upstream.mjs')), 'the upstream proof tool is gone (#788)');
 });
 
+// Review #990: a script taken out of the factory stayed for ever in each project (upstream.mjs, 311 lines).
+test('a script the factory no longer has leaves the project at the next sync', () => {
+  const dir = project();
+  sync({ projectDir: dir });
+  writeFileSync(join(dir, '.factory/scripts/gone.mjs'), 'old');
+  sync({ projectDir: dir });
+  assert.ok(!existsSync(join(dir, '.factory/scripts/gone.mjs')));
+  assert.ok(existsSync(join(dir, '.factory/scripts/gate.mjs')));
+});
+
 test('grill-with-docs and its domain-modeling helper are installed by default', () => {
   const dir = project();
   const res = sync({ projectDir: dir });

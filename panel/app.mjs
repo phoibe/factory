@@ -138,7 +138,9 @@ async function start() {
       setChatTemplate(server);
     }
     if (!app.token) return show('login');
+    const session = app.token;
     const remembered = await recallProjects();
+    if (app.token !== session) return; // signed out meanwhile: its projects never come back on screen
     if (remembered.length && !app.projects.length) {
       app.projects = remembered;
       refreshStable().catch(() => {});
@@ -150,7 +152,6 @@ async function start() {
       refreshDots();
       return checkProjects();
     }
-    const session = app.token;
     const fresh = await loadProjects();
     if (app.token !== session) return; // logged out meanwhile: this list belongs to the previous account
     app.projects = fresh;
@@ -172,7 +173,7 @@ async function start() {
   refreshGauges();
   refreshRunnerAlert().catch(() => {});
   refreshWake().catch(() => {});
-  if (!app.projects.length) return show('empty');
+  if (!app.projects.length) return show('empty'); // on screen now
   await openProject(store.get(PROJECT_KEY));
   refreshDots(); // after the board: the open project's dot comes from it
 }

@@ -4,6 +4,9 @@
 // spell a secret, so these values are written in hex and read back here.
 export const toJobOutput = (value) => (value ? `hex:${Buffer.from(String(value), 'utf8').toString('hex')}` : '');
 
+// A site's address from a job or a host (a robot's card repeats it): a plain web address, else nothing (security pass #990).
+export const siteAddress = (value) => (/^https?:\/\/[^\s<>()`"@]+$/.test(typeof value === 'string' ? value : '') ? value : null);
+
 // Also reads a plain value (written by an older version, or typed by hand).
 export const fromJobOutput = (value) => {
   const s = String(value ?? '');

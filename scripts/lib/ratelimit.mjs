@@ -26,6 +26,9 @@ export class RateLimited extends Error {
 
 export const isRateLimited = (e) => Boolean(e?.rateLimited);
 
+// An error for the factory's public logs: its HTTP status only (GitHub's texts carry the repository's path).
+export const errorStatus = (e) => (isRateLimited(e) || /rate limit/i.test(String(e?.message)) ? 'rate-limit' : /-> (\d{3})/.exec(String(e?.message || e))?.[1] || 'network');
+
 // GitHub down for longer than the client's retries (5xx, or no answer at all): like a rate limit, the work is not
 // wrong, only early. The relay ends such a run on the step the tick re-runs (issue #490: an owner's « go » was lost).
 export const markGitHubDown = (e) => { if (e && typeof e === 'object') e.githubDown = true; return e; };

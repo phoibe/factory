@@ -14,7 +14,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { baseRef, branchFiles, problems } from './journal-check.mjs';
-import { guardDecision, mergeFindings, pushes } from './merge-guard.mjs';
+import { entries, guardDecision, mergeFindings, pushes } from './merge-guard.mjs';
 import { sessionRoot, witnessGate } from './run-root.mjs';
 import { brokenShotRows } from './shots.mjs';
 
@@ -69,7 +69,7 @@ export const THREAD_REFUSAL = "Verrou de la factory : les messages d'une demande
 // One path segment, a $(…) in it included. The alternatives never match the same text (a `$` starts a $(…) or stands
 // alone), so a failed match does not try every way of splitting many $(…): no exponential time.
 const SEGMENT = String.raw`(?:\$\([^)]*\)|\$(?!\()|[^/\s'"?$])+`;
-const THREAD_ADDRESS = new RegExp(String.raw`\/(issues|pulls)\/(?:comments|${SEGMENT}\/(?:comments|timeline|reviews(?:\/${SEGMENT}\/comments)?))(?:\/(?!["']?[\w%.$<{(-])|(?![\w/%.-]))`, 'i');
+const THREAD_ADDRESS = new RegExp(String.raw`\/(issues|pulls|commits|\$[\w{}]+|\{[^}\s]*\})\/(?:comments|${SEGMENT}\/(?:comments|timeline|ccr\/review_threads(?:\/\d+)?|\{[^}\s]*(?:comments|timeline|reviews)[^}\s]*\}|reviews(?:\/${SEGMENT}\/comments)?))(?:\/(?!["']?[\w%.$<{(-])|(?![\w/%.-]))`, 'i');
 const WRITES = new RegExp(`(${SENDS_FIELDS.source}|(-X\\s*|--method[\\s=]+|--request[\\s=]+)(POST|PATCH|PUT|DELETE)\\b)`, 'i');
 // The address as GitHub reads it (review #865): no quotes nor backslashes, %XX decoded, no `//`, `/./` nor `x/../`.
 function plainAddress(c) {
@@ -102,12 +102,12 @@ const NODE_EVAL = String.raw`node\s+(?:-[\w-]*(?:=\S+)?\s+)*?(?:-e|--eval|-p|--p
 const FETCHERS = new RegExp(String.raw`(?:^|[\s;&|(])(?:wget|curl|python3?|perl|ruby|lynx|w3m|aria2c|${NODE_EVAL})\b|(?:^|[\s;&|(])https?(?=\s)`);
 // A GraphQL read of the messages: any field whose name ends in comments, reviews or timelineItems (latestReviews too), or a
 // query whose text is not written in the command (a file, --input, a variable or a $(…)), review #865.
-const GRAPHQL_THREAD = /(?:comments|reviews|reviewthreads|timelineitems)\s*[({]/i;
+const GRAPHQL_THREAD = /(?:comments|reviews|reviewthreads|timelineitems)(?:[\s,]|#[^\n]*\n)*[({]/i;
 const GRAPHQL_HIDDEN = /--input\b|query=@|query=["']?\$/;
 // The first argument of a gh api call that is not an option nor an option's value: its address.
 const GH_VALUED = /^(?:-[HXfFqtp]|--(?:header|method|field|raw-field|jq|template|hostname|cache|preview|input))$/;
 function ghAddress(call) {
-  const words = call.replace(/^gh\s+api\s+/, '').match(/"[^"]*"|'[^']*'|\S+/g) || [];
+  const words = call.replace(/^gh\s+api\s*/, '').match(/"[^"]*"|'[^']*'|\S+/g) || [];
   for (let i = 0; i < words.length; i++) {
     if (GH_VALUED.test(words[i])) { i++; continue; }
     if (!words[i].startsWith('-')) return words[i];
@@ -127,7 +127,7 @@ function otherWays(raw, cmd, calls) {
   const bare = cmd.replace(/"[^"]*\s[^"]*"|'[^']*\s[^']*'/g, '""');
   const where = new RegExp(String.raw`(?:^|[\s;&|(])(?:python3?|perl|ruby|${NODE_EVAL})\b`).test(bare) ? cmd : bare;
   if (FETCHERS.test(bare) && ((/api\.github\.com/i.test(where) && THREAD_ADDRESS.test(where.replace(/["']/g, ''))) || WEB_THREAD_ANYWHERE.test(where.replace(/api\.github\.com/gi, '')))) return true;
-  return calls.some((c) => /^gh\s+api\b/.test(c) && /^["']?[$`]/.test(ghAddress(c)) && reads(c));
+  return calls.some((c) => /^gh\s+api\b/.test(c) && (/^["']?[$`{]/.test(ghAddress(c)) || (!ghAddress(c).includes('/') && /\bxargs\b/.test(cmd))) && reads(c));
 }
 
 export function readsThread(tool, input = {}) {
@@ -138,7 +138,7 @@ export function readsThread(tool, input = {}) {
   if (/pull_request_read$/.test(name)) return ['get_comments', 'get_review_comments', 'get_reviews'].includes(input?.method);
   if (name !== 'Bash') return false;
   const cmd = commandOf(input);
-  const viewsThread = /^gh\s+(issue|pr)\s+(view|list)\b.*?(\s--comments\b|\s-c\b|--json[\s=]+['"]?[\w,]*\b(comments|reviews|latestReviews)\b)/s;
+  const viewsThread = /^gh\s+(issue|pr)\s+(?:(?:-R\s*|--repo[\s=]+)\S+\s+)*(view|list|status)\b.*?(\s--comments\b|\s-c\b|--json[\s=]+['"]?[\w,]*\b(comments|reviews|latestReviews)\b)/s;
   if (ghCalls(cmd).some((c) => viewsThread.test(c))) return true;
   const calls = apiCalls(cmd).map((c) => withoutCurlFail(ownArgs(c)));
   if (calls.some((c) => /^gh\s+api\s+graphql\b/.test(c) && GRAPHQL_THREAD.test(c) && !/\bmutation\b/.test(c))) return true;
@@ -179,8 +179,6 @@ export function shotsRefusal(tool, input, io) {
     'Ne publie pas le tableau des captures : la factory le publie elle-même à partir des images poussées (issue #378). '
     + 'Retire le tableau de ton message (garde tes phrases), puis republie.'].join('\n');
 }
-
-const entries = (text) => String(text || '').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 
 // The hook's answer for one input, or null to let it through. `env` gives the files and the stages (each a value, or a
 // function that reads it only when needed: the thread refusal must depend neither on git nor on the config), the

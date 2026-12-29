@@ -259,7 +259,8 @@ function main() {
   const firstPassDone = (results) => {
     if (resultsFile) {
       writeFileSync(resultsFile, JSON.stringify({ results }));
-      if (retryable(results).length) {
+      // A red without a command (secrets, stack sheet) is final now: the tested code can reach that file (#990).
+      if (retryable(results).length && results.every((r) => r.status !== 'fail' || r.run)) {
         output('retry=true');
         process.exit(0);
       }

@@ -92,6 +92,16 @@ test('command line: red twice stays red', () => {
   assert.match(second.summary, /❌/);
 });
 
+// Security pass #990: the results wait in a file the tested code can reach, so a red verdict of the factory's own search
+// (no command to run again) is final at once: it never waits for the re-run.
+test('command line: a red verdict that has no command to run again ends the first pass red, even beside a red test', () => {
+  const dir = project(failsOnce);
+  writeFileSync(join(dir, 'CLAUDE.md'), 'ligne\n'.repeat(2000));
+  const first = run(dir, ['--results', join(dir, 'results.json')], 'first');
+  assert.equal(first.status, 1, first.log);
+  assert.doesNotMatch(first.output, /retry=true/);
+});
+
 test('command line: without --results nothing is retried', () => {
   const dir = project(failsOnce);
   const plain = run(dir, [], 'plain');

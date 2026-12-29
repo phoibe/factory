@@ -2925,6 +2925,21 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
     assert.match(marker(r.out)[0], /^FACTORY-MISE-EN-LIGNE acces /);
   });
 
+  // Security pass #990: the code account runs before the marker (the download of the browsers), and any project's jobs own its home.
+  test('what the code account prints during the install never comes before the marker, and has no terminal to type into', async () => {
+    const forged = `FACTORY-MISE-EN-LIGNE sans-acces ssh-ed25519 ${HOST_KEY}`;
+    const r = await go({ env: { FAKE_NPX_SAYS: forged } });
+    assert.match(r.out, /FACTORY-MISE-EN-LIGNE sans-acces ssh-ed25519 AAAA.*H{43}/, 'it did speak');
+    assert.deepEqual(marker(r.out), [`FACTORY-MISE-EN-LIGNE sans-acces ${publicKey(r.fake, 'factory-production')}`]);
+    const own = r.log.split('\n').filter((l) => /^(runuser -u|sudo -u) /.test(l));
+    const downloads = own.filter((l) => / npx /.test(l));
+    assert.ok(downloads.length && downloads.every((l) => / setsid -w npx /.test(l)), downloads.join('\n'));
+    const fake = await withAccess();
+    const checked = await go({ fake });
+    const project = checked.log.split('\n').filter((l) => /^(runuser -u|sudo -u) .* FACTORY_VERSION=/.test(l));
+    assert.ok(project.length && project.every((l) => / setsid -w timeout /.test(l)), project.join('\n'));
+  });
+
   test('a project whose address is read as none cannot print the first marker itself', async () => {
     const r = await go({ pin: false, server: { address: 'deploy@prod.example\n' }, check: `echo FACTORY-MISE-EN-LIGNE sans-acces ssh-ed25519 ${HOST_KEY}; exit 1` });
     notReady(r);

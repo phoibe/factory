@@ -1,4 +1,5 @@
 // #740: a checks pass reserves the dev server once, keeps it until the job ends, one pass at a time for all projects.
+import { stopKeeper } from './own-process.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -18,7 +19,7 @@ const NEEDS_FLOCK = { skip: !HAS_FLOCK && process.platform !== 'linux' ? 'flock(
 const children = new Set();
 after(() => {
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
-  for (const pid of holders) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  for (const pid of holders) stopKeeper(pid);
 });
 const holders = new Set();
 
