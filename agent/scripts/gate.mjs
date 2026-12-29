@@ -14,7 +14,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { baseRef, branchFiles, problems } from './journal-check.mjs';
-import { guardDecision, mergeFindings, pushes } from './merge-guard.mjs';
+import { entries, guardDecision, mergeFindings, pushes } from './merge-guard.mjs';
 import { sessionRoot, witnessGate } from './run-root.mjs';
 import { brokenShotRows } from './shots.mjs';
 
@@ -179,8 +179,6 @@ export function shotsRefusal(tool, input, io) {
     'Ne publie pas le tableau des captures : la factory le publie elle-même à partir des images poussées (issue #378). '
     + 'Retire le tableau de ton message (garde tes phrases), puis republie.'].join('\n');
 }
-
-const entries = (text) => String(text || '').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 
 // The hook's answer for one input, or null to let it through. `env` gives the files and the stages (each a value, or a
 // function that reads it only when needed: the thread refusal must depend neither on git nor on the config), the

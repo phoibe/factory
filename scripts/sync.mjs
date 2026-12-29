@@ -149,7 +149,7 @@ export function sync({ projectDir, factoryDir = FACTORY_DIR }) {
     skills: skills.map((s) => `\`${s.id}\``).join(', ') || '(aucun)',
   };
   const outDir = join(projectDir, '.factory');
-  rmSync(join(outDir, 'stages'), { recursive: true, force: true });
+  for (const d of ['stages', 'scripts']) rmSync(join(outDir, d), { recursive: true, force: true }); // what the factory no longer has goes too
   mkdirSync(join(outDir, 'stages'), { recursive: true });
   mkdirSync(join(outDir, 'scripts'), { recursive: true });
   writeFileSync(join(outDir, 'AGENT.md'), render(readFileSync(join(factoryDir, 'agent/AGENT.md'), 'utf8'), vars));

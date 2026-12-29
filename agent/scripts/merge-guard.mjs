@@ -37,7 +37,8 @@ function chainPushes(chain, here, quoted, root) {
       return false;
     }
     if (words[0] === 'popd') { dir = '$'; return false; }
-    if (words.shift() !== 'git') return false;
+    if (!words.includes('git')) return false;
+    words.splice(0, words.indexOf('git') + 1); // behind « timeout 120 », « do », « if », « ! »… too (review #990)
     let at = dir;
     while (words.length && words[0].startsWith('-')) {
       const opt = words.shift();
@@ -233,7 +234,7 @@ export function guardRefusal(findings, refusalNumber) {
   return parts.join('\n');
 }
 
-const entries = (text) => String(text || '').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+export const entries = (text) => String(text || '').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 
 // The guard's answer for a push: null to let it through, or the journal entry's fields and the refusal.
 // `getFindings` is called only when the guard can still refuse in this run.

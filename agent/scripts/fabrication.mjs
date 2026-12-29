@@ -27,9 +27,9 @@ export const uiChanged = (files) => files.some((f) => {
 // Tests, docs, lock files and the factory's own files do not count.
 const NOT_SOURCE = /(^|\/)(\.factory|\.impeccable|docs|\.github)\/|\.md$|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/;
 export const SMALL_FILES = 3;
-export const smallChange = (files) => files
-  .map((f) => (typeof f === 'string' ? f : f.filename))
-  .filter((f) => !NOT_SOURCE.test(f) && !TEST_FILE.test(f)).length <= SMALL_FILES;
+const sourceFiles = (files) => files.map((f) => (typeof f === 'string' ? f : f.filename)).filter((f) => !NOT_SOURCE.test(f) && !TEST_FILE.test(f));
+export const smallChange = (files) => sourceFiles(files).length <= SMALL_FILES;
+export const codeChanged = (files) => sourceFiles(files).length > 0;
 
 // Issue #679: the agent declares whether the request is a « petite retouche » (no design critique) or needs the
 // « critique » (node .factory/scripts/design-scope.mjs). The latest declaration of the whole PR wins.
@@ -62,7 +62,7 @@ export function parseJournal(files) {
   return runs.sort((a, b) => String(a.t).localeCompare(String(b.t)));
 }
 
-const used = (run, skill) => run.skills.some((s) => s === skill || s.endsWith(`:${skill}`));
+export const used = (run, skill) => run.skills.some((s) => s === skill || s.endsWith(`:${skill}`));
 // TDD proof: a red test run, then a green one later in the same run.
 export const redThenGreen = (run) => {
   const red = run.tests.findIndex((t) => !t.ok);
