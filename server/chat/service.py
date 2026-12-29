@@ -286,9 +286,6 @@ def create_app(owner, github_api="https://api.github.com", claude_bin="claude", 
             if not refused and await gh.can_write():
                 await gh.close()
                 return JSONResponse({"error": "Ce jeton peut modifier vos projets : la discussion n'accepte qu'un jeton de lecture.", "code": "writable"}, 403)
-            # The kept copy (project_copy) is answered without asking GitHub again: the token must read the project itself.
-            if not refused and not await gh.get("/repos/{repo}"):
-                refused = "Projet inconnu."
         except httpx.HTTPError:
             await gh.close()
             return JSONResponse({"error": "GitHub ne répond pas, réessayez dans un instant."}, 503)

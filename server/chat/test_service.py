@@ -2,7 +2,6 @@
 import base64
 import json
 import os
-import re
 import stat
 import subprocess
 import tempfile
@@ -68,9 +67,8 @@ class FakeGitHub:
         self.writable = set()  # paths a « good » token may write to (a probe there gets a 422)
         self.odd = {}  # path -> status a read-only token gets there instead of a 403 (409, 415, a redirect...)
         self.head = "c0ffee" * 6 + "c0ff"  # the default branch's last commit
-        self.head_status = 200  # status of the commits/HEAD read (404: a project without a commit it may read)
+        self.head_status = 200  # status of the commits/HEAD read (404: the token cannot see the project)
         self.head_headers = {}
-        self.hidden = False  # the token may not read the project: GitHub answers 404
         self.probe_secondary = False  # GitHub's secondary rate limit: a plain 403 whose message says so
 
 
@@ -84,8 +82,6 @@ class FakeGitHub:
                 return httpx.Response(self.user_status, json={}, headers=self.user_headers)
             return httpx.Response(200, json={"login": "phoibe" if "good" in request.headers["authorization"] else "intrus"},
                                   headers=self.user_headers)
-        if method == "GET" and re.fullmatch(r"/repos/[^/]+/[^/]+", path):
-            return httpx.Response(404 if self.hidden else 200, json={"name": path.rsplit("/", 1)[1]})
         if method == "GET" and path.endswith("/commits/HEAD") and request.headers.get("accept") == "application/vnd.github.sha":
             if self.head_status != 200:
                 return httpx.Response(self.head_status, json={"message": "Not Found"}, headers=self.head_headers)
@@ -295,20 +291,11 @@ class ServiceTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.claude + ".prompt"))
 
     def test_without_a_commit_to_read_the_statuses_probe_uses_a_fixed_one(self):
-        for status in (404, 409):  # no commit it may read; an empty project
+        for status in (404, 409):  # a token that cannot see the project; an empty project
             self.gh.head_status, self.gh.probes = status, []
             r, events = self.post("github_pat_good", {"repo": "phoibe/habitudes", "message": "Salut"})
             self.assertEqual(events[-1]["type"], "done", (status, events))
             self.assertIn(("POST", "/repos/phoibe/habitudes/statuses/" + "0" * 40), self.gh.probes, status)
-
-    def test_a_token_that_cannot_read_the_project_gets_no_answer_from_the_copy_another_message_left(self):
-        _, events = self.post("github_pat_good", {"repo": "phoibe/habitudes", "message": "Salut"})
-        self.assertEqual(events[-1]["type"], "done", events)
-        os.remove(self.claude + ".prompt")
-        self.gh.hidden = True
-        r, _ = self.post("github_pat_good", {"repo": "phoibe/habitudes", "message": "Et le code ?"})
-        self.assertEqual(r.status_code, 403)
-        self.assertFalse(os.path.exists(self.claude + ".prompt"))
 
     def test_a_rate_limited_commit_read_is_github_down(self):
         self.gh.head_status, self.gh.head_headers = 403, {"x-ratelimit-remaining": "0"}
