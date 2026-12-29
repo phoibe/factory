@@ -93,3 +93,10 @@ test('stable.yml still checks out main with its history, and no `run` step carri
   // The checkout comes before anything that runs the repository's scripts.
   assert.ok(all.indexOf(checkout) < all.findIndex((s) => s.includes('scripts/stable.mjs')), 'checkout before the scripts');
 });
+
+// Review #990: the release page failing once told the owner « Rien n'a changé », while every project already followed the new version.
+test('stable.yml says the new version as soon as the branch has moved, before the release page', () => {
+  const yml = readFileSync(new URL('../.github/workflows/stable.yml', import.meta.url), 'utf8');
+  const [moved, said, page] = ['HEAD:refs/heads/stable', 'echo "tag=$tag"', 'gh release create'].map((x) => yml.indexOf(x));
+  assert.ok(moved > 0 && moved < said && said < page);
+});

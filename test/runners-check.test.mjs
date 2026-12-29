@@ -1046,3 +1046,11 @@ test('a public project that keeps runners the key cannot remove has a card open 
   assert.equal(hubOf(s).factory.issues.length, 1);
   assert.deepEqual(hubOf(s).factory.open(), []);
 });
+
+// Review #990: a project taken out of the factory is archived; every write to it is refused, and its alert never closed.
+test('an archived project is no longer listed for the checks', async () => {
+  const { keyClient } = await import('../scripts/runners.mjs');
+  const pages = [[{ id: 1, full_name: 'o/a' }, { id: 2, full_name: 'o/b', archived: true }], [{ id: 3, full_name: 'o/c', archived: true }], [{ id: 4, full_name: 'o/d' }], []];
+  const listed = await keyClient('k', async (url) => new Response(JSON.stringify(pages[Number(new URL(url).searchParams.get('page')) - 1]))).repos();
+  assert.deepEqual(listed.repos.map((r) => r.full_name), ['o/a', 'o/d']);
+});

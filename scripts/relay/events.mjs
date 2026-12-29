@@ -263,11 +263,6 @@ export function eventsPart(ctx) {
     return shots >= 0 && comments.map((c) => (c.body || '').includes(VISUAL_OK_MARKER)).lastIndexOf(true) > shots;
   };
 
-  const lastRunningAt = async (n) => {
-    const last = ((await gh.listEvents(n)) || []).filter((e) => ['labeled', 'unlabeled'].includes(e.event) && e.label?.name === L.running).pop();
-    return last ? Date.parse(last.created_at) : null;
-  };
-
   // A project has previews when something other than GitHub Pages (Vercel, Netlify…) deploys it, or when the
   // Vercel bot already comments. The factory itself, for one, has none: nothing to wait for or to test there. GitHub down
   // is no « none »: the PR would be merged without its recette (the report is replayed).
@@ -988,5 +983,5 @@ export function eventsPart(ctx) {
   const refill = () => dequeue().catch((e) => log(`queue check: ${e.message}`));
 
 
-  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, visualApproved, lastRunningAt, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, secretsFound, blockOnRed, retrySoon, relaunchSoon, dispatchLater, refilling, refill, outageBlockedPr };
+  return { agentLevel, postCaptures, showCaptures, postLatestCaptures, visualApproved, hasPreviews, previewUrl, previewWait, handle, handleOne, handleEvent, fabrication, report, reportStep, tellFlaky, onOutage, secretsFound, blockOnRed, retrySoon, relaunchSoon, dispatchLater, refilling, refill, outageBlockedPr };
 }
