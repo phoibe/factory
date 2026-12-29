@@ -50,10 +50,10 @@ export async function refreshRuns() {
   clearTimeout(runsTimer);
   runsTimer = setTimeout(refreshRuns, 5 * 60_000);
   await boardFirst();
-  if (!app.token || !app.projects.length) return;
+  if (!app.token || !app.projects.length) return; // on screen now: this session's list, empty once signed out
   const from = parisMidnight();
   try {
-    const counts = await mapLimit(app.projects, 2, async (p) => {
+    const counts = await mapLimit(app.projects, 2, async (p) => { // on screen now: this session's list, empty once signed out
       const events = [];
       for (let page = 1; page <= 5; page++) {
         // A project GitHub no longer shows (404) counts no start, as before; it never stops the whole counter.

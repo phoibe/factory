@@ -349,7 +349,7 @@ async function readTurns(repo, same) {
   if (Date.now() - live.turnsAt < HOLDER_EVERY_MS) return { byPr, branches, holder: live.turns.holder };
   live.turnsAt = Date.now();
   let holder = null;
-  for (const p of app.projects) {
+  for (const p of app.projects) { // on screen now: this session's list, empty once signed out
     if (p.repo.full_name === repo || !same()) continue;
     if (!onServerQueue(status.projects?.[await repoKey(String(p.repo.id))])) continue;
     const held = (await turnsOf(p.repo.full_name)).find((t) => t.state === 'holding');
