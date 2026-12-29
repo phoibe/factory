@@ -88,6 +88,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: write
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -437,8 +438,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/pull/${{ needs.decide.outputs.pr }}/head
-          # The whole history: the target branch is merged into the PR below.
+          # The whole history: the target branch is merged into the PR below. The token goes to the fetches alone (#990).
           fetch-depth: 0
+          persist-credentials: false
       - id: head
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -462,6 +464,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ needs.decide.outputs.pr }}
         run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           if branch=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .base.ref) \
             && base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$branch...$(git rev-parse HEAD)" --jq .merge_base_commit.sha) \
             && git fetch -q origin "$base" && git update-ref refs/factory/base FETCH_HEAD; then
@@ -489,6 +492,7 @@ jobs:
             exit 1
           fi
           git update-ref refs/factory/head HEAD
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git fetch -q origin "$branch"
           echo "base=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
           if ! git -c user.name=factory -c user.email=factory@users.noreply.github.com merge -q --no-edit FETCH_HEAD; then
@@ -500,6 +504,7 @@ jobs:
           repository: phoibe/factory
           ref: ${{ inputs.factory_ref }}
           path: .factory-src
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -997,6 +1002,7 @@ jobs:
     runs-on: ${{ vars.FACTORY_RUNS_ON_KEYS && fromJSON(vars.FACTORY_RUNS_ON_KEYS) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
+      contents: read
       issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

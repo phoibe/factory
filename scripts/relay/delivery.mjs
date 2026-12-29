@@ -12,6 +12,7 @@ import { deliveryOf, offSuiteOf, DELIVERY_SECTION } from '../../panel/stack.mjs'
 import { CHANGELOG_PATHS, readChangelog, releaseCheck, cutVersion, sectionOf, versionOf, entriesDir, isEntryFile, sortEntryFiles, hasEntry } from '../../panel/changelog.mjs';
 import { readSiteTag, tagConcerned, VERSION_TAG_MARKER } from '../lib/version-tag.mjs';
 import { siteLink, releaseFacts } from '../../panel/lib.mjs';
+import { siteAddress } from '../lib/job-output.mjs';
 import { stopOnOutage } from './suite.mjs';
 import { deployRunnerState, deployCardLine, repoKey } from '../../panel/machine.mjs';
 import { plainField, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_UPDATES, updateMark, branchUpdates, REVERT_REDO, REDO_OF, redoOf, isLiveEnv, prIssue, linkedIssue, plainTitle, linkText, sentLine, CHECK_IT_YOURSELF, say, names, isDocFile, inPlace } from './shared.mjs';
@@ -602,7 +603,7 @@ export function deliveryPart(ctx) {
     const outcome = async (d) => {
       const statuses = (await gh.deploymentStatuses(d.id)) || [];
       const ok = statuses.find((s) => s.state === 'success');
-      if (ok) return ok.environment_url || ok.target_url || config.siteUrl || null;
+      if (ok) return siteAddress(ok.environment_url) || siteAddress(ok.target_url) || config.siteUrl || null;
       const bad = statuses.find((s) => ['failure', 'error'].includes(s.state));
       if (!bad) return undefined;
       const detail = plainField(bad.description).slice(0, 300); // the host's text, written by the project's own settings

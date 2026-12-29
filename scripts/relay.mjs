@@ -18,7 +18,7 @@ import { github } from './lib/github.mjs';
 import { formatUsage } from './lib/github-usage.mjs';
 import { isRateLimited, isGitHubDown } from './lib/ratelimit.mjs';
 import { withLock, isLostTurn, isLockTimeout } from './lib/lock.mjs';
-import { toJobOutput, fromJobOutput } from './lib/job-output.mjs';
+import { toJobOutput, fromJobOutput, siteAddress } from './lib/job-output.mjs';
 import { statePart } from './relay/state.mjs';
 import { launchesPart } from './relay/launches.mjs';
 import { deliveryPart } from './relay/delivery.mjs';
@@ -63,7 +63,7 @@ export function readResult(file) {
 
 // The unstable checks the checks job found (its « flaky » output, a JSON list in hex): an unreadable value is none.
 export function readFlaky(value) {
-  try { const list = JSON.parse(fromJobOutput(value) || '[]'); return Array.isArray(list) ? list.map((x) => plainField(x).slice(0, 200)) : []; } catch { return []; }
+  try { const list = JSON.parse(fromJobOutput(value) || '[]'); return Array.isArray(list) ? list.slice(0, 5).map((x) => plainField(x).slice(0, 200)) : []; } catch { return []; }
 }
 
 // The secrets search's finds (issue #902, its « leaks » output): written by a job that runs the project's code, so
@@ -172,7 +172,7 @@ async function main() {
   } else if (command === 'preview-report') {
     // After the preview check (smoke.mjs): the report goes on, with the preview's result.
     const check = readCheck();
-    const url = fromJobOutput(arg('url')) || check.url || null;
+    const url = siteAddress(fromJobOutput(arg('url'))) || check.url || null;
     const res = url ? readResult(arg('result-file')) : { result: 'skipped', detail: "la preview n'est pas apparue" };
     await withLock(gh.queueLock, () => relay.report({ result: 'success', pr: Number(check.pr), sha: check.sha, preview: { ...res, url, runId: process.env.GITHUB_RUN_ID } }));
     await relay.relaunchSoon(); // a fix whose launch failed for a passing reason: first relaunch, outside the lock
@@ -200,19 +200,19 @@ async function main() {
     if (arg('deploy-failed') === 'true') {
       let failure = {};
       try { failure = JSON.parse(fromJobOutput(process.env.DEPLOY_FAILURE) || '{}') || {}; } catch { /* no details */ }
-      await withLock(gh.queueLock, () => relay.deployFailed({ pr: Number(check.pr), sha: check.sha, detail: failure.detail && plainField(failure.detail).slice(0, 500), runId: failure.runId, retried: Boolean(check.deployRetried), release: check.release || null }));
+      await withLock(gh.queueLock, () => relay.deployFailed({ pr: Number(check.pr), sha: check.sha, detail: failure.detail && plainField(failure.detail).slice(0, 500), runId: Number(failure.runId) || null, retried: Boolean(check.deployRetried), release: check.release || null }));
       return;
     }
     // Issue #370: a release reached the production job without any deployment ever observed (no site opened, no
     // failure). End it as live-but-unchecked so the request closes and the button is freed, instead of staying open.
-    if (!fromJobOutput(arg('url')) && check.release?.issue) {
+    if (!siteAddress(fromJobOutput(arg('url'))) && check.release?.issue) {
       await withLock(gh.queueLock, () => relay.prodReport({ pr: Number(check.pr), sha: check.sha, result: 'skipped', detail: "l'hébergeur n'a pas signalé la nouvelle version", release: check.release }));
       return;
     }
     const res = readResult(arg('result-file'));
     const dir = arg('dir') || '.';
     const git = (args) => execFileSync('git', args, { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
-    await withLock(gh.queueLock, () => relay.prodReport({ pr: Number(check.pr), sha: check.sha, url: fromJobOutput(arg('url')), ...res, runId: process.env.GITHUB_RUN_ID, git, release: check.release || null }));
+    await withLock(gh.queueLock, () => relay.prodReport({ pr: Number(check.pr), sha: check.sha, url: siteAddress(fromJobOutput(arg('url'))), ...res, runId: process.env.GITHUB_RUN_ID, git, release: check.release || null }));
   } else if (command === 'suite-report') {
     // The end of the « Suite complète » job (issue #790): its verdict on the commit it ran on.
     await withLock(gh.queueLock, () => relay.suiteReport({ sha: arg('sha'), result: arg('result'), transient: arg('transient') === 'true', runId: process.env.GITHUB_RUN_ID, browsers: arg('browsers') || '' }));

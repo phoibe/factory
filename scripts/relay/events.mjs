@@ -7,7 +7,7 @@ import { levelOf, STAGE_LEVELS } from '../lib/agent-level.mjs';
 import { trustBodies, trustedAuthor } from '../lib/trust.mjs';
 import { FABRICATION_MARKER, changelogDone, parseJournal, smallChange, summarize, uiChanged } from '../lib/fabrication.mjs';
 import { readOutage, writeOutage, isRetry } from '../lib/outage.mjs';
-import { toJobOutput } from '../lib/job-output.mjs';
+import { siteAddress, toJobOutput } from '../lib/job-output.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { forwardedAnswer } from '../lib/answer.mjs';
 import { readChecked, writeChecked } from '../lib/checked.mjs';
@@ -284,7 +284,7 @@ export function eventsPart(ctx) {
       for (const d of deployments) {
         const statuses = (await gh.deploymentStatuses(d.id)) || [];
         const ok = statuses.find((s) => s.state === 'success');
-        if (ok) return ok.environment_url || ok.target_url;
+        if (ok) return siteAddress(ok.environment_url) || siteAddress(ok.target_url);
         // Newest first: a deployment whose last word is a failure will bring no preview (a project's own
         // previews say « aperçu indisponible » that way).
         if (PREVIEW_ENDED.has(statuses[0]?.state)) ended += 1;

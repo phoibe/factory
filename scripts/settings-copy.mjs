@@ -191,7 +191,7 @@ export async function rebuildAll({ targets, unreached, gh, owner, now = () => Da
       // One line: a key without the « Issues » permission is refused every label.
       if (labelsRefused.length) r.byHand.push(`étiquettes ${labelsRefused.slice(0, 5).join(', ')}${labelsRefused.length > 5 ? ` et ${labelsRefused.length - 5} autres` : ''} (la clé n'a pas la permission « Issues »)`);
       for (const [name, value] of Object.entries(copy.variables)) {
-        if (live.variables && name in live.variables) continue;
+        if (RECOMPUTED.includes(name) || (live.variables && name in live.variables)) continue;
         const done = await add(() => t.api.request('POST', `${base}/actions/variables`, { name, value: String(value) }));
         if (done) r.variables.push(name); else if (done === null) r.byHand.push(`variable ${plainField(name)} (valeur dans la copie)`);
       }
