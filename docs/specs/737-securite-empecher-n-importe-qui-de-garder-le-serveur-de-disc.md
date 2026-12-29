@@ -1,6 +1,8 @@
 # 737 · Sécurité : empêcher n'importe qui de garder le serveur de discussion allumé à vos frais
 
 > Demande [#737](https://github.com/phoibe/factory/issues/737) · 2026-12-10
+>
+> Modifiée par la demande n° [#986](https://github.com/phoibe/factory/issues/986)
 
 **En une phrase** : l'adresse du serveur de discussion devient secrète, connue seulement de vos appareils, pour que personne d'autre ne puisse le réveiller et le garder allumé à vos frais.
 
