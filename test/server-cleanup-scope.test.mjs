@@ -37,7 +37,9 @@ test('every reader of the free-space reading takes the new cleanup field and an 
   const { cleanup, ...rest } = withC.status.disk;
   const { cleanup: noCleanup, ...restWithout } = without.status.disk;
   assert.deepEqual(rest, restWithout);
-  assert.deepEqual(rest, diskStep(prev.disk, 4));
+  const { at: measured, ...decided } = rest;
+  assert.equal(measured, JSON.parse(NEW).at * 1000);
+  assert.deepEqual(decided, diskStep(prev.disk, 4));
   assert.equal(a.factory.messages.length, 1);
   assert.deepEqual(a.factory.messages, b.factory.messages);
   assert.deepEqual(cleanup, { at: (at - 3600) * 1000, freed: 5 * 1024 ** 3 });

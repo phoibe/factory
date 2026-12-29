@@ -48,7 +48,7 @@ function runScript(args, { runners = '', fake, answers = [], env = {} } = {}) {
   fake ??= mkdtempSync(join(tmpdir(), 'dev-server-'));
   if (!existsSync(join(fake, 'runners.txt'))) writeFileSync(join(fake, 'runners.txt'), runners);
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), DEV_SERVER_TMP: join(fake, 'tmp'), DEV_SERVER_NODE: join(STUBS, 'node'), DEV_SERVER_CLEANUP_TRACE: join(fake, 'trace'), DEV_SERVER_MACHINE_LOCK: join(fake, 'machine.lock'), ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_RUN: join(fake, 'run'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_PROC: join(fake, 'proc'), DEV_SERVER_TMP: join(fake, 'tmp'), DEV_SERVER_NODE: join(STUBS, 'node'), DEV_SERVER_CLEANUP_TRACE: join(fake, 'trace'), DEV_SERVER_MACHINE_LOCK: join(fake, 'machine.lock'), ...env };
   mkdirSync(join(fake, 'systemd'), { recursive: true });
   return new Promise((done) => {
     const child = execFile('bash', [SCRIPT, ...args], { env: fullEnv, encoding: 'utf8', timeout: 240_000 }, (err, out, stderr) => {
@@ -134,7 +134,7 @@ const lineOf = (runners, name) => runners.split('\n').find((l) => l.split(' ')[1
 function sourced(code, env = {}) {
   const fake = mkdtempSync(join(tmpdir(), 'dev-server-'));
   writeFileSync(join(fake, 'log'), '');
-  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_TEST: '1', ...env };
+  const fullEnv = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_RUN: join(fake, 'run'), DEV_SERVER_POLL_SECONDS: '0', DEV_SERVER_TEST: '1', ...env };
   return new Promise((done) => {
     execFile('bash', ['-c', `source "$0"; ${code}`, SCRIPT], { env: fullEnv, encoding: 'utf8', timeout: 240_000 }, (err, out, stderr) => {
       done({ code: err ? err.code : 0, out: `${out}${stderr}`, log: readFileSync(join(fake, 'log'), 'utf8'), fake });
@@ -1043,7 +1043,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const first = await run(['phoibe/prive']);
     const fake = first.fake;
     writeFileSync(join(fake, 'log'), '');
-    const env = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_POLL_SECONDS: '0' };
+    const env = { PATH: `${STUBS}:/usr/bin:/bin`, HOME: fake, FAKE: fake, DEV_SERVER_ROOT: join(fake, 'runners'), DEV_SERVER_KEY_ROOT: join(fake, 'key-runners'), DEV_SERVER_SCAN: join(fake, 'elsewhere'), DEV_SERVER_SYSTEMD: join(fake, 'systemd'), DEV_SERVER_CACHE: join(fake, 'cache'), DEV_SERVER_LIB: join(fake, 'lib'), DEV_SERVER_SHARED: join(fake, 'shared'), DEV_SERVER_STATE: join(fake, 'state'), DEV_SERVER_RUN: join(fake, 'run'), DEV_SERVER_POLL_SECONDS: '0' };
     // A pseudo-terminal 47 rows high: bash then rewrites LINES after every command.
     const out = await new Promise((done) => execFile('script', ['-qec', `stty rows 47 cols 120; bash ${SCRIPT} phoibe/prive </dev/null`, '/dev/null'], { env, encoding: 'utf8', timeout: 120_000 }, (err, o) => done(o)));
     assert.match(out, /devbox-prive-1 déjà là/, out);
@@ -1452,6 +1452,139 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.doesNotMatch(r.log, /variable set/);
   });
 
+  // Issue #1003: a clear change of the free space starts the runners check. The state line is
+  // « <last attempt, epoch s> <free at the last launch, or -> <almost full 0|1> <ok|failed> ».
+  const stateFile = (fake) => join(fake, 'run', 'factory-dev-disk', 'launch');
+  const stateOf = (fake) => { const [at, base, full, result] = readFileSync(stateFile(fake), 'utf8').trim().split(' '); return { at: Number(at), base, full, result }; };
+  const setState = (fake, ago, base, full = 0, result = 'ok') => writeFileSync(stateFile(fake), `${Math.floor(Date.now() / 1000) - ago} ${base} ${full} ${result}\n`);
+  const launches = (log) => (log.match(/^gh api -X POST repos\/phoibe\/factory\/actions\/workflows\/runners\.yml\/dispatches -f ref=main$/gm) || []).length;
+  const readingAt = (fake, free) => { disk(100 * GB, free * GB, fake); return runReporter(fake); };
+  const OLD = 2000; // seconds: the quarter hour is over
+
+  test('a clear change of the free space starts the runners check, a small one does not', async () => {
+    const { fake } = await run(['phoibe/prive']);
+    for (const [base, free, full, expected] of [
+      [20, 14, 0, 1], [16, 14, 0, 1], [14, 15, 0, 1], [6, 4, 0, 1], [30, 25, 0, 1], [30, 35, 0, 1], [8, 11, 1, 1], [4, 9, 1, 1],
+      [14, 11, 0, 0], [30, 26, 0, 0], [30, 34, 0, 0], [4, 3, 1, 0], [6, 8, 1, 0], [8, 10, 1, 0], [4, 6, 0, 0], [40, 40, 0, 0],
+    ]) {
+      setState(fake, OLD, base, full);
+      const r = await readingAt(fake, free);
+      const what = `${base} -> ${free}, full ${full}`;
+      assert.equal(r.code, 0, r.out);
+      assert.equal(reported(r.log).free, free, what);
+      assert.equal(launches(r.log), expected, what);
+      assert.equal(stateOf(fake).base, String(expected ? free : base), what);
+      if (expected) assert.ok(r.log.indexOf('gh variable set') < r.log.indexOf('gh api -X POST'), 'the check reads the new figure');
+    }
+  });
+
+  test('the check starts once per quarter hour at most, and the change is not lost', async () => {
+    const { fake } = await run(['phoibe/prive']);
+    setState(fake, 600, 30);
+    const before = stateOf(fake);
+    let r = await readingAt(fake, 20);
+    assert.equal(launches(r.log), 0);
+    assert.equal(reported(r.log).free, 20);
+    assert.deepEqual(stateOf(fake), before);
+    setState(fake, OLD, 30);
+    r = await readingAt(fake, 20);
+    assert.equal(launches(r.log), 1);
+    r = await readingAt(fake, 40);
+    assert.equal(launches(r.log), 0);
+    setState(fake, -OLD, 30); // the clock was set back
+    r = await readingAt(fake, 20);
+    assert.equal(launches(r.log), 1);
+  });
+
+  test('a dip under 5 % inside the quarter hour is remembered until the space is back above 10 %', async () => {
+    const { fake } = await run(['phoibe/prive']);
+    setState(fake, 10, 7);
+    let r = await readingAt(fake, 4);
+    assert.equal(launches(r.log), 0);
+    assert.deepEqual([stateOf(fake).base, stateOf(fake).full], ['7', '1']);
+    setState(fake, OLD, 7, 1);
+    r = await readingAt(fake, 9);
+    assert.equal(launches(r.log), 0);
+    r = await readingAt(fake, 11);
+    assert.equal(launches(r.log), 1);
+    assert.deepEqual([stateOf(fake).base, stateOf(fake).full], ['11', '0']);
+  });
+
+  test('a refused launch never stops the reading, and is tried again once per quarter hour', async () => {
+    const { fake } = await run(['phoibe/prive']);
+    writeFileSync(join(fake, 'dispatch-fails'), '');
+    setState(fake, OLD, 30);
+    let r = await readingAt(fake, 20);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(reported(r.log).free, 20);
+    assert.equal(launches(r.log), 1);
+    assert.deepEqual([stateOf(fake).base, stateOf(fake).result], ['30', 'failed']);
+    r = await readingAt(fake, 20);
+    assert.equal(launches(r.log), 0);
+    rmSync(join(fake, 'dispatch-fails'));
+    setState(fake, OLD, 30, 0, 'failed');
+    r = await readingAt(fake, 20);
+    assert.equal(launches(r.log), 1);
+    assert.deepEqual([stateOf(fake).base, stateOf(fake).result], ['20', 'ok']);
+  });
+
+  test('a missing or broken state starts the check once; without a place to note it, none starts', async () => {
+    const { fake } = await run(['phoibe/prive']);
+    const now = Math.floor(Date.now() / 1000);
+    for (const text of [null, '', 'abc\n', `${now} 101 0 ok\n`, `${now} 20 2 ok\n`, `${now} 20 0 ok more\n`, `${now} a[0] 0 ok\n`]) {
+      if (text === null) rmSync(stateFile(fake)); else writeFileSync(stateFile(fake), text);
+      const r = await readingAt(fake, 20);
+      assert.equal(r.code, 0, r.out);
+      assert.equal(launches(r.log), 1, JSON.stringify(text));
+      assert.deepEqual([stateOf(fake).base, stateOf(fake).result], ['20', 'ok']);
+    }
+    rmSync(join(fake, 'run'), { recursive: true });
+    const r = await readingAt(fake, 4);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(reported(r.log).free, 4);
+    assert.equal(launches(r.log), 0);
+  });
+
+  test('a full /tmp of its own starts the check too; a reading that is not sent starts nothing', async () => {
+    const { fake } = await run(['phoibe/prive']);
+    setState(fake, OLD, 12);
+    writeFileSync(join(fake, 'df-tmp'), `${100 * GB} ${4 * GB} /tmp\n`);
+    let r = await readingAt(fake, 12);
+    assert.equal(launches(r.log), 1);
+    assert.equal(stateOf(fake).base, '4');
+    setState(fake, OLD, 40);
+    writeFileSync(join(fake, 'fail-once'), '^gh variable set');
+    r = await readingAt(fake, 12);
+    assert.notEqual(r.code, 0);
+    assert.equal(launches(r.log), 0);
+  });
+
+  test('the install starts the check to prove the server may, and says so when it may not', async () => {
+    const first = await run(['phoibe/prive']);
+    assert.equal(launches(first.log), 1);
+    assert.doesNotMatch(first.out, /n'a pas pu lancer/);
+    const service = readFileSync(join(first.fake, 'systemd', 'factory-dev-disk.service'), 'utf8');
+    assert.match(service, /^RuntimeDirectory=factory-dev-disk$/m);
+    assert.match(service, /^RuntimeDirectoryPreserve=yes$/m);
+    // Again at once (the next project): the quarter hour holds.
+    const again = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(launches(again.log), 0);
+    assert.doesNotMatch(again.out, /n'a pas pu lancer/);
+    // An old success proves nothing any more.
+    setState(first.fake, OLD, stateOf(first.fake).base);
+    writeFileSync(join(first.fake, 'dispatch-fails'), '');
+    const refused = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(refused.code, 0, refused.out);
+    assert.equal(launches(refused.log), 1);
+    assert.match(refused.out, /toutes les 5 minutes/);
+    assert.match(refused.out, /n'a pas pu lancer[\s\S]*gh auth login/);
+    // The login renewed, the command run again: tried at once.
+    rmSync(join(first.fake, 'dispatch-fails'));
+    const renewed = await run(['phoibe/prive'], { fake: first.fake });
+    assert.equal(launches(renewed.log), 1);
+    assert.doesNotMatch(renewed.out, /n'a pas pu lancer/);
+  });
+
   test('running the command again rewrites the same reporter, with one timer only', async () => {
     const first = await run(['phoibe/prive']);
     const files = ['lib/disk-report.sh', 'lib/disk-report.conf', 'systemd/factory-dev-disk.service', 'systemd/factory-dev-disk.timer'];
@@ -1466,6 +1599,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const r = await run(['phoibe/prive'], { env: { FAKE_VARIABLE_FAILS: '1' } });
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /place libre inconnue/);
+    assert.doesNotMatch(r.out, /n'a pas pu lancer/);
     assert.equal(factoryDev(r.runners).length, 1);
   });
 

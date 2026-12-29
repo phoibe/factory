@@ -31,6 +31,9 @@ case "$*" in
     if [ -n "${FAKE_VARIABLE_FAILS:-}" ] || { [ -f "$FAKE/no-stored-login" ] && [ -z "${GH_TOKEN:-}" ]; }; then
       echo "HTTP 401: Bad credentials" >&2; exit 1
     fi ;;
+  # The check of the runners started by the free-space reading (issue #1003), refused while $FAKE/dispatch-fails exists.
+  "api -X POST repos/phoibe/factory/actions/workflows/runners.yml/dispatches -f ref=main")
+    if [ -f "$FAKE/dispatch-fails" ]; then echo "HTTP 403: Resource not accessible" >&2; exit 1; fi ;;
   "api user --jq .login") echo phoibe ;;
   "auth setup-git"*) exit 0 ;;
   "repo list"*) printf 'phoibe/prive\nphoibe/autre\n' ;;

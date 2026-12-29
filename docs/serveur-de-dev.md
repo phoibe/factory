@@ -226,7 +226,7 @@ une seule fois suffit pour tout le serveur). D'ici là, le panneau affiche « pl
 Ensuite :
 
 - **Sous 15 %** : vous recevez une notification, « Serveur de dev : il reste 12 % de place libre. », et un bandeau
-  s'affiche en haut du panneau avec le chiffre, tant que la place reste sous 15 %. Rien d'autre ne change : les
+  s'affiche en haut du panneau avec le chiffre et l'heure de la mesure (« 12 % de place libre à 12 h 32 »), tant que la place reste sous 15 %. Rien d'autre ne change : les
   tâches continuent de tourner sur le serveur.
 - **Sous 5 %** (serveur de dev presque plein) : vous recevez une notification, « Serveur de dev presque plein (4 %
   de place libre) : les tâches passent sur les machines GitHub. ». Les nouvelles tâches de vos projets privés partent
@@ -238,6 +238,13 @@ Ensuite :
   Entre 5 % et 10 %, rien ne bouge, pour éviter les allers-retours quand la place hésite autour de 5 %.
 - **Retour au-dessus de 15 %** : le bandeau disparaît et vous recevez « Serveur de dev : la place est revenue (22 %
   de place libre). »
+
+**Un changement net se voit vite.** Le bandeau, les notifications et le passage sur les machines GitHub suivent un
+contrôle de la factory, que GitHub ne lance parfois que toutes les quelques heures. Le serveur le lance donc lui-même
+quand la place passe sous 15 % ou sous 5 %, remonte à 15 % ou plus, repasse au-dessus de 10 % après avoir été presque
+pleine, ou a bougé d'au moins 5 points : une fois par quart d'heure au plus. Un serveur installé avant cette nouveauté
+ne le fait qu'une fois la commande d'installation relancée. Le bandeau s'efface quand le dernier contrôle a plus de
+2 heures ; la carte d'alerte, elle, reste ouverte.
 
 **`/tmp` aussi.** Sur beaucoup de serveurs, `/tmp` est gardé en mémoire vive, à part du disque des runners, et bien
 plus petit. Le relevé regarde donc les deux et envoie le plus bas ; la notification dit lequel manque de place
@@ -424,6 +431,12 @@ relevé en place et en envoie un tout de suite. Si elle dit que la place libre n
 connexion GitHub du serveur ne marche pas pour le relevé (expirée, ou valable seulement dans ce terminal) : tapez
 `gh auth login` sur le serveur, connectez-vous comme la première fois, puis relancez la commande.
 
+**La commande dit que le serveur n'a pas pu lancer le contrôle de la factory.** La place libre est bien envoyée, mais
+le bandeau peut avoir plusieurs heures de retard. Relancez la commande : GitHub était peut-être en panne. Si le message
+revient, la connexion GitHub du serveur n'a pas le droit de lancer ce contrôle : tapez `gh auth login`, connectez-vous
+par le navigateur avec le compte propriétaire de la factory, puis relancez la commande. (Si vous vous connectez avec
+un jeton limité à certains projets, il lui faut sur la factory « Actions » et « Variables » en lecture et écriture.)
+
 **La commande refuse d'ajouter un runner par manque de place, et c'est mon premier projet sur ce serveur.** Aucun
 runner n'a été écrit ni inscrit, mais le relevé de la place est déjà en place : le panneau montre la place libre du
 serveur dans les minutes qui suivent. Faites de la place, puis relancez la commande.
@@ -545,6 +558,14 @@ même commande.
   `factory-dev-disk.service` (oneshot, `TimeoutStartSec=2min`) est lancé toutes les 5 minutes par
   `factory-dev-disk.timer`, et une première fois par la commande elle-même. Le script n'envoie que ces nombres et
   le mot `where`, et n'efface rien. Le chemin de `/tmp` est sa ligne `TMP=` (issue #931).
+- Lancement du contrôle (issue #1003) : après l'envoi, `disk-report.sh` lance `runners.yml` (`POST
+  …/actions/workflows/runners.yml/dispatches`, `ref=main`, même connexion `gh`) selon son état, une ligne
+  « dernier essai (epoch s), place au dernier lancement réussi ou `-`, presque plein `0|1`, `ok|failed` » dans
+  `/run/factory-dev-disk/launch` (ligne `STATE=` du réglage ; dossier créé par `RuntimeDirectory=` et gardé par
+  `RuntimeDirectoryPreserve=yes`, en mémoire : écrit même sur un disque plein, perdu au redémarrage, ce qui coûte un
+  lancement). L'essai est noté avant l'appel : 900 s au moins entre deux, réussis ou non. Un échec ne touche jamais
+  l'envoi. La commande d'installation efface l'état, sauf un lancement réussi de moins de 15 minutes : elle vérifie
+  ainsi le droit de lancer.
 - Ménage automatique (issue #749) : le programme `server-cleanup.mjs` (dans `/usr/local/lib/factory-dev-server`,
   propriété de root, son empreinte sha256 épinglée dans `dev-server.sh` par `CLEANUP_SHA256`) est lancé toutes les
   15 minutes par `factory-dev-cleanup-code.timer` et `factory-dev-cleanup-keys.timer`, sous le compte du code et
@@ -576,8 +597,8 @@ même commande.
   trace est passé au relevé par la ligne `TRACE=` de `disk-report.conf`.
 - `--sans-menage` remet l'accord à `0` (fichier `cleanup-approved` et réglages), arrête les deux timers et un
   passage en cours (`systemctl stop factory-dev-cleanup-<code|keys>.service`).
-- La vérification du quart d'heure en tire `disk` dans `status.json` (`{ free, low, full }`, `free: null` si
-  inconnue). Un relevé illisible, de plus de 30 minutes ou daté du futur compte comme inconnu : `low` et `full`
+- La vérification du quart d'heure en tire `disk` dans `status.json` (`{ free, at, low, full }`, `free: null` si
+  inconnue ; `at`, l'heure de la mesure en ms, seulement avec un chiffre connu). Un relevé illisible, de plus de 30 minutes ou daté du futur compte comme inconnu : `low` et `full`
   gardent leur valeur précédente. Un projet privé qui devrait être sur le serveur passe sur GitHub avec
   `reason: "full"` tant que `full` est vrai (`"offline"` l'emporte). Un seul serveur de dev : un second qui ferait
   le relevé écraserait la même variable.

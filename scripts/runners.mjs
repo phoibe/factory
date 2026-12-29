@@ -17,7 +17,7 @@ import { problemCards } from './lib/notify.mjs';
 import { errorStatus as status } from './lib/ratelimit.mjs';
 import { isTickRun } from './lib/tick.mjs';
 import { hasDeploy } from '../panel/machine.mjs';
-import { readSettings, onlineRunners, registeredRunners, serverRunners, decideMachine, decideKeys, decideDeploy, runsOnValue, stuckJobs, labelStuckJobs, serverProblems, projectProblems, readDisk, readDiskWhere, readCleanup, diskStep, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, DEPLOY_LABEL, DEPLOY_VAR, STATUS_BRANCH } from './lib/runners.mjs';
+import { readSettings, onlineRunners, registeredRunners, serverRunners, decideMachine, decideKeys, decideDeploy, runsOnValue, stuckJobs, labelStuckJobs, serverProblems, projectProblems, readDisk, readDiskWhere, readDiskAt, readCleanup, diskStep, repoKey, RUNS_ON_VAR, KEY_LABEL, KEYS_VAR, DEPLOY_LABEL, DEPLOY_VAR, STATUS_BRANCH } from './lib/runners.mjs';
 
 const REWRITE_MS = 60 * 60_000; // an unchanged status is still rewritten hourly, so the panel shows a recent check
 const RERUN_GIVE_UP_MS = 2 * 60 * 60_000;
@@ -82,7 +82,8 @@ async function rerunStopped(api, repo, pending, { sleep, now, log, budget, tag }
 const carriedCleanup = (c) => (c && Number.isInteger(c.at) && Number.isInteger(c.freed) && c.freed >= 0 ? { at: c.at, freed: c.freed } : null);
 // An entry carried over from the last check, without its deploy runner's state: unknown now (issue #958).
 const carried = ({ deploy, ...entry }) => entry;
-const comparable = (s) => JSON.stringify({ ...s, checkedAt: undefined });
+// The time of the measure counts only while a banner shows it (issue #1003): else every check would write the file.
+const comparable = (s) => JSON.stringify({ ...s, checkedAt: undefined, ...(s.disk && !s.disk.low && !s.disk.full ? { disk: { ...s.disk, at: undefined } } : {}) });
 const parseLabels = (value) => { try { const l = JSON.parse(value); return Array.isArray(l) && l.length ? l : null; } catch { return null; } };
 
 // `keyApi`: null without the key, else { repos() -> { ok, status, repos, expires }, request(method, path, body) }.
@@ -101,6 +102,7 @@ export async function checkRunners({ keyApi, store, cards, owner, disk, stableSc
   const budget = { polls: 3 * STOP_POLLS };
   // Decided before the projects, and also without the key: the owner hears about a full server either way.
   next.disk = diskStep(prev?.disk, readDisk(disk, now()), readDiskWhere(disk));
+  if (next.disk.free !== null) next.disk.at = readDiskAt(disk, now());
   // The last cleanup (#749): an unreadable or absent one keeps the previous one.
   next.disk.cleanup = readCleanup(disk, now()) ?? carriedCleanup(prev?.disk?.cleanup);
   if (keyApi) {

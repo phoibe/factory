@@ -73,6 +73,13 @@ test('sous 15 %, le bandeau s\'affiche avec le chiffre', async () => {
   });
 });
 
+test('le bandeau donne l\'heure de la mesure, à Paris', async () => {
+  await withPanel({ factoryFiles: { 'status.json': status({ ...LOW(8), at: Date.parse('2026-12-29T11:32:00Z') }) } }, async ({ page, url }) => {
+    await page.goto(url);
+    await banner(page).getByText('Serveur de dev : 8 % de place libre à 12 h 32.', { exact: true }).waitFor();
+  });
+});
+
 test('sous 5 %, le bandeau dit presque plein et la carte en contrôles l\'indique', async () => {
   await withPanel({ issues: ISSUES, factoryFiles: { 'status.json': status(FULL(4), 'full') } }, async ({ page, url }) => {
     await page.goto(url);
@@ -115,8 +122,8 @@ test('au-dessus de 15 %, le bandeau disparaît', async () => {
 });
 
 test('le bandeau tient sur téléphone de 320 à 390 px', async () => {
-  // The longest banner: « presque plein » without a figure, with the last cleanup.
-  await withPanel({ issues: ISSUES, factoryFiles: { 'status.json': status({ ...FULL(null), cleanup: CLEANUP }, 'full') } }, async ({ page, url }) => {
+  // The longest banner: « presque plein » with the time of the measure and the last cleanup.
+  await withPanel({ issues: ISSUES, factoryFiles: { 'status.json': status({ ...FULL(4), at: Date.parse('2026-12-29T11:32:00Z'), cleanup: CLEANUP }, 'full') } }, async ({ page, url }) => {
     await page.setViewportSize({ width: WIDTHS[0], height: 800 });
     await page.goto(url);
     await banner(page).getByText(LAST_CLEANUP).waitFor();
