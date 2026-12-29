@@ -181,3 +181,16 @@ test('avec une longue conversation lue jusqu\'en bas, la page ne défile toujour
     assert.ok(sh <= ih + 1, `la page fait ${sh} px pour ${ih}`);
   });
 });
+
+// Issue #985: on a low window the empty conversation opened scrolled to its end, its title cut under the header line.
+test('sur une fenêtre basse, une conversation vide s\'ouvre sur son titre', async () => {
+  await withPanel({ viewport: { width: 1280, height: 480 }, chatServer: { answer: 'Voici.' } }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    await page.locator('#chat-new').click();
+    await page.locator('#chat-messages .intro-title').waitFor();
+    const [scrolls, top] = await page.locator('#chat-messages').evaluate((n) => [n.scrollHeight > n.clientHeight, n.scrollTop]);
+    assert.equal(scrolls, true, 'la conversation dépasse, sinon le test ne prouve rien');
+    assert.equal(top, 0);
+  });
+});

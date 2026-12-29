@@ -179,7 +179,7 @@ export async function refreshRunnerAlert() {
 // A « projet à sécuriser » (issue #734): the same orange box, inside the section, with the command to copy.
 const commandBox = (text, name, attrs, ...help) => el('div', { class: 'runner-alert', ...attrs },
   el('p', { class: 'runner-alert-text' }, text), ...help,
-  el('pre', { class: 'runner-alert-command' }, installCommand(name)),
+  el('pre', { class: 'runner-alert-command', 'data-may-cut': '' }, installCommand(name)),
   copyButton('Copier la commande', 'copy-command', () => installCommand(name)));
 
 // This project's machine. A warning is shown above « Avancé » instead (issue #342), never twice; the « à sécuriser » one
