@@ -1,0 +1,2 @@
+{"t":"2026-12-29T12:47:05.116Z","kind":"run","stage":"update-branch","issue":991,"pr":1001,"repo":"phoibe/factory"}
+{"t":"2026-12-29T12:51:38.697Z","kind":"test","cmd":"cd /home/user/factory; git checkout --ours … && node .factory/scripts/specs.mjs index; git diff origin/main -- docs/specs/README.md; grep -c … docs/specs/README.md\ngit add docs .factory/journal && git","ok":true,"id":"toolu_01JefhvJC6BUxpFmsaUX2YXw"}
