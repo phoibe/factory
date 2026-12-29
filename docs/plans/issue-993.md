@@ -1,7 +1,7 @@
 # Folded warnings on a phone Implementation Plan
 
 > Written after the code: the request started as a small one (no plan) and passed three source files when the engine's
-> ceiling was first raised (no longer needed once `main` was merged). It records the decisions, so a later change knows them.
+> ceiling was first raised (raised again after merging `main` with #992). It records the decisions, so a later change knows them.
 
 **Goal:** on a phone, only the first orange warning shows above the project; the others fold behind « 2 autres avertissements ».
 

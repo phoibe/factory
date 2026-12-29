@@ -1,1 +1,3 @@
 {"t":"2026-12-29T12:47:15.814Z","kind":"run","stage":"update-branch","issue":993,"pr":1000,"repo":"phoibe/factory"}
+{"t":"2026-12-29T12:52:37.692Z","kind":"test","cmd":"cd /home/user/factory; S=… export CHROMIUM_PATH=… for c in typecheck lint build; do npm run $c >$S/$c.log 2>&1; echo $c $?; done; timeout 590 npm test >$S/unit.log 2>&1; echo unit $?; grep -E … $S/uni","ok":false,"id":"toolu_01QVYoZ62xup5ApJPodW787w"}
+{"t":"2026-12-29T13:06:40.159Z","kind":"test","cmd":"cd /home/user/factory; S=… export CHROMIUM_PATH=…\ntimeout 580 npm run test:e2e -- --test-concurrency=… $(cut -d' ' -f1 … >$S/e2e3.log 2>&1; echo exit $?; grep -E … $S/e2e3.log; git fetch -q … main; gi","ok":true,"id":"toolu_01M766Tbi8Wpobf42PqM1urS"}
