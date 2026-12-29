@@ -183,6 +183,11 @@ test('the old wake-up is removed from Modal, silently, and never deployed again'
   }
 });
 
+// Issue #986: the minutes the chat server stays up for nothing were most of its cost on Modal's small free credit.
+test('the chat server sleeps 2 minutes after its last answer', () => {
+  assert.deepEqual(read('server/chat/app.py').match(/scaledown_window=\d+/g), ['scaledown_window=120']);
+});
+
 // Issue #950: the deploy succeeded while the server no longer answered (the Modal account runs nothing any more), and
 // the check at the end only looked at the shape of the address. It is now really called, as the panel calls it.
 test('the deployed chat server is really called, at the address the panel builds', () => {

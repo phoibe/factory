@@ -2,7 +2,8 @@
 
 Secrets (Modal secret `factory-chat`, written by the workflow from the factory repository's secrets):
 CLAUDE_CODE_OAUTH_TOKEN (the owner's Claude subscription, from `claude setup-token`) and OWNER (GitHub login).
-The server runs only while the panel's « Agent » tab is in use: it sleeps after 10 minutes without a message.
+The server starts when a message is sent (opening the panel's « Agent » tab does not wake it, #986) and sleeps
+2 minutes after its last answer: idle minutes were most of its cost on Modal's small free credit.
 
 Secret address (#737): the web endpoint exists only under the secret label `chat-<key>`, the key coming from
 FACTORY_CHAT_KEY (secret of the `github-pages` environment, given by the deploy step). Without a valid key the
@@ -43,7 +44,7 @@ if LABEL or not modal.is_local():
         secrets=[modal.Secret.from_name("factory-chat")],
         volumes={"/repos": repos},
         timeout=600,
-        scaledown_window=600,
+        scaledown_window=120,
         max_containers=1,
     )
     @modal.concurrent(max_inputs=8)
