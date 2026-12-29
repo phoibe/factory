@@ -11,11 +11,11 @@ const HOW = {
 };
 const RETOUCHE = ' ; si la demande est une petite retouche (« Petite retouche ou critique design » dans ce fichier), déclare-la à la place : `node .factory/scripts/design-scope.mjs retouche`';
 
-// The branch's starting point: of origin/preprod (approval mode), origin/HEAD (the default branch) and origin/main,
+// The branch's starting point: of origin/HEAD (the default branch) and origin/main,
 // the merge base of those that exist with the fewest commits up to HEAD, and the ref it comes from.
 function closestBase(git) {
   let best = null;
-  for (const ref of ['origin/preprod', 'origin/HEAD', 'origin/main']) {
+  for (const ref of ['origin/HEAD', 'origin/main']) {
     try {
       const base = git(['merge-base', 'HEAD', ref]).trim();
       if (!base) continue;
@@ -24,12 +24,12 @@ function closestBase(git) {
       if (!best || count < best.count) best = { ref, base, count };
     } catch { /* this remote branch does not exist */ }
   }
-  if (!best) throw new Error('no base branch found (origin/preprod, origin/HEAD, origin/main)');
+  if (!best) throw new Error('no base branch found (origin/HEAD, origin/main)');
   return best;
 }
 const mergeBase = (git) => closestBase(git).base;
 
-// The base branch's ref (`origin/preprod`, `origin/HEAD` or `origin/main`): the merge guard's base (issue #731).
+// The base branch's ref (`origin/HEAD` or `origin/main`): the merge guard's base (issue #731).
 export const baseRef = (git) => closestBase(git).ref;
 
 // Files of this branch compared to its base branch, committed or not.

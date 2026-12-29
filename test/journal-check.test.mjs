@@ -26,7 +26,7 @@ test('branchFiles joins the diff with main and the new untracked files', () => {
   assert.deepEqual(branchFiles(git), ['app/a.tsx', '.factory/journal/old.jsonl', '.factory/journal/new.jsonl']);
 });
 
-test('branchFiles diffs against the closest of origin/preprod, origin/HEAD and origin/main', async () => {
+test('branchFiles diffs against the closest of origin/HEAD and origin/main', async () => {
   const { execFileSync } = await import('node:child_process');
   const { mkdtempSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -37,8 +37,8 @@ test('branchFiles diffs against the closest of origin/preprod, origin/HEAD and o
   g('init', '-q', '-b', 'main');
   commit('a.txt');
   g('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  commit('preprod-only.txt');
-  g('update-ref', 'refs/remotes/origin/preprod', 'HEAD');
+  commit('default-only.txt');
+  g('update-ref', 'refs/remotes/origin/HEAD', 'HEAD');
   g('checkout', '-q', '-b', 'work');
   commit('mine.txt');
   const files = branchFiles((args) => g(...args));
@@ -64,7 +64,8 @@ test('baseRef names the closest base branch, and throws when none exists (issue 
     if (args[0] === 'rev-list') return `${refs[args[2].replace(/-base\.\.HEAD$/, '')]}\n`;
     throw new Error(`unexpected ${args.join(' ')}`);
   };
-  assert.equal(baseRef(fake({ 'origin/preprod': 2, 'origin/HEAD': 5, 'origin/main': 5 })), 'origin/preprod');
+  assert.equal(baseRef(fake({ 'origin/HEAD': 5, 'origin/main': 2 })), 'origin/main');
+  assert.equal(baseRef(fake({ 'origin/preprod': 2, 'origin/HEAD': 5, 'origin/main': 5 })), 'origin/HEAD', 'the former trial branch no longer counts (issue #991)');
   assert.equal(baseRef(fake({ 'origin/HEAD': 5, 'origin/main': 5 })), 'origin/HEAD');
   assert.equal(baseRef(fake({ 'origin/main': 5 })), 'origin/main');
   assert.throws(() => baseRef(fake({})));

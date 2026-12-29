@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay } from '../scripts/relay.mjs';
 import { L } from '../scripts/lib/labels.mjs';
+import { github } from '../scripts/lib/github.mjs';
 
 const MIN = 60_000;
 const config = { runner: 'claude-cloud', maxParallel: 2, stages: { grilling: true, acceptance: true }, review: { maxLoops: 3 }, checks: { preview: true, liveCheck: true } };
@@ -421,4 +422,18 @@ test('review of #674: a checks label in the same second as the new lock, but bef
   const { relay } = make(gh, [], { at: AT('10:40') });
   await relay.handle(owner(600, 'une idée', []), { ownerLogin: 'phoibe' });
   assert.ok(!removed(gh, 570), JSON.stringify(gh.calls));
+});
+
+// Issue #991: the former trial branch is finished on every project: a wake-up no longer asks GitHub for it.
+test('a tick never asks GitHub for the former preprod branch, and the client can no longer merge, move or delete one', async () => {
+  const gh = fakeGh({ issues: [], prs: [] });
+  const asked = [];
+  gh.getBranch = async (name) => { asked.push(name); return null; };
+  // What the former step needed before it looked.
+  gh.mergeBranches = async () => null;
+  gh.deleteBranch = async () => {};
+  await make(gh).relay.handle(tick);
+  assert.ok(!asked.includes('preprod'), asked.join(', '));
+  const client = github({ token: 't', repo: 'phoibe/app' });
+  for (const name of ['deleteBranch', 'mergeBranches', 'setPrBase']) assert.equal(client[name], undefined, name);
 });

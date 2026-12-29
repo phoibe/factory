@@ -5,6 +5,8 @@
 > Modifiée par la demande n° [#959](https://github.com/phoibe/factory/issues/959)
 >
 > Modifiée par la demande n° [#964](https://github.com/phoibe/factory/issues/964)
+>
+> Modifiée par la demande n° [#991](https://github.com/phoibe/factory/issues/991)
 
 **En une phrase** : la factory se réveille d'une seule façon, ne garde que trois réparations automatiques, signale en rouge (avec une seule notification) toute carte coincée, fait passer les contrôles sur la machine dans l'ordre d'arrivée sans horaires, et garde deux runners par projet privé.
 

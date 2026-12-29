@@ -332,12 +332,7 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
     // Fast-forward only: the production branch never loses a commit (issue #294).
     updateRef: (name, sha) => request('PATCH', `/repos/{repo}/git/refs/heads/${enc(name)}`, { sha, force: false }),
     // Puts a branch back on what was live before a broken release (main, or the production branch of the first version).
-    // A branch deleted; already gone (404, 422) is as good.
-    deleteBranch: async (name) => { try { await request('DELETE', `/repos/{repo}/git/refs/heads/${enc(name)}`); } catch (e) { if (!/404|422/.test(String(e))) throw e; } },
     resetRef: (name, sha) => request('PATCH', `/repos/{repo}/git/refs/heads/${enc(name)}`, { sha, force: true }),
-    // Merges one branch into another on GitHub (« Mise en production » sends preprod into main). 201: merged, with the
-    // new commit; 204 (null here): nothing to merge; 409: conflict (thrown).
-    mergeBranches: (base, head, message) => request('POST', '/repos/{repo}/merges', { base, head, commit_message: message }),
     // What `head` changed since it left `base` (files with their blob sha; at most 300 listed).
     compare: (base, head) => request('GET', `/repos/{repo}/compare/${enc(base)}...${enc(head)}`),
     // The whole comparison (issue #779): commits on every page until an empty one (20 pages at most: what is left
@@ -355,10 +350,8 @@ export function github({ token, repo, api = 'https://api.github.com', fetchImpl 
       }
       return { status: first.status, total_commits: first.total_commits, commits, files: first.files }; // no files list: unreadable
     },
-    getTree: (sha) => request('GET', `/repos/{repo}/git/trees/${sha}?recursive=1`),
     createTree: (baseTree, tree) => request('POST', '/repos/{repo}/git/trees', { base_tree: baseTree, tree }),
     createGitCommit: (message, tree, parents) => request('POST', '/repos/{repo}/git/commits', { message, tree, parents }),
-    setPrBase: (n, base) => request('PATCH', `/repos/{repo}/pulls/${n}`, { base }),
     getCommit: (sha) => request('GET', `/repos/{repo}/git/commits/${sha}`),
     // A release's tag (alignment of the followed projects: « Mise en production » with a version number): read, then an annotated tag
     // on the commit that went live, and its GitHub release with the CHANGELOG section as notes.

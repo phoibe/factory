@@ -163,5 +163,5 @@ test('the guard notes its stuck cards and its alerts under names no other factor
   assert.equal(users.guard, undefined, 'no guard note: the heartbeat (wake.yml) is the only wake-up (issue #792)');
   assert.deepEqual([...users[STUCK_STATE]], ['scripts/relay/stuck.mjs']);
   assert.deepEqual([...users[NOTIFIED_STATE]], ['scripts/relay/watch.mjs']);
-  assert.deepEqual(Object.keys(users).sort(), [STUCK_STATE, NOTIFIED_STATE, 'hunt', 'preprod-retired', 'suite', 'sync', 'version-tag'].sort());
+  assert.deepEqual(Object.keys(users).sort(), [STUCK_STATE, NOTIFIED_STATE, 'hunt', 'suite', 'sync', 'version-tag'].sort());
 });

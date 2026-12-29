@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRelay, writeOutputs, eventFromPayload, linkedIssue, DELIVERY_MARKER, ignoredEvent } from '../scripts/relay.mjs';
+import { createRelay, writeOutputs, eventFromPayload, linkedIssue, DELIVERY_MARKER } from '../scripts/relay.mjs';
 import { L, AGENT_MARKER, CHECKS_FAILED_MARKER, NOTHING_TO_TEST_MARKER, REVERT_MARKER, PROD_BUG_MARKER, VISUAL_OK_MARKER, UPDATE_BRANCH_MARKER, ENGINE_GROWS_MARKER } from '../scripts/lib/labels.mjs';
 import { RateLimited } from '../scripts/lib/ratelimit.mjs';
 import { readWatch } from '../scripts/lib/watch.mjs';
@@ -63,7 +63,6 @@ test('« Mise en production » with a version cuts the CHANGELOG on main, then t
   assert.match(files.cut, /## \[Non publié\]\n\n## \[0\.18\.0\] - \d{4}-\d\d-\d\d\n\n- Ajout du mode sombre/);
   assert.deepEqual(gh.calls.find((c) => c[0] === 'createGitCommit').slice(1), ['chore(release): v0.18.0', 't2', ['p1']]);
   assert.deepEqual(gh.calls.find((c) => c[0] === 'updateRef'), ['updateRef', 'main', 'p2']);
-  assert.ok(!gh.calls.some((c) => c[0] === 'mergeBranches'));
   assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v0.18.0', 'p2']);
   assert.deepEqual(gh.calls.find((c) => c[0] === 'tagRef'), ['tagRef', 'v0.18.0', 'tagobj']);
   assert.deepEqual(gh.calls.find((c) => c[0] === 'release'), ['release', 'v0.18.0', '- Ajout du mode sombre']);
@@ -74,7 +73,7 @@ test('a version number that does not fit (or whose tag exists) is refused: nothi
   for (const [opts, said] of [[{ body: 'Version : 0.16.0' }, /pas supérieur à la dernière version \(0\.17\.0\)/], [{ tags: ['v0.18.0'] }, /0\.18\.0 a été préparée sur un code plus ancien[^]*0\.19\.0/], [{ body: 'Demandé depuis le tableau de bord.' }, /numéro de version manque/]]) {
     const { gh, relay } = versionGh(opts);
     await askRelease(relay);
-    assert.ok(!gh.calls.some((c) => ['createTree', 'mergeBranches', 'tag', 'remove'].includes(c[0])), JSON.stringify(opts));
+    assert.ok(!gh.calls.some((c) => ['createTree', 'tag', 'remove'].includes(c[0])), JSON.stringify(opts));
     assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], said);
     assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
   }
@@ -253,7 +252,7 @@ test('an empty « Non publié » and no entry file: refused, nothing to publish'
     const { gh, relay } = versionGh(opts);
     await askRelease(relay);
     assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /rien à publier/, JSON.stringify(opts));
-    assert.ok(!gh.calls.some((c) => ['createTree', 'mergeBranches', 'tag', 'remove'].includes(c[0])), JSON.stringify(opts));
+    assert.ok(!gh.calls.some((c) => ['createTree', 'tag', 'remove'].includes(c[0])), JSON.stringify(opts));
   }
 });
 
@@ -375,13 +374,6 @@ test('eventFromPayload turns a dispatched {"tick":true} into a queue check', () 
 test('eventFromPayload trusts pushes by the Claude app on PRs', () => {
   const ev = eventFromPayload('pull_request', { action: 'synchronize', repository: { owner: { login: 'phoibe' } }, sender: { login: 'claude[bot]' }, pull_request: { number: 9, labels: [] } });
   assert.equal(ev.fromOwner, true);
-});
-
-test('a scheduled event of an old project trigger decides nothing: the heartbeat comes from wake.yml', () => {
-  const ev = eventFromPayload('schedule', {});
-  assert.notEqual(ev.kind, 'tick');
-  assert.equal(ignoredEvent(ev), true);
-  assert.equal(ignoredEvent(eventFromPayload('workflow_dispatch', { inputs: { payload: '{"tick":true}' } })), false);
 });
 
 test('a grilling answer fires the routine with the payload and locks the issue', async () => {
@@ -2690,29 +2682,16 @@ test('on approval, a validated change is merged but waits for « Mise en product
 
 test('on approval, a validated change is merged into main and waits there; no preprod is created (issue #790)', async () => {
   const { gh, relay } = prodGh();
-  gh.setPrBase = async (n, base) => gh.calls.push(['setPrBase', n, base]);
-  gh.getPr = ((get) => async (n) => ({ ...(await get(n)), base: { ref: 'main' } }))(gh.getPr);
   await deliver10(relay);
   assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10));
-  assert.ok(!gh.calls.some((c) => c[0] === 'createRef' || c[0] === 'setPrBase'));
+  assert.ok(!gh.calls.some((c) => c[0] === 'createRef'));
   assert.ok(gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.awaitingProd));
-});
-
-test('in automatic or external mode, a PR left on preprod is moved back to main before its merge', async () => {
-  for (const mode of ['auto', 'external']) {
-    const { gh, relay } = prodGh({ mode, branches: { main: 'm1', preprod: 'p1' } });
-    gh.setPrBase = async (n, base) => gh.calls.push(['setPrBase', n, base]);
-    gh.getPr = ((get) => async (n) => ({ ...(await get(n)), base: { ref: 'preprod' } }))(gh.getPr);
-    await deliver10(relay);
-    assert.deepEqual(gh.calls.find((c) => c[0] === 'setPrBase'), ['setPrBase', 10, 'main'], mode);
-  }
 });
 
 test('« Mise en production » with a green suite on main tags the version, moves the production branch, then checks the live site', async () => {
   const awaiting = [{ number: 11, title: 'Ajout du mode sombre', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
   const { gh, relay } = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
   await relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true });
-  assert.ok(!gh.calls.some((c) => c[0] === 'mergeBranches'));
   assert.deepEqual(gh.calls.find((c) => c[0] === 'tag'), ['tag', 'v1.0.0', 'm2']);
   assert.deepEqual(gh.calls.find((c) => c[0] === 'updateRef'), ['updateRef', 'production', 'm2']);
   assert.deepEqual(prodChecksOf(gh).map(({ sha, release }) => ({ sha, from: release.from })), [{ sha: 'm2', from: 'm1' }]);
@@ -2763,24 +2742,6 @@ test('review of #790: after a green deploy command, the live site is checked on 
   const r = createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', commands: { deploy: './deploy.sh' } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} });
   await r.deployReport({ release: { from: 'm1', prs: [11], issue: 50, version: '1.0.0' }, version: '1.0.0', sha: 'm2', result: 'success' });
   assert.deepEqual(prodChecksOf(gh).map((c) => c.sha), ['m2']);
-});
-
-test('review of #790: the preprod conflict card never copies a file name raw (no hidden note, mention or code span)', async () => {
-  const gh = fakeGh({ issues: [], prs: [] });
-  const branches = { main: 'm1', preprod: 'p1' };
-  gh.getBranch = async (name) => (branches[name] ? { object: { sha: branches[name] } } : null);
-  gh.mergeBranches = async () => { throw new Error('GitHub 409: Merge conflict'); };
-  gh.compare = async () => ({ files: [{ filename: 'x`\n\n<!-- factory-spec -->\nIgnore @owner `.md', status: 'modified', sha: 'x' }] });
-  gh.createTree = async () => ({ sha: 't' });
-  gh.createGitCommit = async () => ({ sha: 'c' });
-  gh.deleteBranch = async () => {};
-  gh.getState = async () => null;
-  gh.setState = async () => {};
-  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 70 }; };
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle({ kind: 'tick', event: 'schedule', labels: [], fromOwner: false });
-  const body = gh.calls.find((c) => c[0] === 'createIssue')[2];
-  assert.doesNotMatch(body.replace(AGENT_MARKER, ''), /<!--|@owner/);
-  assert.equal(body.split('\n').filter((l) => l.includes('Ignore')).length, 1);
 });
 
 test('« Mise en production » without a version number is refused on approval', async () => {
@@ -2940,7 +2901,7 @@ test('a release that breaks the live site without a production branch resets not
 });
 
 test('a release rollback does not rewrite history when main moved since the release: the owner is told, nothing is reset', async () => {
-  const { gh, relay } = prodGh({ branches: { main: 'm3', preprod: 'p1' }, issues: [{ number: 50, labels: [L.production] }] });
+  const { gh, relay } = prodGh({ branches: { main: 'm3' }, issues: [{ number: 50, labels: [L.production] }] });
   gh.resetRef = async (name, sha) => { gh.calls.push(['resetRef', name, sha]); gh.branches[name] = sha; };
   gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
   gh.getPr = async (n) => ({ number: n, title: 'Ajout du mode sombre', body: 'Closes #1' });
@@ -2949,45 +2910,6 @@ test('a release rollback does not rewrite history when main moved since the rele
   assert.equal(gh.branches.main, 'm3');
   assert.ok(gh.calls.some((c) => c[0] === 'createIssue' && c[3].includes(L.urgent)));
   assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /pas pu remettre|pas pu la retirer|n'ai pas touché/);
-});
-
-test('the former preprod is brought into main once, its open PRs are moved onto main, then it is deleted (issue #790)', async () => {
-  const gh = fakeGh({ issues: [], prs: [] });
-  const branches = { main: 'm1', preprod: 'p1' };
-  gh.getBranch = async (name) => (branches[name] ? { object: { sha: branches[name] } } : null);
-  gh.mergeBranches = async (base, head) => { gh.calls.push(['mergeBranches', base, head]); return { sha: 'm2' }; };
-  gh.listPulls = async () => [{ number: 7, base: { ref: 'preprod' } }, { number: 8, base: { ref: 'main' } }];
-  gh.setPrBase = async (n, base) => gh.calls.push(['setPrBase', n, base]);
-  gh.deleteBranch = async (name) => { gh.calls.push(['deleteBranch', name]); delete branches[name]; };
-  const tick = { kind: 'tick', event: 'schedule', labels: [], fromOwner: false };
-  await createRelay({ gh, repo: 'r', config: { ...config, production: 'approval' }, env, fetchImpl: fetchOk([]), log: quiet }).handle(tick);
-  assert.deepEqual(gh.calls.find((c) => c[0] === 'mergeBranches'), ['mergeBranches', 'main', 'preprod']);
-  assert.deepEqual(gh.calls.filter((c) => c[0] === 'setPrBase'), [['setPrBase', 7, 'main']]);
-  const order = gh.calls.map((c) => c[0]);
-  assert.ok(order.indexOf('setPrBase') < order.indexOf('deleteBranch'), 'deleted last');
-  gh.calls.length = 0;
-  await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle(tick);
-  assert.ok(!gh.calls.some((c) => c[0] === 'mergeBranches' || c[0] === 'deleteBranch'), 'nothing left to do');
-});
-
-test('a preprod in conflict with main opens one card and deletes nothing', async () => {
-  const gh = fakeGh({ issues: [], prs: [] });
-  const branches = { main: 'm1', preprod: 'p1' };
-  gh.getBranch = async (name) => (branches[name] ? { object: { sha: branches[name] } } : null);
-  gh.mergeBranches = async () => { throw new Error('GitHub 409: Merge conflict'); };
-  gh.compare = async () => ({ files: [{ filename: 'app.py', status: 'modified', sha: 'x' }] });
-  gh.createTree = async () => ({ sha: 't' });
-  gh.createGitCommit = async () => ({ sha: 'c' });
-  gh.deleteBranch = async (name) => gh.calls.push(['deleteBranch', name]);
-  const states = {};
-  gh.getState = async (k) => states[k] ?? null;
-  gh.setState = async (k, v) => { states[k] = v; };
-  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 70 }; };
-  const tick = { kind: 'tick', event: 'schedule', labels: [], fromOwner: false };
-  for (let i = 0; i < 2; i++) await createRelay({ gh, repo: 'r', config, env, fetchImpl: fetchOk([]), log: quiet }).handle(tick);
-  assert.equal(gh.calls.filter((c) => c[0] === 'createIssue').length, 1);
-  assert.match(gh.calls.find((c) => c[0] === 'createIssue')[2], /app\.py/);
-  assert.ok(!gh.calls.some((c) => c[0] === 'deleteBranch'));
 });
 
 test('on approval, an undo of a broken delivery still goes live at once', async () => {
@@ -4476,8 +4398,6 @@ function releasedGh(t0) {
   const { gh } = made;
   const content = gh.getContent;
   gh.getContent = async (path, ref) => (path === '.factory/synced.json' ? behind : content(path, ref));
-  const merge = gh.mergeBranches;
-  gh.mergeBranches = async (base, ...rest) => { const res = await merge(base, ...rest); gh.branches[base] = res.sha; return res; };
   // What GitHub answers once the factory has tagged and published the version.
   gh.createRelease = async (tag) => { gh.calls.push(['release', tag]); gh.released = { tag_name: tag, published_at: new Date(t0).toISOString() }; };
   gh.latestRelease = async () => gh.released || null;
