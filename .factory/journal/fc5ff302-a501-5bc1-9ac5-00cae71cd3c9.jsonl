@@ -1,0 +1,2 @@
+{"t":"2026-12-29T12:28:05.821Z","kind":"run","stage":"update-branch","issue":992,"pr":998,"repo":"phoibe/factory"}
+{"t":"2026-12-29T12:29:01.982Z","kind":"test","cmd":"cd /home/user/factory; cat package.json | sed -n … (npm ci 2>&1 | tail -3); export CHROMIUM_PATH=… set -o …\nS=…\nls test | grep -E …\ntimeout 280 npm test -- test/panel-chat.test.mjs test/panel-after-aw","ok":true,"id":"toolu_016UZW2epTZbHKYTV6epNEyn"}
