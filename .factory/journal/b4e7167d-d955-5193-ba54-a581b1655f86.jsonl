@@ -1,0 +1,5 @@
+{"t":"2026-12-29T17:52:53.609Z","kind":"run","stage":"build","issue":1009,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-29T17:53:04.535Z","kind":"skill","name":"test-driven-development","id":"toolu_012sQsgXdMAEaM9hNSpBm2Ay"}
+{"t":"2026-12-29T17:53:20.593Z","kind":"test","cmd":"git switch -q -c … origin/main && python3 - <<'E'\np=…\ns=…\na=…\nn=…'// Issue #1009: « Bloqué » is a wait for the owner too.\ntest('a night spent blocked counts neither in the traversal nor in any stage, ","ok":false,"id":"toolu_01Qf4CWwK8c5ASEjsT2s1qHG"}
+{"t":"2026-12-29T17:53:48.700Z","kind":"test","cmd":"python3 - <<'E'\np=…\ns=…\ns=… OWNER_WAITS = ['factory:visual-review', 'factory:acceptance'];\",\"const OWNER_WAITS = ['factory:visual-review', 'factory:acceptance', 'factory:blocked'];\")\ns=… time its card","ok":true,"id":"toolu_01JjUynJu24tGdvHrFuYXexg"}
+{"t":"2026-12-29T17:53:48.766Z","kind":"skill","name":"requesting-code-review","id":"toolu_019d5xRLUdiniC13KMbeTmji"}
