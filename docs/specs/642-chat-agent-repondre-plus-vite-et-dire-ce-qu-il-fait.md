@@ -3,6 +3,8 @@
 > Demande [#642](https://github.com/phoibe/factory/issues/642) · 2026-11-28
 >
 > Modifiée par la demande n° [#986](https://github.com/phoibe/factory/issues/986)
+>
+> Modifiée par la demande n° [#992](https://github.com/phoibe/factory/issues/992)
 
 **En une phrase** : l'onglet « Agent » repasse par la discussion en direct, qui répond en quelques secondes et dit à chaque instant ce que l'agent fait, et se rabat tout seul sur le chemin lent quand le direct ne répond pas.
 
