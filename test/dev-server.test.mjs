@@ -1491,6 +1491,11 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(launches(r.log), 1);
     r = await readingAt(fake, 40);
     assert.equal(launches(r.log), 0);
+    // The figure itself: 15 minutes (a few seconds of margin for the run).
+    for (const [ago, expected] of [[880, 0], [900, 1]]) {
+      setState(fake, ago, 30);
+      assert.equal(launches((await readingAt(fake, 20)).log), expected, `${ago} s`);
+    }
     setState(fake, -OLD, 30); // the clock was set back
     r = await readingAt(fake, 20);
     assert.equal(launches(r.log), 1);
@@ -1538,6 +1543,10 @@ describe('dev-server.sh', { concurrency: true }, () => {
       assert.equal(launches(r.log), 1, JSON.stringify(text));
       assert.deepEqual([stateOf(fake).base, stateOf(fake).result], ['20', 'ok']);
     }
+    // At 10 % or less without a state, the server may have been almost full: noted, until above 10 %.
+    rmSync(stateFile(fake));
+    await readingAt(fake, 8);
+    assert.equal(stateOf(fake).full, '1');
     rmSync(join(fake, 'run'), { recursive: true });
     const r = await readingAt(fake, 4);
     assert.equal(r.code, 0, r.out);
@@ -1578,8 +1587,16 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(launches(refused.log), 1);
     assert.match(refused.out, /toutes les 5 minutes/);
     assert.match(refused.out, /n'a pas pu lancer[\s\S]*gh auth login/);
-    // The login renewed, the command run again: tried at once.
+    // A broken state, or a start dated ahead of the clock, never stops the command: tried again.
     rmSync(join(first.fake, 'dispatch-fails'));
+    for (const line of ['abc 20 0 ok', '08 20 0 ok', '1+ 20 0 ok', `${Math.floor(Date.now() / 1000) + OLD} 20 0 ok`]) {
+      writeFileSync(stateFile(first.fake), `${line}\n`);
+      const broken = await run(['phoibe/prive'], { fake: first.fake });
+      assert.equal(broken.code, 0, broken.out);
+      assert.equal(launches(broken.log), 1, line);
+    }
+    // The login renewed, the command run again: tried at once.
+    setState(first.fake, 10, 20, 0, 'failed');
     const renewed = await run(['phoibe/prive'], { fake: first.fake });
     assert.equal(launches(renewed.log), 1);
     assert.doesNotMatch(renewed.out, /n'a pas pu lancer/);
@@ -2963,6 +2980,14 @@ describe('dev-server.sh: the preparation of a deployment', { concurrency: 8 }, (
     assert.match(checks(fake)[0], /^0\.0\.0 /);
     notReady(await go({ fake, env: { FAKE_RELEASE: 'error' } }));
     assert.equal(checks(fake).length, 1);
+  });
+
+  // Under « pipefail », a search that stops at the first match must not be read as « not published » (seen once in a
+  // loaded run, on the second line): with a long list it would happen every time.
+  test('GitHub\'s published key is recognised however many follow it', async () => {
+    const fake = await withAccess();
+    writeFileSync(join(fake, 'many-host-keys'), '');
+    ready(await go({ fake }));
   });
 
   test('a production server whose key is not the approved one gets nothing', async () => {

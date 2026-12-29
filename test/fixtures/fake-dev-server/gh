@@ -16,7 +16,8 @@ case "$*" in
     if [ -n "${FAKE_DEPLOY_UNREADABLE:-}" ]; then echo "HTTP 502" >&2; exit 1; fi
     if [ -n "${FAKE_RULES:-}" ]; then jq -n --arg c "$(printf '%s' "$FAKE_RULES" | base64)" '{content: $c}' | jq -r "${!#}"
     elif [ -n "${FAKE_DEPLOY:-}" ] && [[ "$*" != *deployServer* ]]; then echo ./deploy.sh; fi ;;
-  "api meta"*) if [ -n "${FAKE_META_FAILS:-}" ]; then echo "HTTP 502" >&2; exit 1; fi; printf 'ssh-ed25519 AAAAgithub\nssh-rsa AAAAgithubrsa\n' ;;
+  "api meta"*) if [ -n "${FAKE_META_FAILS:-}" ]; then echo "HTTP 502" >&2; exit 1; fi; printf 'ssh-ed25519 AAAAgithub\nssh-rsa AAAAgithubrsa\n'
+    if [ -f "$FAKE/many-host-keys" ]; then seq -f 'ssh-rsa AAAAother%.0f' 20000; fi ;;
   "api -X DELETE repos/phoibe/prive/keys/"*)
     id=${!#}; id=${id##*/}; awk -v id="$id" '$1!=id' "$FAKE/deploy-keys.txt" > "$FAKE/k.tmp" && mv "$FAKE/k.tmp" "$FAKE/deploy-keys.txt" ;;
   "api repos/phoibe/prive/keys?"*) cat "$FAKE/deploy-keys.txt" 2>/dev/null || true ;;

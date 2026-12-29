@@ -1190,13 +1190,15 @@ gh variable set "$VAR" --repo "$REPO" --body "$body" >/dev/null
 # Starts the check when the space crossed 15, 5 or (once almost full) 10 %, or moved by 5 points, since the last start;
 # one try per quarter hour. State: « <last try, epoch s> <free at the last start, or -> <almost full 0|1> <ok|failed> »;
 # missing or broken, the check starts. A failure here never fails the reading, which is already sent.
-note() { printf '%s\n' "$*" 2>/dev/null > "$STATE.new" && mv -f "$STATE.new" "$STATE"; }
+note() { printf '%s\n' "$*" 2>/dev/null > "$STATE.new" && mv -fT "$STATE.new" "$STATE"; }
 start_check() {
   local line="" tried=0 base=- full=0 result=failed was next
   [ -n "$STATE" ] || return 0
   if [ "$free" -le 10 ]; then full=1; fi
   if [ -f "$STATE" ]; then line=$(head -c 100 "$STATE"); fi
-  if [[ "$line" =~ ^[1-9][0-9]{0,11}\ (-|[1-9]?[0-9]|100)\ [01]\ (ok|failed)$ ]]; then read -r tried base full result <<< "$line"; fi
+  if [[ "$line" =~ ^([1-9][0-9]{0,11})\ (-|[1-9]?[0-9]|100)\ ([01])\ (ok|failed)$ ]]; then
+    tried=${BASH_REMATCH[1]} base=${BASH_REMATCH[2]} full=${BASH_REMATCH[3]} result=${BASH_REMATCH[4]}
+  fi
   was=$full
   # Remembered until a start above 10 %: a scheduled check may have seen the dip and sent the jobs to GitHub.
   if [ "$free" -lt 5 ]; then full=1; fi
@@ -1220,13 +1222,15 @@ REPORTER
 # running this command (the one logged in with gh), then sends a first reading. Never stops the command: the runners
 # matter more than the reading.
 install_disk_report() {
-  local mount me tried result service=factory-dev-disk state=$RUN_DIR/factory-dev-disk/launch
+  local mount me tried=0 result ago service=factory-dev-disk state=$RUN_DIR/factory-dev-disk/launch
   say "Relevé de la place libre du serveur"
   me=$(id -un)
   # The first reading below starts the check, which proves this server may (issue #1003): only a start of the last
   # quarter hour is proof enough.
   read -r tried _ _ result 2>/dev/null < "$state" || result=""
-  if [ "$result" != ok ] || [ $(($(date +%s) - tried)) -ge 900 ]; then rm -f "$state" 2>/dev/null || true; fi
+  [[ "$tried" =~ ^[1-9][0-9]{0,11}$ ]] || tried=0
+  ago=$(($(date +%s) - tried))
+  if [ "$result" != ok ] || [ "$ago" -lt 0 ] || [ "$ago" -ge 900 ]; then rm -f "$state" 2>/dev/null || true; fi
   mount=$(root df -Pk "$(space_target)" 2>/dev/null | awk 'NR==2 { m=$6; for (i = 7; i <= NF; i++) m = m " " $i; print m }') || mount=""
   case "$mount" in /*) ;; *) warn "Je n'arrive pas à trouver le disque des runners : le panneau affichera « place libre inconnue »."; return 0 ;; esac
   if ! { root mkdir -p "$LIB_DIR" && root chown root:root "$LIB_DIR" && root chmod 755 "$LIB_DIR" \
@@ -2501,7 +2505,7 @@ trust_github() {
   if [ -z "$published" ]; then not_ready "Les empreintes publiées par GitHub n'ont pas pu être lues : relancez la commande."; return 0; fi
   seen=$(ssh-keyscan -T 10 -t ed25519 github.com 2>/dev/null | awk '$1 == "github.com" { k = $2 " " $3 } END { print k }') || true
   if [ -z "$seen" ]; then not_ready "GitHub ne répond pas en SSH depuis ce serveur (port 22) : vérifiez sa connexion, puis relancez."; return 0; fi
-  printf '%s\n' "$published" | grep -qxF -- "$seen" || die "Le serveur qui répond au nom de github.com n'a pas l'empreinte que GitHub publie : quelqu'un se place peut-être entre ce serveur et GitHub. Je m'arrête, aucune clé n'a été envoyée."
+  grep -qxF -- "$seen" <<< "$published" || die "Le serveur qui répond au nom de github.com n'a pas l'empreinte que GitHub publie : quelqu'un se place peut-être entre ce serveur et GitHub. Je m'arrête, aucune clé n'a été envoyée."
   printf '%s\n' "$published" | sed 's/^/github.com /' | deploy_write "$DEPLOY_SSH/factory-github-hosts"
 }
 
