@@ -1,20 +1,15 @@
-#!/usr/bin/env node
 // What the lock (gate.mjs) asks of a run: the steps its journal does not show yet, the changelog entry and the
-// published captures (issue #788: the lock is the only step guard). From the command line it prints the same list:
-// node .factory/scripts/journal-check.mjs
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { changelogDone, changelogExpected, expectations, missingSkills, parseJournal, redThenGreen, smallChange, uiChanged } from './fabrication.mjs';
+// published captures (issue #788: the lock is the only step guard).
+import { changelogDone, changelogExpected, codeChanged, expectations, missingSkills, parseJournal, redThenGreen, smallChange, uiChanged, used } from './fabrication.mjs';
 
 const HOW = {
   'writing-plans': 'charge le skill `writing-plans` (outil Skill) et écris le plan',
   'test-driven-development': "charge le skill `test-driven-development` et fais échouer un test avec la commande de test du projet avant de coder",
   'systematic-debugging': 'charge le skill `systematic-debugging` pour trouver la cause',
   'requesting-code-review': 'charge le skill `requesting-code-review` et fais relire le diff par un sous-agent neuf (rôle `think`)',
-  impeccable: 'suis `.factory/stages/design-pass.md` (skill `impeccable`, commande `critique`, sur chaque écran modifié) ; si la demande est une petite retouche (« Petite retouche ou critique design » dans ce fichier), déclare-la à la place : `node .factory/scripts/design-scope.mjs retouche`',
+  impeccable: 'suis `.factory/stages/design-pass.md` (skill `impeccable`, commande `critique`, sur chaque écran modifié)',
 };
+const RETOUCHE = ' ; si la demande est une petite retouche (« Petite retouche ou critique design » dans ce fichier), déclare-la à la place : `node .factory/scripts/design-scope.mjs retouche`';
 
 // The branch's starting point: of origin/preprod (approval mode), origin/HEAD (the default branch) and origin/main,
 // the merge base of those that exist with the fewest commits up to HEAD, and the ref it comes from.
@@ -56,14 +51,20 @@ const CAPTURE_STAGES = ['build', 'bugfix', 'audit', 'ui-polish'];
 const lastRunEntry = (text) => String(text || '').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })
   .filter((e) => e?.kind === 'run').at(-1);
 export function problems(files, readFile, stages, { stage = null, current = null, handing = null } = {}) {
-  if (stage && !GATED.includes(stage)) return [];
   const runs = parseJournal(files.filter((f) => JOURNAL.test(f)).map(readFile).filter(Boolean));
+  // Review #990: a blocked build that resumes and opens its PR is judged as that build, on all the branch's runs.
+  const resumed = stage === 'resume' && handing === 'pr' && codeChanged(files);
+  if (resumed) {
+    stage = runs.findLast((r) => GATED.includes(r.stage))?.stage ?? (runs.some((r) => used(r, 'systematic-debugging')) ? 'bugfix' : 'build');
+    for (const r of runs) if (r.stage === 'resume') r.stage = stage;
+  }
+  if (stage && !GATED.includes(stage)) return [];
   const ui = uiChanged(files);
   const small = smallChange(files);
   const missing = missingSkills(runs, { stages, ui, small });
-  const out = missing.map((m) => `${m.label} : ${HOW[m.skill] || `charge le skill \`${m.skill}\``}`);
+  const out = missing.map((m) => `${m.label} : ${HOW[m.skill] || `charge le skill \`${m.skill}\``}${m.skill === 'impeccable' && !['audit', 'ui-polish'].includes(m.stage) ? RETOUCHE : ''}`);
   const run = current ? parseJournal([current]).at(-1) : null;
-  if (run && GATED.includes(stage) && expectations(stage, stages, ui, { small }).some((e) => e.tdd && !missing.some((m) => m.skill === e.skill)) && !redThenGreen(run)) {
+  if (run && GATED.includes(stage) && expectations(stage, stages, ui, { small }).some((e) => e.tdd && !missing.some((m) => m.skill === e.skill)) && !(resumed ? runs : [run]).some(redThenGreen)) {
     out.push('preuve TDD : lance un test qui échoue avec la commande de test du projet, puis fais-le passer');
   }
   if (CHANGELOG_STAGES.includes(stage) && changelogExpected(readFile) && !changelogDone(files)) {
@@ -81,45 +82,4 @@ export function problems(files, readFile, stages, { stage = null, current = null
     out.push('captures : prends et publie les captures des écrans modifiés (`.factory/stages/screenshots.md`, jusqu\'à `node .factory/scripts/shots.mjs publish`), puis réessaie');
   }
   return out;
-}
-
-// The journal whose latest « run » entry is the most recent, with that entry and its text, or null.
-export function latestRun(files, readFile) {
-  let best = null;
-  for (const file of files.filter((x) => JOURNAL.test(x))) {
-    const text = readFile(file);
-    const run = lastRunEntry(text);
-    if (run && (!best || Date.parse(run.t) > Date.parse(best.run.t))) best = { file, run, text };
-  }
-  return best;
-}
-
-// The run being checked from the command line: the journal whose latest « run » entry is the most recent. Its stage
-// is the one the lock applies, so both always agree on what is missing.
-export function runOptions(files, readFile) {
-  const best = latestRun(files, readFile);
-  return best ? { stage: best.run.stage, current: best.text } : {};
-}
-
-export function report(files, readFile, stages, opts) {
-  const list = problems(files, readFile, stages, opts);
-  if (!list.length) return 'Journal : rien ne manque ✅';
-  return ['Journal : ces étapes ne sont pas encore faites, fais-les maintenant puis relance ce contrôle :', ...list.map((l) => `- ${l}`)].join('\n');
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  // Run from the project's folder (node .factory/scripts/journal-check.mjs), which is the right clone even
-  // when the routine serves several projects.
-  const root = process.cwd();
-  const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
-  try {
-    const cfg = join(root, '.factory/config.resolved.json');
-    const stages = existsSync(cfg) ? JSON.parse(readFileSync(cfg, 'utf8')).stages || {} : {};
-    const read = (f) => { try { return readFileSync(join(root, f), 'utf8'); } catch { return null; } };
-    const files = branchFiles(git);
-    if (!files.some((f) => JOURNAL.test(f))) console.log('Journal : aucun journal pour ce run. Lance ce contrôle depuis le dossier du projet, puis committe .factory/journal/.');
-    else console.log(report(files, read, stages, runOptions(files, read)));
-  } catch (e) {
-    console.log(`Journal : contrôle impossible (${e.message}).`);
-  }
 }

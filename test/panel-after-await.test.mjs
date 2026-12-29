@@ -29,9 +29,9 @@ const fields = projectFields();
 const PROJECT = String.raw`(?:chat\.repo|(?:app\.)?current\??\.repo[\w.?]*)`;
 // Review #813: any use of the project on screen (`app.current`), and the session's stored keys (`store.set(`,
 // `app.readToken =`), count too: a release sent to the project opened meanwhile, a read token saved after a sign-out.
-const LIVE = new RegExp(String.raw`\bapp\.current\b|\bapp\.readToken =|\bstore\.set\(|\$\{${PROJECT}\}|[kK]ey\(${PROJECT}\)|chat\.(?:${fields.join('|')})(?:\.(?:set|add|delete|get|has|entries)\(|\[[^\]]+\] ?\+?=(?!=))`);
+const LIVE = new RegExp(String.raw`\bapp\.current\b|\bapp\.projects\b|\bapp\.readToken =|\bstore\.set\(|\$\{${PROJECT}\}|[kK]ey\(${PROJECT}\)|chat\.(?:${fields.join('|')})(?:\.(?:set|add|delete|get|has|entries)\(|\[[^\]]+\] ?\+?=(?!=))`);
 // The line checks itself that the project (or session) is still the one the action started on.
-const GUARD = /app\.current [!=]== project\b|\bproject [!=]== app\.current|gone\(\)|here\(\)|[!=]== repo\b|repo [!=]==|token [!=]== session|session [!=]== token/;
+const GUARD = /app\.current [!=]== project\b|\bproject [!=]== app\.current|gone\(\)|here\(\)|[!=]== repo\b|repo [!=]==(?! FACTORY_REPO)|token [!=]== session|session [!=]== token/;
 
 function afterAwait() {
   const found = [];

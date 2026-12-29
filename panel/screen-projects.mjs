@@ -253,7 +253,7 @@ export async function refreshDots() {
   // While GitHub's wait runs, every caller waits too: the next round comes at its end.
   const paused = Math.min(dotsPausedUntil - Date.now(), 300_000);
   dotsTimer = setTimeout(refreshDots, paused > 0 ? paused : dotsDelay(0, dotsIdle()));
-  if (paused > 0 || !app.token || !app.projects.length || dotsBusy) return;
+  if (paused > 0 || !app.token || !app.projects.length || dotsBusy) return; // on screen now: this session's list, empty once signed out
   dotsBusy = true;
   dotsLast = Date.now();
   const session = app.token;

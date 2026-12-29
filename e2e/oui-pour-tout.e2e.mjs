@@ -112,7 +112,7 @@ test('un message qui n\'est pas de l\'agent et propose « oui à tout » ne fait
   });
 });
 
-test('les cartes « go » et « Ok » n\'ont pas changé', async () => {
+test('les cartes « go » et « Ok » gardent leur bouton bleu, puis la page à lire', async () => {
   const pr = (number, title, labels) => issue(number, title, ['factory:feature', ...labels], { pull_request: { url: `https://api.github.com/repos/o/r/pulls/${number}` }, html_url: `https://github.com/o/r/pull/${number}` });
   const spec = { ...issue(30, 'Exporter en PDF', ['factory:feature', 'factory:spec-review']), comments: 1 };
   const visual = { ...pr(31, 'Partager une recette', ['factory:visual-review']), comments: 1 };
@@ -120,7 +120,7 @@ test('les cartes « go » et « Ok » n\'ont pas changé', async () => {
     await page.goto(url);
     await page.locator('button.go[data-go="31"]').waitFor();
     await page.waitForTimeout(800);
-    assert.deepEqual((await buttons(page, 30)).map((t) => t.trim()), ['go']);
+    assert.deepEqual((await buttons(page, 30)).map((t) => t.trim()), ['go', 'Lire']);
     assert.deepEqual((await buttons(page, 31)).map((t) => t.trim()), ['Ok', 'Captures']);
     await page.locator('button.go[data-go="30"]').click();
     await waitFor(() => sentOn(writes, 30).length, page);

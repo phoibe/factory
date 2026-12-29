@@ -13,6 +13,13 @@ test('pushes() spots a git push, chained or with git options', () => {
     'git push origin :old', 'git commit -m "then git push"']) assert.equal(pushes(cmd), false, cmd);
 });
 
+// Review #990: a push in a retry loop, under a timeout or in a condition was never judged (seen in a real journal).
+test('pushes() spots a git push behind a loop, a condition or another program', () => {
+  for (const cmd of ['timeout 120 git push -u origin b', 'for i in 1 2 3 4; do git push -q -u origin b && break; sleep 2; done', 'until git push; do sleep 2; done',
+    'if git push; then echo ok; fi', 'time git push', '! git push', 'command git push', 'GIT_TRACE=1 timeout 60 git -C . push']) assert.equal(pushes(cmd, '/repo'), true, cmd);
+  for (const cmd of ['timeout 120 git push --dry-run', 'for i in 1 2; do git fetch && break; done', 'echo git status; npm run push']) assert.equal(pushes(cmd, '/repo'), false, cmd);
+});
+
 test('pushes() does not judge a rehearsal, a tags push or a push from another directory', () => {
   for (const cmd of ['git push --dry-run', 'git push -n origin HEAD', 'git push --tags', 'git push origin --tags',
     'git -C ../other push', 'cd ../other && git push', 'cd /elsewhere; git push -u origin HEAD']) assert.equal(pushes(cmd, '/repo'), false, cmd);

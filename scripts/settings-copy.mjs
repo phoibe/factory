@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { github } from './lib/github.mjs';
 import { problemCards } from './lib/notify.mjs';
+import { errorStatus as code } from './lib/ratelimit.mjs';
 import { repoKey, RUNS_ON_VAR, KEYS_VAR, DEPLOY_VAR, DISK_VAR, STATUS_BRANCH, plural, unsaidText } from './lib/runners.mjs';
 import { plainField } from './relay/shared.mjs';
 
@@ -35,7 +36,6 @@ const HINTS = {
 };
 const README = 'Copie des réglages de la factory pour ce projet (étiquettes, variables, noms des secrets), refaite chaque lundi. Jamais la valeur d\'un secret. Ne pas fusionner.\n';
 
-const code = (e) => /-> (\d{3})/.exec(String(e?.message || e))?.[1] || 'network';
 // A refusal of this token (no right, or not found): what it cannot see is not judged. Anything else stops the target.
 const refused = (e) => ['401', '403', '404'].includes(code(e));
 
@@ -191,7 +191,7 @@ export async function rebuildAll({ targets, unreached, gh, owner, now = () => Da
       // One line: a key without the « Issues » permission is refused every label.
       if (labelsRefused.length) r.byHand.push(`étiquettes ${labelsRefused.slice(0, 5).join(', ')}${labelsRefused.length > 5 ? ` et ${labelsRefused.length - 5} autres` : ''} (la clé n'a pas la permission « Issues »)`);
       for (const [name, value] of Object.entries(copy.variables)) {
-        if (live.variables && name in live.variables) continue;
+        if (RECOMPUTED.includes(name) || (live.variables && name in live.variables)) continue;
         const done = await add(() => t.api.request('POST', `${base}/actions/variables`, { name, value: String(value) }));
         if (done) r.variables.push(name); else if (done === null) r.byHand.push(`variable ${plainField(name)} (valeur dans la copie)`);
       }
@@ -237,7 +237,7 @@ async function targetsFromEnv(env) {
   if (!listed.ok) { console.log(`key refused by GitHub (${listed.status}): the factory alone`); return { targets: out, unreached: listed.status }; }
   const api = github({ token: key, repo: '' });
   for (const r of listed.repos) {
-    if (r.full_name === self.full_name || r.archived) continue;
+    if (r.full_name === self.full_name) continue;
     if (!(await api.request('GET', `/repos/${r.full_name}/contents/factory.config.json`))) continue; // not a factory project
     out.push({ id: r.id, name: r.name, repo: r.full_name, api, gh: github({ token: key, repo: r.full_name }) });
   }

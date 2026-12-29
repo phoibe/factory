@@ -153,20 +153,67 @@ test('GitHub down while the number is checked: nothing is said nor written, the 
   }
 });
 
-test('stopped by GitHub right after the tag was set, the replay goes on with that tag', async () => {
-  const tags = {};
-  const { gh, relay } = versionGh({ tags });
-  gh.createTagRef = async (tag) => { gh.calls.push(['tagRef', tag]); tags[tag] = 'p2'; };
-  const remove = gh.removeLabel;
-  let down = true;
-  gh.removeLabel = async (n, l) => { if (l === L.awaitingProd && down) { down = false; throw Object.assign(new Error('GitHub 502'), { githubDown: true }); } return remove(n, l); };
-  await assert.rejects(askRelease(relay));
-  gh.compare = async () => ({ status: 'ahead', files: [{ filename: 'docs/CHANGELOG.md', status: 'modified' }] });
-  gh.suite = { state: 'pass', sha: 'p1' };
-  await askRelease(relay);
-  assert.equal(gh.calls.filter((c) => c[0] === 'tagRef').length, 1);
-  assert.equal(gh.calls.filter((c) => c[0] === 'createGitCommit').length, 1);
-  assert.match(said18(gh), /Version 0\.18\.0/);
+// Review #990: once production has moved, a replay finds nothing waiting (« Rien n'attendait »), or puts back the very commit it
+// released: every write that follows is tried again in place, and the request ends on the release itself.
+test('a release that GitHub interrupts once after production moved still ends in one pass, on the version it published', async () => {
+  const awaiting = () => [11, 12].map((number) => ({ number, title: `Ajout ${number}`, state: 'closed', labels: [L.awaitingProd], merged_at: `2026-11-08T1${number - 10}:00:00Z` }));
+  const ask = { kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true };
+  for (const [method, at] of [['removeLabel', (n, l) => n === 12 && l === L.awaitingProd], ['comment', (n) => n === 50]]) {
+    for (const liveCheck of [true, false]) {
+      const { gh } = prodGh({ awaiting: awaiting(), branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+      const real = gh[method];
+      let down = true;
+      gh[method] = async (...a) => { if (down && at(...a)) { down = false; throw Object.assign(new Error('GitHub 502'), { githubDown: true }); } return real(...a); };
+      await createRelay({ gh, repo: 'r', config: { ...config, production: 'approval', checks: { ...config.checks, liveCheck } }, env, fetchImpl: fetchOk([]), log: quiet, sleep: async () => {} }).handle(ask);
+      const what = `${method}, live check ${liveCheck}`;
+      assert.equal(down, false, what);
+      assert.deepEqual(gh.calls.filter((c) => c[0] === 'remove' && c[2] === L.awaitingProd).map((c) => c[1]), [11, 12], what);
+      const said = gh.calls.filter((c) => c[0] === 'comment' && c[1] === 50).map((c) => c[2]);
+      assert.equal(said.length, 1, what);
+      assert.match(said[0], /"state":"(deploying|live)"/, what);
+      if (liveCheck) assert.deepEqual(prodChecksOf(gh).map((c) => [c.release.from, c.release.prs]), [['m1', [11, 12]]], what);
+    }
+  }
+});
+
+// Hunt #990: production that cannot be read was taken for « no production branch »: the message was false, and nothing could be put back.
+test('a production branch that GitHub fails to give is never taken for a missing one', async () => {
+  const awaiting = [{ number: 11, title: 'A', state: 'closed', labels: [L.awaitingProd], merged_at: '2026-11-08T10:00:00Z' }];
+  const out = () => { throw Object.assign(new Error('GitHub 502'), { githubDown: true }); };
+  const one = prodGh({ awaiting, branches: { main: 'm2', production: 'm1' }, issues: [{ number: 50, labels: [L.production] }] });
+  const read = one.gh.getBranch;
+  one.gh.getBranch = async (name) => (name === 'production' ? out() : read(name));
+  await assert.rejects(one.relay().handle({ kind: 'issue', event: 'issues', action: 'opened', number: 50, labels: [L.production], fromOwner: true }));
+  assert.ok(!one.gh.calls.some((c) => c[0] === 'createRef' || c[0] === 'updateRef' || c[0] === 'tag'));
+  const two = prodGh({ branches: { main: 'm2', production: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  two.gh.getBranch = async () => out();
+  await assert.rejects(two.relay().prodReport({ pr: 10, sha: 'm2', result: 'failed', detail: 'x', release: { from: 'm1', prs: [10], issue: 50, version: '1.0.0' }, git: () => '' }));
+  assert.ok(!two.gh.calls.some((c) => c[0] === 'comment' && /pas de branche/.test(c[2])));
+});
+
+// Review #990: a release with nothing to go back to (first version, or a project that deploys itself) undid the last commit of main alone.
+test('a broken site after a release with no version before it: no change is undone, one urgent request, the release ends', async () => {
+  const { gh, relay } = prodGh({ branches: { main: 'm2', production: 'm2' }, issues: [{ number: 50, labels: [L.production] }] });
+  gh.createIssue = async (title, body, labels) => { gh.calls.push(['createIssue', title, body, labels]); return { number: 60 }; };
+  await relay().prodReport({ pr: 10, sha: 'm2', result: 'failed', detail: 'page blanche', release: { from: null, prs: [10], issue: 50, version: '1.0.0' }, git: () => assert.fail('no undo branch') });
+  assert.ok(!gh.calls.some((c) => c[0] === 'createPr' || c[0] === 'resetRef'));
+  assert.ok(gh.calls.find((c) => c[0] === 'createIssue')[3].includes(L.urgent));
+  assert.match(gh.calls.find((c) => c[0] === 'comment' && c[1] === 50)[2], /"state":"broken"/);
+  assert.ok(gh.calls.some((c) => c[0] === 'close' && c[1] === 50));
+});
+
+// Review #990: the list of waiting changes that could not be read counted as « none waits », and the undo went live with them.
+test('an undo whose neighbours cannot be read never publishes them: replayed on an outage, held otherwise', async () => {
+  const undo = () => prodGh({ body: `${REVERT_MARKER}\nCloses #1`, branches: { main: 'm1', production: 'm0' } });
+  const down = undo();
+  down.gh.listAwaiting = async () => { throw Object.assign(new Error('GitHub 502'), { githubDown: true }); };
+  await assert.rejects(deliver10(down.relay));
+  assert.ok(!down.gh.calls.some((c) => c[0] === 'merge' || c[0] === 'updateRef'));
+  const refused = undo();
+  refused.gh.listAwaiting = async () => { throw new Error('GitHub 422'); };
+  await deliver10(refused.relay);
+  assert.ok(!refused.gh.calls.some((c) => c[0] === 'updateRef'));
+  assert.ok(refused.gh.calls.some((c) => c[0] === 'add' && c[1] === 10 && c[2] === L.awaitingProd));
 });
 
 test('a project without a versioned CHANGELOG is still tagged: the number lives in the tag alone (issue #790)', async () => {

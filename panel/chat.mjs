@@ -672,6 +672,7 @@ export function unsentBox() {
     },
     shown: (key) => list(key).filter((m) => !m.retrying),
     get: find,
+    files: () => [...byKey.values()].flat().flatMap((m) => m.files),
     retry(key, id) { const m = find(key, id); if (m) m.retrying = true; return m; },
     fail(key, id, { kind, reason }) { const m = find(key, id); if (m) Object.assign(m, { kind, reason, retrying: false }); },
     remove(key, id) {

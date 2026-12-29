@@ -9,11 +9,8 @@ import { github } from './lib/github.mjs';
 import { repoKey } from './lib/runners.mjs';
 import { keyClient } from './runners.mjs';
 import { TICK_PAYLOAD } from './lib/tick.mjs';
+import { errorStatus as status } from './lib/ratelimit.mjs';
 import { watchWake } from './lib/wake-watch.mjs';
-
-// The factory is public: its logs are too. A project is named by its hash only, and an error by its HTTP status only
-// (GitHub's error texts carry the repository's path), exactly like scripts/runners.mjs.
-const status = (e) => (e?.rateLimited || /rate limit/i.test(String(e?.message)) ? 'rate-limit' : /-> (\d{3})/.exec(String(e?.message || e))?.[1] || 'network');
 
 // Wakes one repository's guard. Returns 'woken' or 'absent' (no factory.yml: GitHub answers 404); throws on a refused call.
 async function wakeOne(request, fullName, branch) {
