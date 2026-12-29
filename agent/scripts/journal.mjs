@@ -45,7 +45,7 @@ export function shotsEntry(cmd = '') {
 }
 
 // Case matters: node --test prints « # fail 0 » on a green run.
-export const FAILED_TEXT = /(\b[1-9]\d* (?:failed|failing)\b|\bFAIL\b|Tests?:\s+[1-9]\d* failed|^not ok\b|^# fail [1-9]|\bERR!|\b(?:exit|EXIT|rc)(?: code)?(?: ?[=:] ?| )[1-9])/m;
+export const FAILED_TEXT = /(\b[1-9]\d* (?:failed|failing)\b|\bFAIL\b|Tests?:\s+[1-9]\d* failed|^not ok\b|^# fail [1-9]|\bERR!|exit code [1-9]|\b(?:exit|EXIT|rc) ?[=:] ?[1-9])/m;
 
 // The run JSON ({"repo","issue","pr","stage","models","planLimit"}) is somewhere in the first prompt of the run.
 export function runFromPrompt(prompt = '') {

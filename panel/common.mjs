@@ -66,7 +66,7 @@ export function onToast(fn) { toastPlacers.push(fn); }
 // `action` ({ label, run }): a button in the toast (« Annuler », issue #944), which stays longer and never goes while the
 // keyboard is on it.
 export function toast(msg, action = null) {
-  if (!app.token) return; // signed out while its action was on its way: not for the login page (hunt #990)
+  if (!app.token && !$('login').hidden) return; // signed out while its action was on its way: not for the login page (hunt #990)
   const t = $('toast');
   t.textContent = msg;
   if (action) t.append(el('button', { type: 'button', onclick: () => { t.classList.remove('show'); action.run(); } }, action.label));

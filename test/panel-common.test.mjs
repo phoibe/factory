@@ -176,10 +176,11 @@ test('a toast is placed by the screens that asked, before it shows (issue #580)'
   const shown = new Set();
   $('toast').classList = { add: (c) => shown.add(c), remove: (c) => shown.delete(c) };
   const seen = [];
+  $('login').hidden = false;
   m.onToast(() => seen.push(shown.has('show')));
   m.toast('Message non envoyé.');
   assert.equal(shown.has('show'), false, 'signed out: nothing on the login page (hunt #990)');
-  m.app.token = 't';
+  $('login').hidden = true; // a page that could not load says so, even before any sign-in
   m.toast('Message non envoyé.');
   assert.equal($('toast').textContent, 'Message non envoyé.');
   assert.deepEqual(seen, [false]); // placed while still hidden: it never shows at the wrong place first

@@ -188,6 +188,6 @@ test('the « Fabrication » summary copies the sub-agents and stage names of the
 // Review #990: the output sent to a file, then « echo exit=$? »: the red step of TDD was journaled green.
 test('a red test run whose exit status is printed after it is journaled red', () => {
   const ok = (stdout) => entriesFor({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm test > /tmp/t.log 2>&1; echo "exit=$?"' }, tool_response: { stdout, stderr: '' } }, now)[0].ok;
-  for (const out of ['exit=1', 'EXIT=1', 'rc=2', 'exit: 1', 'exit code 1', 'exit 1']) assert.equal(ok(out), false, out);
-  for (const out of ['exit=0', 'rc=0', 'exit: 0', 'src=12 files']) assert.equal(ok(out), true, out);
+  for (const out of ['exit=1', 'EXIT=1', 'rc=2', 'exit: 1', 'exit code 1']) assert.equal(ok(out), false, out);
+  for (const out of ['exit=0', 'rc=0', 'exit: 0', 'src=12 files', 'ok 3 - a full server (exit 75) waits for it\nexit=0', '✔ rc 1 is read as red']) assert.equal(ok(out), true, out);
 });
