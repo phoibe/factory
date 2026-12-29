@@ -1196,8 +1196,9 @@ start_check() {
   [ -n "$STATE" ] || return 0
   if [ "$free" -le 10 ]; then full=1; fi
   if [ -f "$STATE" ]; then line=$(head -c 100 "$STATE"); fi
-  if [[ "$line" =~ ^([1-9][0-9]{0,11})\ (-|[1-9]?[0-9]|100)\ ([01])\ (ok|failed)$ ]]; then
-    tried=${BASH_REMATCH[1]} base=${BASH_REMATCH[2]} full=${BASH_REMATCH[3]} result=${BASH_REMATCH[4]}
+  if [[ "$line" =~ ^[1-9][0-9]{0,11}\ (-|[1-9]?[0-9]|100)\ [01]\ (ok|failed)$ ]]; then
+    set -- $line # four plain words, just checked
+    tried=$1 base=$2 full=$3 result=$4
   fi
   was=$full
   # Remembered until a start above 10 %: a scheduled check may have seen the dip and sent the jobs to GitHub.
