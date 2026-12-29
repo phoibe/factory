@@ -5,11 +5,16 @@ import { readFile } from 'node:fs/promises';
 import { join, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from '../a11y/browser.mjs';
+import { CONTRACT_STATE } from '../scripts/lib/contract.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PANEL = join(ROOT, 'panel');
 const EXTRA = { '/config-core.mjs': 'scripts/lib/config-core.mjs', '/ratelimit.mjs': 'scripts/lib/ratelimit.mjs', '/answer.mjs': 'scripts/lib/answer.mjs', '/waits.mjs': 'scripts/lib/waits.mjs', '/trust.mjs': 'scripts/lib/trust.mjs', '/models.mjs': 'scripts/lib/models.mjs', '/prices.mjs': 'scripts/lib/prices.mjs', '/contract.mjs': 'scripts/lib/contract.mjs', '/catalog.json': 'packs/catalog.json', '/factory.config.json': 'defaults/factory.config.json' };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+
+// E2E_LAG=600 (ms): GitHub answers late. A new or changed journey is played once that way: one that only passes because the
+// fake GitHub answers at once goes red here, not one day out of ten in the checks (hunt #990: #893, #895, #865).
+const LAG = Number(process.env.E2E_LAG) || 0;
 
 export const issue = (number, title, labels, extra = {}) => ({ number, title, state: 'open', labels: labels.map((name) => ({ name })), comments: 0, html_url: `https://github.com/o/r/issues/${number}`, created_at: new Date(Date.now() - 300000).toISOString(), updated_at: new Date().toISOString(), user: { login: 'o' }, author_association: 'OWNER', body: '', ...extra });
 
@@ -164,6 +169,7 @@ export async function withPanel({ wake = null, root = null, tags = {}, releases 
     // On the context: a second page of the same journey (a second screen, issue #651) talks to the same fake GitHub.
     await context.route('https://api.github.com/**', async (route) => {
       const req = route.request();
+      if (LAG) await new Promise((r) => setTimeout(r, LAG));
       const path = new URL(req.url()).pathname;
       // `etag`: GitHub's ETags on reads, and « 304 Not Modified » when the panel already has the same answer.
       // A list answered whole by a route that ignores `page` is GitHub's first page: the next ones are empty, so a
@@ -389,8 +395,8 @@ export async function withPanel({ wake = null, root = null, tags = {}, releases 
       // Issue #801: the traversals the relay keeps in refs/factory/state-traversal (commit message = JSON).
       if (path === '/repos/o/r/git/ref/factory/state-traversal') return traversal ? json({ object: { sha: 'traversal-state' } }) : json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/git/commits/traversal-state') return json({ message: JSON.stringify(traversal) });
-      // Issue #794: the contract card the relay remembers in refs/factory/state-contract-6 (commit message = JSON).
-      if (path === '/repos/o/r/git/ref/factory/state-contract-6') return contract ? json({ object: { sha: 'contract-state' } }) : json({ message: 'Not Found' }, 404);
+      // Issue #794: the contract card the relay remembers in refs/factory/state-<CONTRACT_STATE> (commit message = JSON).
+      if (path === `/repos/o/r/git/ref/factory/state-${CONTRACT_STATE}`) return contract ? json({ object: { sha: 'contract-state' } }) : json({ message: 'Not Found' }, 404);
       if (path === '/repos/o/r/git/commits/contract-state') return json({ message: JSON.stringify(contract) });
       // Issue #792: the stuck-card detector's clocks, in refs/factory/state-stuck (commit message = JSON).
       if (path === '/repos/o/r/git/ref/factory/state-stuck') return stuck ? json({ object: { sha: 'stuck-state' } }) : json({ message: 'Not Found' }, 404);
