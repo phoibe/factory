@@ -608,7 +608,8 @@ button.go:focus-visible { outline-color: var(--text); }
 .more[open] .more-chevron { transform: rotate(180deg); }
 .more > summary::-webkit-details-marker { display: none; }
 .more-menu { display: flex; flex-direction: column; position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(320px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
-.actions .more-menu :is(.button, button) { width: 100%; text-align: left; border-color: transparent; }
+.actions .more-menu :is(.button, button) { width: 100%; text-align: left; justify-content: flex-start; border-color: transparent; }
+.actions .more-menu :is(.button, button):hover { background: var(--surface-2); }
 .more-menu #site { font-weight: 400; }
 @media (max-width: 340px) { .project-head > .actions { gap: 6px; } .project-head .more > summary, .project-head .actions #release { padding-inline: 8px; } }
 @media (max-width: 600px) {
@@ -971,6 +972,7 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 @media (min-width: 601px) { /* one row on a computer: the cards stay on the first screen */
   .runner-alert:not(:has(pre)) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
   .runner-alert:not(:has(pre)) > .runner-alert-text { flex: 1 1 60%; margin: 0; }
+  .runner-alert:not(:has(pre)) > .runner-alert-text + button { margin-top: 0; }
   .runner-alert:not(:has(pre)) > .runner-alert-help { order: 1; flex: 1 1 100%; margin: 0; }
 }
 /* Issue #734: the install command wraps inside the box, never widens the page (360 px). */
