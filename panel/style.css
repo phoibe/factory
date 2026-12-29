@@ -52,7 +52,7 @@ form#login-form button { margin-top: 12px; }
 .head-meta > p { margin: 0; }
 /* The « · » ends the group before the next one shown: a wrapped line never starts with it. « Détail » follows its traversal. */
 .head-meta > :not([hidden], .traversal-detail, .traversal-stages):has(~ :not([hidden], .traversal-detail, .traversal-stages))::after { content: '·'; color: var(--muted); }
-.head-meta > .traversal-detail:has(~ .site-line):has(+ [hidden])::after { content: '·'; display: inline-block; margin-left: 8px; color: var(--muted); }
+.head-meta > .traversal-detail:has(~ .site-line):has(+ [hidden])::after { content: '·' / ''; display: inline-block; margin-left: 8px; color: var(--muted); }
 .project-head .head-meta :is(.suite-run, .prod-gap, a) { position: relative; min-height: 44px; margin-block: -12px; padding-block: 12px; display: inline-block; font-size: inherit; } /* 44 px under the thumb, spilling over the neighbours; never flex, which eats the spaces around a figure */
 .head-meta > #traversal-line:has(+ .traversal-detail:not([hidden]))::after { content: none; }
 .head-meta #site { color: inherit; font-size: inherit; font-weight: inherit; } /* the same quiet link as its neighbours on the line */
@@ -318,7 +318,7 @@ html { touch-action: manipulation; }
 .conv.fresh .conv-meta { color: var(--text); font-weight: 600; }
 /* A conversation that holds unsent messages (issue #580): failure red, always with its words. */
 .conv .conv-unsent, #chat-new .conv-unsent { color: var(--danger); font-weight: 500; white-space: nowrap; }
-#chat-new .conv-unsent { margin-left: 8px; font-size: .8125rem; }
+#chat-new .conv-unsent { display: block; font-size: .8125rem; }
 .typing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--work); animation: blink 1.2s ease-in-out infinite; }
 .chat-sep { margin: 12px 10px 4px; font-size: .8125rem; font-weight: 700; color: var(--muted); }
 .chat-empty { padding: 10px; }
@@ -707,7 +707,7 @@ details summary { color: var(--text); }
 /* Design pass (#269): quiet buttons share one row and wrap their text instead of stacking;
    a near miss around the buttons does not open GitHub; the action line has no arrow pointing at nothing. */
 .ticket.yours .card-actions > :not(.go) { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
-.ticket.yours .card-actions .button.secondary { border-color: var(--you-line); }
+.ticket.yours:not(.blocked) .card-actions .button.secondary { border-color: var(--you-line); }
 .ticket.yours .card-actions::before { content: ""; position: absolute; inset: -8px; z-index: -1; }
 /* Retouch (#269): every card of the lane has the same size whatever its content (no staircase); the steps bar and
    the time left sit at the bottom of each card, so they line up from one card to the next. */
@@ -824,7 +824,7 @@ body:has(#tab-chat[aria-selected="true"]) :is(.traversal-detail, .traversal-stag
   .switch-icon { position: relative; display: inline-flex; flex: none; color: var(--muted); }
   /* The dot belongs to the list (another project), not to the name: it sits on the chevron's corner. */
   #switch-dot { position: absolute; top: -1px; right: -3px; box-shadow: 0 0 0 2px var(--bg); }
-  #switch-dot.pdot-warn { box-shadow: 0 0 0 1px var(--text), 0 0 0 3px var(--bg); }
+  #switch-dot.pdot-warn { top: -5px; right: -8px; box-shadow: 0 0 0 1px var(--text), 0 0 0 3px var(--bg); }
 }
 dialog#projects-dialog { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; background: var(--list-bg); color: var(--text); }
 dialog#projects-dialog::backdrop { background: var(--list-bg); }
@@ -1040,7 +1040,7 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 #quality-retry { margin: 0 0 12px; }
 .quality-table { table-layout: fixed; max-width: 640px; }
 .quality-table th, .quality-table td { padding: 8px 6px; }
-.quality-table th:first-child { padding-left: 0; }
+.usage-quality .quality-table th:first-child { padding-left: 0; }
 .quality-table thead th:first-child { width: 7rem; }
 .quality-table th:last-child, .quality-table td:last-child { padding-right: 0; }
 .quality-table thead th { white-space: normal; }

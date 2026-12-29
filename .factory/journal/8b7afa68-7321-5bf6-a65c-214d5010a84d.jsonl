@@ -12,3 +12,4 @@
 {"t":"2026-12-29T09:18:39.143Z","kind":"agent","model":"fable","effort":"medium","role":"think","task":"final-review","label":"Relecture finale","id":"toolu_01RiTcZs2VBw3E5uz3zCYcHH"}
 {"t":"2026-12-29T09:18:43.724Z","kind":"agent","model":"opus","effort":"medium","role":"execute","task":"design-critique","label":"Recritique","id":"toolu_01GpgfMSCgbbwGcnzYYoymqE"}
 {"t":"2026-12-29T09:19:35.474Z","kind":"test","cmd":"S=… ls -la … | head -40; cat $S/cap.mjs | cut -c1-400 … head -50; ls e2e | grep -i … ; grep -n … e2e/*.mjs | head -5 | cut -c1-400; pgrep -fa … | cut -c1-150 … head","ok":true,"id":"toolu_01MG7kbynPXyzccyfECKh4nv"}
+{"t":"2026-12-29T09:24:38.668Z","kind":"test","cmd":"S=… cat >> e2e/agent-comfort.e2e.mjs <<'E'\n\n// Issue #985: on a low window the empty conversation opened scrolled to its end, its title cut under the header line.\ntest('sur une fenêtre basse, une conv","ok":false,"id":"toolu_018c54StzvfUG4tpXNUc9VmR"}

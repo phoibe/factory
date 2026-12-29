@@ -949,7 +949,7 @@ function drawThread() {
   } else {
     list.replaceChildren(el('li', { class: 'muted chat-empty' }, 'Chargement…'), ...waiting);
   }
-  if (stick || chat.pending) list.scrollTop = list.scrollHeight;
+  if (stick || chat.pending) list.scrollTop = list.querySelector('.chat-intro') ? 0 : list.scrollHeight;
   endThread();
 }
 
@@ -1024,7 +1024,7 @@ function drawServerChat(isNew) {
   } else {
     list.replaceChildren(el('li', { class: 'muted chat-empty' }, 'Chargement…'), ...waiting);
   }
-  if (stick || chat.pending) list.scrollTop = list.scrollHeight;
+  if (stick || chat.pending) list.scrollTop = list.querySelector('.chat-intro') ? 0 : list.scrollHeight;
 }
 
 function selectConversation(n) {
@@ -1037,7 +1037,7 @@ function selectConversation(n) {
   $('chat').classList.add('viewing');
   drawChat();
   const list = $('chat-messages');
-  list.scrollTop = list.scrollHeight;
+  list.scrollTop = list.querySelector('.chat-intro') ? 0 : list.scrollHeight;
   if (n !== 'new') { clearTimeout(chat.timer); refreshChat(); }
   if (n === 'new' || matchMedia('(pointer: fine)').matches) $('chat-input').focus();
 }

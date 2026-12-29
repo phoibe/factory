@@ -1,6 +1,6 @@
 ---
 target: "panel, every screen (Amélioration UI #985)"
-total_score: TOTAL
+total_score: 31
 max_score: 36
 first_score: 28
 na_heuristics: 10
@@ -43,5 +43,10 @@ Screens: every screen of e2e/phone-widths.e2e.mjs, plus: busy, empty, failed, lo
 
 ## Kept
 - QR window sentence: fixed word for word by the validated spec #736.
+
+- « à 9:26 » in the wake-up banner: the panel's shared time format (`atText`), used by other messages.
+
+## Re-check: 31/36 (no P0 or P1; consistency 3, error prevention, recognition and recovery 4)
+One P2 and four P3 found, all fixed without a new critique: the empty conversation opens on its title; « Nouvelle conversation » stays whole above « Non envoyé »; the orange dot no longer covers the arrow; the first column of « Qualité » is flush; « Débloquer » loses its blue border on a red card.
 
 Questions skipped: run autonome de la factory
