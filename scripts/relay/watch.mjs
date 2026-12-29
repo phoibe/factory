@@ -184,7 +184,7 @@ export function watchPart(ctx) {
     // its jobs are no longer read at every tick.
     const moved = now() - 2 * 60 * 60_000;
     for (const run of await gh.failedRuns(PROJECT_WORKFLOW)) {
-      if (isTickRun(run)) continue; // a stopped tick (scheduled or dispatched): the next one does the same work
+      if (isTickRun(run)) continue; // a stopped tick: the next one does the same work
       if (Date.parse(run.created_at) < since || (run.run_attempt || 1) >= MAX_RATE_LIMIT_ATTEMPTS) continue;
       if (run.updated_at && Date.parse(run.updated_at) < moved) continue;
       const jobs = await gh.runJobs(run.id);

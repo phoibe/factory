@@ -2682,7 +2682,6 @@ test('on approval, a validated change is merged but waits for « Mise en product
 
 test('on approval, a validated change is merged into main and waits there; no preprod is created (issue #790)', async () => {
   const { gh, relay } = prodGh();
-  gh.getPr = ((get) => async (n) => ({ ...(await get(n)), base: { ref: 'main' } }))(gh.getPr);
   await deliver10(relay);
   assert.ok(gh.calls.some((c) => c[0] === 'merge' && c[1] === 10));
   assert.ok(!gh.calls.some((c) => c[0] === 'createRef'));

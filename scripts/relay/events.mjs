@@ -962,7 +962,7 @@ export function eventsPart(ctx) {
   }
 
   // Issue #384: the factory's own steps (a report that merges or blocks a card, a live check) write with the workflow's token, which raises no event: nothing else would fill the place they
-  // free before the rare scheduled tick. Each fills it before returning, unless the step already did.
+  // free before the next tick. Each fills it before returning, unless the step already did.
   const refilling = (step) => async (...args) => {
     const before = ctx.dequeues;
     const result = await step(...args);

@@ -81,8 +81,6 @@ export function deliveryPart(ctx) {
     // end of the delivery is left to do.
     const already = Boolean(pr?.merged || pr?.merged_at);
     const held = mode === 'approval' && (!isUndo || await othersWait());
-    const def = (await gh.getRepo?.().catch(() => null))?.default_branch || 'main';
-    const target = def;
     try {
       if (!already) await gh.merge(prNumber, sha);
     } catch (e) {

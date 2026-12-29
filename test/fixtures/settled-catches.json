@@ -1,6 +1,5 @@
 [
  "scripts/relay.mjs: const reportAt = checksEndedAt(await gh.runJobs(process.env.GITHUB_RUN_ID).catch(() => [])) ?? Date.now();",
- "scripts/relay/delivery.mjs: const def = (await gh.getRepo?.().catch(() => null))?.default_branch || 'main';",
  "scripts/relay/delivery.mjs: if (issue) await ctx.recordTraversal(issue, prNumber, (await gh.getPr(prNumber).catch(() => null))?.merged_at || new Date(now()).toISOString()).catch((e) => log(`traversal #${issue}: ${e.message}`));",
  "scripts/relay/delivery.mjs: const file = await gh.getContent('STACK.md').catch(() => null);",
  "scripts/relay/delivery.mjs: const cur = (await gh.getBranch(PROD_BRANCH).catch(() => null))?.object?.sha;",
