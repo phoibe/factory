@@ -1,6 +1,8 @@
 # 801 · Simplification 5/5 : les garde-fous de la simplicité
 
 > Demande [#801](https://github.com/phoibe/factory/issues/801) · 2026-12-11
+>
+> Modifiée par la demande n° [#1009](https://github.com/phoibe/factory/issues/1009)
 
 **En une phrase** : la factory ne peut plus grossir sans votre « ok » — sa taille a un plafond surveillé par un test, chaque modification dit ce qu'elle ajoute et retire, rien de ce qu'elle imagine seule ne démarre sans « Garder », et le tableau affiche le temps moyen d'une traversée.
 

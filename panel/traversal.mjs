@@ -1,15 +1,16 @@
 // The traversal of a delivered request (issue #801, GLOSSARY « Traversée »): from its first `factory:queued` or
 // `factory:building` label to the merge of its PR, without the time its card waited for the owner (captures to validate,
-// recette); the machine's queue counts. Issue #903: split in four stages whose sum is the traversal: the queue, the
-// checks (dev server wait included), the merge (from the last end of the checks, all green) and the build (the rest). Pure, shared with the relay (scripts/relay/traversal.mjs), which records each one in the factory state
-// `traversal`; the board shows the mean of the latest TRAVERSAL_KEEP (panel/suite.mjs).
+// recette, blocked: issue #1009); the machine's queue counts. Issue #903: split in four stages whose sum is the
+// traversal: the queue, the checks (dev server wait included), the merge (from the last end of the checks, all green)
+// and the build (the rest). Pure, shared with the relay (scripts/relay/traversal.mjs), which records each one in the
+// factory state `traversal`; the board shows the mean of the latest TRAVERSAL_KEEP (panel/suite.mjs).
 export const TRAVERSAL_STATE = 'traversal';
 export const TRAVERSAL_KEEP = 20;
 export const TRAVERSAL_GOAL_MIN = 30;
 
 const QUEUED = 'factory:queued';
 const CHECKS = 'factory:checks';
-const OWNER_WAITS = ['factory:visual-review', 'factory:acceptance'];
+const OWNER_WAITS = ['factory:visual-review', 'factory:acceptance', 'factory:blocked'];
 export const STAGES = [['queue', "File d'attente"], ['build', 'Construction'], ['checks', 'Contrôles'], ['merge', 'Fusion']];
 const time = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? t : null; };
 

@@ -19,6 +19,18 @@ test('the time the card waited for the owner is taken out, even when both waits 
   assert.equal(traversalMinutes({ events, mergedAt: T(50) }), 30);
 });
 
+// Issue #1009: « Bloqué » is a wait for the owner too.
+test('a night spent blocked counts neither in the traversal nor in any stage, even when it overlaps the captures', () => {
+  const events = [ev('labeled', 'factory:queued', T(0)), ev('unlabeled', 'factory:queued', T(5)), ev('labeled', 'factory:building', T(5)),
+    ev('labeled', 'factory:blocked', T(25)), ev('unlabeled', 'factory:blocked', T(625)), ev('labeled', 'factory:queued', T(625)),
+    ev('unlabeled', 'factory:queued', T(628)), ev('labeled', 'factory:checks', T(640)), ev('unlabeled', 'factory:checks', T(650)),
+    ev('labeled', 'factory:visual-review', T(650)), ev('labeled', 'factory:blocked', T(660)), ev('unlabeled', 'factory:visual-review', T(670)),
+    ev('unlabeled', 'factory:blocked', T(680))];
+  const request = { events, mergedAt: T(684) };
+  assert.deepEqual(traversalStages(request), { queue: 8, build: 32, checks: 10, merge: 4 });
+  assert.equal(traversalMinutes(request), 54);
+});
+
 test('a wait still open at the merge ends at the merge; the machine queue counts', () => {
   const events = [ev('labeled', 'factory:building', T(0)), ev('labeled', 'factory:checks', T(5)), ev('labeled', 'factory:acceptance', T(20))];
   assert.equal(traversalMinutes({ events, mergedAt: T(60) }), 20);

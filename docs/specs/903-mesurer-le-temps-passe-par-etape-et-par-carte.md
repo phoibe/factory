@@ -1,6 +1,8 @@
 # 903 · Mesurer le temps passé par étape et par carte
 
 > Demande [#903](https://github.com/phoibe/factory/issues/903) · 2026-12-23
+>
+> Modifiée par la demande n° [#1009](https://github.com/phoibe/factory/issues/1009)
 
 **En une phrase** : la traversée moyenne d'un projet se détaille en quatre étapes (File d'attente, Construction, Contrôles, Fusion), chacune avec sa moyenne sur les 20 dernières demandes livrées, pour voir où la factory perd du temps.
 
