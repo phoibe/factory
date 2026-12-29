@@ -7,3 +7,4 @@
 {"t":"2026-12-29T09:25:36.983Z","kind":"test","cmd":"S=…; cd /home/user/factory && git worktree add --detach … HEAD >/dev/null 2>&1 && cd \"$S/wt\" && ln -s … node_modules && python3 - <<'E'\np=…; s=…\na=…\nassert s.count(a)==1\ns=…  { const address = liveAdd","ok":true,"id":"toolu_01AyXwtdxF17qRLBYvMnPpDP"}
 {"t":"2026-12-29T09:27:21.327Z","kind":"skill","name":"verification-before-completion","id":"toolu_01A4pi2R6sUVbbNQJNatkKQX"}
 {"t":"2026-12-29T09:27:43.806Z","kind":"design","scope":"retouche","id":"toolu_01N5RtUR1PVwsNTsciMgQBsh"}
+{"t":"2026-12-29T09:27:54.296Z","kind":"test","cmd":"cd /home/user/factory; S=…\nexport CHROMIUM_PATH=… D=… -d)\nnpm test -- test/chat-key-public.test.mjs test/panel-session.test.mjs test/no-project-names.test.mjs >$D/u 2>&1; echo unit $?\nnpm run lint >$D","ok":true,"id":"toolu_01Pox4Gz2HYywyifDpBFLzrF"}
