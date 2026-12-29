@@ -510,3 +510,17 @@ test('projet changé pendant la lecture : sa réponse n\'apparaît jamais dans l
     assert.equal(await page.locator('#release-version-input').getAttribute('placeholder'), 'ex. 1.0.0');
   });
 });
+
+test('le journal des changements devient illisible au moment de « Confirmer » : celui déjà connu sert, et la demande part', async () => {
+  const failing = new Set();
+  await withPanel({ config: approval, awaiting: pending, files: { ...emptyLog }, branches: { main: 'c1' }, failing }, async ({ page, url, writes }) => {
+    const dialog = await openDialog(page, url);
+    await dialog.getByText('Dernière version : 0.17.0', { exact: true }).waitFor();
+    failing.add('/repos/o/r/contents/docs/CHANGELOG.md');
+    await confirm(dialog, '0.16.0');
+    await dialog.getByRole('alert').filter({ hasText: '0.17.0' }).waitFor();
+    await confirm(dialog, '0.18.0');
+    await page.getByText(/Mise en production lancée/).waitFor();
+    assert.equal(requests(writes).length, 1);
+  });
+});
