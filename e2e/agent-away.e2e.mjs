@@ -122,7 +122,7 @@ test('parti du projet alors que le chemin lent était déjà en route, son éche
   });
 });
 
-test('déconnecté entre-temps, même reconnecté avec un autre jeton, rien ne part et rien n\'est annoncé', async () => {
+for (const [which, token] of [['un autre', 'github_pat_neuf'], ['le même', 'test']]) test(`déconnecté entre-temps puis reconnecté avec ${which} jeton, rien ne part et rien n'est annoncé`, async () => {
   await withPanel({ repos, chatServer: { answer: 'Bonjour.' }, viewport: DESK }, async ({ page, url, writes }) => {
     await open(page, url);
     const server = await silence(page);
@@ -131,7 +131,7 @@ test('déconnecté entre-temps, même reconnecté avec un autre jeton, rien ne p
     await pick(page, 'alpha');
     await page.evaluate(() => document.getElementById('logout').click());
     await page.getByRole('heading', { name: 'Connectez le panneau à GitHub' }).waitFor();
-    await page.locator('#token').fill('github_pat_neuf');
+    await page.locator('#token').fill(token);
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await page.getByRole('tab', { name: 'Suivi', exact: true }).waitFor();
     await settled(page, () => server.fail());

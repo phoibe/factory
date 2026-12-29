@@ -83,7 +83,7 @@ function laterMarks(repo) {
   };
 }
 
-const chat = { error: false, repo: null, list: null, open: null, issue: null, comments: [], etags: new Map(), timer: null, busy: false, pending: null, seen: {}, files: [], images: new Map(), conv: null, live: null, badge: null, run: null, decided: new Map(), deciding: new Set(), refused: new Map(), later: laterMarks(null), created: createdMarks(store, null), recording: false, unsent: unsentBox(), fellBack: new Map(), moving: new Set() };
+const chat = { error: false, repo: null, list: null, open: null, issue: null, comments: [], etags: new Map(), timer: null, busy: false, pending: null, seen: {}, files: [], images: new Map(), conv: null, live: null, badge: null, run: null, decided: new Map(), deciding: new Set(), refused: new Map(), later: laterMarks(null), created: createdMarks(store, null), recording: false, unsent: unsentBox(), fellBack: new Map(), moving: new Set(), session: {} };
 
 // Issue #737: the live chat exists when the deployment published chat-server.json (liveChat); its address is known
 // once the secret key is read (liveAddress, screen-chat-key.mjs). Meanwhile messages leave by the slow path.
@@ -1188,7 +1188,7 @@ async function fallBackAway(repo, session, text, paths, { title, context }) {
 
 // A slow send failed after the owner left its project: its text is not kept, so it is said, with the project's name.
 function sayLostAway(repo, session) {
-  if (app.token !== session) return; // signed out meanwhile: a project's name never shows on the login page
+  if (chat.session !== session) return; // signed out meanwhile: a project's name never shows on the login page
   toast(`Votre message n'est pas parti dans le projet « ${repo.split('/')[1]} ». Réécrivez-le dans ce projet.`);
 }
 
@@ -1197,7 +1197,7 @@ function sayLostAway(repo, session) {
 // since }. It always leaves in a new issue titled as its live conversation, carrying the previous exchange (`context`);
 // `run` is the live send's, so leaving the project still stops what it shows. A failure keeps it on its live conversation.
 async function sendSlow(text, files, { again = null, withImages = true, run = null, fallback = null } = {}) {
-  const repo = chat.repo, session = app.token;
+  const repo = chat.repo, session = chat.session;
   const marks = chat.later; // this project's marks, even once the owner went to another one
   const btn = $('chat-send');
   if (!run) run = chat.run = {};
@@ -1218,7 +1218,7 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
   try {
     const open = fallback ? 'new' : chat.open, wasClosed = !fallback && chat.issue?.state === 'closed';
     const paths = fallback?.paths || await uploadImages(repo, files);
-    if (app.token !== session) return; // signed out during the images: nothing leaves (issue #992)
+    if (chat.session !== session) return; // signed out during the images: nothing leaves (issue #992)
     const body = slowBody(repo, text, paths, fallback?.context);
     // Sent to the end even if the owner switched project meanwhile; only the screen updates below are skipped.
     if (typeof open !== 'number') {
@@ -1270,7 +1270,7 @@ const boardRequests = (repo) => { const b = call('board'); return openRequests(b
 // Sends a message to the chat server and shows the answer as it is written.
 async function sendToServer(text, files, withImages, again = null) {
   if (chat.live) return;
-  const repo = chat.repo, session = app.token;
+  const repo = chat.repo, session = chat.session;
   const address = liveAddress(); // this session's: a sign-out meanwhile never sends to it again
   const btn = $('chat-send');
   const run = chat.run = {};
@@ -1323,7 +1323,7 @@ async function sendToServer(text, files, withImages, again = null) {
     const down = { network: Boolean(failed) && !wake.signal.aborted, timedOut: Boolean(failed) && wake.signal.aborted, status: res?.status || 0, ours: typeof body?.error === 'string' };
     // Only the chat server is down (GitHub answers): the message leaves alone by the slow path, no longer awaited here.
     if (liveDown({ online: navigator.onLine, ...down }) && await githubAnswers()) {
-      if (app.token !== session) return; // signed out meanwhile: nothing leaves (issue #992)
+      if (chat.session !== session) return; // signed out meanwhile: nothing leaves (issue #992)
       if (gone()) return void await fallBackAway(repo, session, text, paths, carried);
       chat.live = null;
       if (streamed) streaming.delete(streamed);
@@ -1600,6 +1600,7 @@ onReset(() => {
   // Review #813: a send still running at the sign-out is « gone » (it writes no mark of a private project any more), and
   // the message being typed, its images and the unsent ones go with the session.
   chat.run = {};
+  chat.session = {}; // a new one at each sign-out: the same token pasted again is not the same session (issue #992)
   flights.clear(); // a private project's message title goes with the session
   $('chat-input').value = '';
   // The images of a private project shown or attached stay in memory no longer (review #813).
