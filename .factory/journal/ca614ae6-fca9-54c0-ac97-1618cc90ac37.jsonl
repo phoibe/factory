@@ -1,0 +1,5 @@
+{"t":"2026-12-29T12:09:01.656Z","kind":"run","stage":"resume","issue":991,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-29T12:11:45.295Z","kind":"skill","name":"test-driven-development","id":"toolu_01LZPhMMtxFbyMjNkTGMGzDu"}
+{"t":"2026-12-29T12:12:12.430Z","kind":"test","cmd":"(npm ci >/tmp/claude-0/npmci.log 2>&1; tail -3 /tmp/claude-0/npmci.log); cat > ….py <<'E'\nimport re\ndef rd(p): return open(p).read()\ndef wr(p,s): open(p,'w').write(s)\ndef rep(s,a,b,n=…\n    assert s.co","ok":false,"id":"toolu_01WS4jhFwpv7XUUbqb4FcWpq"}
+{"t":"2026-12-29T12:17:41.238Z","kind":"test","cmd":"npm test > /tmp/claude-0/unit.log 2>&1; echo \"exit $?\"; grep -E … /tmp/claude-0/unit.log; tail -10 /tmp/claude-0/unit.log","ok":true,"id":"toolu_01RYGiurp773DYCUUmnTj2nv"}
+{"t":"2026-12-29T12:17:41.479Z","kind":"skill","name":"requesting-code-review","id":"toolu_01Avd4fXHnPBqWSEnnhKRHEQ"}

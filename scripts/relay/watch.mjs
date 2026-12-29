@@ -30,7 +30,6 @@ export function watchPart(ctx) {
   const retryLaunches = (...a) => ctx.retryLaunches(...a);
   const fireOrBlock = (...a) => ctx.fireOrBlock(...a);
   const dequeue = (...a) => ctx.dequeue(...a);
-  const retirePreprod = (...a) => ctx.retirePreprod(...a);
   const settledPr = (...a) => ctx.settledPr(...a);
   const syncVersionTag = (...a) => ctx.syncVersionTag(...a);
   const ensureContractCard = (...a) => ctx.ensureContractCard(...a);
@@ -171,7 +170,6 @@ export function watchPart(ctx) {
     await syncIfBehind().catch(goOn('sync check'));
     await ensureStackSheet().catch((e) => log(`stack sheet: ${e.message}`));
     await ensureHunt(closed).catch((e) => log(`hunt: ${e.message}`));
-    await retirePreprod().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`preprod: ${e.message}`); });
     await syncVersionTag().catch((e) => log(`version tag: ${e.message}`));
     // Issue #794: the request that brings the project back to the factory's contract, opened once.
     await ensureContractCard().catch((e) => { if (isRateLimited(e) || isLostTurn(e)) throw e; log(`contract: not checked (${errorCode(e)})`); });

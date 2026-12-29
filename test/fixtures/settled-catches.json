@@ -1,12 +1,10 @@
 [
  "scripts/relay.mjs: const reportAt = checksEndedAt(await gh.runJobs(process.env.GITHUB_RUN_ID).catch(() => [])) ?? Date.now();",
- "scripts/lib/merge-generated.mjs: const headTree = gh.getTree ? await gh.getTree((await gh.getCommit(headSha)).tree.sha).catch(() => null) : null;",
  "scripts/relay/delivery.mjs: const def = (await gh.getRepo?.().catch(() => null))?.default_branch || 'main';",
  "scripts/relay/delivery.mjs: if (issue) await ctx.recordTraversal(issue, prNumber, (await gh.getPr(prNumber).catch(() => null))?.merged_at || new Date(now()).toISOString()).catch((e) => log(`traversal #${issue}: ${e.message}`));",
  "scripts/relay/delivery.mjs: const file = await gh.getContent('STACK.md').catch(() => null);",
  "scripts/relay/delivery.mjs: const cur = (await gh.getBranch(PROD_BRANCH).catch(() => null))?.object?.sha;",
  "scripts/relay/delivery.mjs: if (!gh.getBranch || !(await gh.getBranch(PROD_BRANCH).catch(() => null))) return;",
- "scripts/relay/delivery.mjs: if ((await gh.getState('preprod-retired').catch(() => null))?.card) return;",
  "scripts/relay/delivery.mjs: const c = await Promise.resolve().then(() => gh.compare(base, head)).catch(() => null); return c?.status === 'ahead' && c.files?.length > 0 && c.files.length < 300 && c.files.every((f) => CHANGELOG_PATHS.some((p) => cut(f, p)));",
  "scripts/relay/delivery.mjs: const p = (linkedIssue(item.body) || item.head) ? item : { ...item, ...(await gh.getPr(item.number).catch(() => null)), number: item.number };",
  "scripts/relay/delivery.mjs: const title = (asked && (await gh.getIssue(asked).catch(() => null))?.title) || plainTitle(p.title);",

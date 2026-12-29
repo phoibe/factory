@@ -34,26 +34,12 @@ export function missingWakeLabels(text) {
 // A trigger the panel recognises (it has the filter of labeled issue events).
 export const knownTrigger = (text) => issuesClause(text) != null;
 
-// The trigger without its own `schedule:` (issue #792: the heartbeat comes from the factory's wake.yml, never from a
-// project's cron), with its cron lines and one comment line right above it.
-function dropSchedule(text) {
-  const lines = text.split('\n');
-  const at = lines.findIndex((l) => /^ {2}schedule:\s*$/.test(l));
-  if (at < 0) return text;
-  let end = at + 1;
-  while (end < lines.length && /^ {4,}\S/.test(lines[end])) end++;
-  const start = at > 0 && /^ {2}#/.test(lines[at - 1]) ? at - 1 : at;
-  return [...lines.slice(0, start), ...lines.slice(end)].join('\n');
-}
-
-// The trigger with the missing labels added to its filter and its own schedule dropped, nothing else changed; null
-// when there is nothing to do.
+// The trigger with the missing labels added to its filter, nothing else changed; null when there is nothing to do.
 export function upgradeTrigger(text) {
   if (!knownTrigger(text)) return null;
   const missing = missingWakeLabels(text);
   const { close } = /** @type {{ close: number }} */ (issuesClause(text));
-  const labelled = `${text.slice(0, close)}${missing.map((l) => ` || ${clause(l)}`).join('')}${text.slice(close)}`;
-  const out = dropSchedule(labelled);
+  const out = `${text.slice(0, close)}${missing.map((l) => ` || ${clause(l)}`).join('')}${text.slice(close)}`;
   return out === text ? null : out;
 }
 

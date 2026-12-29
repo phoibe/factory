@@ -456,7 +456,7 @@ jobs:
           else
             cat "$RUNNER_TEMP/err"; exit 1
           fi
-      # Where the PR started from (its merge base with its own base branch: main, or preprod in approval mode), for the stack sheet check: libraries the
+      # Where the PR started from (its merge base with its own base branch), for the stack sheet check: libraries the
       # PR itself changed → STACK.md changed by the PR too. Comparing with the tip of main instead would blame the PR
       # for what other PRs merged meanwhile. Never fails the job: without it the check is skipped.
       - name: Merge base for the stack sheet check
@@ -472,7 +472,7 @@ jobs:
           else
             echo "::notice::Point de départ de la PR introuvable : fiche stack non comparée."
           fi
-      # The checks run on the PR merged with the current tip of its target branch (main, or preprod in approval mode):
+      # The checks run on the PR merged with the current tip of its target branch:
       # what will really be online after the merge. The PR's own head stays as refs/factory/head for the stack sheet
       # check. A conflict is neither red checks nor an outage: the relay has the branch updated (report, conflict).
       - id: mix

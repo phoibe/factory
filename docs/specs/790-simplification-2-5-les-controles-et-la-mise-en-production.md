@@ -5,6 +5,8 @@
 > Modifiée par la demande n° [#904](https://github.com/phoibe/factory/issues/904)
 >
 > Modifiée par la demande n° [#968](https://github.com/phoibe/factory/issues/968)
+>
+> Modifiée par la demande n° [#991](https://github.com/phoibe/factory/issues/991)
 
 **En une phrase** : chaque projet déclare ses « contrôles rapides », sa « suite complète » et, s'il le veut, sa commande « déployer », les contrôles ne passent plus qu'une fois par PR, la mise en production n'a plus qu'une branche (main) et deux modes, et un interrupteur « Projet sensible » remplace tout ce qui parlait d'un projet ou d'ordres de bourse en particulier.
 

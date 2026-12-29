@@ -54,8 +54,6 @@ export function eventFromPayload(eventName, p, now = Date.now()) {
     if (replay) return { ...base, kind: 'replay', event: 'issues', action: 'unlabeled', removedLabel: L.running, number: Number(replay), labels: [] };
     return { ...base, kind: 'dispatch', payload, labels: [] };
   }
-  // Issue #792: the heartbeat is the factory's wake.yml; an old project trigger's own schedule decides nothing.
-  if (eventName === 'schedule') return { ...base, kind: 'schedule', number: null, labels: [], fromOwner: false };
   // Issue #557: the request as GitHub sent it with the event, its notes taken out (an outsider's, whatever the project):
   // a copy is made from this text, not from one its author could change before the relay reads it.
   const snapshotOf = (issue) => {
@@ -124,10 +122,6 @@ export async function withSenderTrust(ev, isTrusted) {
   if (!labelGesture(ev) || !ev.sender || ev.senderTrusted !== undefined) return ev;
   return { ...ev, senderTrusted: (await isTrusted(ev.sender)) === true };
 }
-
-// Issue #792: a project's own cron (an old trigger the panel has not upgraded yet) decides nothing either: the
-// factory's heartbeat (wake.yml) ticks every project.
-export const ignoredEvent = (ev) => ev?.kind === 'schedule';
 
 // Whether a build or a bugfix PR wrote its changelog entry (issue #788): null when the project keeps no CHANGELOG on the
 // PR's base (nothing expected), or when it could not be read (unknown: nothing said).

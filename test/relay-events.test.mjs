@@ -67,8 +67,8 @@ test('a GitHub comment becomes an event that knows its author: agent, owner or s
   assert.deepEqual([stranger.kind, stranger.fromOwner], ['pr', false]);
 });
 
-test('a dispatched tick becomes a queue check; a project\'s own schedule does not', () => {
-  assert.notEqual(eventFromPayload('schedule', {}).kind, 'tick');
+test('a dispatched tick becomes a queue check; a scheduled event has no kind of its own (issue #991)', () => {
+  assert.equal(eventFromPayload('schedule', {}).kind, 'none');
   assert.equal(eventFromPayload('workflow_dispatch', { inputs: { payload: '{"tick":true}' }, repository: { owner: { login: 'phoibe' } } }).kind, 'tick');
 });
 

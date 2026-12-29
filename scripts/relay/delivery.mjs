@@ -3,7 +3,6 @@
 import { shortcut } from '../deploy-version.mjs';
 import { L, AGENT_MARKER, UPDATE_BRANCH_MARKER, REVERT_MARKER, PROD_BUG_MARKER, releaseNote } from '../lib/labels.mjs';
 import { effectiveProduction } from '../lib/config-core.mjs';
-import { mergeBranchesSettling, MergeConflict } from '../lib/merge-generated.mjs';
 import { isRateLimited, isGitHubDown } from '../lib/ratelimit.mjs';
 import { readWatch, writeWatch } from '../lib/watch.mjs';
 import { stillGreen } from '../lib/mix.mjs';
@@ -19,9 +18,6 @@ import { plainField, PROJECT_WORKFLOW, PROD_BRANCH, DELIVERY_MARKER, MAX_BRANCH_
 
 // The framing under way holds the automatic cards back: only the project's own framing card, never an outsider's
 // issue opened with the framing form (it puts the label for any author, issue #732).
-// The former branch of « Sur mon accord », retired by issue #790 (retirePreprod).
-export const PREPROD = 'preprod';
-
 export async function framingUnderWay(gh, repo) {
   return ((await gh.listIssues({ labels: L.project })) || []).some((i) => !i.pull_request && trustedCard(i, String(repo || '').split('/')[0]));
 }
@@ -87,13 +83,6 @@ export function deliveryPart(ctx) {
     const held = mode === 'approval' && (!isUndo || await othersWait());
     const def = (await gh.getRepo?.().catch(() => null))?.default_branch || 'main';
     const target = def;
-    // A PR still based on the former preprod branch is moved onto main before its merge.
-    if (!already && pr?.base?.ref === PREPROD && gh.setPrBase) {
-      try {
-        await gh.setPrBase(prNumber, target);
-        log(`PR #${prNumber} moved from ${pr.base.ref} to ${target}`);
-      } catch (e) { log(`PR #${prNumber} not moved to ${target}: ${e.message || e}`); }
-    }
     try {
       if (!already) await gh.merge(prNumber, sha);
     } catch (e) {
@@ -176,9 +165,8 @@ export function deliveryPart(ctx) {
   }
 
   // ---- Production on approval (issue #294) ----
-  // Validated changes are merged into `preprod`; « Mise en production » merges preprod into the default branch, which
-  // the host publishes as usual: nothing to set up at the host. The `production` branch of the first version (the host
-  // was set to publish it) is still moved along with main when a project has one, so that such a host keeps working.
+  // The `production` branch of the first version (the host was set to publish it) is still moved along with main when a
+  // project has one, so that such a host keeps working.
   async function moveProduction(sha) {
     const cur = (await gh.getBranch(PROD_BRANCH).catch(() => null))?.object?.sha;
     if (cur === sha) return false;
@@ -196,32 +184,6 @@ export function deliveryPart(ctx) {
   // A held change: labelled for the board's button.
   async function holdForApproval(prNumber) {
     await gh.addLabels(prNumber, [L.awaitingProd]);
-  }
-
-  // Issue #790: the former preprod branch is brought into main once, the PRs still based on it are moved onto main,
-  // then it is deleted, last: a step stopped by GitHub is finished on the next tick. A conflict opens one card instead.
-  async function retirePreprod() {
-    if (!gh.mergeBranches || !gh.deleteBranch) return;
-    const branch = await gh.getBranch(PREPROD).catch((e) => { if (isRateLimited(e) || isGitHubDown(e)) throw e; return null; });
-    if (!branch) return;
-    const def = (await gh.getRepo())?.default_branch || 'main';
-    try {
-      const res = await mergeBranchesSettling(gh, def, PREPROD, `chore(factory): bring ${PREPROD} into ${def} (one branch, issue #790)`, { prefer: def });
-      if (res?.sha) log(`${PREPROD} brought into ${def} (${res.sha.slice(0, 7)})`);
-    } catch (e) {
-      if (!(e instanceof MergeConflict)) throw e;
-      if ((await gh.getState('preprod-retired').catch(() => null))?.card) return;
-      const body = [AGENT_MARKER,
-        `La factory n'a plus qu'une branche : « ${plainField(def)} ». L'ancienne branche « ${PREPROD} » doit y être ramenée une fois, mais les deux ont modifié les mêmes fichiers : ${e.files.slice(0, 10).map((f) => `« ${plainField(f)} »`).join(', ')}.`, '',
-        `Fusionne « ${PREPROD} » dans « ${plainField(def)} » en réglant ces conflits, dans une PR vers cette branche. La factory supprimera « ${PREPROD} » d'elle-même ensuite.`].join('\n');
-      const card = await gh.createIssue(`Ramener ${PREPROD} dans la branche principale`, body, [L.bug, L.kept]);
-      await gh.setState('preprod-retired', { card: card?.number || true });
-      return log(`${PREPROD}: conflict with ${def}, card #${card?.number} opened`);
-    }
-    const open = ((await gh.listPulls()) || []).filter((p) => p.base?.ref === PREPROD);
-    for (const p of open) { await gh.setPrBase(p.number, def); log(`PR #${p.number} moved from ${PREPROD} to ${def}`); }
-    await gh.deleteBranch(PREPROD);
-    log(`${PREPROD} deleted: everything lands on ${def}`);
   }
 
   // The project's versioned CHANGELOG on `branch`: { path, text } of the first one with a « Non publié » section. A read
@@ -878,5 +840,5 @@ export function deliveryPart(ctx) {
     await handle({ kind: 'issue', event: 'issues', action: 'opened', number: card.number, labels, fromOwner: true, fromAgent: false, openedRecently: false });
   }
 
-  return { mergeDocsPr, mergePr, readSheet, readDelivery, offSuiteLine, deployRunnerLine, afterMerge, moveProduction, followMain, holdForApproval, retirePreprod, findChangelog, readEntryFiles, checkVersion, cutChangelog, onlyChangelogCut, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
+  return { mergeDocsPr, mergePr, readSheet, readDelivery, offSuiteLine, deployRunnerLine, afterMerge, moveProduction, followMain, holdForApproval, findChangelog, readEntryFiles, checkVersion, cutChangelog, onlyChangelogCut, tagRelease, releaseList, mergedAt, releaseToProduction, releaseSuiteFailed, deployReport, endRelease, releaseChecking, releaseLive, rollbackRelease, checkLive, redoAfterRevert, startRedo, liveUrl, deployFailed, prodReport, redoBody, findRedo, settledPr, syncVersionTag, ensureVersionTagCard, ensureStackSheet, ensureDeliveryLine };
 }

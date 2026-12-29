@@ -43,8 +43,8 @@ async function cancelStuck(api, repo, labels, tag, log, pick = (jobs) => stuckJo
   return [...found.values()];
 }
 
-// Re-runs the cancelled runs that have stopped. A cancelled tick (scheduled, or dispatched by a wake-up: `tick`) is not
-// re-run: the next tick does its work.
+// Re-runs the cancelled runs that have stopped. A cancelled tick (`tick`) is not re-run (the next tick does its
+// work), nor is a scheduled run (a project's own suite at a fixed hour).
 // `budget.polls`: the 10-second waits left for this whole check (shared by every project, so the job ends in time).
 // Returns those that have not stopped yet, for the next check.
 async function rerunStopped(api, repo, pending, { sleep, now, log, budget, tag }) {

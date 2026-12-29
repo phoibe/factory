@@ -1,5 +1,5 @@
-// The merge guard (issue #731): during a factory run, a `git push` whose update with the base branch (`preprod` or
-// `main`) was imitated, or lost changes of the base, is refused by the lock (gate.mjs). This module reads the git
+// The merge guard (issue #731): during a factory run, a `git push` whose update with the base branch
+// (`main`) was imitated, or lost changes of the base, is refused by the lock (gate.mjs). This module reads the git
 // history and builds the refusal; it imports no other factory script (fabrication.mjs imports it).
 // It compares commits only, never the working tree, and never fetches: it reads the local origin/<base> ref.
 
