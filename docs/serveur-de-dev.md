@@ -493,10 +493,10 @@ même commande.
   »). En ligne : ancienne copie effacée (d'abord renommée d'un coup en `<id>.gone`, nom que la reprise ne lit jamais,
   puis supprimée ; un `.gone` laissé par une commande coupée est supprimé au début de la suivante : une copie à moitié
   effacée n'est jamais prise pour un passage en cours), fichier d'état retiré. Sinon : arrêt, ancienne copie remise,
-  `.runner` d'origine, étiquettes rendues, démarrage, et note `/var/lib/factory-dev-server/kept-<id>` (root, 600 : le
+  `.runner` d'origine, étiquettes rendues, démarrage, et note `/var/lib/factory-dev-server/kept-<projet>-<id>` (root, 600 : le
   projet, le nom, la version refusée) ; la commande continue. Tant que la note porte la dernière version,
   `switch_candidates` laisse ce runner de côté ; elle part quand il passe ou qu'il est retiré (pour réessayer avant,
-  l'administrateur supprime ce fichier). Un service qui n'a pas démarré du tout ne laisse pas de note : nouvel essai à
+  l'administrateur supprime ce fichier). Un service qui n'a pas démarré (au passage ou une fois remis) ne laisse pas de note : nouvel essai à
   la relance. Une erreur pendant le déplacement des fichiers arrête toujours la commande. Un runner encore montré en
   ligne après son arrêt est redémarré sans rien changer et laissé pour la prochaine relance.
 - Reprise : à la relance, avant tout, chaque fichier `switch-<id>` de ce projet (ceux des autres ne sont jamais

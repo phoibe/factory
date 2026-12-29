@@ -1949,7 +1949,7 @@ start_runner() {
 
 # The note of runner $1 (GitHub id) that could not move to the shared copy (issue #1005), root's: « <project> <name>
 # <version> ». It keeps its own software, and is not tried again before another version of the runner software is out.
-kept_note() { printf '%s/kept-%s' "$STATE_DIR" "$1"; }
+kept_note() { printf '%s/kept-%s-%s' "$STATE_DIR" "${REPO//\//-}" "$1"; }
 is_kept() { [ "$(root cat "$(kept_note "$1")" 2>/dev/null || true)" = "$REPO $2 $(latest_version)" ]; }
 
 # Runner $1 of folder $2 was installed by this command (« factory »: code runner « <prefix><n> » in « <slug>-<n> », key
@@ -2169,8 +2169,8 @@ leave_unchanged() {
 # Moves runner $2 (GitHub id $1, folder $3, service $4, account $5) to the shared copy. SWITCH_RESULT: « switched »;
 # « busy » when it is still busy with a job after IDLE_WAIT, « stale » when GitHub still lists it online after its stop
 # (both: labels back, started, nothing else changed). A runner that does not come back online is put back as it was and
-# started again: « kept » when it is online again, « offline » when it is not (both noted: kept_note), « unstarted »
-# when the service itself did not start on the shared copy (not GitHub's refusal: no note, tried again at the next run).
+# started again: « kept » when it is online again, « offline » when it is not, « unstarted »
+# when the service itself did not start on the shared copy. Noted (kept_note) only when both starts worked.
 switch_one() {
   local id=$1 name=$2 dir=$3 unit=$4 owner=$5 labels shared stage items e started others=()
   SWITCH_RESULT=""
@@ -2226,11 +2226,12 @@ switch_one() {
   fi
   root systemctl stop "$unit" || true
   undo_switch "$dir" "$owner" "$id"
-  if [ "$started" = 1 ]; then
+  leave_unchanged "$id" "$unit" "$labels"
+  # No note when either start failed on the server itself: the next run tries again, and so starts it.
+  if [ "$started$STARTED" = 11 ]; then
     printf '%s %s %s\n' "$REPO" "$name" "$(latest_version)" | root tee "$(kept_note "$id")" >/dev/null
     root chmod 600 "$(kept_note "$id")"
   fi
-  leave_unchanged "$id" "$unit" "$labels"
   came_online "$name" "$dir"
   if [ "$ONLINE" != 1 ]; then SWITCH_RESULT=offline
   elif [ "$started" = 1 ]; then SWITCH_RESULT=kept
@@ -2372,7 +2373,7 @@ EOF
           warn "Runner $name : GitHub ne l'a pas reconnecté avec le logiciel partagé. Je l'ai remis comme avant, il est de nouveau en ligne et garde son propre logiciel. Nouvel essai à la prochaine version." ;;
         offline)
           CHANGED=1 OFFLINE_LEFT="$OFFLINE_LEFT $name"
-          warn "Runner $name : il n'est pas revenu en ligne avec le logiciel partagé. Je l'ai remis comme avant et redémarré, mais il n'est toujours pas en ligne." ;;
+          warn "Runner $name : il n'est pas revenu en ligne avec le logiciel partagé. Je l'ai remis comme avant, mais il n'est toujours pas en ligne." ;;
         unstarted)
           left="$left $name"
           warn "Runner $name : son service n'a pas démarré avec le logiciel partagé. Je l'ai remis comme avant, il est de nouveau en ligne, ce sera refait à la prochaine relance" ;;

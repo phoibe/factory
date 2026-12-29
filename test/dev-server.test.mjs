@@ -1911,7 +1911,7 @@ describe('dev-server.sh', { concurrency: true }, () => {
     const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_ONLINE_WAIT_SECONDS: '0' } });
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /Séparation vérifiée/);
-    assert.match(readFileSync(join(fake, 'state', `kept-${lineOf(r.runners, 'devbox-prive-cles').split(' ')[0]}`), 'utf8'), /^phoibe\/prive devbox-prive-cles 2\.329\.0$/m);
+    assert.match(readFileSync(join(fake, 'state', `kept-phoibe-prive-${lineOf(r.runners, 'devbox-prive-cles').split(' ')[0]}`), 'utf8'), /^phoibe\/prive devbox-prive-cles 2\.329\.0$/m);
     // Still offline: said last, with the link, and never counted as ready.
     assert.match(r.out.trimEnd().split('\n').at(-1), /devbox-prive-cles.*settings\/actions\/runners/);
     assert.doesNotMatch(r.out, /C'est prêt/);
@@ -1980,6 +1980,34 @@ describe('dev-server.sh', { concurrency: true }, () => {
     assert.equal(r.code, 0, r.out);
     assert.doesNotMatch(r.log, /^systemctl stop /m);
     assert.match(r.out.trimEnd().split('\n').at(-1), /devbox-prive-cles.*settings\/actions\/runners/);
+  });
+
+  test('a runner that could not even be started again once put back gets no note: the next run starts it', async () => {
+    const { fake } = await fourPrivate();
+    writeFileSync(join(fake, 'never-online'), 'devbox-prive-cles\n');
+    // Its first start is refused by GitHub; the second one, once put back, fails on the server.
+    writeFileSync(join(fake, 'on-start'), '[ "$1" = devbox-prive-cles ] || exit 0\nrm -f "$FAKE/on-start"; echo "^systemctl start .*devbox-prive-cles" > "$FAKE/fail-once"\n');
+    const r = await run(['phoibe/prive'], { fake, env: { DEV_SERVER_ONLINE_WAIT_SECONDS: '0' } });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(!existsSync(join(fake, 'fail-once')), 'the start did fail');
+    assert.deepEqual(keptNotes(fake), []);
+    rmSync(join(fake, 'never-online'));
+    const again = await run(['phoibe/prive'], { fake });
+    assert.equal(again.code, 0, again.out);
+    assert.match(lineOf(again.runners, 'devbox-prive-cles'), / factory-cles online$/);
+  });
+
+  test('the note of a runner goes with it, and never touches the one of another project\'s runner of the same number', async () => {
+    const r = await sourced(`
+      STATE_DIR="$FAKE/state"; mkdir -p "$STATE_DIR" "$FAKE/x"
+      latest_version() { echo 2.329.0; }; remove_unit() { :; }; gh() { :; }; root() { "$@"; }
+      note() { printf '%s %s 2.329.0\n' "$REPO" "$1" > "$(kept_note 7)"; }
+      REPO=phoibe/autre; note a; REPO=phoibe/prive; note b
+      is_kept 7 b && echo kept
+      remove_runner 7 b "$FAKE/x"
+      is_kept 7 b || echo gone
+      REPO=phoibe/autre; is_kept 7 a && echo other-kept`);
+    assert.match(r.out, /kept\n[^]*gone\nother-kept/, r.out);
   });
 
   test('a runner that runs a job when the wait for it is over did connect: it is never stopped, and stays on the shared copy', async () => {
