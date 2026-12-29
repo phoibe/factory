@@ -529,7 +529,7 @@ function diskLine(c, lane) {
   if (lane !== 'working' || c.column !== 'checks' || live.repo !== app.current?.repo.full_name) return null;
   if (live.turns.byPr.has(prOf(c))) return null;
   const note = call('diskCardNote');
-  return note ? el('p', { class: 'muted small' }, note) : null;
+  return note ? el('p', { class: 'muted small card-note' }, note) : null;
 }
 
 function card(c, lane, hist, now, moved) {

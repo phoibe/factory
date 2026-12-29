@@ -41,9 +41,13 @@ export function drawSuite() {
   const stages = crossing ? stageLines(suite.traversal) : null;
   const detail = $('traversal-detail');
   detail.hidden = !stages;
-  if (!stages) detail.open = false;
+  if (!stages) openStages(false);
   $('traversal-stages').replaceChildren(...(stages || []).map((s) => Object.assign(document.createElement('li'), { textContent: s.text })));
 }
+
+// Issue #985: a button and its list, so « Détail » stays under the finger that opens it.
+const openStages = (open) => { $('traversal-stages').hidden = !open; $('traversal-detail').setAttribute('aria-expanded', String(open)); };
+$('traversal-detail').addEventListener('click', () => openStages($('traversal-stages').hidden));
 
 export async function refreshSuite() {
   const project = app.current;
@@ -90,5 +94,5 @@ $('suite-run').addEventListener('click', async () => {
 onReset(() => {
   clearTimeout(suite.timer);
   suite.repo = null; suite.state = null; suite.head = null; suite.timer = null; suite.traversal = null;
-  $('traversal-detail').hidden = true; $('traversal-detail').open = false;
+  $('traversal-detail').hidden = true; openStages(false);
 });

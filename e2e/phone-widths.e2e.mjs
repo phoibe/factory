@@ -94,7 +94,7 @@ export const SCREENS = [
     await page.locator('.ticket[data-number="3"] .eta.stuck', { hasText: 'Bloquée depuis' }).waitFor();
     await page.locator('.ticket[data-number="4"] .eta', { hasText: 'Plus long que prévu' }).waitFor();
     await page.locator('.ticket[data-number="4"] .step-name', { hasText: 'relecture' }).waitFor();
-    await page.locator('#traversal-detail > summary').click();
+    await page.locator('#traversal-detail').click();
     await page.locator('#traversal-stages li', { hasText: "File d'attente" }).waitFor();
   } },
   { name: 'Suivi d\'un projet au nom ordinaire', files: ['screen-header.mjs'], project: NAMED, open: async (page, url) => {

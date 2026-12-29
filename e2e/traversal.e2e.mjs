@@ -26,9 +26,9 @@ test('« Détail » sous la traversée ouvre les quatre étapes, la plus longue 
   await withPanel({ traversal }, async ({ page, url }) => {
     await page.goto(url);
     const detail = page.locator('#traversal-detail');
-    await detail.locator('summary', { hasText: 'Détail' }).waitFor();
+    await detail.filter({ hasText: 'Détail' }).waitFor();
     assert.equal(await page.locator('#traversal-stages li').first().isVisible(), false);
-    await detail.locator('summary').click();
+    await detail.click();
     await page.locator('#traversal-stages li').first().waitFor();
     assert.deepEqual(await page.locator('#traversal-stages li').allTextContents(),
       ['Construction\u00a0· 24\u00a0min', 'Contrôles\u00a0· 10\u00a0min', 'Fusion\u00a0· 4\u00a0min', "File d'attente\u00a0· 2\u00a0min"]);

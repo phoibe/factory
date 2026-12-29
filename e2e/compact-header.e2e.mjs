@@ -87,3 +87,53 @@ test('au clavier, Échap dans « Plus » referme le menu et rend la main au bout
     assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('#more > summary')), true);
   });
 });
+
+// Issue #985: with « Déclarer stable » shown, the buttons no longer fitted between 601 and 1200 px: « Se déconnecter » was cut.
+test('de 601 à 1280 px, tous les boutons de la barre du haut restent entiers et cliquables, « Déclarer stable » compris', async () => {
+  const stable = { ahead_by: 2, commits: [{ commit: { message: 'Un (#1)' } }, { commit: { message: 'Deux (#2)' } }] };
+  await withPanel({ ...desktop, stable, repos: ['o/r', 'o/s'] }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('#stable').waitFor();
+    for (const width of [601, 700, 768, 1024, 1100, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForFunction(() => [...document.querySelectorAll('.top nav > :not([hidden])')].every((b) => {
+        const r = b.getBoundingClientRect(), top = document.querySelector('.top').getBoundingClientRect();
+        return r.left >= top.left && r.right <= top.right && b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }), null, { timeout: 5000 }).catch(() => assert.fail(`un bouton de la barre est coupé à ${width} px`));
+    }
+  });
+});
+
+test('« 1 modification d\'écart » garde ses espaces autour du chiffre', async () => {
+  const deploy = { deployments: [{ id: 1, sha: 'a', environment: 'Production' }], statuses: { 1: [{ state: 'success' }] }, compare: { commits: [{ sha: 's1' }] },
+    pulls: [{ number: 11, title: 'Mode sombre', merge_commit_sha: 's1', merged_at: '2026-11-08T10:00:00Z', head: { ref: 'claude/issue-11-x' }, body: 'Closes #11' }] };
+  await withPanel({ ...desktop, deploy }, async ({ page, url }) => {
+    await page.goto(url);
+    await page.locator('#prod-gap .num').waitFor();
+    const gaps = await page.locator('#prod-gap .num').evaluate((n) => {
+      const edge = (node, side) => { const r = document.createRange(); const t = node.data; const i = side === 'end' ? t.trimEnd().length - 1 : t.length - t.trimStart().length; r.setStart(node, i); r.setEnd(node, i + 1); return r.getBoundingClientRect(); };
+      const box = n.getBoundingClientRect();
+      return [box.left - edge(n.previousSibling, 'end').right, edge(n.nextSibling, 'start').left - box.right];
+    });
+    for (const gap of gaps) assert.ok(gap >= 2, `espaces de ${gaps.join(' et ')} points`);
+  });
+});
+
+test('« Détail » reste sous le doigt quand il ouvre les étapes de la traversée', async () => {
+  const traversal = { entries: [{ issue: 1, mergedAt: '2026-12-01T10:00:00Z', minutes: 40, stages: { queue: 2, build: 24, checks: 10, merge: 4 } }] };
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    await withPanel({ viewport, traversal }, async ({ page, url }) => {
+      await page.goto(url);
+      const detail = page.getByText('Détail', { exact: true });
+      await detail.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const before = await detail.boundingBox();
+      await detail.click();
+      await page.locator('#traversal-stages li').first().waitFor();
+      const after = await detail.boundingBox();
+      assert.ok(Math.abs(after.x - before.x) < 2 && Math.abs(after.y - before.y) < 2, `« Détail » a bougé à ${viewport.width} px`);
+      await detail.click();
+      await page.locator('#traversal-stages li').first().waitFor({ state: 'hidden' });
+    });
+  }
+});

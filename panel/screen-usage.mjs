@@ -382,7 +382,7 @@ function qualityTable(rows, total) {
   const head = el('thead', {}, el('tr', {}, ...['Semaine du', 'Allers-retours', 'Bugs', 'Pièges revenus']
     .map((name, i) => el('th', { scope: 'col', class: i ? 'fig' : '' }, name))));
   const body = el('tbody', {}, ...rows.map((r) => el('tr', { class: r.idle ? 'quality-idle' : null }, el('th', { scope: 'row' }, weekLabel(r.start)), ...qualityFigures(r))),
-    el('tr', { class: 'usage-total' }, el('th', { scope: 'row' }, rows.length > 1 ? `${rows.length} semaines` : '1 semaine'), ...qualityFigures(total)));
+    el('tr', { class: 'usage-total' }, el('th', { scope: 'row' }, rows.length > 1 ? `${rows.length}\u00a0semaines` : '1 semaine'), ...qualityFigures(total)));
   return el('table', { class: 'usage-table quality-table', 'aria-label': 'Qualité par semaine' }, head, body);
 }
 
