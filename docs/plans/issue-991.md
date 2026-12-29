@@ -63,27 +63,33 @@ Rules per followed project (owner = `repo.owner.login`; `repo.owner.type === 'Or
 - [ ] Commit, push, PR A: the engine-size section (« Durée : inchangée »), `<!-- factory-nothing-to-test -->`, what it is for, decision 9, « the tool and its step leave with the next PR ». No `<!-- factory-engine-grows -->`: no setting, label or stage, and the lines stay under the ceiling; say so in the PR.
 - [ ] Issue 991: `factory:blocked`, message « En attente de la n° <PR A> … » with `<!-- factory-waits-for #<PR A> -->`.
 
+## Outcome (2026-12-29)
+- Check run on main: listed 8, followed 8, not followed 0, unknown 0. Former branch: left 0, not read 0, pull list refused 6. Own schedule: left 0, not read 0. Old round marker: left 0, not read 6.
+- B1, B2 and B4 done. B3 not done, by the global constraint (`unread` must be 0): `ROUND_RE` and `ROUND` keep the old form. To finish it, the key needs the « Issues » right on the projects, then a new request checks again.
+- Beyond the plan, found unused once B1 was out: `getTree` of the client, and the `def`/`target` read of `mergePr`.
+- Engine: 32655 → 32528 lines.
+
 ## On resume (PR A merged)
-- [ ] `gh workflow run vulns.yml --ref main`; `gh run watch <id>`; `gh run view <id> --log` (the legacy-check step). A failed step or exit 1 ⇒ nothing is retired: say why on 991 and stop there.
-- [ ] Post on 991, in plain French, before any removal: projects seen by the key, followed, not followed, unknown; for each passage: leftovers, not read; the pull lists the key could not read and why the absent branch settles it (decision 1); decision 3. Then which passages go and which stay.
+- [x] `gh workflow run vulns.yml --ref main`; `gh run watch <id>`; `gh run view <id> --log` (the legacy-check step). A failed step or exit 1 ⇒ nothing is retired: say why on 991 and stop there.
+- [x] Post on 991, in plain French, before any removal: projects seen by the key, followed, not followed, unknown; for each passage: leftovers, not read; the pull lists the key could not read and why the absent branch settles it (decision 1); decision 3. Then which passages go and which stay.
 
 ## PR B — the removal (each task only if its passage is finished everywhere)
 
 ### Task B1: the former trial branch
 **Files:** `scripts/relay/delivery.mjs` (`PREPROD`, the `setPrBase` block of `mergePr` l.89-95, `retirePreprod` l.200-224 and its export l.878, the `merge-generated` import l.6; comment l.178-180 rewritten: only the `production` branch of the first version is still moved; `PROD_BRANCH`, `moveProduction`, `followMain` stay), `scripts/relay/watch.mjs` l.33 and l.174, `scripts/lib/github.mjs` (`deleteBranch`, `mergeBranches`, `setPrBase` with their comments: no other caller in scripts/, agent/, panel/), `scripts/lib/merge-generated.mjs` (decision 5), `agent/scripts/journal-check.mjs` l.19-37, comments only in `agent/scripts/merge-guard.mjs` l.1 and `.github/workflows/relay.yml` l.457, l.472.
 **Stay:** scripts/relay/contract.mjs l.36-37 (contract text for projects), docs/serveur-de-dev.md l.337 and l.632 (the projects' own suites), e2e/project-trigger.e2e.mjs, test/flaky-docs, test/machine-turn, test/sync, test/changelog* (`preprod` is a plain fixture there).
-- [ ] New test first (test/relay-watch.test.mjs): a tick with `gh.getBranch` wrapped to record its names never asks `preprod`, and the client of `github()` has no `deleteBranch`, `mergeBranches`, `setPrBase`. Red.
-- [ ] test/relay.test.mjs: delete l.2654 (PR left on preprod), l.2721 (conflict card), l.2907 (brought into main), l.2926 (conflict opens a card); l.2644 loses its `setPrBase` stub and assertion; `mergeBranches` leaves the lists of l.66, 77, 209, 2668 and the wrapper l.4432 if the fake no longer has it; l.2896 drops `preprod` from its branches. test/merge-generated.test.mjs keeps l.21 only. test/journal-check.test.mjs l.37-75 on `origin/HEAD` and `origin/main`. test/scope-754-outside.test.mjs l.166 loses `'preprod-retired'`. Check test/plain-field.test.mjs for the removed card site.
-- [ ] No security rule goes: the conflict card and its `plainField` leave together; `isGenerated` and the merge guard are untouched.
-- [ ] `npm test -- test/relay.test.mjs test/relay-watch.test.mjs test/relay-chaos.test.mjs test/merge-generated.test.mjs test/merge-guard.test.mjs test/merge-guard-rule.test.mjs test/journal-check.test.mjs test/scope-754-outside.test.mjs test/plain-field.test.mjs test/sync.test.mjs`. Commit.
+- [x] New test first (test/relay-watch.test.mjs): a tick with `gh.getBranch` wrapped to record its names never asks `preprod`, and the client of `github()` has no `deleteBranch`, `mergeBranches`, `setPrBase`. Red.
+- [x] test/relay.test.mjs: delete l.2654 (PR left on preprod), l.2721 (conflict card), l.2907 (brought into main), l.2926 (conflict opens a card); l.2644 loses its `setPrBase` stub and assertion; `mergeBranches` leaves the lists of l.66, 77, 209, 2668 and the wrapper l.4432 if the fake no longer has it; l.2896 drops `preprod` from its branches. test/merge-generated.test.mjs keeps l.21 only. test/journal-check.test.mjs l.37-75 on `origin/HEAD` and `origin/main`. test/scope-754-outside.test.mjs l.166 loses `'preprod-retired'`. Check test/plain-field.test.mjs for the removed card site.
+- [x] No security rule goes: the conflict card and its `plainField` leave together; `isGenerated` and the merge guard are untouched.
+- [x] `npm test -- test/relay.test.mjs test/relay-watch.test.mjs test/relay-chaos.test.mjs test/merge-generated.test.mjs test/merge-guard.test.mjs test/merge-guard-rule.test.mjs test/journal-check.test.mjs test/scope-754-outside.test.mjs test/plain-field.test.mjs test/sync.test.mjs`. Commit.
 
 ### Task B2: the projects' own scheduled wake-up
 **Files:** `scripts/relay/events.mjs` l.57-58 and `ignoredEvent` l.130, `scripts/relay.mjs` (import and re-export l.41, l.45, branch l.127), `panel/trigger.mjs` (`dropSchedule`, its call and the comments l.37-38, l.49), `panel/screen-rules.mjs` l.451 (commit message without « no own schedule »), comments of `scripts/lib/tick.mjs` and `scripts/runners.mjs` l.47 (decision 4: code unchanged).
-- [ ] Tests: test/relay.test.mjs l.333-338 deleted and `ignoredEvent` out of the import l.11; test/relay-events.test.mjs l.70-73 keeps its dispatched-tick half; test/panel-trigger.test.mjs: l.54 test deleted, l.42 loses the schedule fixture and assertion, l.61 stays. `{ kind: 'tick', event: 'schedule' }` fixtures everywhere stay as they are (decision 4), test/tick-run.test.mjs too.
-- [ ] No security rule goes (the event was ignored, not refused; it now decides nothing as `none`).
-- [ ] `npm test -- test/relay.test.mjs test/relay-events.test.mjs test/relay-cli.test.mjs test/panel-trigger.test.mjs test/tick-run.test.mjs test/runners-check.test.mjs test/decide.test.mjs`; `npm run test:e2e -- e2e/project-trigger.e2e.mjs`. Commit.
+- [x] Tests: test/relay.test.mjs l.333-338 deleted and `ignoredEvent` out of the import l.11; test/relay-events.test.mjs l.70-73 keeps its dispatched-tick half; test/panel-trigger.test.mjs: l.54 test deleted, l.42 loses the schedule fixture and assertion, l.61 stays. `{ kind: 'tick', event: 'schedule' }` fixtures everywhere stay as they are (decision 4), test/tick-run.test.mjs too.
+- [x] No security rule goes (the event was ignored, not refused; it now decides nothing as `none`).
+- [x] `npm test -- test/relay.test.mjs test/relay-events.test.mjs test/relay-cli.test.mjs test/panel-trigger.test.mjs test/tick-run.test.mjs test/runners-check.test.mjs test/decide.test.mjs`; `npm run test:e2e -- e2e/project-trigger.e2e.mjs`. Commit.
 
-### Task B3: the old round marker
+### Task B3: the old round marker (NOT done: 6 projects not read)
 **Files:** `scripts/lib/labels.mjs` l.96 (`ROUND_RE = /<!-- factory-round -->/`; scripts/relay/state.mjs and scripts/lib/notify.mjs follow without a change, fix the state.mjs comment if it names the old form), `agent/scripts/release.mjs` l.19-22 (`ROUND` built from `ROUND_MARKER`, comment shortened).
 - [ ] Tests: test/release.test.mjs l.137 « an old round marker still hands the card back » becomes « no longer hands it back » (`[]`); l.108, l.119, l.149 (decision 7) and test/writers-markers.test.mjs l.77-78 use `<!-- factory-round -->`; test/specs.test.mjs l.228 keeps the new marker only; test/relay-watch.test.mjs l.134, l.224 fixtures end with the new marker. test/fixtures/upstream-spec-559.md: leave it if nothing reads its marker.
 - [ ] No security rule goes: `trusted()` still guards the marker, and its two tests stay.
@@ -91,6 +97,6 @@ Rules per followed project (owner = `repo.owner.login`; `repo.owner.type === 'Or
 
 ### Task B4: the tool leaves, whole suites, PR
 **Files:** delete `tools/legacy-check.mjs`, `test/legacy-check.test.mjs`, the 3 lines of `.github/workflows/vulns.yml` (even if a passage stays: the spec says the check is provisional); `docs/specs/` through `node .factory/scripts/specs.mjs save 991` then `index`.
-- [ ] `git grep -nE "retirePreprod|PREPROD|setPrBase|mergeBranches|deleteBranch|MergeConflict|ignoredEvent|dropSchedule|factory-upstream|legacy-check" -- scripts agent panel tools .github test e2e` shows only what a kept passage or decisions 4-6 explain.
-- [ ] `set -o pipefail`, then `npm test`, `npm run test:a11y`, `npm run test:e2e` in full; a red is replayed on main before it is called unrelated.
-- [ ] PR B: `Closes #991`, `<!-- factory-nothing-to-test -->`, the `node scripts/engine-size.mjs --base origin/main` section (expected about −90 lines against the « environ 70 » announced, no label, setting or stage more; « Durée : inchangée »; the ceiling file is left as it is), the spec's points ticked one by one, the counts posted on 991, each passage kept and why, and what is not covered: projects the key does not see (decision 3).
+- [x] `git grep -nE "retirePreprod|PREPROD|setPrBase|mergeBranches|deleteBranch|MergeConflict|ignoredEvent|dropSchedule|factory-upstream|legacy-check" -- scripts agent panel tools .github test e2e` shows only what a kept passage or decisions 4-6 explain.
+- [x] `set -o pipefail`, then `npm test`, `npm run test:a11y`, `npm run test:e2e` in full; a red is replayed on main before it is called unrelated.
+- [x] PR B: `Closes #991`, `<!-- factory-nothing-to-test -->`, the `node scripts/engine-size.mjs --base origin/main` section (expected about −90 lines against the « environ 70 » announced, no label, setting or stage more; « Durée : inchangée »; the ceiling file is left as it is), the spec's points ticked one by one, the counts posted on 991, each passage kept and why, and what is not covered: projects the key does not see (decision 3).
