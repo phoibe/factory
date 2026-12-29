@@ -966,6 +966,13 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .8); }
 .contract-box p { margin: 0; overflow-wrap: anywhere; }
 .copy-command { margin-left: -8px; }
 @media (max-width: 600px) { #deploy-alert .runner-alert-command { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } } /* one line on a phone: the button copies it whole */
+/* Issue #993: on a phone only the first warning shows; the others fold behind a line (foldAlerts in screen-header.mjs). */
+.more-alerts { display: none; }
+@media (max-width: 600px) {
+  .more-alerts:not([hidden]) { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: -8px 0 4px; padding: 0 12px; border: 0; background: none; color: var(--text); font-size: .875rem; font-weight: 500; }
+  .more-alerts[aria-expanded=true] .more-chevron { transform: rotate(180deg); }
+  .alerts.folded .more-alerts ~ [role=status] { display: none; }
+}
 .pdot-warn { width: 10px; height: 10px; background: var(--warn-line); box-shadow: 0 0 0 1px var(--text); }
 .pwarn { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: auto; border: 1px solid var(--warn-line); border-radius: 50%; background: var(--warn-soft); color: var(--text); font-size: .8125rem; font-weight: 700; line-height: 1; }
 

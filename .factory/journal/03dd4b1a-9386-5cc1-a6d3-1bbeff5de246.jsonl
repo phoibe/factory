@@ -1,0 +1,7 @@
+{"t":"2026-12-29T11:37:28.845Z","kind":"run","stage":"build","issue":993,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-29T11:37:37.806Z","kind":"skill","name":"test-driven-development","id":"toolu_01B9Ywfa3JbE9yHsEHYcrDx4"}
+{"t":"2026-12-29T11:38:01.005Z","kind":"design","scope":"retouche","id":"toolu_01JFWkbsUWLHYXzpttyk5es3"}
+{"t":"2026-12-29T11:40:09.021Z","kind":"test","cmd":"(npm ci 2>&1 | tail -3); grep -n … -B2 -A12 … | cut -c1-240; sed -n … panel/screen-header.mjs | cut -c1-240; cat panel/numbers.mjs | head -60; sed -n … e2e/phone-widths.e2e.mjs | cut -c1-240; grep -n ","ok":false,"id":"toolu_01XVutJcFmAx8wTEiEJ5iPnn"}
+{"t":"2026-12-29T11:43:24.332Z","kind":"test","cmd":"for c in typecheck lint build; do (npm run $c >/tmp/$c.txt 2>&1; echo \"$c $?\") & done; wait; (timeout 115 npm test -- \"test/panel-*.test.mjs\" test/phone-widths.test.mjs test/design-layouts.test.mjs te","ok":false,"id":"toolu_01FvDq5p3pi9m7pRcRJwjZaU"}
+{"t":"2026-12-29T11:44:04.926Z","kind":"test","cmd":"python3 - <<'E'\np=…;s=…\na=…\nassert s.count(a)==1\ns=…    await page.locator('#more-alerts').click(); // issue #993: the deploy runner's warning is folded behind the first one\\n\"+a)\nopen(p,'w').write(s)","ok":true,"id":"toolu_014mzVZcTVEwsEbfEPqQveFh"}
+{"t":"2026-12-29T11:44:07.755Z","kind":"skill","name":"requesting-code-review","id":"toolu_01MRFRzAXCQR7ahr5uiBTyau"}

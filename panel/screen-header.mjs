@@ -600,7 +600,29 @@ $('more').addEventListener('toggle', () => {
 document.addEventListener('click', (e) => { if (!$('more').contains(e.target) || e.target.closest('#more-menu a, #more-menu button')) closeMore(); });
 document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; const inside = $('more-menu').contains(document.activeElement); closeMore(); if (inside) $('more').querySelector('summary').focus(); });
 
+// ---- Orange warnings above the project (issue #993) -------------------------------------------------------------------
+// On a phone, the first one shows and the others fold behind « 2 autres avertissements », which stands right under it.
+// Each warning is drawn by its own file: here only their `hidden` is watched. A wider screen shows them all (style.css).
+function foldAlerts() {
+  const line = $('more-alerts');
+  const [first, ...others] = [...$('alerts').querySelectorAll(':scope > [role=status]')].filter((box) => !box.hidden);
+  const text = others.length ? `${others.length}\u00a0${others.length > 1 ? 'autres avertissements' : 'autre avertissement'}` : '';
+  if (line.hidden !== !text) line.hidden = !text; // the same value written again would wake the observer for ever
+  if ($('more-alerts-text').textContent !== text) $('more-alerts-text').textContent = text;
+  if (!first || first.nextElementSibling === line) return;
+  const focused = document.activeElement === line;
+  first.after(line);
+  if (focused) line.focus(); // moving it in the page loses the focus
+}
+function openAlerts(open) {
+  $('more-alerts').setAttribute('aria-expanded', String(open));
+  $('alerts').classList.toggle('folded', !open);
+}
+$('more-alerts').addEventListener('click', () => openAlerts($('alerts').classList.contains('folded')));
+new MutationObserver(foldAlerts).observe($('alerts'), { subtree: true, attributeFilter: ['hidden'] });
+
 onReset(() => {
+  openAlerts(false);
   for (const m of [gap.at, gap.busy, gap.again, gap.views]) m.clear();
   clearTimeout(runsTimer); runsTimer = null;
   Object.assign(release, { repo: null, pending: [], changelog: null, resume: null }); release.sent.clear();
