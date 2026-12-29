@@ -22,6 +22,8 @@ esac
 if [ "${1:-}" = start ] && [ -f "$DEV_SERVER_SYSTEMD/${2:-}" ]; then
   cmd=$(sed -n 's/^ExecStart=//p' "$DEV_SERVER_SYSTEMD/$2" | head -1)
   cmd=${cmd#\"}; cmd=${cmd%\"}
+  run=$(sed -n 's/^RuntimeDirectory=//p' "$DEV_SERVER_SYSTEMD/$2")
+  if [ -n "$run" ]; then mkdir -p "$DEV_SERVER_RUN/$run"; fi
   exec env -i PATH="$PATH" HOME="$HOME" FAKE="$FAKE" ${FAKE_VARIABLE_FAILS:+FAKE_VARIABLE_FAILS="$FAKE_VARIABLE_FAILS"} "$cmd"
 fi
 exit 0

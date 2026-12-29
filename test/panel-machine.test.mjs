@@ -134,6 +134,21 @@ test('the banner gives the figure under 15 %, « presque plein » under 5 %', ()
   assert.equal(diskBanner(at({ free: null, low: true, full: true }), NOW), 'Serveur de dev presque plein : place libre inconnue. Les tâches passent sur les machines GitHub.');
 });
 
+// Issue #1003: the time of the measure, in Paris.
+test('the banner gives the time of the measure, only when it is known', () => {
+  const said = (d) => diskBanner(at({ low: true, full: false, free: 8, ...d }), NOW);
+  const time = (iso) => said({ at: Date.parse(iso) });
+  assert.equal(time('2026-12-29T11:32:00Z'), 'Serveur de dev : 8 % de place libre à\u00a012\u00a0h\u00a032.');
+  assert.equal(said({ free: 3, full: true, at: Date.parse('2026-12-29T11:32:00Z') }), 'Serveur de dev presque plein : 3 % de place libre à\u00a012\u00a0h\u00a032. Les tâches passent sur les machines GitHub.');
+  assert.match(time('2026-07-01T05:05:00Z'), /à\u00a07\u00a0h\u00a005\.$/);
+  assert.match(time('2026-12-29T23:05:00Z'), /à\u00a00\u00a0h\u00a005\.$/);
+  for (const bad of [undefined, null, '1', NaN, 1e20]) assert.equal(said({ at: bad }), 'Serveur de dev : 8 % de place libre.');
+  assert.equal(said({ free: null, full: true, at: NOW }), 'Serveur de dev presque plein : place libre inconnue. Les tâches passent sur les machines GitHub.');
+  assert.match(said({ at: NOW, cleanup: { at: NOW, freed: 0 } }), /\d\d\. Dernier ménage/);
+  const line = machineLine({ ...base, status: at({ free: 42, low: false, full: false, at: NOW }, { projects: { h: { reason: 'online' } } }), now: NOW });
+  assert.equal(line.text, 'Serveur de dev : en ligne, 42 % de place libre.');
+});
+
 test('no banner above 15 %, without a reading, or from an old check', () => {
   assert.equal(diskBanner(at({ free: 22, low: false, full: false }), NOW), null);
   assert.equal(diskBanner(at(undefined), NOW), null);

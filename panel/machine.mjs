@@ -108,7 +108,7 @@ const NOT_SEEN = "n'est pas vu par le serveur de dev\u00a0: ses tâches consomme
 const FRESH_MS = 2 * 60 * 60_000;
 
 // ---- The dev server's free space (issue #745) ------------------------------------------------------------------------
-// The check writes `disk` = { free, low, full, cleanup } in its status file (free: an integer percentage, or null when
+// The check writes `disk` = { free, at, low, full, cleanup } in its status file (free: an integer percentage, or null when
 // unknown; low: under 15 %; full: « presque plein », under 5 % until back above 10 %; cleanup, issue #749: the last
 // automatic cleanup, { at: <ms>, freed: <bytes> } or null). An old status says nothing about it.
 export function diskOf(status, now = Date.now()) {
@@ -139,11 +139,19 @@ export function cleanupText(cleanup) {
 
 const withCleanup = (text, cleanup) => { const c = cleanupText(cleanup); return c ? `${text} ${c}` : text; };
 
+// « à 12 h 32 », the time of the measure in Paris (issue #1003), held on one line; nothing when the check did not say it.
+const HOUR = new Intl.DateTimeFormat('fr-FR', { hour: 'numeric', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Paris' });
+function measuredAt({ free, at } = {}) {
+  if (!Number.isFinite(free) || !Number.isFinite(at) || Number.isNaN(new Date(at).getTime())) return '';
+  const part = (type) => HOUR.formatToParts(at).find((p) => p.type === type).value;
+  return ` à\u00a0${Number(part('hour'))}\u00a0h\u00a0${part('minute')}`;
+}
+
 // The banner above whichever project is open (the server is shared), or null.
 export function diskBanner(status, now = Date.now()) {
   const { free, low, full, cleanup } = diskOf(status, now);
-  if (full) return withCleanup(`Serveur de dev presque plein : ${freeText(free)}. Les tâches passent sur les machines GitHub.`, cleanup);
-  if (low && free != null) return withCleanup(`Serveur de dev : ${freeText(free)}.`, cleanup);
+  if (full) return withCleanup(`Serveur de dev presque plein : ${freeText(free)}${measuredAt(status.disk)}. Les tâches passent sur les machines GitHub.`, cleanup);
+  if (low && free != null) return withCleanup(`Serveur de dev : ${freeText(free)}${measuredAt(status.disk)}.`, cleanup);
   return null;
 }
 
