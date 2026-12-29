@@ -1145,18 +1145,51 @@ function sendFallback(text, files, withImages, again) {
   const key = unsentKey(chat.open);
   if (again) chat.unsent.retry(key, again.id);
   if (withImages && !again) clearComposer();
-  return fallBack(text, files, { again, run: chat.run = {}, key, paths: null, sentTo: chat.open, since: new Date().toISOString() });
+  return fallBack(text, files, { again, run: chat.run = {}, key, paths: null, carried: carriedOver(chat.open, text), since: new Date().toISOString() });
+}
+
+// What a message takes along if it falls back: its live conversation's title and exchange. Read as it is sent, the
+// owner may open another project before the chat server is found down (issue #992).
+function carriedOver(sentTo, text) {
+  const isNew = !sentTo || sentTo === 'new';
+  const conv = !isNew && chat.conv?.id === sentTo ? chat.conv : null;
+  const title = (!isNew && (conv ? conv.title : chat.list?.find((c) => c.key === sentTo)?.title)) || titleFrom(text || 'Image envoyée');
+  return { title, context: conv ? contextBlock(serverMessages(conv)) : '' };
 }
 
 // The slow path in place of the live chat (issue #642), in a new issue carrying the live conversation's exchange.
 // `paths`: the images already uploaded by the live send (null: sendSlow uploads them).
-function fallBack(text, files, { again, run, key, paths, sentTo, since }) {
-  const isNew = !sentTo || sentTo === 'new';
+function fallBack(text, files, { again, run, key, paths, carried, since }) {
   stepSaid = SLOW_STEP.sent; // said with the fallback, in one sentence
   sayInChat(`${FALLBACK_SAID}. ${SLOW_STEP.sent}`);
-  const title = (!isNew && (chat.conv?.id === sentTo ? chat.conv.title : chat.list?.find((c) => c.key === sentTo)?.title)) || titleFrom(text || 'Image envoyée');
-  const context = !isNew && chat.conv?.id === sentTo ? contextBlock(serverMessages(chat.conv)) : '';
-  return sendSlow(text, files, { again, run, fallback: { key, paths, title, context, since } });
+  return sendSlow(text, files, { again, run, fallback: { key, paths, ...carried, since } });
+}
+
+const slowBody = (repo, text, paths, context = '') => [text, ...paths.map((p) => imageBlock(repo, p))].filter(Boolean).join('\n\n') + context;
+
+// A new conversation of the slow path, on the project the message was written in.
+async function createSlow(repo, title, body) {
+  const issue = await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title, labels: [CHAT_LABEL], body }) });
+  // Seen as it is, even when the owner left the project meanwhile: its answer will be a new one there (#664, #665).
+  markFor(repo, issue.number, issue.comments || 0);
+  return issue;
+}
+
+// Issue #992: the chat server was found down once the owner had left the project. The message leaves there all the
+// same, without touching the project on screen.
+async function fallBackAway(repo, session, text, paths, { title, context }) {
+  try {
+    await createSlow(repo, title, slowBody(repo, text, paths, context));
+  } catch {
+    return sayLostAway(repo, session);
+  }
+  markedAway(repo);
+}
+
+// A slow send failed after the owner left its project: its text is not kept, so it is said, with the project's name.
+function sayLostAway(repo, session) {
+  if (app.token !== session) return; // signed out meanwhile: a project's name never shows on the login page
+  toast(`Votre message n'est pas parti dans le projet « ${repo.split('/')[1]} ». Réécrivez-le dans ce projet.`);
 }
 
 // A message by the slow path: a new `factory:question` issue, or a comment on the open one.
@@ -1164,7 +1197,7 @@ function fallBack(text, files, { again, run, key, paths, sentTo, since }) {
 // since }. It always leaves in a new issue titled as its live conversation, carrying the previous exchange (`context`);
 // `run` is the live send's, so leaving the project still stops what it shows. A failure keeps it on its live conversation.
 async function sendSlow(text, files, { again = null, withImages = true, run = null, fallback = null } = {}) {
-  const repo = chat.repo;
+  const repo = chat.repo, session = app.token;
   const marks = chat.later; // this project's marks, even once the owner went to another one
   const btn = $('chat-send');
   if (!run) run = chat.run = {};
@@ -1185,12 +1218,11 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
   try {
     const open = fallback ? 'new' : chat.open, wasClosed = !fallback && chat.issue?.state === 'closed';
     const paths = fallback?.paths || await uploadImages(repo, files);
-    const body = [text, ...paths.map((p) => imageBlock(repo, p))].filter(Boolean).join('\n\n') + (fallback?.context || '');
+    if (app.token !== session) return; // signed out during the images: nothing leaves (issue #992)
+    const body = slowBody(repo, text, paths, fallback?.context);
     // Sent to the end even if the owner switched project meanwhile; only the screen updates below are skipped.
     if (typeof open !== 'number') {
-      const issue = await api(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title: fallback?.title || titleFrom(text || 'Image envoyée'), labels: [CHAT_LABEL], body }) });
-      // Seen as it is, even when the owner left the project meanwhile: its answer will be a new one there (#664, #665).
-      markFor(repo, issue.number, issue.comments || 0);
+      const issue = await createSlow(repo, fallback?.title || titleFrom(text || 'Image envoyée'), body);
       if (gone()) return void markedAway(repo);
       // The issue's description is the message. It opens unless the owner went elsewhere meanwhile (« Nouvelle
       // conversation » is offered as soon as a message falls back).
@@ -1219,7 +1251,7 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
     chat.etags.clear();
     await refreshChat();
   } catch (e) {
-    if (gone()) return;
+    if (gone()) return sayLostAway(repo, session);
     chat.pending = null;
     marks.delete(sentTo); // the turn never happened: no end of conversation on top of this error (#521)
     chat.sending = false; // « Renvoyer » is drawn active
@@ -1238,7 +1270,7 @@ const boardRequests = (repo) => { const b = call('board'); return openRequests(b
 // Sends a message to the chat server and shows the answer as it is written.
 async function sendToServer(text, files, withImages, again = null) {
   if (chat.live) return;
-  const repo = chat.repo;
+  const repo = chat.repo, session = app.token;
   const address = liveAddress(); // this session's: a sign-out meanwhile never sends to it again
   const btn = $('chat-send');
   const run = chat.run = {};
@@ -1250,7 +1282,7 @@ async function sendToServer(text, files, withImages, again = null) {
   const key = unsentKey(chat.open);
   if (again) chat.unsent.retry(key, again.id);
   // The marks of this project, even once the owner went to another one (they are read from the browser each time).
-  const marks = chat.later, sentTo = chat.open;
+  const marks = chat.later, sentTo = chat.open, carried = carriedOver(sentTo, text);
   marks.delete(sentTo); // writing again carries the conversation on (#521)
   // Its answer is on its way even if the owner goes to another project and back: no end meanwhile (#535).
   const streamed = isNew ? null : `${repo}:${chat.open}`;
@@ -1280,7 +1312,7 @@ async function sendToServer(text, files, withImages, again = null) {
         signal: wake.signal,
         headers: { authorization: `Bearer ${app.readToken}`, 'content-type': 'application/json' },
         // The open requests of this project, so the agent never proposes a duplicate (issue #506).
-        body: JSON.stringify({ repo, conversation: isNew ? null : chat.open, message: text, images: paths, openRequests: boardRequests(repo) }),
+        body: JSON.stringify({ repo, conversation: isNew ? null : sentTo, message: text, images: paths, openRequests: boardRequests(repo) }),
       });
     } catch (e) {
       failed = e;
@@ -1291,10 +1323,11 @@ async function sendToServer(text, files, withImages, again = null) {
     const down = { network: Boolean(failed) && !wake.signal.aborted, timedOut: Boolean(failed) && wake.signal.aborted, status: res?.status || 0, ours: typeof body?.error === 'string' };
     // Only the chat server is down (GitHub answers): the message leaves alone by the slow path, no longer awaited here.
     if (liveDown({ online: navigator.onLine, ...down }) && await githubAnswers()) {
-      if (gone()) return;
+      if (app.token !== session) return; // signed out meanwhile: nothing leaves (issue #992)
+      if (gone()) return void await fallBackAway(repo, session, text, paths, carried);
       chat.live = null;
       if (streamed) streaming.delete(streamed);
-      await fallBack(text, files, { again, run, key, paths, sentTo, since: live.since });
+      await fallBack(text, files, { again, run, key, paths, carried, since: live.since });
       return;
     }
     if (failed) throw down.timedOut ? saidError(agentRefusal()) : failed;
@@ -1328,7 +1361,7 @@ async function sendToServer(text, files, withImages, again = null) {
     // The answer is complete: from here on nothing may make the owner resend it (the issues would be made twice).
     live.status = STEP.saving;
     if (!gone()) drawLive();
-    const id = conversationId(answer.conversation?.id, isNew ? null : chat.open);
+    const id = conversationId(answer.conversation?.id, isNew ? null : sentTo);
     const { conv, saved } = await finishExchange(repo, id, { text, images: paths }, answer);
     // Its answer lives only on screen (or nowhere, on another project): never put away on top of it (#521, #535).
     if (!saved) marks.delete(conv.id);

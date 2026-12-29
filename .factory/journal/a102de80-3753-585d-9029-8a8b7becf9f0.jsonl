@@ -1,0 +1,7 @@
+{"t":"2026-12-29T11:38:39.915Z","kind":"run","stage":"build","issue":992,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-29T11:39:26.932Z","kind":"design","scope":"retouche","id":"toolu_01AU5eqjtuVM82dN7ksuNTWx"}
+{"t":"2026-12-29T11:39:26.981Z","kind":"skill","name":"test-driven-development","id":"toolu_01KTRG36ohjJzWZGJWpsguHh"}
+{"t":"2026-12-29T11:42:02.431Z","kind":"test","cmd":"sed -n … panel/screen-chat.mjs\ncat > e2e/agent-away.e2e.mjs <<'EOF'\n// Issue #992: the chat server is down and the owner opens another project before the panel notices. The message still\n// leaves by ","ok":false,"id":"toolu_01PXsyao27oJvUH99REPC3sG"}
+{"t":"2026-12-29T11:42:26.602Z","kind":"test","cmd":"cat > \"$TMPDIR/p.py\" 2>/dev/null <<'EOF' || true\nEOF\nS=… cat > $S/p.py <<'EOF'\np=…; s=…\ndef r(a,b):\n    global s\n    assert s.count(a)==1,(s.count(a),a); s=…\nr(\"\"\"key, paths: null, sentTo: chat.open, ","ok":true,"id":"toolu_011oN6wVfk31vaN8Pvnf3jYW"}
+{"t":"2026-12-29T11:42:39.558Z","kind":"test","cmd":"S=…\npython3 - <<'EOF'\ndef r(p,a,b):\n    s=… assert s.count(a)==1,p; open(p,'w').write(s.replace(a,b))\nr('GLOSSARY.md',\"n'en est pas un non plus : il repart tout seul par le chemin lent.\\n\",\"n'en est p","ok":false,"id":"toolu_01QTjY1dVu8sXhjQq8VKZxtS"}
+{"t":"2026-12-29T11:42:39.601Z","kind":"skill","name":"requesting-code-review","id":"toolu_01T1dHTUwAWszgRio4H79JEy"}
