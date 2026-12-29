@@ -14,13 +14,14 @@ const three = () => ({
   issues: [issue(2, 'Le bouton Envoyer reste grisé après une erreur', ['factory:bug', 'factory:blocked'])],
   factoryFiles: { 'status.json': { key: 'ok', general: 'dev-server', checkedAt: new Date(Date.now() - 5 * 60_000).toISOString(), projects: { [H1]: { machine: 'dev-server', reason: 'online', deploy: 'missing' } } } },
 });
-const IDS = ['runner-alert', 'wake-alert', 'deploy-alert'];
+const IDS = ['runner-alert', 'disk-alert', 'wake-alert', 'deploy-alert'];
+const THREE = IDS.filter((id) => id !== 'disk-alert'); // the warnings of three()
 const more = (page) => page.locator('#more-alerts');
 const visible = (page) => page.evaluate((ids) => ids.filter((id) => document.getElementById(id).getClientRects().length > 0), IDS);
 // The warnings the panel wants shown, folded or not.
 const present = (page, ids) => page.waitForFunction(([all, want]) => all.filter((id) => !document.getElementById(id).hidden).join() === want.join(), [IDS, ids], { timeout: 15000 });
 const label = (page, text) => page.waitForFunction((want) => document.getElementById('more-alerts').textContent.replace(/\u00a0/g, ' ').trim() === want, text, { timeout: 15000 });
-const open = async (page, url, ids = IDS) => { await page.goto(url); await present(page, ids); };
+const open = async (page, url, ids = THREE) => { await page.goto(url); await present(page, ids); };
 const wakeAgain = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
 test('sur téléphone, trois avertissements : le premier seul, puis « 2 autres avertissements », et « À vous de jouer » reste visible', async () => {
@@ -42,7 +43,7 @@ test('un appui montre les autres avertissements, avec leurs boutons ; un second 
   await withPanel({ ...three(), viewport: phone }, async ({ page, url, writes }) => {
     await open(page, url);
     await more(page).click();
-    assert.deepEqual(await visible(page), IDS);
+    assert.deepEqual(await visible(page), THREE);
     assert.equal(await more(page).getAttribute('aria-expanded'), 'true');
     await page.locator('#wake-alert').getByRole('button', { name: 'Relancer' }).click();
     await page.locator('#wake-alert').getByText(/relancé/).waitFor();
@@ -65,7 +66,7 @@ test('dépliée, la ligne le reste quand un avertissement disparaît puis revien
     options.wake.minutes = 60;
     await wakeAgain(page);
     await label(page, '2 autres avertissements');
-    assert.deepEqual(await visible(page), IDS);
+    assert.deepEqual(await visible(page), THREE);
   });
 });
 
@@ -89,10 +90,10 @@ test('un avertissement qui arrive au-dessus déplace la ligne sans lui faire per
   options.factoryFiles['status.json'].disk = { free: 12, low: true, full: false };
   options.repos = ['o/r'];
   await withPanel(options, async ({ page, url }) => {
-    await open(page, url, ['deploy-alert']);
+    await open(page, url, ['disk-alert', 'deploy-alert']);
     await label(page, '1 autre avertissement');
     await more(page).focus();
-    // The project list's own warning comes first in the page: the line moves under it.
+    // The warning of a project the dev server does not see comes first in the page: the line moves under it.
     await page.evaluate(() => { const box = document.getElementById('runner-alert'); box.textContent = 'avertissement'; box.hidden = false; });
     await label(page, '2 autres avertissements');
     assert.deepEqual(await visible(page), ['runner-alert']);
@@ -128,7 +129,7 @@ test('de 320 à 390 px, repliée ou dépliée, la ligne tient et rien ne défile
 test('sur ordinateur, tous les avertissements restent affichés, sans ligne', async () => {
   await withPanel({ ...three(), viewport: { width: 1280, height: 900 } }, async ({ page, url }) => {
     await open(page, url);
-    assert.deepEqual(await visible(page), IDS);
+    assert.deepEqual(await visible(page), THREE);
     assert.equal(await more(page).isVisible(), false);
   });
 });
