@@ -15,7 +15,7 @@
 - **Discussion en direct** — l'onglet « Agent » du panneau
 - **Python 3.12** — langage du petit serveur de discussion
 - **FastAPI 0.115** — framework qui reçoit vos messages et renvoie la réponse au fil de l'eau
-- **Hébergement : Modal** — fait tourner ce serveur seulement quand vous discutez ; il s'endort après 10 minutes sans message
+- **Hébergement : Modal** — fait tourner ce serveur seulement quand vous discutez ; il démarre à l'envoi d'un message et s'endort 2 minutes après la dernière réponse
 - **Notifications : GitHub** — le robot de la factory vous mentionne sur la carte qui attend votre réponse ; GitHub vous prévient par e-mail ou sur votre téléphone, selon vos réglages
 
 ## Données
@@ -40,7 +40,7 @@
 ## Services nécessaires
 - **GitHub** — garde le code, les demandes et les données, fait tourner le moteur et publie le panneau. Gratuit, compte nécessaire. Le dépôt factory est public : GitHub Actions y est illimité, et GitHub Pages accepte un site de 1 Go et environ 100 Go de trafic par mois.
 - **Claude (abonnement)** — fait travailler l'agent et répond dans la discussion. Payant, compte nécessaire. Le nombre de lancements de l'agent par jour dépend de votre abonnement. Il donne aussi les pourcentages des deux jauges du haut : une toute petite question lui est posée depuis une machine GitHub, au plus une fois toutes les 10 minutes et seulement quand un tableau de bord est ouvert.
-- **Modal** — héberge le serveur de discussion en direct. Gratuit, compte nécessaire. Gratuit jusqu'à 30 $ d'usage par mois. Une mise en ligne peut y réussir alors que plus rien n'y tourne (vu fin décembre 2026) : « Panneau » appelle donc vraiment le serveur, et devient rouge s'il ne répond pas.
+- **Modal** — héberge le serveur de discussion en direct. Gratuit, compte nécessaire. Gratuit jusqu'à 1 $ d'usage par mois (constaté sur votre compte en décembre 2026) ; au-delà, la discussion en direct ne répond plus jusqu'au mois suivant et les messages passent par le chemin lent. Une mise en ligne peut y réussir alors que plus rien n'y tourne (vu fin décembre 2026) : « Panneau » appelle donc vraiment le serveur, et devient rouge s'il ne répond pas.
 
 ## Mise en production
 - **Automatique** — chaque merge sur la branche principale publie le panneau sur GitHub Pages (`.github/workflows/pages.yml`), tous ses fichiers marqués du numéro de cette publication ; vos projets reçoivent la nouvelle version quand la version stable avance

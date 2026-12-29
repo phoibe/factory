@@ -83,7 +83,7 @@ function laterMarks(repo) {
   };
 }
 
-const chat = { error: false, repo: null, list: null, open: null, issue: null, comments: [], etags: new Map(), timer: null, busy: false, pending: null, seen: {}, files: [], images: new Map(), conv: null, live: null, warmed: 0, badge: null, run: null, decided: new Map(), deciding: new Set(), refused: new Map(), later: laterMarks(null), created: createdMarks(store, null), recording: false, unsent: unsentBox(), fellBack: new Map(), moving: new Set() };
+const chat = { error: false, repo: null, list: null, open: null, issue: null, comments: [], etags: new Map(), timer: null, busy: false, pending: null, seen: {}, files: [], images: new Map(), conv: null, live: null, badge: null, run: null, decided: new Map(), deciding: new Set(), refused: new Map(), later: laterMarks(null), created: createdMarks(store, null), recording: false, unsent: unsentBox(), fellBack: new Map(), moving: new Set() };
 
 // Issue #737: the live chat exists when the deployment published chat-server.json (liveChat); its address is known
 // once the secret key is read (liveAddress, screen-chat-key.mjs). Meanwhile messages leave by the slow path.
@@ -285,9 +285,6 @@ async function openChat() {
   call('readChatKey'); // its end draws the tab again (chatKeyChanged)
   if (drawReadTokenCard()) return;
   pickDefaultConversation(); // the list fetched in the background, if any
-  // Wakes the chat server up while the owner types (it sleeps when unused).
-  const address = liveAddress();
-  if (address && Date.now() - chat.warmed > 60_000) { chat.warmed = Date.now(); fetch(`${address}/health`).catch(() => {}); }
   drawChat();
   await refreshChat();
 }

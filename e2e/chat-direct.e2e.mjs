@@ -52,6 +52,23 @@ test('j\'envoie « Quels onglets a le tableau de bord ? » : la réponse commenc
   });
 });
 
+// Issue #986: every minute the chat server is up costs Modal credit; only a message starts it.
+test('j\'ouvre l\'onglet « Agent », j\'en sors et j\'y reviens : rien ne part vers le serveur de discussion avant mon message', async () => {
+  await withPanel({ chatServer: { answer: 'Le tableau de bord a trois onglets.' } }, async ({ page, url, chatCalls }) => {
+    const asked = [];
+    page.on('request', (r) => { if (r.url().startsWith('http://localhost:7777/')) asked.push(`${r.method()} ${new URL(r.url()).pathname.split('/').at(-1)}`); });
+    await page.goto(url);
+    await agent(page);
+    await page.locator('#chat-input').waitFor();
+    await page.getByRole('tab', { name: 'Suivi' }).click();
+    await agent(page);
+    await send(page, 'Quels onglets a le tableau de bord ?');
+    await answer(page, 'trois onglets');
+    assert.equal(chatCalls.length, 1);
+    assert.deepEqual(asked.filter((a) => !a.startsWith('OPTIONS')), ['POST chat']);
+  });
+});
+
 test('pendant l\'attente, une seule ligne change d\'étape, avec le temps écoulé et « d\'habitude, quelques secondes »', async () => {
   const chatServer = {
     answer: 'Voici les trois onglets.',

@@ -1,7 +1,7 @@
 """The chat server's web API (FastAPI). Run by app.py on Modal; runnable locally for tests.
 
 POST /chat        {repo, conversation: id|null, message, images: [paths]}  ->  NDJSON stream of events
-GET  /health      wakes the server up when the panel opens the « Agent » tab
+GET  /health      called once after each deployment (health.mjs) to check that the server answers
 A local server (create_app(..., key_prefix=True)) also answers under /<key>/…, as its template http://localhost:<port>/{key} asks.
 
 The caller proves who it is with a read-only GitHub token (the panel's second token): only the factory's owner,
