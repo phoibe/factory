@@ -1,9 +1,9 @@
 import { toBase64 } from './lib.mjs';
-import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenOf, markSeenIn, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, publicNotice, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, readTokenUrl, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, endedComment, endedBy, endedSaid, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
+import { LABEL as CHAT_LABEL, ASK, ATTACHMENTS_BRANCH, CHAT_BRANCH, chatMessages, splitImages, chatStatus, titleFrom, markdown, serverUnread, isUnread, unreadCount, unreadLabel, seenOf, markSeenIn, safeGithubUrl, imagePath, imageBlock, ndjson, serverMessages, chatList, sortChats, STEP, liveStep, USUAL, SLOW_STEP, slowStep, publicNotice, FALLBACK_SAID, LIVE_WAKE_MS, liveDown, contextBlock, contextMessages, READ_TOKEN_KEY, readTokenUrl, WRITABLE_TOKEN, CLASSIC_TOKEN, WRITE_PROBES, NO_SHA, probeUrl, fineGrained, hasScopes, probeSaysWritable, PROBE_RIGHTS, readTokenProblem, newConversation, addExchange, upsertIndex, issueRequest, conversationId, defaultConversation, githubBusy, wantedIssues, elapsed, waitingSince, quoteParts, decideProposal, decisionComment, cardTag, openRequests, finishesConversation, endedComment, endedBy, endedSaid, createdMarks, MAX_IMAGES, UNSENT_TITLE, TOKEN_REFUSED, ANSWER_CUT, agentRefusal, UNSENT_AWAY, unsentKey, failureKind, unsentBox, mergeDraft, toastBottom } from './chat.mjs';
 import { trustNotes } from './trust.mjs';
-import { httpError, errorText, saidError } from './errors.mjs';
+import { errorText, saidError } from './errors.mjs';
 import { $, store, app, isPhone, el, toast, copyButton, onToast, onReset, sessionExpired, onUnsaved, onView, shown, selectTab, call, provide, showRefusal, FACTORY_REPO } from './common.mjs';
-import { API, guardRead, api, branchJson, contentsJson } from './github.mjs';
+import { API, api, branchJson, cachedGet, contentsJson } from './github.mjs';
 
 // Opening « Agent » on a computer puts the cursor where there is something to type (issue #489): the read token
 // while it is missing, the message box otherwise. Never on a phone: the keyboard would hide half the screen.
@@ -172,23 +172,8 @@ async function allComments(repo, n) {
   }
 }
 
-async function chatGet(path) {
-  const cache = chat.etags; // this project's: the owner may open another one before the answer (#581)
-  const hit = cache.get(path);
-  const res = await fetch(API + path, {
-    cache: 'no-store',
-    headers: { authorization: `Bearer ${app.token}`, accept: 'application/vnd.github+json', ...(hit ? { 'if-none-match': hit.etag } : {}) },
-  });
-  // Issue #738: an unchanged answer is checked again (rights may have been taken away since), from the raw copy kept.
-  if (res.status === 304 && hit) { hit.data = await guardRead(path, hit.raw); return hit.data; }
-  if (res.status === 401) sessionExpired();
-  if (!res.ok) throw httpError(res.status, (await res.json().catch(() => ({}))).message);
-  const raw = await res.json();
-  const data = await guardRead(path, raw);
-  const etag = res.headers.get('etag');
-  if (etag) cache.set(path, { etag, raw, data });
-  return data;
-}
+// This project's answers: the owner may open another one before they arrive (#581).
+const chatGet = (path) => cachedGet(path, chat.etags).then((r) => r.data);
 
 // Instant mode needs the read-only token: without it the « Agent » tab shows only the card that asks for it.
 // One card at a time (issue #737): asked for only once the chat server's address is known.
@@ -338,7 +323,7 @@ async function refreshChat() {
       chat.issue = issue;
       chat.comments = comments;
       // The pending message shows until GitHub lists it.
-      if (chat.pending && chatMessages(issue, comments).some((m) => m.who === 'me' && m.text === chat.pending.text && (m.images?.length || 0) === chat.pending.previews.length)) chat.pending = null;
+      if (chat.pending && chatMessages(issue, comments).some((m) => m.who === 'me' && m.text === splitImages(chat.pending.text).text && (m.images?.length || 0) === chat.pending.previews.length)) chat.pending = null;
       // Seen only when the answer is on screen: fetched in the background, it stays new. The owner's own
       // message, listed after they left, is never news.
       if ((threadShown() || chatMessages(issue, comments).at(-1)?.who === 'me') && chat.seen[n] === mark) markSeen(issue);
@@ -1183,7 +1168,7 @@ async function sendSlow(text, files, { again = null, withImages = true, run = nu
   const mine = chat.pending; // cleared when the owner opens another conversation meanwhile
   drawChat();
   try {
-    const open = fallback ? 'new' : chat.open, wasClosed = !fallback && chat.issue?.state === 'closed';
+    const open = fallback ? 'new' : chat.open, wasClosed = !fallback && (chat.issue ?? chat.list?.find((c) => c.key === open))?.state === 'closed';
     const paths = fallback?.paths || await uploadImages(repo, files);
     const body = [text, ...paths.map((p) => imageBlock(repo, p))].filter(Boolean).join('\n\n') + (fallback?.context || '');
     // Sent to the end even if the owner switched project meanwhile; only the screen updates below are skipped.
@@ -1571,6 +1556,7 @@ onReset(() => {
   $('chat-input').value = '';
   // The images of a private project shown or attached stay in memory no longer (review #813).
   for (const p of chat.images.values()) Promise.resolve(p).then((u) => { if (typeof u === 'string' && u.startsWith('blob:')) URL.revokeObjectURL(u); }, () => {});
+  for (const f of [...chat.files, ...chat.unsent.files()]) URL.revokeObjectURL(f.url);
   chat.images = new Map();
   chat.files = [];
   chat.unsent = unsentBox();

@@ -288,11 +288,11 @@ async function refresh() {
     });
     // Issue #792: the cards the stuck-card detector turned red, from the project's factory state. Unreadable: the cards
     // keep what they showed.
-    const stuck = readStuck(api, repo).catch(() => null).then((s) => {
+    const stuck = readStuck((path) => cachedGet(path).then((r) => r.data), repo).catch(() => null).then((s) => {
       if (!same() || s === null) return;
       if (JSON.stringify(s) !== JSON.stringify(live.stuck)) { live.stuck = s; previewsChanged = true; }
     });
-    const release = project.config.production === 'approval' ? call('refreshRelease').catch(soft(null)) : null;
+    const release = call('refreshRelease').catch(soft(null)); // it reads nothing when the project is not on approval
     const [eventsChanged] = await Promise.all([deepEvents(), comments, release, doneRead.then(() => Promise.all([doneReleases(), doneSizes()])), call('refreshGap'), turns, stuck]);
     if (!same()) return;
     call('setDot', repo, projectDot(live.issues, live.waits));

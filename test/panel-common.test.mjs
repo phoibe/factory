@@ -178,6 +178,9 @@ test('a toast is placed by the screens that asked, before it shows (issue #580)'
   const seen = [];
   m.onToast(() => seen.push(shown.has('show')));
   m.toast('Message non envoyé.');
+  assert.equal(shown.has('show'), false, 'signed out: nothing on the login page (hunt #990)');
+  m.app.token = 't';
+  m.toast('Message non envoyé.');
   assert.equal($('toast').textContent, 'Message non envoyé.');
   assert.deepEqual(seen, [false]); // placed while still hidden: it never shows at the wrong place first
   assert.equal(shown.has('show'), true);

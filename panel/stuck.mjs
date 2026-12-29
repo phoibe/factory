@@ -31,7 +31,7 @@ export function stuckLine(entry, now) {
 
 // The red entries of a project, by card number (the issue, and its PR too); {} when none, null when unreadable.
 export async function readStuck(api, repo) {
-  const ref = await api(`/repos/${repo}/git/ref/factory/state-${STUCK_STATE}`, { cache: 'no-store' }).catch((e) => { if (e?.status === 404) return null; throw e; });
+  const ref = await api(`/repos/${repo}/git/ref/factory/state-${STUCK_STATE}`).catch((e) => { if (e?.status === 404) return null; throw e; });
   if (!ref?.object?.sha) return {};
   const commit = await api(`/repos/${repo}/git/commits/${ref.object.sha}`);
   let all = {};
