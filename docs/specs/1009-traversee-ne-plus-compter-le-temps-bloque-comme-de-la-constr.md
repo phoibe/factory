@@ -7,7 +7,7 @@
 ### Ce que j'ai décidé pour vous
 - Tout le temps passé en « Bloqué » est retiré, quelle qu'en soit la raison. Cela comprend une carte qui attend la fusion d'une autre demande : elle porte la même étiquette, et personne n'y travaille pendant ce temps.
 - Dès que l'agent repart, le temps compte de nouveau : la factory retire « Bloqué » au moment de la reprise. Si la carte attend alors une place, ce temps va dans « File d'attente », comme aujourd'hui.
-- Les demandes déjà enregistrées gardent leur durée. La moyenne affichée se corrigera donc peu à peu, au fil des 20 prochaines livraisons de chaque projet.
+- Les demandes déjà enregistrées gardent leur durée. Seule exception : celles enregistrées avant le « Détail » par étape (demande n° 903), que la factory relit déjà dans leur historique pour les découper ; leur durée est alors recalculée avec la nouvelle règle. La moyenne affichée se corrigera donc peu à peu, au fil des 20 prochaines livraisons de chaque projet.
 
 ### Ce qui change
 - Pour chaque nouvelle demande livrée, le temps « Bloqué » n'est compté ni dans la traversée, ni dans aucune des quatre étapes du « Détail » (File d'attente, Construction, Contrôles, Fusion).
