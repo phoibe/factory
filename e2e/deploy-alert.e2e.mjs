@@ -10,7 +10,7 @@ const checked = (projects, over = {}) => ({ 'status.json': { key: 'ok', general:
 const entry = (deploy) => ({ machine: 'dev-server', reason: 'online', ...(deploy ? { deploy } : {}) });
 const config = { commands: { deploy: './deploy.sh' } };
 const alert = (page) => page.locator('#deploy-alert');
-const ABSENT = "Le runner de mise en ligne de ce projet n'est pas connecté : une mise en production attendrait.";
+const ABSENT = "La mise en ligne de ce projet n'est pas prête sur le serveur : une mise en production attendrait.";
 // The dev server's state has reached the page: its line in « Paramètres » shows it.
 const settled = async (page) => {
   await page.getByRole('tab', { name: 'Paramètres' }).click();

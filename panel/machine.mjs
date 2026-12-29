@@ -48,7 +48,7 @@ export function deployRunnerState({ status, hash, isPrivate, project, deploy, no
 const CHECKED = 'contrôle toutes les 15\u00a0minutes environ';
 export function deployAlert(state) {
   if (state !== 'missing' && state !== 'offline') return null;
-  return { text: "Le runner de mise en ligne de ce projet n'est pas connecté\u00a0: une mise en production attendrait.",
+  return { text: "La mise en ligne de ce projet n'est pas prête sur le serveur\u00a0: une mise en production attendrait.",
     help: `${state === 'missing' ? "Il n'est pas installé\u00a0: lancez cette commande sur le serveur" : 'Il est éteint\u00a0: rallumez le serveur, ou relancez-y cette commande'} (${CHECKED}).` };
 }
 export function deployCardLine(state, fullName) {

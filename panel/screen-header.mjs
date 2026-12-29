@@ -192,7 +192,7 @@ export function drawGap() {
 }
 // The board's request titles (number → title) for the project shown, to name a change by its request (issue #671).
 const boardTitles = () => { const b = call('board'); return b.repo === app.current?.repo.full_name ? b.titles : new Map(); };
-const gapDate = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const gapDate = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }).replace(/ /g, '\u00a0');
 $('prod-gap').addEventListener('click', () => {
   const view = gap.views.get(app.current.repo.full_name)?.view;
   if (!view) return;
@@ -207,7 +207,7 @@ $('prod-gap').addEventListener('click', () => {
   const titles = boardTitles();
   $('gap-list').replaceChildren(...view.items.map((i) => el('li', {},
     el('a', { href: `${base}/issues/${i.issue}`, target: '_blank', rel: 'noopener' }, titles?.get(i.issue) || i.title), ' ',
-    el('span', { class: 'gap-date' }, `validée le ${gapDate(i.mergedAt)}`))));
+    el('span', { class: 'gap-date' }, `validée le\u00a0${gapDate(i.mergedAt)}`))));
   $('gap-dialog').showModal();
 });
 $('gap-close').addEventListener('click', () => $('gap-dialog').close());
@@ -594,6 +594,7 @@ const closeMore = () => { $('more').open = false; };
 $('more').addEventListener('toggle', () => {
   const menu = $('more-menu');
   if (!$('more').open) { menu.style.maxHeight = ''; return; }
+  if (menu.getBoundingClientRect().top + menu.scrollHeight > innerHeight) $('more').scrollIntoView({ block: 'start' }); // under notices, all the room there is
   menu.style.maxHeight = `${Math.max(200, innerHeight - menu.getBoundingClientRect().top - 16)}px`;
   menu.scrollIntoView({ block: 'nearest' });
 });

@@ -19,7 +19,7 @@ provide('forgotten', () => forgotten);
 
 const STAGES = [
   ['grilling', 'Questions préalables'],
-  ['specReview', 'Valider chaque spec par « go »'],
+  ['specReview', 'Valider chaque spec par «\u00a0go\u00a0»'],
   ['plan', 'Plan de construction'],
   ['tdd', 'Tests avant le code'],
   ['review', 'Revue de code par un second agent'],
