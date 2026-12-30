@@ -1,0 +1,4 @@
+{"t":"2026-12-30T11:12:12.505Z","kind":"run","stage":"build","issue":1013,"pr":null,"repo":"phoibe/factory"}
+{"t":"2026-12-30T11:12:20.004Z","kind":"skill","name":"test-driven-development","id":"toolu_01QaKyFnCh4nuonx3itc7nNv"}
+{"t":"2026-12-30T11:12:40.429Z","kind":"test","cmd":"grep -n … -B3 -A22 … | head -70\ncat >> test/merge-guard-rule.test.mjs <<'E'\n\n// Issue #1013: the PR checks replay every test on the PR mixed with the base branch, so the agent no longer does it first.","ok":false,"id":"toolu_015T9dBGVUx6EXQAHS1gFD2Z"}
+{"t":"2026-12-30T11:12:50.549Z","kind":"skill","name":"requesting-code-review","id":"toolu_013pKPBZanpGqLmXJVk7rsEk"}

@@ -21,3 +21,15 @@ test('neither text hard-codes the base branch', () => {
   assert.doesNotMatch(rule(), /origin\/(main|preprod)\b/);
   assert.doesNotMatch(stage(), /origin\/(main|preprod)\b/);
 });
+
+// Issue #1013: the PR checks replay every test on the PR mixed with the base branch, so the agent no longer does it first.
+test('an update without conflict runs no test again, a resolved conflict only those of its files', () => {
+  for (const [name, text] of [['AGENT.md', rule()], ['update-branch.md', stage()]]) {
+    assert.doesNotMatch(text, /tests relancés|vérifications locales/i, name);
+    assert.match(text, /sans conflit, ne relance aucun test/i, name);
+    assert.ok(text.includes('les contrôles de la PR rejouent tout sur le mélange'), name);
+    assert.match(text, /conflit résolu, (lance )?seulement les tests des fichiers touchés par la résolution/i, name);
+    assert.match(text, /contrôles automatiques ❌[^.]*relance les tests/i, `${name}: without PR checks nothing else tests the mix`);
+    assert.ok(text.includes('git merge origin/{{base}}'), `${name}: the update itself stays`);
+  }
+});
