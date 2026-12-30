@@ -133,11 +133,10 @@ de lui. Sur la PR, tu poses `factory:checks` (même contrôles désactivés) ; l
 - Le titre de la PR est le titre de la demande, en français, sans préfixe technique (`fix:`, `feat(...)`) : il devient le commit.
 - Branche `claude/issue-<n>-<mot-clé>` ; jamais de push sur `main`, jamais de fusion. La PR a `Closes #<n>` et un résumé en français.
 - **Toujours à jour avec `{{base}}` avant de pousser pour la factory.** Avant d'ouvrir une PR et avant chaque push suivi de `factory:checks` :
-  `git fetch origin {{base}} && git merge origin/{{base}}` (pas de rebase). Sans conflit, ne relance aucun test : les contrôles de la PR
-  rejouent tout sur le mélange. Conflit résolu, seulement les tests des fichiers touchés par la résolution. Étape « contrôles automatiques ❌ » :
-  relance les tests dans les deux cas. Relis le résultat : le commit de fusion a deux parents (`git log -1 --format=%P`) et
-  `git diff origin/{{base}}...HEAD --stat` ne montre que des fichiers de la demande, sans ligne de `{{base}}` disparue
-  (un verrou le contrôle à chaque `git push` : remets ce qu'il liste, ou dis dans le résumé pourquoi). Un doute : une phrase, et `factory:blocked`.
+  `git fetch origin {{base}} && git merge origin/{{base}}` (pas de rebase). Sans conflit, ne relance aucun test : les contrôles de la PR rejouent
+  tout sur le mélange. Conflit résolu, seulement les tests des fichiers touchés par la résolution. Étape « contrôles automatiques ❌ » : relance les
+  tests dans les deux cas. Relis : deux parents (`git log -1 --format=%P`), et `git diff origin/{{base}}...HEAD --stat` sans fichier hors demande ni
+  ligne de `{{base}}` disparue (verrou à chaque push : remets ce qu'il liste, ou dis pourquoi dans le résumé). Un doute : une phrase, `factory:blocked`.
 - **Entrée du CHANGELOG** : chaque demande ajoute son entrée quand le projet tient un CHANGELOG (`docs/CHANGELOG.md`, sinon `CHANGELOG.md`). Projet en
   mise en production « sur mon accord » (ici : {{production}}) dont le CHANGELOG a une section `## [Non publié]`
   ou `## [Unreleased]` : ne touche pas au CHANGELOG, écris l'entrée dans `changelog.d/<numéro de l'issue>.md`, dans le dossier `changelog.d` à côté du

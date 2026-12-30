@@ -2,3 +2,5 @@
 {"t":"2026-12-30T11:12:20.004Z","kind":"skill","name":"test-driven-development","id":"toolu_01QaKyFnCh4nuonx3itc7nNv"}
 {"t":"2026-12-30T11:12:40.429Z","kind":"test","cmd":"grep -n … -B3 -A22 … | head -70\ncat >> test/merge-guard-rule.test.mjs <<'E'\n\n// Issue #1013: the PR checks replay every test on the PR mixed with the base branch, so the agent no longer does it first.","ok":false,"id":"toolu_015T9dBGVUx6EXQAHS1gFD2Z"}
 {"t":"2026-12-30T11:12:50.549Z","kind":"skill","name":"requesting-code-review","id":"toolu_013pKPBZanpGqLmXJVk7rsEk"}
+{"t":"2026-12-30T11:13:16.875Z","kind":"test","cmd":"python3 - <<'E'\nimport re\np=…;s=…\ni=…  `git fetch origin {{base}} && git merge\"); j=…  (un verrou le contrôle à chaque\")\ns=…  `git fetch origin {{base}} && git merge origin/{{base}}` (pas de rebase). ","ok":false,"id":"toolu_01GQstdTQVnt14MFR54en7fE"}
+{"t":"2026-12-30T11:13:33.709Z","kind":"test","cmd":"grep -E -A12 … /tmp/o.txt | grep -E …; cat agent/AGENT.md agent/stages/*.md | wc -l\n… - <<'E'\np=…\nopen(p,'w').write(\"\"\"# Étape : mise à jour de la branche (la factory n'a pas pu fusionner la PR)\n\n1. `","ok":false,"id":"toolu_012LhVDPGknZ1NuSEE1xk7b3"}
