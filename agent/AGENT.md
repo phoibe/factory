@@ -134,7 +134,7 @@ de lui. Sur la PR, tu poses `factory:checks` (même contrôles désactivés) ; l
 - Branche `claude/issue-<n>-<mot-clé>` ; jamais de push sur `main`, jamais de fusion. La PR a `Closes #<n>` et un résumé en français.
 - **Toujours à jour avec `{{base}}` avant de pousser pour la factory.** Avant d'ouvrir une PR et avant chaque push suivi de `factory:checks` :
   `git fetch origin {{base}} && git merge origin/{{base}}` (pas de rebase). Sans conflit, ne relance aucun test : les contrôles de la PR rejouent
-  tout sur le mélange. Conflit résolu, seulement les tests des fichiers touchés par la résolution. Étape « contrôles automatiques ❌ » : relance les
+  tout sur le mélange. Conflit résolu, seulement les tests des fichiers touchés par la résolution. Projet marqué « contrôles automatiques ❌ » : relance les
   tests dans les deux cas. Relis : deux parents (`git log -1 --format=%P`), et `git diff origin/{{base}}...HEAD --stat` sans fichier hors demande ni
   ligne de `{{base}}` disparue (verrou à chaque push : remets ce qu'il liste, ou dis pourquoi dans le résumé). Un doute : une phrase, `factory:blocked`.
 - **Entrée du CHANGELOG** : chaque demande ajoute son entrée quand le projet tient un CHANGELOG (`docs/CHANGELOG.md`, sinon `CHANGELOG.md`). Projet en
