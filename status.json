@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-31T08:32:20.557Z",
+  "checkedAt": "2026-12-31T16:40:49.110Z",
   "key": "ok",
   "general": "dev-server",
   "labels": [
@@ -70,7 +70,7 @@
     "low": false,
     "full": false,
     "where": "disk",
-    "at": 1798705682000,
+    "at": 1798735179000,
     "cleanup": {
       "at": 1798682762000,
       "freed": 0
